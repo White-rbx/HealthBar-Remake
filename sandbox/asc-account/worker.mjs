@@ -1,6 +1,8 @@
 import {readJson,BanError} from './request.mjs';
 import {accountProfile,validImage} from './moderation.mjs';
-import {refreshOwnAchievements} from './achievements-storage-candidate.mjs';
+import {feedbackAchievementsEnabled,refreshOwnAchievements} from './achievements-storage-candidate.mjs';
+import {achievements} from './achievements-candidate.mjs';
+import {ownAchievementActivity} from './achievement-activity.mjs';
 import {ownLeaderboardDraft,parseVisibility} from './leaderboard-visibility-candidate.mjs';
 import {feedbackInput,manageAccountFeedback,mayModerate,submitAccountFeedback} from './account-actions.mjs';
 import {displayTotp,loginPassword,matchingTotpStep,newTotpSecret,passwordHash,passwordMatches,randomHex,readTotp,sealTotp,sha,strongPassword} from './security.mjs';
@@ -111,7 +113,7 @@ const webOps=new Set(['passkey/backup/options','passkey/backup/verify-current','
  'passkey/register/options','passkey/register/verify',
  'passkey/recovery/options','passkey/recovery/verify','passkey/login/options','passkey/login/verify',
  'register','login','factor','pair/approve','security/sessions','security/revoke','security/setup','security/enable',
- 'security/disable','security/password','profile','profile/preview','moderation','achievements','leaderboard/visibility']);
+ 'security/disable','security/password','profile','profile/preview','moderation','achievements','achievements/activity','leaderboard/visibility']);
 const loaderOps=new Set(['pair/start','pair/poll','session','heartbeat','history','appeal','feedback','logout']);
 const commonOps=new Set(['session','history','appeal','feedback','logout']);
 
@@ -134,7 +136,8 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
   }
   if(!accountQAReady(env))return provisioning.fetch(request);
   const passkeyMode=env.ASC_ACCOUNT_AUTH_MODE==='passkey';
-  const achievementsEnabled=passkeyMode&&env.ASC_ACCOUNT_ACHIEVEMENTS==='isolated-qa-enabled';
+  const achievementsEnabled=feedbackAchievementsEnabled(env);
+  const activityEnabled=achievementsEnabled&&env.ASC_ACCOUNT_ACHIEVEMENT_ACTIVITY==='isolated-qa-enabled';
   const leaderboardPreviewEnabled=achievementsEnabled&&env.ASC_ACCOUNT_LEADERBOARD_PREVIEW==='isolated-qa-enabled';
   if(request.method==='GET'&&url.pathname==='/health')
    return ok({service:'ArcScriptCenter Account QA',status:'isolated-test-enabled',
@@ -142,7 +145,7 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
     registrationEnabled:true,loginEnabled:true});
   if(passkeyMode&&request.method==='GET'){
    const {servePasskeyPage}=await import('./passkey-static.mjs');
-   const page=servePasskeyPage(url.pathname,siteKey(env),{achievementsEnabled,leaderboardPreviewEnabled});
+   const page=servePasskeyPage(url.pathname,siteKey(env),{achievementsEnabled,activityEnabled,leaderboardPreviewEnabled});
    if(page)return page;
   }
   if(request.method==='GET'&&url.pathname==='/'){
@@ -156,6 +159,7 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
   const web=request.headers.get('Origin')===origin;
   if(!(web?(webOps.has(op)||commonOps.has(op)):loaderOps.has(op)))return fail(404,'not_found');
   if(op==='achievements'&&!achievementsEnabled)return fail(404,'not_found');
+  if(op==='achievements/activity'&&!activityEnabled)return fail(404,'not_found');
   if(op==='leaderboard/visibility'&&!leaderboardPreviewEnabled)return fail(404,'not_found');
   if(!web&&(request.headers.has('Origin')||request.headers.has('Cookie')))return fail(403,'forbidden');
   if(web&&request.headers.has('Sec-Fetch-Site')&&request.headers.get('Sec-Fetch-Site')!=='same-origin')return fail(403,'forbidden');
@@ -267,7 +271,15 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
     if(!web||!achievementsEnabled)return fail(404,'not_found');
     if(Object.keys(body).length!==0)return fail(400,'invalid_input');
     const earned=await refreshOwnAchievements(db,account,now);
-    return earned===null?fail(401,'session_expired'):ok({achievements:earned});
+    return earned===null?fail(401,'session_expired'):ok({achievements:earned,catalog:achievements.map(
+     ({id,label,category,threshold})=>({id,label,category,threshold,available:category==='Feedback'||activityEnabled}))});
+   }
+   if(op==='achievements/activity'){
+    if(!web||!activityEnabled)return fail(404,'not_found');
+    const keys=Object.keys(body);
+    if(keys.length&&(keys.length!==1||typeof body.trackActivity!=='boolean'))return fail(400,'invalid_input');
+    const data=await ownAchievementActivity(db,account,now,body.trackActivity??null);
+    return data===null?fail(401,'session_expired'):data.denied?fail(403,'forbidden'):ok(data);
    }
    if(op==='session')return ok({account:accountProfile(account),expiresAt:account.expires_at,
     ...(passkeyMode&&web?{canModerate:mayModerate(account,env)}:{})});
@@ -312,7 +324,7 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
     if(passkeyMode&&web&&body.topic!==undefined){
      const input=feedbackInput(body);
      if(!input)return fail(400,'invalid_input');
-     const id=await submitAccountFeedback(db,account,input,now);
+     const id=await submitAccountFeedback(db,account,input,now,achievementsEnabled);
      return id?ok({id}):fail(403,'account_banned');
     }
     if(typeof body.description!=='string'||body.description.trim().length<50||body.description.length>1500)

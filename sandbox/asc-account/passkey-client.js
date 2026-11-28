@@ -119,8 +119,7 @@
   authenticated=true;
   accountId=info.id||null;
   achievementGeneration++;
-  const achievementList=byId('achievement-list');
-  if(achievementList)achievementList.textContent='';
+  clearAchievements();
   clearLeaderboardDraft();
   byId('identity').textContent=info.nickname+' (@'+info.username+')';
   byId('arc-id').textContent=accountId?'ArcID '+accountId:'';
@@ -369,21 +368,56 @@
   await loadLeaderboardDraft();status('Visibility draft refreshed.');
  });
  const loadAchievementsButton=byId('load-achievements');
- if(loadAchievementsButton)loadAchievementsButton.onclick=()=>action(async()=>{
+ function clearAchievements(){
+  const list=byId('achievement-list'),toggle=byId('achievement-activity-opt-in');
+  if(list)list.textContent='';
+  if(toggle){
+   toggle.checked=false;
+   toggle.disabled=true;
+   byId('save-achievement-activity').disabled=true;
+  }
+ }
+ async function loadAchievements(){
   if(!authenticated||!accountId)return;
   const generation=achievementGeneration,owner=accountId;
   const list=byId('achievement-list');
-  list.textContent='';
   const data=await post('achievements');
+  const toggle=byId('achievement-activity-opt-in');
+  const activity=toggle?await post('achievements/activity'):null;
   if(!authenticated||owner!==accountId||generation!==achievementGeneration)return;
-  if(!Array.isArray(data.achievements)||data.achievements.length>14)throw new Error('Achievement data is unavailable.');
-  if(!data.achievements.length)append(list,'p','No earned achievements yet.');
-  for(const award of data.achievements){
-   if(typeof award.label!=='string'||typeof award.category!=='string')continue;
-   append(list,'p',award.category+' · '+award.label);
+  if(!Array.isArray(data.achievements)||!Array.isArray(data.catalog)||data.catalog.length!==14)
+   throw new Error('Achievement data is unavailable.');
+  list.replaceChildren();
+  const earned=new Set(data.achievements.map(a=>a.id));
+  for(const award of data.catalog){
+   if(typeof award.label!=='string'||typeof award.category!=='string'||!Number.isSafeInteger(award.threshold))continue;
+   const row=append(list,'details','');
+   const state=earned.has(award.id)?'Earned':award.available?'Not earned':'Unavailable in this QA';
+   append(row,'summary',award.category+' · '+award.label+' · '+state);
+   const threshold=award.category==='Daily Streak'?award.threshold+' consecutive day'+(award.threshold===1?'':'s'):
+    award.category==='Usage Time'?award.threshold/3600+' accumulated hour'+(award.threshold===3600?'':'s'):
+    award.id==='feedback_first_sent'?'Submit your first Feedback':'Have 5 Feedback entries approved';
+   append(row,'p',threshold);
   }
+  if(toggle&&typeof activity?.trackActivity==='boolean'){
+   toggle.checked=activity.trackActivity;
+   toggle.disabled=false;
+   byId('save-achievement-activity').disabled=false;
+  }
+ }
+ if(loadAchievementsButton)loadAchievementsButton.onclick=()=>action(async()=>{
+  await loadAchievements();
   status('Achievements refreshed.');
  });
+ const activityForm=byId('achievement-activity-form');
+ if(activityForm)activityForm.onsubmit=e=>{
+  e.preventDefault();
+  action(async()=>{
+   await post('achievements/activity',{trackActivity:byId('achievement-activity-opt-in').checked});
+   await loadAchievements();
+   status('Activity setting saved.');
+  });
+ };
  byId('load-cases').onclick=()=>action(async()=>{await loadCases();status('Cases refreshed.')});
  byId('load-sessions').onclick=()=>action(async()=>{await loadSessions();status('Sessions refreshed.')});
  byId('load-moderation').onclick=()=>action(async()=>{await loadModeration();status('Review queue refreshed.')});
@@ -510,8 +544,7 @@
   authenticated=false;
   accountId=null;
   achievementGeneration++;
-  const achievementList=byId('achievement-list');
-  if(achievementList)achievementList.textContent='';
+  clearAchievements();
   clearLeaderboardDraft();
   resetFeedback();
   for(const id of ['active-sessions','feedback-history','violations','review-queue'])byId(id).replaceChildren();

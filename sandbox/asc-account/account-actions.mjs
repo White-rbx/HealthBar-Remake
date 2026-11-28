@@ -1,3 +1,5 @@
+import {awardFeedbackEvent,feedbackAchievementsEnabled} from './achievements-storage-candidate.mjs';
+
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const activeWeb = `
  SELECT 1 FROM asc_account_sessions s JOIN asc_accounts a ON a.id=s.account_id
@@ -42,11 +44,14 @@ export async function executeAction(db, account, action, now, env) {
  }
  if (!mayModerate(account, env)) return false;
  if (action.action === 'review_case') {
-  return Boolean(await db.prepare(`
+  const statement = db.prepare(`
    UPDATE asc_account_cases SET status=?,moderator_message=?
    WHERE id=? AND status='reviewing' AND ${moderatorSession}
    RETURNING id
-  `).bind(action.decision, action.message, action.caseId, ...actor).first());
+  `).bind(action.decision, action.message, action.caseId, ...actor);
+  if (action.decision !== 'approved' || !feedbackAchievementsEnabled(env)) return Boolean(await statement.first());
+  const [reviewed] = await db.batch([statement,awardFeedbackEvent(db,action.caseId,now,true)]);
+  return Boolean(reviewed.results?.length);
  }
  if (action.action !== 'set_status') return false;
  const kind = action.status === 'banned' ? 'ban' : 'violation';
@@ -69,7 +74,7 @@ export function feedbackInput(body) {
  return {topic, description};
 }
 
-export async function submitAccountFeedback(db, account, input, now) {
+export async function submitAccountFeedback(db, account, input, now, achievementsEnabled = false) {
  const id = crypto.randomUUID();
  const [created] = await db.batch([
   db.prepare(`
@@ -80,6 +85,7 @@ export async function submitAccountFeedback(db, account, input, now) {
    INSERT INTO asc_account_feedback_details(case_id,topic)
    SELECT id,? FROM asc_account_cases WHERE id=? AND changes()=1
   `).bind(input.topic, id),
+  ...(achievementsEnabled?[awardFeedbackEvent(db,id,now,false)]:[]),
  ]);
  return created.results?.[0]?.id;
 }

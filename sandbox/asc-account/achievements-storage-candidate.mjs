@@ -2,6 +2,27 @@
 // The caller must obtain accountId from a verified account context.
 import {achievements} from './achievements-candidate.mjs';
 const feedbackAwards=achievements.filter(a=>a.category==='Feedback');
+export const feedbackAchievementsEnabled=env=>env.ASC_ACCOUNT_MODE==='isolated-qa'&&
+ env.ASC_ACCOUNT_AUTH_MODE==='passkey'&&env.ASC_ACCOUNT_ACHIEVEMENTS==='isolated-qa-enabled';
+
+// Enqueue immediately after the successful, authenticated event within its
+// existing D1 batch. The case is the only source of the award recipient.
+export function awardFeedbackEvent(db,caseId,now,approved){
+ const award=feedbackAwards.find(a=>(a.metric==='feedbackApproved')===approved);
+ return db.prepare(`
+  INSERT INTO asc_account_achievements(account_id,achievement_id,earned_at)
+  SELECT event.account_id,?,? FROM asc_account_cases event
+  JOIN asc_account_feedback_details details ON details.case_id=event.id
+  WHERE event.id=? AND event.kind='feedback' AND event.legacy_source IS NULL
+    AND event.legacy_id IS NULL AND changes()=1
+    AND (?=0 OR (event.status='approved' AND (
+      SELECT COUNT(*) FROM asc_account_cases c JOIN asc_account_feedback_details f ON f.case_id=c.id
+      WHERE c.account_id=event.account_id AND c.kind='feedback' AND c.status='approved'
+      AND c.legacy_source IS NULL AND c.legacy_id IS NULL
+    )>=?))
+  ON CONFLICT(account_id,achievement_id) DO NOTHING
+ `).bind(award.id,now,caseId,Number(approved),award.threshold);
+}
 export async function awardVerifiedFeedback(db,accountId,now){
  if(typeof accountId!=='string'||!accountId||!Number.isSafeInteger(now)||now<0)throw new TypeError('invalid verified account context');
  // Count account-native feedback rows with details. Unlinked legacy cases,

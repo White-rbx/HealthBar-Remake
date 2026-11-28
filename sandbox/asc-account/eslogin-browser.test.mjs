@@ -29,7 +29,8 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
   d1Databases:{ACCOUNT_DB:'browser-fixture'},
   ratelimits:{ACCOUNT_RATE:{namespace_id:'20261125',simple:{limit:40,period:60}}},
   bindings:{ASC_ACCOUNT_MODE:'isolated-qa',ASC_ACCOUNT_AUTH_MODE:'passkey',
-   ASC_ACCOUNT_LAUNCH_STATE:'isolated-test-enabled',ASC_ACCOUNT_ACHIEVEMENTS:'isolated-qa-enabled',ASC_ACCOUNT_LEADERBOARD_PREVIEW:'isolated-qa-enabled',ACCOUNT_TOTP_KEY:'ab'.repeat(32),
+   ASC_ACCOUNT_LAUNCH_STATE:'isolated-test-enabled',ASC_ACCOUNT_ACHIEVEMENTS:'isolated-qa-enabled',ASC_ACCOUNT_LEADERBOARD_PREVIEW:'isolated-qa-enabled',
+   ASC_ACCOUNT_ACHIEVEMENT_ACTIVITY:'isolated-qa-enabled',ACCOUNT_TOTP_KEY:'ab'.repeat(32),
    ACCOUNT_TURNSTILE_SECRET:'fixture',ACCOUNT_TURNSTILE_SITE_KEY:'fixture_site'},
   outboundService:async request=>{
    if(new URL(request.url).origin==='https://thumbnails.roblox.com'){
@@ -43,7 +44,7 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  });
  t.after(()=>worker.dispose());
  const db=await worker.getD1Database('ACCOUNT_DB');
- for(const name of ['asc_unified_account','asc_passkey','asc_passkey_recovery','asc_passkey_backup','asc_passkey_account_actions','asc_achievements','asc_leaderboard_visibility']){
+ for(const name of ['asc_unified_account','asc_passkey','asc_passkey_recovery','asc_passkey_backup','asc_passkey_account_actions','asc_achievements','asc_achievement_activity','asc_leaderboard_visibility']){
   const sql=readFileSync(join(root,'migrations',name+'_ISOLATED_QA_ONLY.sql'),'utf8');
   await db.batch(sql.replace(/^--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean).map(s=>db.prepare(s)));
  }
@@ -154,11 +155,23 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  await page.locator('#feedback-description').fill('Synthetic account feedback long enough for the approved submission form.');
  await page.locator('#send-feedback').click();
  await status('Feedback submitted for review');
+ assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM asc_account_achievements WHERE achievement_id='feedback_first_sent'").first()).n,1);
  await page.locator('#account-achievements summary').click();
  await page.locator('#load-achievements').click();
  await status('Achievements refreshed');
  assert.match(await page.locator('#achievement-list').textContent(),/Feedback · First sent/);
- assert.doesNotMatch(await page.locator('#achievement-list').textContent(),/Bug Hunter/);
+ assert.match(await page.locator('#achievement-list').textContent(),/Bug Hunter \/ Supporter · Not earned/);
+ assert.equal(await page.locator('#achievement-list details').count(),14);
+ const trackActivity=page.locator('#achievement-activity-opt-in');
+ assert.equal(await trackActivity.isChecked(),false);
+ await trackActivity.check();
+ await page.locator('#save-achievement-activity').click();
+ await status('Activity setting saved');
+ assert.equal(await trackActivity.isChecked(),true);
+ await trackActivity.uncheck();
+ await page.locator('#save-achievement-activity').click();
+ await status('Activity setting saved');
+ assert.equal(await trackActivity.isChecked(),false);
  await page.locator('#leaderboard-visibility summary').click();
  await page.locator('#load-leaderboard-visibility').click();
  await status('Visibility draft refreshed');

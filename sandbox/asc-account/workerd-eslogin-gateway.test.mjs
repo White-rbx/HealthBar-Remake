@@ -23,6 +23,7 @@ test('workerd: real website approval, independent D1 gateway, replay, expiry and
  });
  const isolatedId='asc-gateway-workerd-isolated';
  const enabled={ASC_PAIR_GATEWAY_MODE:'isolated-qa',ASC_PAIR_GATEWAY_LAUNCH_STATE:'explicit-test-enabled'};
+ const fixtureProof='de'.repeat(32);
  const bundle='eslogin-pairing-edge-qa.mjs';
  const rate={PAIR_RATE:{namespace_id:'71128',simple:{limit:30,period:60}}};
  const mf=new Miniflare({workers:[
@@ -31,14 +32,14 @@ test('workerd: real website approval, independent D1 gateway, replay, expiry and
    ASC_ACCOUNT_LAUNCH_STATE:'isolated-test-enabled',ACCOUNT_TOTP_KEY:'ab'.repeat(32),
    ACCOUNT_TURNSTILE_SITE_KEY:'fixture_site',ACCOUNT_TURNSTILE_SECRET:'fixture',
   },{ACCOUNT_DB:isolatedId},{ACCOUNT_RATE:{namespace_id:'20261125',simple:{limit:40,period:60}}}),
-  worker('gateway',bundle,enabled,{PAIR_DB:isolatedId},rate),
+  worker('gateway',bundle,{...enabled,ASC_PAIR_ACHIEVEMENT_ACTIVITY:'isolated-qa-enabled',PAIR_ACTIVITY_PROOF:fixtureProof},{PAIR_DB:isolatedId},rate),
   worker('locked',bundle,{...enabled,ASC_PAIR_GATEWAY_LAUNCH_STATE:'locked'},{PAIR_DB:isolatedId},rate),
 
  ]});
  t.after(()=>mf.dispose());
 
  const db=await mf.getD1Database('PAIR_DB','gateway');
- for(const name of ['asc_unified_account','asc_eslogin_gateway_budget']){
+ for(const name of ['asc_unified_account','asc_eslogin_gateway_budget','asc_achievements','asc_achievement_activity']){
   const sql=readFileSync(join(root,'migrations',name+'_ISOLATED_QA_ONLY.sql'),'utf8');
   await db.batch(sql.replace(/^--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean).map(s=>db.prepare(s)));
  }
@@ -77,6 +78,17 @@ test('workerd: real website approval, independent D1 gateway, replay, expiry and
  const heartbeat=await post(entry,gateway,'heartbeat',{},bearer);
  assert.equal(heartbeat.status,200);
  assert.deepEqual((await heartbeat.json()).account,{id:'synthetic',nickname:'Synthetic',status:'normal',image:'123',banner:'456',bannerColor:'#445566'});
+ await db.prepare("INSERT INTO asc_account_achievement_activity(account_id,opted_in,consent_since) VALUES('synthetic',1,?)").bind(clock).run();
+ const observed=()=>db.prepare('SELECT COUNT(*) AS n FROM asc_account_achievement_heartbeat').first();
+ const activityHeaders={...bearer,'X-ASC-Activity-Sequence':'1'};
+ assert.equal((await post(entry,gateway,'heartbeat',{},activityHeaders)).status,200);
+ assert.equal((await observed()).n,0);
+ const proven={...activityHeaders,'X-ASC-Activity-Proof':fixtureProof};
+ const heartbeats=await Promise.all([post(entry,gateway,'heartbeat',{},proven),post(entry,gateway,'heartbeat',{},proven)]);
+ assert.ok(heartbeats.every(r=>r.status===200));
+ assert.equal((await observed()).n,1);
+ assert.deepEqual(await db.prepare('SELECT achievement_id FROM asc_account_achievements').first(),{achievement_id:'streak_beginner'});
+ assert.equal((await post(entry,gateway,'achievements/activity',{},proven)).status,404);
  assert.equal((await post(entry,gateway,'profile/preview',{image:'123',banner:null},bearer)).status,404);
  await db.prepare("UPDATE asc_accounts SET status='restricted_mode'").run();
  const restricted=await post(entry,gateway,'session',{},bearer);

@@ -11,6 +11,8 @@ local authorization = Instance.new("BindableFunction")
 authorization.Name = "ASCAccountLoaderAuthorization"
 local allowed = {begin=true, poll=true, session=true, heartbeat=true, logout=true, cancel=true}
 local waitBetween = {begin=3, poll=2, session=1, heartbeat=5}
+local gatewayHeartbeat = "https://arcscriptcenter-eslogin-pairing-qa.kogpasan14.workers.dev/api/v1/accounts/heartbeat"
+local hasActivityProof, activityProof = pcall(HttpService.GetSecret, HttpService, "ASC_QA_ACTIVITY_PROOF")
 
 authorization.OnInvoke = function(player)
     local state = states[player]
@@ -21,10 +23,19 @@ authorization.OnInvoke = function(player)
     return nil
 end
 
-local function request(options)
-    return HttpService:RequestAsync({
-        Url=options.Url, Method=options.Method, Headers=options.Headers, Body=options.Body,
-    })
+local function newServerClient()
+    local sequence = 0
+    return newClient(function(options)
+        local headers = options.Headers
+        if hasActivityProof and options.Url == gatewayHeartbeat then
+            sequence += 1
+            headers["X-ASC-Activity-Proof"] = activityProof
+            headers["X-ASC-Activity-Sequence"] = tostring(sequence)
+        end
+        return HttpService:RequestAsync({
+            Url=options.Url, Method=options.Method, Headers=headers, Body=options.Body,
+        })
+    end)
 end
 
 local function handle(player, state, op)
@@ -61,7 +72,7 @@ bridge.OnServerInvoke = function(player, op)
     local state = states[player]
     if not state then
         if op ~= "begin" then return nil, "no_session" end
-        state = {client=newClient(request), nextAt={}}
+        state = {client=newServerClient(), nextAt={}}
         states[player] = state
     end
     if op == "cancel" or op == "logout" then

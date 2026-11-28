@@ -1,5 +1,6 @@
 import {createPairingGatewayCandidate,gatewayActive,gatewayDigest} from './isolated-pairing-gateway-candidate.mjs';
 import {reservePairGatewayBudget} from './isolated-pairing-quota-candidate.mjs';
+import {recordVerifiedHeartbeat,verifiedHeartbeatSequence} from './achievement-activity.mjs';
 
 const api='/api/v1/accounts/';
 const pairPaths=new Set(['pair/start','pair/poll']);
@@ -92,7 +93,14 @@ export function createLoaderGatewayCandidate({
         (SELECT banner_image FROM asc_accounts WHERE id=asc_account_sessions.account_id) AS banner_image,
         (SELECT banner_color FROM asc_accounts WHERE id=asc_account_sessions.account_id) AS banner_color
     `).bind(now,digest).first();
-    if(current)return ok({account:loaderProfile(current)});
+    if(current){
+     const sequence=verifiedHeartbeatSequence(request,env);
+     if(sequence!==null){
+      try{await recordVerifiedHeartbeat(db,digest,sequence,now);}
+      catch{console.warn('Isolated achievement activity write failed');}
+     }
+     return ok({account:loaderProfile(current)});
+    }
    }
    const account=await db.prepare(`
     SELECT a.id,a.nickname,a.status,a.profile_image,a.banner_image,a.banner_color,s.expires_at

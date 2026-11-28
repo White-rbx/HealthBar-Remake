@@ -66,7 +66,9 @@ return function(loader)
         if not active then break end
         if not valid(current) or current.id ~= profile.id then
             stop(heartbeatError or "session_expired")
-        elseif current.status ~= profile.status or current.nickname ~= profile.nickname then
+        elseif current.status ~= profile.status or current.nickname ~= profile.nickname
+            or current.image ~= profile.image or current.banner ~= profile.banner
+            or current.bannerColor ~= profile.bannerColor then
             profile = current
             if not pcall(loader.update, profile) then stop("loader_unavailable") end
         end

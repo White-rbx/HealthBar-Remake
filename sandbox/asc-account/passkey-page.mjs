@@ -1,6 +1,6 @@
 // arcscriptcenter-login: three-page STAGING shell. Password method stays intentionally disabled.
 // Live identity requires the existing validated Passkey Session; no local credential storage.
-export function passkeyPage(siteKey,{achievementsEnabled=false,leaderboardPreviewEnabled=false}={}){
+export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=false,leaderboardPreviewEnabled=false}={}){
  if(!/^[A-Za-z0-9_-]{8,100}$/.test(siteKey))throw new Error('Missing QA Turnstile public key');
  return [
   '<!doctype html><html lang="en"><meta charset="utf-8">',
@@ -65,9 +65,16 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,leaderboardPrevie
   '<button type="submit">Approve pairing</button></form>',
   ...(achievementsEnabled?[
    '<details id="account-achievements"><summary>Achievements</summary>',
-   '<p class="small">Private account badges. Feedback awards are available in this QA; other categories are not yet connected.</p>',
+   '<p class="small">Your account badges are private.</p>',
    '<button id="load-achievements" type="button" class="secondary">Refresh achievements</button>',
-   '<div id="achievement-list" aria-live="polite"></div></details>',
+   '<div id="achievement-list" aria-live="polite"></div>',
+   ...(activityEnabled?[
+    '<form id="achievement-activity-form">',
+    '<p class="small">Allow this QA experience to count intervals between verified server check-ins for private activity badges.</p>',
+    '<label class="choice"><input id="achievement-activity-opt-in" type="checkbox" disabled>Track verified QA activity</label>',
+    '<button id="save-achievement-activity" type="submit" disabled>Save activity setting</button></form>',
+   ]:[]),
+   '</details>',
   ]:[]),
   ...(leaderboardPreviewEnabled?[
    '<details id="leaderboard-visibility"><summary>Leaderboard visibility (QA preview)</summary>',

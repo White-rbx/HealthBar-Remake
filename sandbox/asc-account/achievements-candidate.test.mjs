@@ -28,6 +28,95 @@ test('reject missing, negative, fractional and inconsistent counters',()=>{
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {awardVerifiedFeedback,readAccountAchievements,refreshOwnAchievements} from './achievements-storage-candidate.mjs';
+import {ownAchievementActivity,recordVerifiedHeartbeat} from './achievement-activity.mjs';
+import {executeAction,submitAccountFeedback} from './account-actions.mjs';
+
+test('server observations count bounded, distinct intervals and preserve awards through a missed UTC day',async()=>{
+ const sqlite=new DatabaseSync(':memory:');
+ sqlite.exec('PRAGMA foreign_keys=ON');
+ for(const name of ['asc_unified_account','asc_achievements','asc_achievement_activity']){
+  sqlite.exec(readFileSync(new URL('../../migrations/'+name+'_ISOLATED_QA_ONLY.sql',import.meta.url),'utf8'));
+ }
+ const db={prepare(sql){return {bind(...args){return {execute(){
+  const p=sqlite.prepare(sql);
+  // node:sqlite accepts numbered parameters as named bindings.
+  const indices=[...sql.matchAll(/\?(\d+)/g)].map(x=>x[1]);
+  const values=indices.length?[Object.fromEntries(indices.map(x=>[x,args[Number(x)-1]]))]:args;
+  return p.columns().length?{results:p.all(...values)}:{meta:p.run(...values)};
+ }};}};},async batch(ops){
+  sqlite.exec('BEGIN');
+  try{const r=ops.map(x=>x.execute());sqlite.exec('COMMIT');return r;}
+  catch(e){sqlite.exec('ROLLBACK');throw e;}
+ }};
+ const day=86400, start=day*10, end=start+day*10;
+ sqlite.prepare("INSERT INTO asc_accounts(id,username,password_hash,nickname,created_at) VALUES('a','a','synthetic','A',?)").run(start);
+ for(const [id,scope,expiry] of [['web','web',end],['one','loader',end],['two','loader',end],['short','loader',start+10]]){
+  sqlite.prepare("INSERT INTO asc_account_sessions(id,account_id,digest,scope,created_at,expires_at) VALUES(?,'a',?,?,?,?)").run(id,id,scope,start,expiry);
+ }
+ const account={id:'a',session_id:'web',scope:'web'};
+ await recordVerifiedHeartbeat(db,'one',1,start);
+ assert.deepEqual(await ownAchievementActivity(db,account,start),{trackActivity:false,currentStreak:0,observedSeconds:0});
+ await ownAchievementActivity(db,account,start,true);
+ await recordVerifiedHeartbeat(db,'one',1,start+1);
+ await recordVerifiedHeartbeat(db,'two',1,start+5);
+ await recordVerifiedHeartbeat(db,'one',2,start+26);
+ await Promise.all([recordVerifiedHeartbeat(db,'two',2,start+30),recordVerifiedHeartbeat(db,'two',2,start+30)]);
+ await recordVerifiedHeartbeat(db,'one',1,start+32);
+ await recordVerifiedHeartbeat(db,'short',1,start+31);
+ await recordVerifiedHeartbeat(db,'web',1,start+31);
+ await recordVerifiedHeartbeat(db,'one',3,start+100);
+ assert.deepEqual(await ownAchievementActivity(db,account,start+100),{trackActivity:true,currentStreak:1,observedSeconds:29});
+ await ownAchievementActivity(db,account,start+101,false);
+ await recordVerifiedHeartbeat(db,'one',4,start+125);
+ await ownAchievementActivity(db,account,start+130,true);
+ await recordVerifiedHeartbeat(db,'one',4,start+131);
+ await recordVerifiedHeartbeat(db,'one',3,start+132);
+ sqlite.prepare("UPDATE asc_account_sessions SET revoked_at=? WHERE id='one'").run(start+133);
+ await recordVerifiedHeartbeat(db,'one',5,start+150);
+ assert.equal((await ownAchievementActivity(db,account,start+150)).observedSeconds,29);
+ for(let i=1;i<=4;i++)await recordVerifiedHeartbeat(db,'two',i+2,start+day*i);
+ assert.equal((await ownAchievementActivity(db,account,start+day*4)).currentStreak,5);
+ assert.equal((await ownAchievementActivity(db,account,start+day*6)).currentStreak,0);
+ await recordVerifiedHeartbeat(db,'two',7,start+day*6);
+ assert.equal((await ownAchievementActivity(db,account,start+day*6)).currentStreak,1);
+ const badges=sqlite.prepare("SELECT achievement_id FROM asc_account_achievements WHERE account_id='a' ORDER BY earned_at").all();
+ assert.deepEqual(badges.map(badge=>badge.achievement_id),['streak_beginner','streak_user']);
+ assert.equal(await ownAchievementActivity(db,account,end),null);
+ sqlite.close();
+});
+
+test('verified native feedback events award on submission and fifth approval without requiring a read',async()=>{
+ const sqlite=new DatabaseSync(':memory:');
+ for(const name of ['asc_unified_account','asc_passkey_account_actions','asc_achievements']){
+  sqlite.exec(readFileSync(new URL('../../migrations/'+name+'_ISOLATED_QA_ONLY.sql',import.meta.url),'utf8'));
+ }
+ const db={prepare(sql){return {bind(...args){return {execute(){
+  const p=sqlite.prepare(sql);
+  return p.columns().length?{results:p.all(...args)}:{meta:p.run(...args)};
+ }};}};},async batch(ops){
+  sqlite.exec('BEGIN');
+  try{const r=ops.map(x=>x.execute());sqlite.exec('COMMIT');return r;}
+  catch(e){sqlite.exec('ROLLBACK');throw e;}
+ }};
+ for(const id of ['author','moderator']){
+  sqlite.prepare("INSERT INTO asc_accounts(id,username,password_hash,nickname,created_at) VALUES(?,?,?, ?,1)").run(id,id,'synthetic',id);
+  sqlite.prepare("INSERT INTO asc_account_sessions(id,account_id,digest,scope,created_at,expires_at) VALUES(?,?,?,'web',1,100)").run(id,id,id);
+ }
+ const actor={id:'moderator',session_id:'moderator',status:'normal'};
+ const author={id:'author',session_id:'author'};
+ const env={ASC_ACCOUNT_MODE:'isolated-qa',ASC_ACCOUNT_AUTH_MODE:'passkey',
+  ASC_ACCOUNT_ACHIEVEMENTS:'isolated-qa-enabled',ACCOUNT_MODERATOR_IDS:actor.id};
+ const awards=()=>sqlite.prepare('SELECT achievement_id,account_id,earned_at FROM asc_account_achievements ORDER BY earned_at').all().map(r=>Object.values(r));
+ for(let i=0;i<5;i++){
+  const id=await submitAccountFeedback(db,author,{topic:'QA feedback',description:'Synthetic'},2+i,true);
+  assert.ok(id);
+  assert.deepEqual(awards(),[['feedback_first_sent','author',2]]);
+  assert.equal(await executeAction(db,actor,{action:'review_case',caseId:id,decision:'approved',message:''},10+i,env),true);
+  assert.equal(await executeAction(db,actor,{action:'review_case',caseId:id,decision:'approved',message:''},10+i,env),false);
+ }
+ assert.deepEqual(awards(),[['feedback_first_sent','author',2],['feedback_approved_five','author',14]]);
+ sqlite.close();
+});
 test('isolated achievement storage is additive, account-scoped, idempotent and counts verified native feedback only',async()=>{
  const sqlite=new DatabaseSync(':memory:');
  sqlite.exec('PRAGMA foreign_keys=ON');
