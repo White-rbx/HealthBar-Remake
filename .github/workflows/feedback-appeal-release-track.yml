@@ -135,6 +135,22 @@ jobs:
           node --test sandbox/asc-account/workerd-passkey.test.mjs sandbox/asc-account/workerd-eslogin-gateway.test.mjs
           export ASC_CHROMIUM_BIN="$(command -v google-chrome)"
           node --test sandbox/asc-account/eslogin-browser.test.mjs
+      - name: Prepare exact tested isolated ESLogin edge bundle and integrity manifest
+        run: |
+          cd sandbox/asc-account/dist
+          sha256sum eslogin-edge-qa.mjs eslogin-pairing-edge-qa.mjs > SHA256SUMS
+          printf '%s\n' "${GITHUB_SHA}" > COMMIT_SHA
+      - name: Retain tested ESLogin staging artifacts (no deployment)
+        uses: actions/upload-artifact@v4
+        with:
+          name: asc-eslogin-tested-edge-bundle
+          path: |
+            sandbox/asc-account/dist/eslogin-edge-qa.mjs
+            sandbox/asc-account/dist/eslogin-pairing-edge-qa.mjs
+            sandbox/asc-account/dist/SHA256SUMS
+            sandbox/asc-account/dist/COMMIT_SHA
+          retention-days: 7
+          if-no-files-found: error
       - name: Compile and run Roblox policy code in the Luau VM with mocked Roblox services
         run: |
           luau_dir="$RUNNER_TEMP/asc-luau"

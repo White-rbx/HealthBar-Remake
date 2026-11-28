@@ -39,3 +39,13 @@ textarea{min-height:78px;resize:vertical}
 [data-case-status="approved"]{color:#97ddb2}
 [data-case-status="denied"]{color:#ff9e9e}
 @media(max-width:420px){main{padding:14px}section{padding:16px}nav{gap:7px}nav button{padding:10px}}
+
+/* Owner-only Compact Profile Card preview, matching Arcsen's 104/45/40 layout. */
+#account article.compact-profile-card{position:relative;min-height:104px;border:0;border-radius:8px;padding:0 0 12px;overflow:hidden;margin:12px 0 6px}
+.compact-banner{height:45px;background:#23587d;border-radius:8px;overflow:hidden}
+.compact-banner img{width:100%;height:100%;object-fit:cover}
+.compact-avatar{position:absolute;top:25px;left:12px;width:46px;height:46px;border:3px solid;border-radius:50%;background:#374658;color:#fff;display:grid;place-items:center;overflow:hidden;font-weight:700}
+.compact-avatar img{width:100%;height:100%;object-fit:cover;position:absolute;inset:0}
+.compact-name{display:block;margin:4px 10px 0 66px;min-height:42px;overflow-wrap:anywhere;font-size:14px}
+#account details.compact-badges{margin:0 10px 0 66px;padding:6px;border:1px solid currentColor;font-size:.8rem}
+#account details.compact-badges[open] summary{margin-bottom:4px}

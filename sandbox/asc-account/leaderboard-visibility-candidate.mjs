@@ -3,6 +3,15 @@
 import {achievements} from './achievements-candidate.mjs';
 const asset=v=>typeof v==='string'&&/^[1-9][0-9]{0,15}$/.test(v)?v:null;
 const color=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)?v:'#003264';
+// Only the already validated, persisted Roblox CDN thumbnail is allowed.
+const thumbnail=v=>{
+ if(typeof v!=='string'||v.length>400)return null;
+ try{
+  const u=new URL(v);
+  return u.protocol==='https:'&&/^[a-z0-9-]+\.rbxcdn\.com$/i.test(u.hostname)&&
+   !u.username&&!u.password&&!u.port&&!u.hash?u.href:null;
+ }catch{return null;}
+};
 const allowed=['listed','appearance','badges'];
 export function parseVisibility(body){
  if(!body||typeof body!=='object'||Array.isArray(body))return undefined;
@@ -42,7 +51,7 @@ export async function ownLeaderboardDraft(db,account,now,change=null){
   `).bind(+v.listed,+v.appearance,+v.badges,now,account.id,...args,+v.listed));
  }
  stmts.push(db.prepare(`
-  SELECT a.nickname,a.status,a.profile_image,a.banner_image,a.banner_color,
+  SELECT a.nickname,a.status,a.profile_image,a.banner_image,a.banner_color,a.profile_thumbnail,a.banner_thumbnail,
    COALESCE(v.listed,0) AS listed,COALESCE(v.appearance,0) AS appearance,COALESCE(v.badges,0) AS badges
   FROM asc_accounts a LEFT JOIN asc_account_leaderboard_visibility v ON v.account_id=a.id
   WHERE a.id=? AND ${active}
@@ -55,6 +64,10 @@ export async function ownLeaderboardDraft(db,account,now,change=null){
  if(!row)return null;
  if(change!==null&&!result[0]?.results?.length)return {denied:true};
  const listed=row.status==='normal'&&row.listed===1;
+ const card=projectCompactCard(row,result.at(-1)?.results||[]);
+ // Thumbnails belong only to the private owner preview response. The shared
+ // projection remains a minimal, transport-independent allowlist.
  return {visibility:{listed,appearance:listed&&row.appearance===1,badges:listed&&row.badges===1},
-  preview:projectCompactCard(row,result.at(-1)?.results||[])};
+  preview:card?{...card,imageThumbnail:card.image?thumbnail(row.profile_thumbnail):null,
+   bannerThumbnail:card.banner?thumbnail(row.banner_thumbnail):null}:null};
 }

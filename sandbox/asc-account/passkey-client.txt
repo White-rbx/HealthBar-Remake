@@ -320,13 +320,41 @@
   byId('leaderboard-appearance').checked=v.appearance;
   byId('leaderboard-badges').checked=v.badges;
   if(!data.preview){append(preview,'p','Private profile. No card will be shared.');return;}
+  const p=data.preview;
+  if(typeof p.nickname!=='string')throw new Error('Card data unavailable.');
   const card=append(preview,'article','');
-  append(card,'strong',data.preview.nickname);
-  append(card,'p',v.appearance?'Custom appearance selected':'Default appearance');
-  if(v.badges&&Array.isArray(data.preview.achievements)){
-   for(const award of data.preview.achievements.slice(0,14))append(card,'p',award.label);
+  card.className='compact-profile-card';
+  const color=/^#[0-9a-f]{6}$/i.test(p.bannerColor||'')?p.bannerColor:'#003264';
+  const channels=color.slice(1).match(/../g).map(x=>parseInt(x,16)/255);
+  const linear=x=>x<=0.04045?x/12.92:((x+0.055)/1.055)**2.4;
+  const light=channels.map(linear).reduce((sum,x,i)=>sum+x*[0.2126,0.7152,0.0722][i],0)>0.179;
+  card.style.backgroundColor=color;
+  card.style.color=light?'#000000':'#ffffff';
+  const banner=append(card,'div','');banner.className='compact-banner';
+  const avatar=append(card,'div','');avatar.className='compact-avatar';
+  avatar.style.borderColor=color;
+  const initial=append(avatar,'span',Array.from(p.nickname)[0]?.toUpperCase()||'?');
+  function showThumbnail(parent,url,fallback,alt){
+   if(typeof url!=='string'||url.length>400||!/^https:\/\/[a-z0-9-]+\.rbxcdn\.com\//i.test(url))return;
+   const img=append(parent,'img','');
+   img.alt=alt;img.hidden=true;img.referrerPolicy='no-referrer';
+   img.onload=()=>{img.hidden=false;if(fallback)fallback.hidden=true;};
+   img.onerror=()=>{img.remove();if(fallback)fallback.hidden=false;};
+   img.src=url;
   }
-  append(card,'p','Draft preview only. No ranking or public sharing.');
+  if(v.appearance){
+   showThumbnail(banner,p.bannerThumbnail,null,'Profile banner');
+   showThumbnail(avatar,p.imageThumbnail,initial,'Profile avatar');
+  }
+  const name=append(card,'strong',p.nickname);name.className='compact-name';
+  if(v.badges&&Array.isArray(p.achievements)&&p.achievements.length){
+   const badges=append(card,'details','');badges.className='compact-badges';
+   append(badges,'summary','Achievements');
+   for(const award of p.achievements.slice(0,14)){
+    if(typeof award.label==='string'&&typeof award.category==='string')append(badges,'p',award.category+' · '+award.label);
+   }
+  }
+  const note=append(preview,'p','Draft preview only. No ranking or public sharing.');note.className='small';
  }
  const visibilityForm=byId('leaderboard-visibility-form');
  if(visibilityForm)visibilityForm.onsubmit=e=>{

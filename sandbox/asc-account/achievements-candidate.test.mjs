@@ -109,7 +109,11 @@ test('visibility draft is private by default and rechecks owner, expiry and revo
  const opt={listed:true,appearance:true,badges:true};
  assert.deepEqual(await ownLeaderboardDraft(db,owner,2),{visibility:{listed:false,appearance:false,badges:false},preview:null});
  assert.equal(await ownLeaderboardDraft(db,{...owner,id:'b'},2,opt),null);
+ sqlite.prepare("UPDATE asc_accounts SET profile_image='123',banner_image='456',profile_thumbnail='https://t0.rbxcdn.com/avatar',banner_thumbnail='https://example.invalid/banner' WHERE id='a'").run();
  const saved=await ownLeaderboardDraft(db,owner,3,opt);assert.equal(saved.preview.nickname,'QA a');assert.equal(saved.preview.achievements.length,1);
+ assert.equal(saved.preview.imageThumbnail,'https://t0.rbxcdn.com/avatar');assert.equal(saved.preview.bannerThumbnail,null);
+ const noAppearance=await ownLeaderboardDraft(db,owner,3,{...opt,appearance:false});
+ assert.equal(noAppearance.preview.imageThumbnail,null);assert.equal(noAppearance.preview.bannerThumbnail,null);
  assert.equal(await ownLeaderboardDraft(db,owner,100,opt),null);
  sqlite.prepare("UPDATE asc_accounts SET status='restricted_mode' WHERE id='a'").run();
  assert.equal((await ownLeaderboardDraft(db,owner,4)).preview,null);
