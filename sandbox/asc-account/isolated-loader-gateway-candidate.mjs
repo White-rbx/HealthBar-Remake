@@ -1,6 +1,7 @@
 import {createPairingGatewayCandidate,gatewayActive,gatewayDigest} from './isolated-pairing-gateway-candidate.mjs';
 import {reservePairGatewayBudget} from './isolated-pairing-quota-candidate.mjs';
 import {recordVerifiedHeartbeat,verifiedHeartbeatSequence} from './achievement-activity.mjs';
+import {achievements} from './achievements-candidate.mjs';
 
 const api='/api/v1/accounts/';
 const pairPaths=new Set(['pair/start','pair/poll']);
@@ -20,6 +21,20 @@ const stamp=()=>Math.floor(Date.now()/1000);
 const loaderProfile=({id,nickname,status,profile_image,banner_image,banner_color})=>({
  id,nickname,status,image:profile_image??null,banner:banner_image??null,bannerColor:banner_color??'#102757',
 });
+async function ownProgress(db,digest,now){
+ const row=await db.prepare(`
+  SELECT t.usage_seconds,t.last_day,t.streak_days,
+   (SELECT json_group_array(achievement_id) FROM asc_account_achievements WHERE account_id=s.account_id) AS earned
+  FROM asc_account_sessions s
+  JOIN asc_accounts a ON a.id=s.account_id AND a.status<>'banned'
+  LEFT JOIN asc_account_achievement_activity t ON t.account_id=s.account_id
+  WHERE s.digest=? AND s.scope='loader' AND s.revoked_at IS NULL AND s.expires_at>?
+ `).bind(digest,now).first();
+ if(!row)return null;
+ const earned=new Set(JSON.parse(row.earned));
+ return {usageSeconds:row.usage_seconds??0,streakDays:row.last_day>=Math.floor(now/86400)-1?row.streak_days??0:0,
+  achievements:achievements.filter(a=>earned.has(a.id)).map(({category,label})=>({category,label}))};
+}
 async function emptyJson(request){
  if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))return false;
  if(Number(request.headers.get('content-length')||0)>64)return false;
@@ -83,7 +98,7 @@ export function createLoaderGatewayCandidate({
    }
    if(op==='heartbeat'){
     const current=await db.prepare(`
-     UPDATE asc_account_sessions SET last_seen=?1
+     UPDATE asc_account_sessions SET last_seen=MAX(COALESCE(last_seen,0),?1)
      WHERE digest=?2 AND scope='loader' AND revoked_at IS NULL AND expires_at>?1
      AND EXISTS (SELECT 1 FROM asc_accounts WHERE id=asc_account_sessions.account_id AND status<>'banned')
      RETURNING account_id AS id,
@@ -98,6 +113,11 @@ export function createLoaderGatewayCandidate({
      if(sequence!==null){
       try{await recordVerifiedHeartbeat(db,digest,sequence,now);}
       catch{console.warn('Isolated achievement activity write failed');}
+     }
+     if(env.ASC_PAIR_OWNER_PROGRESS==='isolated-qa-enabled'&&request.headers.get('X-ASC-Owner-Progress')==='1'){
+      const progress=await ownProgress(db,digest,now);
+      if(!progress)return fail(401,'session_expired');
+      return ok({account:{...loaderProfile(current),progress}});
      }
      return ok({account:loaderProfile(current)});
     }

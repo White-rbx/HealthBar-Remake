@@ -91,6 +91,19 @@ local function newClient(requestFn)
             erase()
             return nil
         end
+        local p = account.progress
+        if type(p) ~= "table" or type(p.usageSeconds) ~= "number" or p.usageSeconds % 1 ~= 0 or p.usageSeconds < 0
+            or type(p.streakDays) ~= "number" or p.streakDays % 1 ~= 0 or p.streakDays < 0
+            or type(p.achievements) ~= "table" or #p.achievements > 14 then
+            account.progress = nil
+        else
+            for _, award in ipairs(p.achievements) do
+                if type(award) ~= "table" or type(award.label) ~= "string" or type(award.category) ~= "string" then
+                    account.progress = nil
+                    break
+                end
+            end
+        end
         current, expectedAccountId = account, account.id
         return current
     end

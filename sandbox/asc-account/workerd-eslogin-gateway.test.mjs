@@ -32,7 +32,8 @@ test('workerd: real website approval, independent D1 gateway, replay, expiry and
    ASC_ACCOUNT_LAUNCH_STATE:'isolated-test-enabled',ACCOUNT_TOTP_KEY:'ab'.repeat(32),
    ACCOUNT_TURNSTILE_SITE_KEY:'fixture_site',ACCOUNT_TURNSTILE_SECRET:'fixture',
   },{ACCOUNT_DB:isolatedId},{ACCOUNT_RATE:{namespace_id:'20261125',simple:{limit:40,period:60}}}),
-  worker('gateway',bundle,{...enabled,ASC_PAIR_ACHIEVEMENT_ACTIVITY:'isolated-qa-enabled',PAIR_ACTIVITY_PROOF:fixtureProof},{PAIR_DB:isolatedId},rate),
+  worker('gateway',bundle,{...enabled,ASC_PAIR_ACHIEVEMENT_ACTIVITY:'isolated-qa-enabled',PAIR_ACTIVITY_PROOF:fixtureProof,
+   ASC_PAIR_OWNER_PROGRESS:'isolated-qa-enabled'},{PAIR_DB:isolatedId},rate),
   worker('locked',bundle,{...enabled,ASC_PAIR_GATEWAY_LAUNCH_STATE:'locked'},{PAIR_DB:isolatedId},rate),
 
  ]});
@@ -88,6 +89,15 @@ test('workerd: real website approval, independent D1 gateway, replay, expiry and
  assert.ok(heartbeats.every(r=>r.status===200));
  assert.equal((await observed()).n,1);
  assert.deepEqual(await db.prepare('SELECT achievement_id FROM asc_account_achievements').first(),{achievement_id:'streak_beginner'});
+ await db.prepare("UPDATE asc_account_achievement_activity SET usage_seconds=3670 WHERE account_id='synthetic'").run();
+ const progressHeaders={...bearer,'X-ASC-Owner-Progress':'1'};
+ const ownerSnapshot=await post(entry,gateway,'heartbeat',{},progressHeaders);
+ assert.deepEqual((await ownerSnapshot.json()).account.progress,{
+  usageSeconds:3670,streakDays:1,achievements:[{category:'Daily Streak',label:'Beginner'}],
+ });
+ assert.equal((await post(entry,gateway,'heartbeat',{}, {'X-ASC-Owner-Progress':'1',Authorization:'Bearer '+webToken})).status,401);
+ assert.equal((await observed()).n,1,'reading owner progress must not submit a new observation');
+ assert.equal((await post(entry,gateway,'heartbeat',{usageSeconds:999999},progressHeaders)).status,400);
  assert.equal((await post(entry,gateway,'achievements/activity',{},proven)).status,404);
  assert.equal((await post(entry,gateway,'profile/preview',{image:'123',banner:null},bearer)).status,404);
  await db.prepare("UPDATE asc_accounts SET status='restricted_mode'").run();
@@ -95,6 +105,7 @@ test('workerd: real website approval, independent D1 gateway, replay, expiry and
  assert.equal((await restricted.json()).account.status,'restricted_mode');
  assert.equal((await post(entry,gateway,'logout',{},bearer)).status,200);
  assert.equal((await post(entry,gateway,'session',{},bearer)).status,401);
+ assert.equal((await post(entry,gateway,'heartbeat',{},progressHeaders)).status,401);
 
  const expired=await post(entry,gateway,'pair/start');
  const expiring=await expired.json();

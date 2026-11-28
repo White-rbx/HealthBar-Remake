@@ -13690,10 +13690,28 @@ loc.API.PresenceAnalytics = nil
 
 -- The account Preview uses the same settings renderer and displays the
 -- authenticated owner's profile. User nicknames are not shared in Roblox.
-if type(getgenv) == "function" and getgenv().__ASC_ACCOUNT_QA then
+local function presentationAccount()
+    local player = Players and Players.LocalPlayer
+    local scripts = player and player:FindFirstChildOfClass("PlayerScripts")
+    local source = scripts and scripts:FindFirstChild("ASCAccountPresentation")
+    if source and source:IsA("BindableFunction") then
+        local function profile()
+            local ok, result = pcall(source.Invoke, source)
+            if ok then return result end
+        end
+        return {
+            profile = profile,
+            refresh = profile,
+            website = "https://arcscriptcenter-eslogin-edge-qa.kogpasan14.workers.dev",
+            logout = function() return source:Invoke("logout") end,
+        }
+    end
+end
+local studioAccount = presentationAccount()
+if studioAccount or (type(getgenv) == "function" and getgenv().__ASC_ACCOUNT_QA) then
     addset("ArcScriptCenter Account", "ArcScriptCenterAccount", 120, 205, 255, function(frame)
-        local env = getgenv()
-        local account = env.__ASC_ACCOUNT_QA
+        local env = type(getgenv) == "function" and getgenv() or {}
+        local account = studioAccount or env.__ASC_ACCOUNT_QA
         if not account then return end
         ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
         -- Owner's Profile.lua card: one parent, overlapping avatar, rich details.
@@ -13762,11 +13780,22 @@ if type(getgenv) == "function" and getgenv().__ASC_ACCOUNT_QA then
             statusLabel.Visible = statusLabel.Text ~= ""
         end
         local function thumbnail(id)
-            return type(id) == "string" and id:match("^[1-9]%d*$") and ("rbxthumb://type=Asset&id="..id.."&w=150&h=150") or ""
+            return type(id) == "string" and #id <= 16 and id:match("^[1-9]%d*$") and ("rbxthumb://type=Asset&id="..id.."&w=150&h=150") or ""
         end
+        local progress = Instance.new("TextLabel")
+        progress.Name = "AccountProgress"
+        progress.Size = UDim2.new(1,-8,0,0)
+        progress.AutomaticSize = Enum.AutomaticSize.Y
+        progress.TextColor3 = Color3.fromRGB(210,225,240)
+        progress.BackgroundTransparency = 1
+        progress.TextSize = 13
+        progress.TextWrapped = true
+        progress.RichText = false
+        progress.LayoutOrder = 1
+        progress.Parent = frame
         local function refreshProfile(profile)
             -- The card displays only the current authenticated account.
-            if env.__ASC_ACCOUNT_QA ~= account then profile = nil end
+            if not studioAccount and env.__ASC_ACCOUNT_QA ~= account then profile = nil end
             local hex = profile and profile.bannerColor or "#003264"
             local r,g,b = tostring(hex):match("^#(%x%x)(%x%x)(%x%x)$")
             r,g,b = tonumber(r or "00",16),tonumber(g or "32",16),tonumber(b or "64",16)
@@ -13783,15 +13812,31 @@ if type(getgenv) == "function" and getgenv().__ASC_ACCOUNT_QA then
             if not profile then
                 label.Text = "Account service unavailable."
                 avatar.Image, banner.Image = "", ""
+                progress.Text = ""
+                progress.Visible = false
                 return
             end
             local escape = loc.API.EscapeRichText
-            label.Text = "<b>"..escape(profile.nickname).."</b>\n<font size='10'>ArcID: "..escape(profile.id).."</font>"
+            local accountStatus = ({normal="Active", restricted_mode="Restricted Mode", banned="Banned"})[profile.status]
+            label.Text = "<b>"..escape(profile.nickname).."</b>\n"..(accountStatus or "Status unavailable")
             avatar.Image = thumbnail(profile.image)
             if avatar.Image == "" then avatar.Image = "rbxassetid://120500539322715" end
             banner.Image = thumbnail(profile.banner)
+            local data = profile.progress
+            progress.Visible = true
+            if not data then progress.Text = "Usage Time, Daily Streak and Achievements are available in MyAccount when enabled."; return end
+            local lines = {
+                ("Usage Time  %dh %02dm"):format(math.floor(data.usageSeconds / 3600), math.floor(data.usageSeconds / 60) % 60),
+                ("Daily Streak  %d days"):format(data.streakDays),
+                "Achievements",
+            }
+            if #data.achievements == 0 then table.insert(lines, "No earned achievements yet.") end
+            for _, award in ipairs(data.achievements) do
+                table.insert(lines, award.category.." · "..award.label)
+            end
+            progress.Text = table.concat(lines, "\n")
         end
-        local actionOrder = 0
+        local actionOrder = 1
         local function action(text, callback)
             actionOrder += 1
             local button = Instance.new("TextButton")
@@ -13823,7 +13868,8 @@ if type(getgenv) == "function" and getgenv().__ASC_ACCOUNT_QA then
             else setStatus(url) end
         end)
         action("Logout", function()
-            if not env.__ASC_ACCOUNT_SIGN_OUT or not env.__ASC_ACCOUNT_SIGN_OUT() then
+            local logout = studioAccount and studioAccount.logout or env.__ASC_ACCOUNT_SIGN_OUT
+            if not logout or not logout() then
                 setStatus("Could not revoke the session. Try again.")
             end
         end)
@@ -13835,7 +13881,7 @@ if type(getgenv) == "function" and getgenv().__ASC_ACCOUNT_QA then
             while frame.Parent do
                 task.wait(1)
                 if not frame.Parent then break end
-                if env.__ASC_ACCOUNT_QA ~= account then
+                if not studioAccount and env.__ASC_ACCOUNT_QA ~= account then
                     refreshProfile(nil)
                     break
                 end
@@ -13854,7 +13900,7 @@ loc.API.ArcScriptCenterCloudSettings = addset(
     "ArcScriptCenter", "ArcScriptCenter", 120, 205, 255,
     function(frame)
         ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
-        if type(getgenv) == "function" and getgenv().__ASC_ACCOUNT_QA then
+        if studioAccount or (type(getgenv) == "function" and getgenv().__ASC_ACCOUNT_QA) then
             local presence = Instance.new("TextLabel")
             presence.Size = UDim2.new(1,-8,0,48)
             presence.BackgroundTransparency = 1
@@ -13864,7 +13910,7 @@ loc.API.ArcScriptCenterCloudSettings = addset(
             presence.Parent = frame
 
             -- Private owner card only. No new network requests or shared account data.
-            local account = getgenv().__ASC_ACCOUNT_QA
+            local account = studioAccount or getgenv().__ASC_ACCOUNT_QA
             local entry = Instance.new("Frame")
             entry.Name = "AccountLeaderboardOwnPreview"
             entry.Size = UDim2.new(1,-8,0,104)
@@ -13930,7 +13976,7 @@ loc.API.ArcScriptCenterCloudSettings = addset(
                 return n <= 0.04045 and n/12.92 or ((n+0.055)/1.055)^2.4
             end
             local function drawOwner(profile)
-                if getgenv().__ASC_ACCOUNT_QA ~= account or type(profile) ~= "table" or profile.status ~= "normal"
+                if (not studioAccount and getgenv().__ASC_ACCOUNT_QA ~= account) or type(profile) ~= "table" or profile.status ~= "normal"
                     or type(profile.nickname) ~= "string" or not utf8.len(profile.nickname) then
                     entry.Visible = false
                     name.Text, initial.Text, avatar.Image, banner.Image = "", "", "", ""
@@ -13958,7 +14004,7 @@ loc.API.ArcScriptCenterCloudSettings = addset(
             local lastProfile = nil
             local function updateOwner()
                 local current = nil
-                if getgenv().__ASC_ACCOUNT_QA == account and type(account.profile) == "function" then
+                if (studioAccount or getgenv().__ASC_ACCOUNT_QA == account) and type(account.profile) == "function" then
                     local ok, value = pcall(account.profile)
                     if ok then current = value end
                 end

@@ -24,6 +24,7 @@ const files = {
  entry, client, server, topbar,
  accountUi: read('ESLogin.lua'), accountClient: read('ASCAccountClientPreview.lua'),
  accountLoaderGate: read('ASCAccountLoaderGate.lua'),
+ accountStudioBridge: read('ASCAccountStudioBridge.server.lua'),
  accountAccessChallenge: section(read('ASCAccountClientPreview.lua'),
    'local function accessChallenge(reply, status, raw)',
    'local function send(route, body, authenticated)') + '\nreturn accessChallenge',
@@ -1078,15 +1079,80 @@ assert(progress==1)
 `);
 });
 
+test('Luau VM: Studio server controls heartbeat cadence and invalidates the verified view',()=>{
+ luau(String.raw`
+local players={PlayerRemoving=signal()}
+local first={Parent=players}
+local second={Parent=players}
+local services={Players=players,ReplicatedStorage={},ServerScriptService={}}
+local remote,auth={},{}
+local requestCount,logoutCount=0,0
+local headers={}
+local route='https://arcscriptcenter-eslogin-pairing-qa.kogpasan14.workers.dev/api/v1/accounts/heartbeat'
+services.HttpService={
+ GetSecret=function(_,name) assert(name=='ASC_QA_ACTIVITY_PROOF');return 'fixture-secret' end,
+ RequestAsync=function(_,options)
+  assert(options.Url==route and options.Headers['X-ASC-Owner-Progress']=='1')
+  assert(options.Headers['X-ASC-Activity-Proof']=='fixture-secret')
+  requestCount+=1
+  headers[requestCount]=options.Headers['X-ASC-Activity-Sequence']
+ end,
+}
+local revoked=false
+local function client(send)
+ local active=false
+ return {
+  begin=function() return {code='FIXTURE',expiresAt=301,secret='server-only'} end,
+  poll=function() active=true;return {state='ready',session='server-only'} end,
+  hasSession=function() return active end,
+  expiresAt=function() if active then return 250 end end,
+  heartbeat=function()
+   send({Url=route,Method='POST',Headers={},Body='{}'})
+   if revoked then return nil,'session_expired' end
+   return {status='normal',id='qa-fixture',nickname='QA'}
+  end,
+  logout=function() active=false;logoutCount+=1;return true end,
+ }
+end
+run('accountStudioBridge',{
+ game={GetService=function(_,name) return services[name] end},
+ script={Parent={WaitForChild=function() return 'client' end}},
+ require=function() return client end,
+ Instance={new=function(kind) if kind=='RemoteFunction' then return remote end;return auth end},
+})
+assert(remote.OnServerInvoke(first,'begin').secret==nil)
+assert(remote.OnServerInvoke(first,'poll').session==nil)
+assert(requestCount==1 and headers[1]=='1')
+assert(auth.OnInvoke(first)=='normal' and auth.OnInvoke(second)==nil)
+for _=1,12 do assert(remote.OnServerInvoke(first,'heartbeat').status=='normal') end
+assert(requestCount==1,'client refreshes cannot generate observations')
+advance(25)
+assert(requestCount==2 and headers[2]=='2')
+revoked=true
+advance(50)
+assert(requestCount==3 and logoutCount==1 and auth.OnInvoke(first)==nil)
+assert(remote.OnServerInvoke(first,'session')==nil)
+revoked=false
+assert(remote.OnServerInvoke(first,'begin'))
+assert(remote.OnServerInvoke(first,'poll').state=='ready')
+assert(headers[4]=='1','a new paired session has an independent sequence')
+assert(remote.OnServerInvoke(first,'logout'))
+advance(76)
+assert(requestCount==4 and logoutCount==2 and auth.OnInvoke(first)==nil)
+`);
+});
+
 test('Luau VM: Studio Loader waits for verified login and stops on revocation',()=>{
  luau(String.raw`
 local status,loginOpen='restricted_mode',false
+local resume=false
+local usage=0
 local started,updated,closed,logout,cancel=0,0,0,0,0
 local playerGui={}
 local bridge={InvokeServer=function(_,op)
- if op=='heartbeat' then
+ if op=='heartbeat' or (op=='session' and resume) then
   if not status then return nil,'session_expired' end
-  return {id='qa-account',nickname='QA',status=status}
+  return {id='qa-account',nickname='QA',status=status,progress={usageSeconds=usage,streakDays=1,achievements={}}}
  end
  if op=='logout' then logout+=1 end
  if op=='cancel' then cancel+=1 end
@@ -1131,9 +1197,18 @@ assert(started==1 and updated==0)
 status='normal'
 advance(25)
 assert(updated==1)
+usage=25
+advance(28)
+assert(updated==2)
 status=false
 advance(50)
 assert(closed==1 and logout==2)
+resume=true
+status='restricted_mode'
+loginOpen=false
+runtime.task.spawn(function() runGate(loader) end)
+advance(50)
+assert(started==2,'a valid in-memory session restores the UI without showing ESLogin')
 `);
 });
 
@@ -1299,7 +1374,8 @@ local function get(name)
 end
 local function rgb(r,g,b) return tostring(r)..','..tostring(g)..','..tostring(b) end
 local function tuple(...) return {...} end
-local profile={id='qa-arc',nickname='<b>QA & User</b>',image='123',banner='456',bannerColor='#ffffff'}
+local profile={id='qa-arc',nickname='<b>QA & User</b>',image='123',banner='456',bannerColor='#ffffff',status='restricted_mode',
+ progress={usageSeconds=3670,streakDays=1,achievements={{category='Feedback',label='First sent'}}}}
 local refreshCalls=0
 local account={
  profile=function() return profile end,
@@ -1325,6 +1401,9 @@ assert(card.Parent==frame and banner.Parent==card and avatar.Parent==card and de
 assert(card.Size[4]==150 and banner.Size[4]==80 and avatar.Size[1]==65)
 assert(card.BackgroundColor3=='255,255,255' and stroke.Color==card.BackgroundColor3)
 assert(details.TextColor3=='0,0,0' and details.Text:find('&lt;b&gt;QA &amp; User&lt;/b&gt;',1,true))
+assert(details.Text:find('Restricted Mode',1,true))
+assert(get('AccountProgress').Text:find('Usage Time  1h 01m',1,true))
+assert(get('AccountProgress').Text:find('First sent',1,true))
 assert(avatar.Image:find('id=123&',1,true) and banner.Image:find('id=456&',1,true))
 for _,item in ipairs(items) do
  if item.Text=='MyAccount, Leaderboard & History' then item.Activated:Fire() end
@@ -1342,6 +1421,7 @@ assert(refreshCalls==0,'cache polling must not add HTTP calls')
 env.__ASC_ACCOUNT_QA=nil
 advance(2)
 assert(avatar.Image=='' and banner.Image=='' and not details.Text:find('qa-arc',1,true))
+assert(not get('AccountProgress').Visible and get('AccountProgress').Text=='')
 `);
 });
 

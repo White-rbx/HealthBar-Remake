@@ -11,6 +11,17 @@ local function valid(profile)
         and (profile.status == "normal" or profile.status == "restricted_mode")
 end
 
+local function sameProgress(a, b)
+    if not a or not b then return a == b end
+    if a.usageSeconds ~= b.usageSeconds or a.streakDays ~= b.streakDays then return false end
+    if #a.achievements ~= #b.achievements then return false end
+    for i, badge in ipairs(a.achievements) do
+        local other = b.achievements[i]
+        if badge.label ~= other.label or badge.category ~= other.category then return false end
+    end
+    return true
+end
+
 return function(loader)
     assert(type(loader.start) == "function" and type(loader.update) == "function"
         and type(loader.stop) == "function", "Loader start, update and stop callbacks are required")
@@ -25,21 +36,24 @@ return function(loader)
         return result, reason
     end
 
-    local ok, signedIn = pcall(openLogin, {
-        website = website,
-        canRemember = function() return false end,
-        begin = function() return invoke("begin") end,
-        poll = function() return invoke("poll") end,
-    }, playerGui)
-    if not ok or not signedIn then
-        invoke("cancel")
-        return false, ok and "cancelled" or "unavailable"
-    end
-
-    local profile, reason = invoke("heartbeat")
+    local profile = invoke("session")
     if not valid(profile) then
-        invoke("logout")
-        return false, reason or "session_expired"
+        local ok, signedIn = pcall(openLogin, {
+            website = website,
+            canRemember = function() return false end,
+            begin = function() return invoke("begin") end,
+            poll = function() return invoke("poll") end,
+        }, playerGui)
+        if not ok or not signedIn then
+            invoke("cancel")
+            return false, ok and "cancelled" or "unavailable"
+        end
+        local reason
+        profile, reason = invoke("heartbeat")
+        if not valid(profile) then
+            invoke("logout")
+            return false, reason or "session_expired"
+        end
     end
 
     local active = true
@@ -60,7 +74,7 @@ return function(loader)
     end
 
     while active do
-        task.wait(25)
+        task.wait(2)
         if not active then break end
         local current, heartbeatError = invoke("heartbeat")
         if not active then break end
@@ -68,7 +82,7 @@ return function(loader)
             stop(heartbeatError or "session_expired")
         elseif current.status ~= profile.status or current.nickname ~= profile.nickname
             or current.image ~= profile.image or current.banner ~= profile.banner
-            or current.bannerColor ~= profile.bannerColor then
+            or current.bannerColor ~= profile.bannerColor or not sameProgress(current.progress, profile.progress) then
             profile = current
             if not pcall(loader.update, profile) then stop("loader_unavailable") end
         end
