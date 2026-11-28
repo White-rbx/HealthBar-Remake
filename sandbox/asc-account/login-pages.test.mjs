@@ -77,6 +77,8 @@ test('a valid server session opens MyAccount and maintains the three-page naviga
  const result=await visit('/signin',true);
  assert.equal(result.location.pathname,'/myaccount');
  assert.equal(result.element('identity').textContent,'QA User (@qa_user)');
+ assert.equal(result.element('moderator-profile-queue').textContent,'');
+ assert.equal(result.element('moderator').hidden,true);
  assert.equal(result.element('tab-account').hidden,false);
  result.element('tab-home').onclick();
  assert.equal(result.location.pathname,'/login');

@@ -133,7 +133,7 @@
   previewImage('avatar-image',info.imageThumbnail);
   previewImage('banner-image',info.bannerThumbnail);
   byId('moderator').hidden=!canModerate;
-  const profileQueue=byId('moderator-profile-queue');if(profileQueue)profileQueue.replaceChildren();
+  const profileQueue=byId('moderator-profile-queue');if(profileQueue)profileQueue.textContent='';
   byId('profile-form').hidden=info.status==='banned';
   byId('feedback-form').hidden=info.status==='banned';
   show('account');
@@ -410,7 +410,7 @@
  const refreshBio=byId('refresh-profile-bio');
  if(refreshBio)refreshBio.onclick=()=>action(async()=>{await loadBioDraft();status('Bio draft refreshed.');});
  function clearProfileReview(){
-  const queue=byId('moderator-profile-queue');if(queue)queue.replaceChildren();
+  const queue=byId('moderator-profile-queue');if(queue)queue.textContent='';
   const label=byId('profile-review-status'),consent=byId('profile-review-consent');
   if(label)label.textContent='Refresh to check status.';
   if(consent)consent.checked=false;
