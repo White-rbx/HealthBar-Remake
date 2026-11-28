@@ -120,6 +120,7 @@
   accountId=info.id||null;
   achievementGeneration++;
   clearAchievements();
+  clearBioDraft();
   clearLeaderboardDraft();
   byId('identity').textContent=info.nickname+' (@'+info.username+')';
   byId('arc-id').textContent=accountId?'ArcID '+accountId:'';
@@ -301,7 +302,7 @@
   const preview=byId('leaderboard-card-preview');
   if(!preview)return;
   preview.textContent='';
-  for(const id of ['leaderboard-listed','leaderboard-appearance','leaderboard-badges']){
+  for(const id of ['leaderboard-listed','leaderboard-badges']){
    const input=byId(id);if(input)input.checked=false;
   }
  }
@@ -316,7 +317,6 @@
   const v=data.visibility;
   if(!v||typeof v.listed!=='boolean'||typeof v.appearance!=='boolean'||typeof v.badges!=='boolean')throw new Error('Visibility draft unavailable.');
   byId('leaderboard-listed').checked=v.listed;
-  byId('leaderboard-appearance').checked=v.appearance;
   byId('leaderboard-badges').checked=v.badges;
   if(!data.preview){append(preview,'p','Private profile. No card will be shared.');return;}
   const p=data.preview;
@@ -346,6 +346,23 @@
    showThumbnail(avatar,p.imageThumbnail,initial,'Profile avatar');
   }
   const name=append(card,'strong',p.nickname);name.className='compact-name';
+  const view=append(card,'button','View Profile');view.type='button';view.className='secondary compact-view';
+  const full=append(card,'div','');full.className='full-profile-details';full.hidden=true;
+  view.onclick=async()=>{
+   if(!authenticated||owner!==accountId||generation!==achievementGeneration)return;
+   full.hidden=!full.hidden;card.classList.toggle('expanded-profile',!full.hidden);
+   view.textContent=full.hidden?'View Profile':'Close Profile';
+   full.textContent='';
+   if(full.hidden)return;
+   append(full,'strong','Bio');
+   if(!byId('profile-bio')){append(full,'p','Bio is not available in this QA version.');return;}
+   const text=append(full,'p','Loading private Bio…');
+   try{
+    const result=await post('profile/bio');
+    if(authenticated&&owner===accountId&&generation===achievementGeneration&&!full.hidden&&text.parentNode===full)
+     text.textContent=typeof result.bio==='string'&&result.bio?result.bio:'No Bio.';
+   }catch{if(text.parentNode===full)text.textContent='Bio unavailable.';}
+  };
   if(v.badges&&Array.isArray(p.achievements)&&p.achievements.length){
    const badges=append(card,'details','');badges.className='compact-badges';
    append(badges,'summary','Achievements');
@@ -359,7 +376,7 @@
  if(visibilityForm)visibilityForm.onsubmit=e=>{
   e.preventDefault();action(async()=>{
    await loadLeaderboardDraft({listed:byId('leaderboard-listed').checked,
-    appearance:byId('leaderboard-appearance').checked,badges:byId('leaderboard-badges').checked});
+    badges:byId('leaderboard-badges').checked});
    status('Visibility draft saved.');
   });
  };
@@ -367,6 +384,28 @@
  if(loadVisibility)loadVisibility.onclick=()=>action(async()=>{
   await loadLeaderboardDraft();status('Visibility draft refreshed.');
  });
+ function clearBioDraft(){
+  const input=byId('profile-bio'),count=byId('profile-bio-count');
+  if(input)input.value='';
+  if(count)count.textContent='0/200';
+ }
+ const bioInput=byId('profile-bio');
+ function updateBioCount(){if(bioInput&&byId('profile-bio-count'))byId('profile-bio-count').textContent=Array.from(bioInput.value||'').length+'/200';}
+ async function loadBioDraft(change={}){
+  if(!authenticated||!accountId||!bioInput)return;
+  const owner=accountId,generation=achievementGeneration;
+  const result=await post('profile/bio',change);
+  if(!authenticated||owner!==accountId||generation!==achievementGeneration)return;
+  if(typeof result.bio!=='string')throw new Error('Bio unavailable.');
+  bioInput.value=result.bio;updateBioCount();
+ }
+ if(bioInput)bioInput.oninput=updateBioCount;
+ const bioForm=byId('profile-bio-form');
+ if(bioForm)bioForm.onsubmit=e=>{e.preventDefault();action(async()=>{
+  await loadBioDraft({bio:bioInput.value});clearLeaderboardDraft();status('Bio draft saved.');
+ });};
+ const refreshBio=byId('refresh-profile-bio');
+ if(refreshBio)refreshBio.onclick=()=>action(async()=>{await loadBioDraft();status('Bio draft refreshed.');});
  const loadAchievementsButton=byId('load-achievements');
  function clearAchievements(){
   const list=byId('achievement-list'),toggle=byId('achievement-activity-opt-in');
@@ -545,6 +584,7 @@
   accountId=null;
   achievementGeneration++;
   clearAchievements();
+  clearBioDraft();
   clearLeaderboardDraft();
   resetFeedback();
   for(const id of ['active-sessions','feedback-history','violations','review-queue'])byId(id).replaceChildren();

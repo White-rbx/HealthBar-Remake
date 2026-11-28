@@ -1,6 +1,6 @@
 // arcscriptcenter-login: three-page STAGING shell. Password method stays intentionally disabled.
 // Live identity requires the existing validated Passkey Session; no local credential storage.
-export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=false,leaderboardPreviewEnabled=false}={}){
+export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=false,leaderboardPreviewEnabled=false,bioEnabled=false}={}){
  if(!/^[A-Za-z0-9_-]{8,100}$/.test(siteKey))throw new Error('Missing QA Turnstile public key');
  return [
   '<!doctype html><html lang="en"><meta charset="utf-8">',
@@ -78,13 +78,20 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
   ]:[]),
   ...(leaderboardPreviewEnabled?[
    '<details id="leaderboard-visibility"><summary>Leaderboard visibility (QA preview)</summary>',
-   '<p class="small">Draft settings only. Nothing is published. Keep your card private or choose what a future leaderboard may display.</p>',
-   '<form id="leaderboard-visibility-form"><label class="choice"><input id="leaderboard-listed" type="checkbox">Include nickname</label>',
-   '<label class="choice"><input id="leaderboard-appearance" type="checkbox">Include avatar and banner</label>',
-   '<label class="choice"><input id="leaderboard-badges" type="checkbox">Include earned badges</label>',
+   '<p class="small">Draft only. Nothing is published. Joining includes nickname, avatar, banner and color; badges are optional. Existing drafts remain unchanged until saved again.</p>',
+   '<form id="leaderboard-visibility-form"><label class="choice"><input id="leaderboard-listed" type="checkbox" >Join Leaderboard</label>',
+   '<label class="choice"><input id="leaderboard-badges" type="checkbox">Show Achievements</label>',
    '<button id="save-leaderboard-visibility" type="submit">Save draft</button></form>',
    '<button id="load-leaderboard-visibility" type="button" class="secondary">Refresh draft</button>',
    '<div id="leaderboard-card-preview" aria-live="polite"></div></details>',
+  ]:[]),
+  ...(bioEnabled?[
+   '<details id="profile-bio-section"><summary>Bio (private draft)</summary>',
+   '<p class="small">Up to 200 characters. Do not include contact details, links, real names, school or location. Only you can see this draft.</p>',
+   '<form id="profile-bio-form"><label>Bio<textarea id="profile-bio" rows="4" maxlength="200"></textarea></label>',
+   '<p id="profile-bio-count" class="small">0/200</p>',
+   '<button type="submit" id="save-profile-bio">Save Bio</button></form>',
+   '<button type="button" id="refresh-profile-bio" class="secondary">Refresh Bio</button></details>',
   ]:[]),
   '<details><summary>Security and active sessions</summary>',
   '<button id="load-sessions" class="secondary">Refresh sessions</button><div id="active-sessions"></div></details>',

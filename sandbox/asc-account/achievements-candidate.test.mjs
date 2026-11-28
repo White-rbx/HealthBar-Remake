@@ -180,6 +180,7 @@ test('compact projection excludes identity and moderation data and shares only c
  assert.equal(projectCompactCard({...row,status:'banned'},earned),null);
  assert.deepEqual(projectCompactCard({...row,appearance:0,badges:0},earned),{nickname:'QA Card',image:null,banner:null,bannerColor:'#003264',achievements:[]});
  assert.equal(projectCompactCard({...row,banner_image:'https://example.invalid',banner_color:'bad'},earned).banner,null);
+ assert.deepEqual(parseVisibility({listed:true,badges:false}),{listed:true,appearance:true,badges:false});
  assert.equal(parseVisibility({accountId:'other'}),undefined);
  assert.equal(parseVisibility({listed:true,appearance:false,badges:true,rank:1}),undefined);
  assert.deepEqual(parseVisibility({listed:false,appearance:true,badges:true}),{listed:false,appearance:false,badges:false});
@@ -211,5 +212,34 @@ test('visibility draft is private by default and rechecks owner, expiry and revo
  sqlite.prepare("UPDATE asc_account_sessions SET revoked_at=7 WHERE id='session-a'").run();
  assert.equal(await ownLeaderboardDraft(db,owner,8,opt),null);
  assert.equal(sqlite.prepare('SELECT count(*) AS n FROM asc_account_leaderboard_visibility WHERE account_id=?').get('b').n,0);
+ sqlite.close();
+});
+
+import {parseBioDraft,ownBioDraft} from './profile-bio-draft-candidate.mjs';
+test('Bio draft validates size, text and basic contact screening',()=>{
+ assert.equal(parseBioDraft({bio:'  Hello\r\nWorld  '}),'Hello\nWorld');
+ assert.equal(parseBioDraft({bio:''}),'');
+ assert.equal(parseBioDraft({bio:'😀'.repeat(200)}),'😀'.repeat(200));
+ for(const bio of ['a'.repeat(201),'https://example.com','name@example.com','123456789','abc\u0000'])assert.equal(parseBioDraft({bio}),undefined);
+ assert.equal(parseBioDraft({bio:'hello',accountId:'another'}),undefined);
+});
+test('Bio is owner-only and inaccessible to expired or revoked sessions',async()=>{
+ const sqlite=new DatabaseSync(':memory:');
+ sqlite.exec('PRAGMA foreign_keys=ON');
+ for(const name of ['asc_unified_account','asc_profile_bio_draft'])sqlite.exec(readFileSync(new URL('../../migrations/'+name+'_ISOLATED_QA_ONLY.sql',import.meta.url),'utf8'));
+ const db={prepare(sql){return {bind(...args){return {execute(){const p=sqlite.prepare(sql);return p.columns().length?{results:p.all(...args)}:{meta:p.run(...args)}}};}};},async batch(ops){sqlite.exec('BEGIN');try{const r=ops.map(x=>x.execute());sqlite.exec('COMMIT');return r;}catch(e){sqlite.exec('ROLLBACK');throw e;}}};
+ for(const id of ['a','b'])sqlite.prepare('INSERT INTO asc_accounts(id,username,password_hash,nickname,created_at) VALUES(?,?,?,?,?)').run(id,id,'synthetic','QA '+id,1);
+ sqlite.prepare("INSERT INTO asc_account_sessions(id,account_id,digest,scope,created_at,expires_at) VALUES(?,?,?,'web',1,100)").run('session-a','a','digest-a');
+ const owner={id:'a',session_id:'session-a',scope:'web'};
+ assert.deepEqual(await ownBioDraft(db,owner,2),{bio:''});
+ assert.deepEqual(await ownBioDraft(db,owner,3,'Hello'),{bio:'Hello'});
+ assert.equal(await ownBioDraft(db,{...owner,id:'b'},4),null);
+ assert.equal(await ownBioDraft(db,owner,100),null);
+ assert.equal(projectCompactCard({listed:1,appearance:1,badges:0,status:'normal',nickname:'QA',bio:'Hello'}).bio,undefined);
+ sqlite.prepare("UPDATE asc_accounts SET status='restricted_mode' WHERE id='a'").run();
+ assert.deepEqual(await ownBioDraft(db,owner,5,'new'),{denied:true});
+ assert.deepEqual(await ownBioDraft(db,owner,6,''),{bio:''});
+ sqlite.prepare("UPDATE asc_account_sessions SET revoked_at=7 WHERE id='session-a'").run();
+ assert.equal(await ownBioDraft(db,owner,8),null);
  sqlite.close();
 });

@@ -49,3 +49,11 @@ textarea{min-height:78px;resize:vertical}
 .compact-name{display:block;margin:4px 10px 0 66px;min-height:42px;overflow-wrap:anywhere;font-size:14px}
 #account details.compact-badges{margin:0 10px 0 66px;padding:6px;border:1px solid currentColor;font-size:.8rem}
 #account details.compact-badges[open] summary{margin-bottom:4px}
+
+#account article.compact-profile-card.expanded-profile{min-height:150px}
+.expanded-profile .compact-banner{height:80px}
+.expanded-profile .compact-avatar{width:71px;height:71px;top:50px;border-width:3px}
+.expanded-profile .compact-name{margin:10px 12px 0 95px;min-height:45px}
+#account article .compact-view{margin:0 10px 6px 66px;padding:7px 10px;font-size:.8rem}
+#account article.expanded-profile .compact-view{margin-left:95px}
+.full-profile-details{margin:6px 12px;padding:10px;border:1px solid currentColor;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere}

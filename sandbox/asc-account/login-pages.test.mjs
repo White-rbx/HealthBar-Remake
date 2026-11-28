@@ -18,7 +18,10 @@ test('arcscriptcenter-login provides Login, Sign In and MyAccount shell without 
   'id="add-backup-passkey"','id="pair-form"']){
   assert.ok(html.includes(x),x);
  }
- assert.doesNotMatch(html,/id="account-achievements"|id="leaderboard-visibility"/);
+ assert.doesNotMatch(html,/id="account-achievements"|id="leaderboard-visibility"|id="profile-bio-section"/);
+ const enabled=passkeyPage('synthetic_turnstile_public_key',{achievementsEnabled:true,leaderboardPreviewEnabled:true,bioEnabled:true});
+ assert.match(enabled,/id="profile-bio-section"/);
+ assert.doesNotMatch(enabled,/id="leaderboard-appearance"/);
  assert.match(passkeyPage('synthetic_turnstile_public_key',{achievementsEnabled:true,leaderboardPreviewEnabled:true}),/id="leaderboard-visibility"/);
  assert.match(passkeyPage('synthetic_turnstile_public_key',{achievementsEnabled:true}),/id="account-achievements"/);
  assert.match(html,/<input type="password"[^>]*disabled>/);

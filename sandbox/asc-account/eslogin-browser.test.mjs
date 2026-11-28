@@ -29,7 +29,7 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
   d1Databases:{ACCOUNT_DB:'browser-fixture'},
   ratelimits:{ACCOUNT_RATE:{namespace_id:'20261125',simple:{limit:40,period:60}}},
   bindings:{ASC_ACCOUNT_MODE:'isolated-qa',ASC_ACCOUNT_AUTH_MODE:'passkey',
-   ASC_ACCOUNT_LAUNCH_STATE:'isolated-test-enabled',ASC_ACCOUNT_ACHIEVEMENTS:'isolated-qa-enabled',ASC_ACCOUNT_LEADERBOARD_PREVIEW:'isolated-qa-enabled',
+   ASC_ACCOUNT_LAUNCH_STATE:'isolated-test-enabled',ASC_ACCOUNT_ACHIEVEMENTS:'isolated-qa-enabled',ASC_ACCOUNT_LEADERBOARD_PREVIEW:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_BIO:'isolated-qa-enabled',
    ASC_ACCOUNT_ACHIEVEMENT_ACTIVITY:'isolated-qa-enabled',ACCOUNT_TOTP_KEY:'ab'.repeat(32),
    ACCOUNT_TURNSTILE_SECRET:'fixture',ACCOUNT_TURNSTILE_SITE_KEY:'fixture_site'},
   outboundService:async request=>{
@@ -44,7 +44,7 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  });
  t.after(()=>worker.dispose());
  const db=await worker.getD1Database('ACCOUNT_DB');
- for(const name of ['asc_unified_account','asc_passkey','asc_passkey_recovery','asc_passkey_backup','asc_passkey_account_actions','asc_achievements','asc_achievement_activity','asc_leaderboard_visibility']){
+ for(const name of ['asc_unified_account','asc_passkey','asc_passkey_recovery','asc_passkey_backup','asc_passkey_account_actions','asc_achievements','asc_achievement_activity','asc_leaderboard_visibility','asc_profile_bio_draft']){
   const sql=readFileSync(join(root,'migrations',name+'_ISOLATED_QA_ONLY.sql'),'utf8');
   await db.batch(sql.replace(/^--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean).map(s=>db.prepare(s)));
  }
@@ -177,7 +177,6 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  await status('Visibility draft refreshed');
  assert.match(await page.locator('#leaderboard-card-preview').textContent(),/Private profile/);
  await page.locator('#leaderboard-listed').check();
- await page.locator('#leaderboard-appearance').check();
  await page.locator('#leaderboard-badges').check();
  await page.locator('#save-leaderboard-visibility').click();
  await status('Visibility draft saved');
@@ -187,10 +186,23 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  assert.equal(await page.locator('.compact-name').textContent(),'Browser QA');
  await page.locator('.compact-badges summary').click();
  assert.match(await page.locator('.compact-badges').textContent(),/Feedback · First sent/);
- await page.locator('#leaderboard-appearance').uncheck();
+ await page.locator('#leaderboard-badges').uncheck();
  await page.locator('#save-leaderboard-visibility').click();
  await status('Visibility draft saved');
- assert.equal(await page.locator('.compact-profile-card img').count(),0);
+ assert.equal(await page.locator('.compact-profile-card img').count(),2);
+ assert.equal(await page.locator('.compact-badges').count(),0);
+ await page.locator('#profile-bio-section summary').click();
+ await page.locator('#profile-bio').fill('I enjoy making games.');
+ await page.locator('#save-profile-bio').click();
+ await status('Bio draft saved');
+ await page.locator('#load-leaderboard-visibility').click();
+ await status('Visibility draft refreshed');
+ await page.getByRole('button',{name:'View Profile',exact:true}).click();
+ await page.locator('.full-profile-details').filter({hasText:'I enjoy making games.'}).waitFor();
+ await page.getByRole('button',{name:'Close Profile',exact:true}).click();
+ assert.equal(await page.locator('.full-profile-details').isVisible(),false);
+ const anonymousBio=await worker.dispatchFetch(origin+api+'profile/bio',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:'{}'});
+ assert.equal(anonymousBio.status,401);
  assert.doesNotMatch(await page.locator('#leaderboard-card-preview').textContent(),/ArcID|syntheticbrowser/);
  await page.locator('#leaderboard-listed').uncheck();
  await page.locator('#save-leaderboard-visibility').click();

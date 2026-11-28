@@ -17,6 +17,9 @@ export function parseVisibility(body){
  if(!body||typeof body!=='object'||Array.isArray(body))return undefined;
  const keys=Object.keys(body);
  if(keys.length===0)return null; // read draft
+ // New explicit save includes appearance. Legacy saved choices remain unchanged on read.
+ if(keys.length===2&&['listed','badges'].every(k=>Object.hasOwn(body,k)&&typeof body[k]==='boolean'))
+  return {listed:body.listed,appearance:body.listed,badges:body.listed&&body.badges};
  if(keys.length!==3||!allowed.every(k=>typeof body[k]==='boolean'&&Object.hasOwn(body,k)))return undefined;
  return {listed:body.listed,appearance:body.listed&&body.appearance,badges:body.listed&&body.badges};
 }
