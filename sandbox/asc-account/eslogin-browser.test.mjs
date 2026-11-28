@@ -29,7 +29,7 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
   d1Databases:{ACCOUNT_DB:'browser-fixture'},
   ratelimits:{ACCOUNT_RATE:{namespace_id:'20261125',simple:{limit:40,period:60}}},
   bindings:{ASC_ACCOUNT_MODE:'isolated-qa',ASC_ACCOUNT_AUTH_MODE:'passkey',
-   ASC_ACCOUNT_LAUNCH_STATE:'isolated-test-enabled',ASC_ACCOUNT_ACHIEVEMENTS:'isolated-qa-enabled',ASC_ACCOUNT_LEADERBOARD_PREVIEW:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_BIO:'isolated-qa-enabled',
+   ASC_ACCOUNT_LAUNCH_STATE:'isolated-test-enabled',ASC_ACCOUNT_ACHIEVEMENTS:'isolated-qa-enabled',ASC_ACCOUNT_LEADERBOARD_PREVIEW:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_BIO:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_REVIEW:'isolated-qa-enabled',
    ASC_ACCOUNT_ACHIEVEMENT_ACTIVITY:'isolated-qa-enabled',ACCOUNT_TOTP_KEY:'ab'.repeat(32),
    ACCOUNT_TURNSTILE_SECRET:'fixture',ACCOUNT_TURNSTILE_SITE_KEY:'fixture_site'},
   outboundService:async request=>{
@@ -48,6 +48,8 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
   const sql=readFileSync(join(root,'migrations',name+'_ISOLATED_QA_ONLY.sql'),'utf8');
   await db.batch(sql.replace(/^--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean).map(s=>db.prepare(s)));
  }
+ const reviewSQL=readFileSync(join(root,'migrations','asc_profile_review_ISOLATED_QA_ONLY.sql'),'utf8');
+ await db.batch(reviewSQL.split('-- asc-statement').map(x=>x.replace(/^--.*$/gm,'').trim()).filter(Boolean).map(x=>db.prepare(x)));
  const browser=await chromium.launch({executablePath:process.env.ASC_CHROMIUM_BIN});
  t.after(()=>browser.close());
  const context=await browser.newContext({viewport:profile.viewport,isMobile:profile.isMobile,hasTouch:profile.hasTouch,serviceWorkers:'block'});
@@ -203,12 +205,31 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  assert.equal(await page.locator('.full-profile-details').isVisible(),false);
  const anonymousBio=await worker.dispatchFetch(origin+api+'profile/bio',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:'{}'});
  assert.equal(anonymousBio.status,401);
+ await page.locator('#profile-review-section summary').click();
+ await page.locator('#profile-review-refresh').click();
+ await status('Profile review refreshed');
+ assert.match(await page.locator('#profile-review-status').textContent(),/Not submitted/);
+ await page.locator('#profile-review-consent').check();
+ await page.locator('#profile-review-submit').click();
+ await status('Profile review requested');
+ assert.match(await page.locator('#profile-review-status').textContent(),/Pending review/);
+ await page.locator('#profile-review-withdraw').click();
+ await status('Profile review withdrawn');
+ assert.match(await page.locator('#profile-review-status').textContent(),/Not submitted/);
+ await page.locator('#profile-review-consent').check();
+ await page.locator('#profile-review-submit').click();
+ await status('Profile review requested');
+ const anonymousReview=await worker.dispatchFetch(origin+api+'profile/review',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:'{}'});
+ assert.equal(anonymousReview.status,401);
  assert.doesNotMatch(await page.locator('#leaderboard-card-preview').textContent(),/ArcID|syntheticbrowser/);
  await page.locator('#leaderboard-listed').uncheck();
  await page.locator('#save-leaderboard-visibility').click();
  await status('Visibility draft saved');
  assert.match(await page.locator('#leaderboard-card-preview').textContent(),/Private profile/);
  assert.equal(await page.locator('#leaderboard-badges').isChecked(),false);
+ await page.locator('#profile-review-refresh').click();
+ await status('Profile review refreshed');
+ assert.match(await page.locator('#profile-review-status').textContent(),/Not submitted/);
  const anonymousAwards=await worker.dispatchFetch(origin+api+'achievements',{
   method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:'{}',
  });

@@ -1,6 +1,6 @@
 // arcscriptcenter-login: three-page STAGING shell. Password method stays intentionally disabled.
 // Live identity requires the existing validated Passkey Session; no local credential storage.
-export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=false,leaderboardPreviewEnabled=false,bioEnabled=false}={}){
+export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=false,leaderboardPreviewEnabled=false,bioEnabled=false,reviewEnabled=false}={}){
  if(!/^[A-Za-z0-9_-]{8,100}$/.test(siteKey))throw new Error('Missing QA Turnstile public key');
  return [
   '<!doctype html><html lang="en"><meta charset="utf-8">',
@@ -92,6 +92,15 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
    '<p id="profile-bio-count" class="small">0/200</p>',
    '<button type="submit" id="save-profile-bio">Save Bio</button></form>',
    '<button type="button" id="refresh-profile-bio" class="secondary">Refresh Bio</button></details>',
+  ]:[]),
+  ...(reviewEnabled?[
+   '<details id="profile-review-section"><summary>Profile review (private QA)</summary>',
+   '<p class="small">Request review of your saved nickname, avatar, banner, color and Bio. The review request does not publish your profile. Editing those fields or leaving the leaderboard cancels the request.</p>',
+   '<p id="profile-review-status" aria-live="polite">Refresh to check status.</p>',
+   '<form id="profile-review-form"><label class="choice"><input type="checkbox" id="profile-review-consent" required>I consent to private review of these saved profile fields.</label>',
+   '<button type="submit" id="profile-review-submit">Request review</button></form>',
+   '<button type="button" id="profile-review-refresh" class="secondary">Refresh status</button>',
+   '<button type="button" id="profile-review-withdraw" class="secondary">Withdraw request</button></details>',
   ]:[]),
   '<details><summary>Security and active sessions</summary>',
   '<button id="load-sessions" class="secondary">Refresh sessions</button><div id="active-sessions"></div></details>',

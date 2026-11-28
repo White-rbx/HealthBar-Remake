@@ -5,6 +5,7 @@ import {achievements} from './achievements-candidate.mjs';
 import {ownAchievementActivity} from './achievement-activity.mjs';
 import {ownLeaderboardDraft,parseVisibility} from './leaderboard-visibility-candidate.mjs';
 import {ownBioDraft,parseBioDraft} from './profile-bio-draft-candidate.mjs';
+import {ownProfileReview,parseProfileReview,profileReviewEnabled} from './profile-review-candidate.mjs';
 import {feedbackInput,manageAccountFeedback,mayModerate,submitAccountFeedback} from './account-actions.mjs';
 import {displayTotp,loginPassword,matchingTotpStep,newTotpSecret,passwordHash,passwordMatches,randomHex,readTotp,sealTotp,sha,strongPassword} from './security.mjs';
 import {website} from './website.mjs';
@@ -114,7 +115,7 @@ const webOps=new Set(['passkey/backup/options','passkey/backup/verify-current','
  'passkey/register/options','passkey/register/verify',
  'passkey/recovery/options','passkey/recovery/verify','passkey/login/options','passkey/login/verify',
  'register','login','factor','pair/approve','security/sessions','security/revoke','security/setup','security/enable',
- 'security/disable','security/password','profile','profile/preview','moderation','achievements','achievements/activity','leaderboard/visibility','profile/bio']);
+ 'security/disable','security/password','profile','profile/preview','moderation','achievements','achievements/activity','leaderboard/visibility','profile/bio','profile/review']);
 const loaderOps=new Set(['pair/start','pair/poll','session','heartbeat','history','appeal','feedback','logout']);
 const commonOps=new Set(['session','history','appeal','feedback','logout']);
 
@@ -141,13 +142,14 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
   const activityEnabled=achievementsEnabled&&env.ASC_ACCOUNT_ACHIEVEMENT_ACTIVITY==='isolated-qa-enabled';
   const leaderboardPreviewEnabled=achievementsEnabled&&env.ASC_ACCOUNT_LEADERBOARD_PREVIEW==='isolated-qa-enabled';
   const bioEnabled=leaderboardPreviewEnabled&&env.ASC_ACCOUNT_PROFILE_BIO==='isolated-qa-enabled';
+  const reviewEnabled=bioEnabled&&profileReviewEnabled(env);
   if(request.method==='GET'&&url.pathname==='/health')
    return ok({service:'ArcScriptCenter Account QA',status:'isolated-test-enabled',
     environment:'qa',authMode:passkeyMode?'passkey':'legacy-password-qa',
     registrationEnabled:true,loginEnabled:true});
   if(passkeyMode&&request.method==='GET'){
    const {servePasskeyPage}=await import('./passkey-static.mjs');
-   const page=servePasskeyPage(url.pathname,siteKey(env),{achievementsEnabled,activityEnabled,leaderboardPreviewEnabled,bioEnabled});
+   const page=servePasskeyPage(url.pathname,siteKey(env),{achievementsEnabled,activityEnabled,leaderboardPreviewEnabled,bioEnabled,reviewEnabled});
    if(page)return page;
   }
   if(request.method==='GET'&&url.pathname==='/'){
@@ -164,6 +166,7 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
   if(op==='achievements/activity'&&!activityEnabled)return fail(404,'not_found');
   if(op==='leaderboard/visibility'&&!leaderboardPreviewEnabled)return fail(404,'not_found');
   if(op==='profile/bio'&&!bioEnabled)return fail(404,'not_found');
+  if(op==='profile/review'&&!reviewEnabled)return fail(404,'not_found');
   if(!web&&(request.headers.has('Origin')||request.headers.has('Cookie')))return fail(403,'forbidden');
   if(web&&request.headers.has('Sec-Fetch-Site')&&request.headers.get('Sec-Fetch-Site')!=='same-origin')return fail(403,'forbidden');
   try{
@@ -263,6 +266,13 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
    const account=await loadSession(db,await sha(raw),scope,now);
    if(!account)return fail(401,'session_expired');
    if(!await rate(env,op+':account:'+account.id))return fail(429,'rate_limited');
+   if(op==='profile/review'){
+    if(!web||!reviewEnabled)return fail(404,'not_found');
+    const operation=parseProfileReview(body);
+    if(operation===undefined)return fail(400,'invalid_input');
+    const data=await ownProfileReview(db,account,now,operation);
+    return data===null?fail(401,'session_expired'):data.denied?fail(403,'forbidden'):ok(data);
+   }
    if(op==='profile/bio'){
     if(!web||!bioEnabled)return fail(404,'not_found');
     const change=parseBioDraft(body);

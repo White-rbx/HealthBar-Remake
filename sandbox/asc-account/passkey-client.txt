@@ -299,6 +299,7 @@
   });
  };
  function clearLeaderboardDraft(){
+  clearProfileReview();
   const preview=byId('leaderboard-card-preview');
   if(!preview)return;
   preview.textContent='';
@@ -385,6 +386,7 @@
   await loadLeaderboardDraft();status('Visibility draft refreshed.');
  });
  function clearBioDraft(){
+  clearProfileReview();
   const input=byId('profile-bio'),count=byId('profile-bio-count');
   if(input)input.value='';
   if(count)count.textContent='0/200';
@@ -406,6 +408,30 @@
  });};
  const refreshBio=byId('refresh-profile-bio');
  if(refreshBio)refreshBio.onclick=()=>action(async()=>{await loadBioDraft();status('Bio draft refreshed.');});
+ function clearProfileReview(){
+  const label=byId('profile-review-status'),consent=byId('profile-review-consent');
+  if(label)label.textContent='Refresh to check status.';
+  if(consent)consent.checked=false;
+ }
+ async function loadProfileReview(body={}){
+  if(!authenticated||!accountId||!byId('profile-review-status'))return;
+  const owner=accountId,generation=achievementGeneration;
+  const result=await post('profile/review',body);
+  if(!authenticated||owner!==accountId||generation!==achievementGeneration)return;
+  const labels={not_submitted:'Not submitted',pending:'Pending review',approved:'Approved for QA review',denied:'Review denied'};
+  if(!Object.hasOwn(labels,result.state)||typeof result.eligible!=='boolean')throw new Error('Profile review unavailable.');
+  byId('profile-review-status').textContent=labels[result.state]+(result.eligible?'':' · Save Join Leaderboard first.');
+  byId('profile-review-consent').checked=false;
+ }
+ const reviewForm=byId('profile-review-form');
+ if(reviewForm)reviewForm.onsubmit=e=>{e.preventDefault();action(async()=>{
+  if(!byId('profile-review-consent').checked)return;
+  await loadProfileReview({action:'submit',consent:true});status('Profile review requested.');
+ });};
+ const reviewRefresh=byId('profile-review-refresh');
+ if(reviewRefresh)reviewRefresh.onclick=()=>action(async()=>{await loadProfileReview();status('Profile review refreshed.');});
+ const reviewWithdraw=byId('profile-review-withdraw');
+ if(reviewWithdraw)reviewWithdraw.onclick=()=>action(async()=>{await loadProfileReview({action:'withdraw'});status('Profile review withdrawn.');});
  const loadAchievementsButton=byId('load-achievements');
  function clearAchievements(){
   const list=byId('achievement-list'),toggle=byId('achievement-activity-opt-in');

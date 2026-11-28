@@ -265,3 +265,50 @@ test('reviewed profile contract requires new consent and exact reviewed content'
  assert.equal(hidden.image,'123');
  assert.equal(hidden.bio,'I enjoy art.');
 });
+
+import {ownProfileReview,parseProfileReview,profileReviewEnabled} from './profile-review-candidate.mjs';
+test('profile review requires explicit fresh consent and remains disabled by default',()=>{
+ assert.equal(parseProfileReview({}),'read');
+ assert.equal(parseProfileReview({action:'submit',consent:true}),'submit');
+ for(const x of [{action:'submit'},{action:'submit',consent:false},{action:'approve'},{action:'submit',consent:true,id:'other'}])assert.equal(parseProfileReview(x),undefined);
+ assert.equal(profileReviewEnabled({}),false);
+});
+test('profile review is owner-only, idempotent and canceled by changed content or withdrawal',async()=>{
+ const sqlite=new DatabaseSync(':memory:');
+ sqlite.exec('PRAGMA foreign_keys=ON');
+ for(const name of ['asc_unified_account','asc_leaderboard_visibility','asc_profile_bio_draft','asc_profile_review']){
+  sqlite.exec(readFileSync(new URL('../../migrations/'+name+'_ISOLATED_QA_ONLY.sql',import.meta.url),'utf8'));
+ }
+ const db={prepare(sql){return {bind(...args){return {execute(){const p=sqlite.prepare(sql);return p.columns().length?{results:p.all(...args)}:{meta:p.run(...args)}}};}};},async batch(ops){sqlite.exec('BEGIN');try{const r=ops.map(x=>x.execute());sqlite.exec('COMMIT');return r;}catch(e){sqlite.exec('ROLLBACK');throw e;}}};
+ for(const id of ['a','b'])sqlite.prepare('INSERT INTO asc_accounts(id,username,password_hash,nickname,created_at) VALUES(?,?,?,?,?)').run(id,id,'synthetic','QA '+id,1);
+ sqlite.prepare("INSERT INTO asc_account_sessions(id,account_id,digest,scope,created_at,expires_at) VALUES(?,?,?,'web',1,100)").run('session-a','a','digest-a');
+ const owner={id:'a',session_id:'session-a',scope:'web'};
+ assert.deepEqual(await ownProfileReview(db,owner,2),{eligible:false,state:'not_submitted'});
+ assert.deepEqual(await ownProfileReview(db,owner,2,'submit'),{denied:true});
+ sqlite.prepare("INSERT INTO asc_account_leaderboard_visibility VALUES('a',1,1,0,2)").run();
+ assert.deepEqual(await ownProfileReview(db,owner,3),{eligible:true,state:'not_submitted'});
+ assert.equal(await ownProfileReview(db,{...owner,id:'b'},3,'submit'),null);
+ assert.deepEqual(await ownProfileReview(db,owner,4,'submit'),{eligible:true,state:'pending'});
+ const initial=sqlite.prepare("SELECT request_id FROM asc_account_profile_review WHERE account_id='a'").get().request_id;
+ await ownProfileReview(db,owner,5,'submit');
+ assert.equal(sqlite.prepare("SELECT request_id FROM asc_account_profile_review WHERE account_id='a'").get().request_id,initial);
+ sqlite.prepare("UPDATE asc_account_leaderboard_visibility SET badges=1 WHERE account_id='a'").run();
+ assert.equal((await ownProfileReview(db,owner,6)).state,'pending');
+ sqlite.prepare("INSERT INTO asc_account_profile_bio_draft VALUES('a','Hello',6)").run();
+ assert.equal((await ownProfileReview(db,owner,7)).state,'not_submitted');
+ await ownProfileReview(db,owner,8,'submit');
+ assert.notEqual(sqlite.prepare("SELECT request_id FROM asc_account_profile_review WHERE account_id='a'").get().request_id,initial);
+ sqlite.prepare("UPDATE asc_accounts SET nickname='Changed' WHERE id='a'").run();
+ assert.equal((await ownProfileReview(db,owner,9)).state,'not_submitted');
+ await ownProfileReview(db,owner,10,'submit');
+ sqlite.prepare("UPDATE asc_account_leaderboard_visibility SET listed=0,appearance=0,badges=0 WHERE account_id='a'").run();
+ assert.deepEqual(await ownProfileReview(db,owner,11),{eligible:false,state:'not_submitted'});
+ sqlite.prepare("UPDATE asc_account_leaderboard_visibility SET listed=1,appearance=1 WHERE account_id='a'").run();
+ await ownProfileReview(db,owner,12,'submit');
+ assert.equal((await ownProfileReview(db,owner,13,'withdraw')).state,'not_submitted');
+ assert.equal(await ownProfileReview(db,owner,100,'submit'),null);
+ sqlite.prepare("UPDATE asc_account_sessions SET revoked_at=14 WHERE id='session-a'").run();
+ assert.equal(await ownProfileReview(db,owner,15,'submit'),null);
+ assert.equal(sqlite.prepare('SELECT count(*) AS n FROM asc_account_profile_review').get().n,0);
+ sqlite.close();
+});
