@@ -328,7 +328,11 @@ test('private moderator queue and decisions require allowlist, active web sessio
  const env={ASC_ACCOUNT_MODE:'isolated-qa',ASC_ACCOUNT_AUTH_MODE:'passkey',ASC_ACCOUNT_ACHIEVEMENTS:'isolated-qa-enabled',ASC_ACCOUNT_LEADERBOARD_PREVIEW:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_BIO:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_REVIEW:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_MODERATION:'isolated-qa-enabled',ACCOUNT_MODERATOR_IDS:'mod'};
  const mod={id:'mod',session_id:'session-mod',scope:'web',status:'normal'};
  const member={id:'member',session_id:'session-member',scope:'web',status:'normal'};
+ sqlite.prepare("UPDATE asc_accounts SET profile_image='123',banner_image='456',profile_thumbnail='https://t0.rbxcdn.com/avatar',banner_thumbnail='https://example.invalid/banner' WHERE id='member'").run();
+ await ownProfileReview(db,member,4,'submit');
  const queue=await moderatorProfileQueue(db,mod,4,env);
+ assert.equal(queue[0].imageThumbnail,'https://t0.rbxcdn.com/avatar');
+ assert.equal(queue[0].bannerThumbnail,null);
  assert.equal(queue.length,1);assert.equal(queue[0].nickname,'QA member');assert.equal(queue[0].account_id,undefined);
  assert.equal(await moderatorProfileQueue(db,member,4,env),null);
  assert.equal(await moderatorProfileQueue(db,mod,100,env),null);

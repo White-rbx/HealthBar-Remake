@@ -65,7 +65,7 @@ function moderatorAllowed(account,env,now){
 }
 function thumbnail(value){
  if(typeof value!=='string'||value.length>400)return null;
- try{const u=new URL(value);return u.protocol==='https:'&&/^[a-z0-9-]+\\.rbxcdn\\.com$/i.test(u.hostname)&&!u.username&&!u.password&&!u.port&&!u.hash?u.href:null;}catch{return null;}
+ try{const u=new URL(value);return u.protocol==='https:'&&/^[a-z0-9-]+\.rbxcdn\.com$/i.test(u.hostname)&&!u.username&&!u.password&&!u.port&&!u.hash?u.href:null;}catch{return null;}
 }
 export async function moderatorProfileQueue(db,account,now,env){
  if(!moderatorAllowed(account,env,now))return null;
