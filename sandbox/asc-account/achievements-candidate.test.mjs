@@ -243,3 +243,25 @@ test('Bio is owner-only and inaccessible to expired or revoked sessions',async()
  assert.equal(await ownBioDraft(db,owner,8),null);
  sqlite.close();
 });
+
+import {projectReviewedProfile} from './account-leaderboard-read-model.mjs';
+test('reviewed profile contract requires new consent and exact reviewed content',()=>{
+ const snapshot={nickname:'QA profile',profile_image:'123',banner_image:'456',banner_color:'#003264',bio:'I enjoy art.'};
+ const row={...snapshot,snapshot,status:'normal',listed:1,badges:1,shareConsent:true,profileRevision:1,id:'private-id',username:'private-name'};
+ const review={decision:'approved',profileRevision:1,snapshot:{...snapshot}};
+ const earned=[{achievement_id:'feedback_first_sent'}];
+ const card=projectReviewedProfile(row,review,earned);
+ assert.equal(card.bio,'I enjoy art.');
+ assert.equal(card.image,'123');
+ assert.equal(card.achievements.length,1);
+ assert.doesNotMatch(JSON.stringify(card),/private-id|private-name|shareConsent|profileRevision/);
+ for(const change of [{listed:0},{shareConsent:false},{shareConsent:undefined},{status:'restricted_mode'},{profileRevision:2},{bio:'Changed'}]){
+  assert.equal(projectReviewedProfile({...row,...change},review,earned),null);
+ }
+ assert.equal(projectReviewedProfile(row,{...review,decision:'pending'},earned),null);
+ assert.equal(projectReviewedProfile(row,{...review,snapshot:{...snapshot,bio:'Other'}},earned),null);
+ const hidden=projectReviewedProfile({...row,badges:0},review,earned);
+ assert.equal(hidden.achievements.length,0);
+ assert.equal(hidden.image,'123');
+ assert.equal(hidden.bio,'I enjoy art.');
+});

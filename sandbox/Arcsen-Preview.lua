@@ -13860,8 +13860,121 @@ loc.API.ArcScriptCenterCloudSettings = addset(
             presence.BackgroundTransparency = 1
             presence.TextColor3 = Color3.fromRGB(210,225,240)
             presence.TextWrapped = true
-            presence.Text = "Signed-in sessions are counted as active. Account presence is private."
+            presence.Text = "Active User: ON while signed in. Account presence is private."
             presence.Parent = frame
+
+            -- Private owner card only. No new network requests or shared account data.
+            local account = getgenv().__ASC_ACCOUNT_QA
+            local entry = Instance.new("Frame")
+            entry.Name = "AccountLeaderboardOwnPreview"
+            entry.Size = UDim2.new(1,-8,0,104)
+            entry.BorderSizePixel = 0
+            entry.Visible = false
+            entry.Parent = frame
+            Corner(0,8,entry)
+            local banner = Instance.new("ImageLabel")
+            banner.Name = "Banner"
+            banner.Size = UDim2.new(1,0,0,45)
+            banner.BackgroundColor3 = Color3.fromRGB(35,88,125)
+            banner.BorderSizePixel = 0
+            banner.ScaleType = Enum.ScaleType.Crop
+            banner.Parent = entry
+            Corner(0,8,banner)
+            local avatar = Instance.new("ImageLabel")
+            avatar.Name = "Avatar"
+            avatar.Size = UDim2.fromOffset(40,40)
+            avatar.Position = UDim2.fromOffset(12,25)
+            avatar.BackgroundColor3 = Color3.fromRGB(55,70,88)
+            avatar.BorderSizePixel = 0
+            avatar.ScaleType = Enum.ScaleType.Crop
+            avatar.ZIndex = 2
+            avatar.Parent = entry
+            Corner(1,0,avatar)
+            local outline = Stroke(avatar,ASMBorder,0,50,100,LJMRound,3,0)
+            local initial = Instance.new("TextLabel")
+            initial.Size = UDim2.fromScale(1,1)
+            initial.BackgroundTransparency = 1
+            initial.TextColor3 = Color3.new(1,1,1)
+            initial.TextSize = 18
+            initial.RichText = false
+            initial.ZIndex = 3
+            initial.Parent = avatar
+            local name = Instance.new("TextLabel")
+            name.Name = "Nickname"
+            name.Position = UDim2.fromOffset(62,49)
+            name.Size = UDim2.new(1,-70,0,22)
+            name.BackgroundTransparency = 1
+            name.Font = Enum.Font.GothamBold
+            name.TextSize = 14
+            name.TextTruncate = Enum.TextTruncate.AtEnd
+            name.TextXAlignment = Enum.TextXAlignment.Left
+            name.RichText = false
+            name.Parent = entry
+            local note = Instance.new("TextLabel")
+            note.Name = "PrivatePreviewLabel"
+            note.Position = UDim2.fromOffset(62,73)
+            note.Size = UDim2.new(1,-70,0,22)
+            note.BackgroundTransparency = 1
+            note.TextSize = 11
+            note.TextXAlignment = Enum.TextXAlignment.Left
+            note.TextTruncate = Enum.TextTruncate.AtEnd
+            note.RichText = false
+            note.Text = "Private card preview"
+            note.Parent = entry
+            local function asset(id)
+                if type(id) ~= "string" or #id > 16 or not id:match("^[1-9]%d*$") then return "" end
+                return "rbxthumb://type=Asset&id="..id.."&w=150&h=150"
+            end
+            local function linear(n)
+                n = n/255
+                return n <= 0.04045 and n/12.92 or ((n+0.055)/1.055)^2.4
+            end
+            local function drawOwner(profile)
+                if getgenv().__ASC_ACCOUNT_QA ~= account or type(profile) ~= "table" or profile.status ~= "normal"
+                    or type(profile.nickname) ~= "string" or not utf8.len(profile.nickname) then
+                    entry.Visible = false
+                    name.Text, initial.Text, avatar.Image, banner.Image = "", "", "", ""
+                    presence.Text = "Account session unavailable. No shared profile data."
+                    return
+                end
+                local r,g,b = tostring(profile.bannerColor or ""):match("^#(%x%x)(%x%x)(%x%x)$")
+                r,g,b = tonumber(r or "00",16),tonumber(g or "32",16),tonumber(b or "64",16)
+                local color = Color3.fromRGB(r,g,b)
+                entry.BackgroundColor3 = color
+                outline.Color = color
+                local fg = (0.2126*linear(r)+0.7152*linear(g)+0.0722*linear(b)) > 0.179 and Color3.new(0,0,0) or Color3.new(1,1,1)
+                name.TextColor3, note.TextColor3 = fg, fg
+                local cut = utf8.offset(profile.nickname,41)
+                name.Text = cut and profile.nickname:sub(1,cut-1) or profile.nickname
+                initial.Text = name.Text:sub(1,(utf8.offset(name.Text,2) or (#name.Text+1))-1):upper()
+                avatar.Image, banner.Image = asset(profile.image), asset(profile.banner)
+                initial.Visible = not avatar.IsLoaded or avatar.Image == ""
+                presence.Text = "Active User: ON while signed in. Account presence is private."
+                entry.Visible = true
+            end
+            avatar:GetPropertyChangedSignal("IsLoaded"):Connect(function()
+                initial.Visible = not avatar.IsLoaded or avatar.Image == ""
+            end)
+            local lastProfile = nil
+            local function updateOwner()
+                local current = nil
+                if getgenv().__ASC_ACCOUNT_QA == account and type(account.profile) == "function" then
+                    local ok, value = pcall(account.profile)
+                    if ok then current = value end
+                end
+                if current ~= lastProfile or current == nil then
+                    lastProfile = current
+                    drawOwner(current)
+                end
+            end
+            updateOwner()
+            task.spawn(function()
+                while frame.Parent and entry.Parent do
+                    task.wait(0.5)
+                    if not frame.Parent or not entry.Parent then break end
+                    updateOwner()
+                end
+            end)
             return
         end
         local status = Instance.new("TextLabel")
