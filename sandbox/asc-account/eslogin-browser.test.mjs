@@ -68,6 +68,11 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  }
  const fixtureRoute=async route=>{
   const req=route.request(),url=new URL(req.url());
+  // Serve a tiny synthetic PNG locally, never contact Roblox CDN in QA.
+  if(url.href==='https://t0.rbxcdn.com/qa-fixture')return route.fulfill({
+   status:200,contentType:'image/png',
+   body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=','base64'),
+  });
   if(url.origin!==origin)return route.abort();
   const headers=await req.allHeaders();
   const response=await worker.dispatchFetch(url.href,{method:req.method(),headers,body:req.postData()??undefined});
