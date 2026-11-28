@@ -31,6 +31,8 @@ function fixture(){
  sqlite.exec(readFileSync(new URL('../../migrations/asc_passkey_recovery_ISOLATED_QA_ONLY.sql',import.meta.url),'utf8'));
  sqlite.exec(readFileSync(new URL('../../migrations/asc_passkey_backup_ISOLATED_QA_ONLY.sql',import.meta.url),'utf8'));
  sqlite.exec(readFileSync(new URL('../../migrations/asc_passkey_account_actions_ISOLATED_QA_ONLY.sql',import.meta.url),'utf8'));
+ for(const name of ['asc_leaderboard_visibility','asc_profile_bio_draft','asc_profile_review','asc_profile_review_actions'])
+  sqlite.exec(readFileSync(new URL('../../migrations/'+name+'_ISOLATED_QA_ONLY.sql',import.meta.url),'utf8'));
  const db={
   prepare(sql){return {bind(...args){return{
    first:async()=>sqlite.prepare(sql).get(...args)||null,
@@ -272,6 +274,32 @@ test('synthetic P-256 passkey registers, signs in and rejects replayed assertion
  assert.equal((await action('verify',{response},reviewFlow)).status,410);
  assert.equal(f.sqlite.prepare('SELECT status FROM asc_account_cases WHERE id=?').get(caseId).status,'approved');
  
+ // Dedicated signed profile decision cannot use the ordinary action flow.
+ const profileAction=(suffix,body,flow)=>f.service.handle('passkey/profile-review/'+suffix,body,requestWithCookies(flow),f.env);
+ const requestId=crypto.randomUUID();
+ f.sqlite.prepare("INSERT INTO asc_account_leaderboard_visibility VALUES(?,1,1,0,1795440001)").run(target);
+ f.sqlite.prepare("INSERT INTO asc_account_profile_review(account_id,request_id,nickname,banner_color,bio,submitted_at) SELECT id,?,nickname,banner_color,'',1795440001 FROM asc_accounts WHERE id=?").run(requestId,target);
+ const profileDecision={action:'review_profile',requestId,decision:'approved'};
+ assert.equal((await profileAction('options',profileDecision)).status,404);
+ Object.assign(f.env,{ASC_ACCOUNT_MODE:'isolated-qa',ASC_ACCOUNT_AUTH_MODE:'passkey',ASC_ACCOUNT_ACHIEVEMENTS:'isolated-qa-enabled',ASC_ACCOUNT_LEADERBOARD_PREVIEW:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_BIO:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_REVIEW:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_MODERATION:'isolated-qa-enabled'});
+ const savedModerator=f.env.ACCOUNT_MODERATOR_IDS;delete f.env.ACCOUNT_MODERATOR_IDS;
+ assert.equal((await profileAction('options',profileDecision)).status,403);
+ f.env.ACCOUNT_MODERATOR_IDS=savedModerator;
+ assert.equal((await action('options',profileDecision)).status,400);
+ const profileStart=await profileAction('options',profileDecision);
+ assert.equal(profileStart.status,200,await profileStart.clone().text());
+ const profileFlow=flowFrom(profileStart);
+ const profileOptions=(await profileStart.json()).options;
+ const pa=authData(hash,0x05,4);
+ const pc=encoder.encode(JSON.stringify({type:'webauthn.get',challenge:profileOptions.challenge,origin,crossOrigin:false}));
+ const ph=await crypto.subtle.digest('SHA-256',pc);
+ const ps=new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},key.privateKey,concat(pa,ph)));
+ const pr=derInteger(ps.slice(0,32)),pS=derInteger(ps.slice(32));
+ const profileResponse={...proof,response:{...proof.response,clientDataJSON:b64(pc),authenticatorData:b64(pa),signature:b64(concat(Buffer.from([0x30,pr.length+pS.length]),pr,pS))}};
+ assert.equal((await action('verify',{response:profileResponse},profileFlow)).status,410);
+ assert.equal((await profileAction('verify',{response:profileResponse,decision:'denied'},profileFlow)).status,200);
+ assert.equal((await profileAction('verify',{response:profileResponse},profileFlow)).status,410);
+ assert.equal(f.sqlite.prepare('SELECT decision FROM asc_account_profile_review WHERE request_id=?').get(requestId).decision,'approved');
  // Recovery requires the *actual* stored offline code, plus Turnstile and a
  // newly user-verified WebAuthn credential. This synthetic flow uses no users.
  f.sqlite.prepare(`INSERT INTO asc_account_sessions(id,account_id,digest,scope,created_at,expires_at)

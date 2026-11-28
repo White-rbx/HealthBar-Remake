@@ -5,7 +5,7 @@ import {achievements} from './achievements-candidate.mjs';
 import {ownAchievementActivity} from './achievement-activity.mjs';
 import {ownLeaderboardDraft,parseVisibility} from './leaderboard-visibility-candidate.mjs';
 import {ownBioDraft,parseBioDraft} from './profile-bio-draft-candidate.mjs';
-import {ownProfileReview,parseProfileReview,profileReviewEnabled} from './profile-review-candidate.mjs';
+import {ownProfileReview,parseProfileReview,profileReviewEnabled,profileModerationEnabled,moderatorProfileQueue} from './profile-review-candidate.mjs';
 import {feedbackInput,manageAccountFeedback,mayModerate,submitAccountFeedback} from './account-actions.mjs';
 import {displayTotp,loginPassword,matchingTotpStep,newTotpSecret,passwordHash,passwordMatches,randomHex,readTotp,sealTotp,sha,strongPassword} from './security.mjs';
 import {website} from './website.mjs';
@@ -111,7 +111,7 @@ function accountQAReady(env){
 }
 
 const webOps=new Set(['passkey/backup/options','passkey/backup/verify-current','passkey/backup/verify',
- 'passkey/action/options','passkey/action/verify','feedback/manage','moderation/queue',
+ 'passkey/action/options','passkey/action/verify','passkey/profile-review/options','passkey/profile-review/verify','feedback/manage','moderation/queue','moderation/profile-queue',
  'passkey/register/options','passkey/register/verify',
  'passkey/recovery/options','passkey/recovery/verify','passkey/login/options','passkey/login/verify',
  'register','login','factor','pair/approve','security/sessions','security/revoke','security/setup','security/enable',
@@ -143,13 +143,14 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
   const leaderboardPreviewEnabled=achievementsEnabled&&env.ASC_ACCOUNT_LEADERBOARD_PREVIEW==='isolated-qa-enabled';
   const bioEnabled=leaderboardPreviewEnabled&&env.ASC_ACCOUNT_PROFILE_BIO==='isolated-qa-enabled';
   const reviewEnabled=bioEnabled&&profileReviewEnabled(env);
+  const profileModeratorEnabled=reviewEnabled&&profileModerationEnabled(env);
   if(request.method==='GET'&&url.pathname==='/health')
    return ok({service:'ArcScriptCenter Account QA',status:'isolated-test-enabled',
     environment:'qa',authMode:passkeyMode?'passkey':'legacy-password-qa',
     registrationEnabled:true,loginEnabled:true});
   if(passkeyMode&&request.method==='GET'){
    const {servePasskeyPage}=await import('./passkey-static.mjs');
-   const page=servePasskeyPage(url.pathname,siteKey(env),{achievementsEnabled,activityEnabled,leaderboardPreviewEnabled,bioEnabled,reviewEnabled});
+   const page=servePasskeyPage(url.pathname,siteKey(env),{achievementsEnabled,activityEnabled,leaderboardPreviewEnabled,bioEnabled,reviewEnabled,profileModeratorEnabled});
    if(page)return page;
   }
   if(request.method==='GET'&&url.pathname==='/'){
@@ -167,6 +168,7 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
   if(op==='leaderboard/visibility'&&!leaderboardPreviewEnabled)return fail(404,'not_found');
   if(op==='profile/bio'&&!bioEnabled)return fail(404,'not_found');
   if(op==='profile/review'&&!reviewEnabled)return fail(404,'not_found');
+  if((op==='moderation/profile-queue'||op.startsWith('passkey/profile-review/'))&&!profileModeratorEnabled)return fail(404,'not_found');
   if(!web&&(request.headers.has('Origin')||request.headers.has('Cookie')))return fail(403,'forbidden');
   if(web&&request.headers.has('Sec-Fetch-Site')&&request.headers.get('Sec-Fetch-Site')!=='same-origin')return fail(403,'forbidden');
   try{
@@ -360,6 +362,12 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
     if(!passkeyMode||!web)return fail(404,'not_found');
     const changed=await manageAccountFeedback(db,account,body,now);
     return changed===null?fail(400,'invalid_input'):changed?ok():fail(409,'no_status_change');
+   }
+   if(op==='moderation/profile-queue'){
+    if(!web||!profileModeratorEnabled)return fail(404,'not_found');
+    if(Object.keys(body).length)return fail(400,'invalid_input');
+    const queue=await moderatorProfileQueue(db,account,now,env);
+    return queue===null?fail(403,'forbidden'):ok({profiles:queue});
    }
    if(op==='moderation/queue'){
     if(!passkeyMode||!web)return fail(404,'not_found');

@@ -8,6 +8,7 @@ import {
 import {Buffer} from 'node:buffer';
 import {randomHex,sha} from './security.mjs';
 import {executeAction,mayModerate,readAction} from './account-actions.mjs';
+import {applyProfileReviewDecision,parseReviewDecision,profileModerationEnabled} from './profile-review-candidate.mjs';
 import {accountProfile} from './moderation.mjs';
 
 const usernameRE=/^[A-Za-z0-9_]{3,24}$/;
@@ -92,12 +93,15 @@ export function createPasskeyCeremonies({
    // per-operation bucket would let one QA client throttle all other testers.
    const edgeIp=request.headers.get('CF-Connecting-IP')||'unknown';
    if(!await rate(env,'passkey:'+op+':ip:'+edgeIp))return reject(429,'rate_limited');
-   if(op==='passkey/action/options'||op==='passkey/action/verify'){
+   if(['passkey/action/options','passkey/action/verify','passkey/profile-review/options','passkey/profile-review/verify'].includes(op)){
+    const profileAction=op.startsWith('passkey/profile-review/');
+    if(profileAction&&!profileModerationEnabled(env))return reject(404,'not_found');
+    const flowTable=profileAction?'asc_account_profile_review_actions':'asc_account_passkey_actions';
     const account=await webAccount(db,request,now);
     if(!account)return reject(401,'session_expired');
     if(!await rate(env,'passkey:action:account:'+account.id))return reject(429,'rate_limited');
-    if(op==='passkey/action/options'){
-     const action=readAction(body);
+    if(op.endsWith('/options')){
+     const action=profileAction?parseReviewDecision(body):readAction(body);
      if(!action)return reject(400,'invalid_input');
      if(action.action!=='revoke_session'&&!mayModerate(account,env))return reject(403,'forbidden');
      const keys=await db.prepare('SELECT credential_id,transports_json FROM asc_account_passkeys WHERE account_id=?')
@@ -109,9 +113,9 @@ export function createPasskeyCeremonies({
      });
      const cookieValue=randomHex(32);
      await db.batch([
-      db.prepare('DELETE FROM asc_account_passkey_actions WHERE expires_at<=?').bind(now),
+      db.prepare('DELETE FROM '+flowTable+' WHERE expires_at<=?').bind(now),
       db.prepare(`
-       INSERT INTO asc_account_passkey_actions(flow_hash,account_id,session_id,challenge,action,payload,expires_at)
+       INSERT INTO ${flowTable}(flow_hash,account_id,session_id,challenge,action,payload,expires_at)
        VALUES(?,?,?,?,?,?,?)
       `).bind(await sha(cookieValue),account.id,account.session_id,options.challenge,action.action,JSON.stringify(action),now+ttl),
      ]);
@@ -120,7 +124,7 @@ export function createPasskeyCeremonies({
     const digest=await getBackupCookie(request);
     if(!digest||!validResponse(body.response))return reject(400,'invalid_input',{clearFlow:true});
     const flow=await db.prepare(`
-     DELETE FROM asc_account_passkey_actions
+     DELETE FROM ${flowTable}
      WHERE flow_hash=? AND account_id=? AND session_id=? AND expires_at>? RETURNING *
     `).bind(digest,account.id,account.session_id,now).first();
     if(!flow)return reject(410,'challenge_expired',{clearFlow:true});
@@ -147,7 +151,8 @@ export function createPasskeyCeremonies({
      WHERE credential_id=? AND account_id=? AND counter=? RETURNING credential_id
     `).bind(verified.authenticationInfo.newCounter,checkedAt,key.credential_id,account.id,key.counter).first();
     if(!current)return reject(409,'retry',{clearFlow:true});
-    const changed=await executeAction(db,account,JSON.parse(flow.payload),checkedAt,env);
+    const changed=profileAction?await applyProfileReviewDecision(db,account,JSON.parse(flow.payload),checkedAt,env):
+     await executeAction(db,account,JSON.parse(flow.payload),checkedAt,env);
     return changed?approve({},{clearFlow:true}):reject(409,'no_status_change',{clearFlow:true});
    }
    if(op==='passkey/register/options'){

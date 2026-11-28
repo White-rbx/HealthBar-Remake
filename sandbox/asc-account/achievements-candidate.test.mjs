@@ -312,3 +312,38 @@ test('profile review is owner-only, idempotent and canceled by changed content o
  assert.equal(sqlite.prepare('SELECT count(*) AS n FROM asc_account_profile_review').get().n,0);
  sqlite.close();
 });
+
+import {applyProfileReviewDecision,moderatorProfileQueue,parseReviewDecision} from './profile-review-candidate.mjs';
+test('private moderator queue and decisions require allowlist, active web session, exact pending request and no self-review',async()=>{
+ const sqlite=new DatabaseSync(':memory:');sqlite.exec('PRAGMA foreign_keys=ON');
+ for(const name of ['asc_unified_account','asc_leaderboard_visibility','asc_profile_bio_draft','asc_profile_review','asc_profile_review_actions'])
+  sqlite.exec(readFileSync(new URL('../../migrations/'+name+'_ISOLATED_QA_ONLY.sql',import.meta.url),'utf8'));
+ const db={prepare(sql){return {bind(...args){return {first:async()=>sqlite.prepare(sql).get(...args)||null,execute(){const p=sqlite.prepare(sql);return p.columns().length?{results:p.all(...args)}:{meta:p.run(...args)}}};}};},async batch(ops){sqlite.exec('BEGIN');try{const r=ops.map(x=>x.execute());sqlite.exec('COMMIT');return r;}catch(e){sqlite.exec('ROLLBACK');throw e;}}};
+ for(const id of ['mod','member']){
+  sqlite.prepare('INSERT INTO asc_accounts(id,username,password_hash,nickname,created_at) VALUES(?,?,?,?,?)').run(id,id,'synthetic','QA '+id,1);
+  sqlite.prepare("INSERT INTO asc_account_sessions(id,account_id,digest,scope,created_at,expires_at) VALUES(?,?,?,'web',1,100)").run('session-'+id,id,'digest-'+id);
+  sqlite.prepare("INSERT INTO asc_account_leaderboard_visibility VALUES(?,1,1,0,2)").run(id);
+  await ownProfileReview(db,{id,session_id:'session-'+id,scope:'web'},3,'submit');
+ }
+ const env={ASC_ACCOUNT_MODE:'isolated-qa',ASC_ACCOUNT_AUTH_MODE:'passkey',ASC_ACCOUNT_ACHIEVEMENTS:'isolated-qa-enabled',ASC_ACCOUNT_LEADERBOARD_PREVIEW:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_BIO:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_REVIEW:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_MODERATION:'isolated-qa-enabled',ACCOUNT_MODERATOR_IDS:'mod'};
+ const mod={id:'mod',session_id:'session-mod',scope:'web',status:'normal'};
+ const member={id:'member',session_id:'session-member',scope:'web',status:'normal'};
+ const queue=await moderatorProfileQueue(db,mod,4,env);
+ assert.equal(queue.length,1);assert.equal(queue[0].nickname,'QA member');assert.equal(queue[0].account_id,undefined);
+ assert.equal(await moderatorProfileQueue(db,member,4,env),null);
+ assert.equal(await moderatorProfileQueue(db,mod,100,env),null);
+ const action={action:'review_profile',requestId:queue[0].requestId,decision:'approved'};
+ assert.equal(parseReviewDecision({...action,id:'member'}),null);
+ assert.equal(await applyProfileReviewDecision(db,member,action,4,env),false);
+ const self=sqlite.prepare("SELECT request_id FROM asc_account_profile_review WHERE account_id='mod'").get().request_id;
+ assert.equal(await applyProfileReviewDecision(db,mod,{...action,requestId:self},4,env),false);
+ sqlite.prepare("UPDATE asc_accounts SET nickname='Changed' WHERE id='member'").run();
+ assert.equal(await applyProfileReviewDecision(db,mod,action,5,env),false);
+ await ownProfileReview(db,member,6,'submit');
+ const fresh={...action,requestId:(await moderatorProfileQueue(db,mod,6,env))[0].requestId,decision:'denied'};
+ assert.equal(await applyProfileReviewDecision(db,mod,fresh,7,env),true);
+ assert.equal(await applyProfileReviewDecision(db,mod,fresh,8,env),false);
+ assert.equal((await ownProfileReview(db,member,8)).state,'denied');
+ assert.equal((await moderatorProfileQueue(db,mod,8,env)).length,0);
+ sqlite.close();
+});

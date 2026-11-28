@@ -133,6 +133,7 @@
   previewImage('avatar-image',info.imageThumbnail);
   previewImage('banner-image',info.bannerThumbnail);
   byId('moderator').hidden=!canModerate;
+  const profileQueue=byId('moderator-profile-queue');if(profileQueue)profileQueue.replaceChildren();
   byId('profile-form').hidden=info.status==='banned';
   byId('feedback-form').hidden=info.status==='banned';
   show('account');
@@ -230,12 +231,12 @@
    };
   }
  }
- async function stepUp(request){
+ async function stepUp(request,route='passkey/action'){
   checkPasskey();
-  const {options}=await post('passkey/action/options',request);
+  const {options}=await post(route+'/options',request);
   const credential=await navigator.credentials.get({publicKey:authenticationOptions(options)});
   if(!credential)throw new Error('Passkey verification was cancelled.');
-  await post('passkey/action/verify',{response:credentialJSON(credential)});
+  await post(route+'/verify',{response:credentialJSON(credential)});
  }
  async function loadSessions(){
   const {current,sessions}=await post('security/sessions');
@@ -409,6 +410,7 @@
  const refreshBio=byId('refresh-profile-bio');
  if(refreshBio)refreshBio.onclick=()=>action(async()=>{await loadBioDraft();status('Bio draft refreshed.');});
  function clearProfileReview(){
+  const queue=byId('moderator-profile-queue');if(queue)queue.replaceChildren();
   const label=byId('profile-review-status'),consent=byId('profile-review-consent');
   if(label)label.textContent='Refresh to check status.';
   if(consent)consent.checked=false;
@@ -432,6 +434,36 @@
  if(reviewRefresh)reviewRefresh.onclick=()=>action(async()=>{await loadProfileReview();status('Profile review refreshed.');});
  const reviewWithdraw=byId('profile-review-withdraw');
  if(reviewWithdraw)reviewWithdraw.onclick=()=>action(async()=>{await loadProfileReview({action:'withdraw'});status('Profile review withdrawn.');});
+ async function loadProfileModeration(){
+  const queue=byId('moderator-profile-queue');
+  if(!queue||!authenticated||byId('moderator').hidden)return;
+  const owner=accountId,generation=achievementGeneration;
+  const result=await post('moderation/profile-queue');
+  if(!authenticated||owner!==accountId||generation!==achievementGeneration||byId('moderator').hidden)return;
+  queue.replaceChildren();
+  if(!Array.isArray(result.profiles)||result.profiles.length>30)throw new Error('Profile queue unavailable.');
+  if(!result.profiles.length)append(queue,'p','No pending profile reviews.');
+  for(const item of result.profiles){
+   const card=append(queue,'article','');
+   append(card,'strong',item.nickname);
+   append(card,'p',item.bio||'No Bio.');
+   append(card,'p','Banner color: '+(item.bannerColor||'Default'));
+   for(const [kind,url,id] of [['Avatar',item.imageThumbnail,item.image],['Banner',item.bannerThumbnail,item.banner]]){
+    append(card,'p',kind+(id?' · Asset '+id:' · Default'));
+    if(typeof url==='string'&&/^https:\/\/[a-z0-9-]+\.rbxcdn\.com\//i.test(url)){
+     const img=append(card,'img','');img.alt=kind;img.width=120;img.referrerPolicy='no-referrer';img.src=url;
+    }else if(id)append(card,'p','Image unavailable for review.');
+   }
+   for(const [decision,label] of [['approved','Approve profile'],['denied','Deny profile']]){
+    button(card,label,()=>action(async()=>{
+     await stepUp({action:'review_profile',requestId:item.requestId,decision},'passkey/profile-review');
+     await loadProfileModeration();status('Profile review saved. Nothing published.');
+    }));
+   }
+  }
+ }
+ const loadProfileQueue=byId('load-profile-review-queue');
+ if(loadProfileQueue)loadProfileQueue.onclick=()=>action(async()=>{await loadProfileModeration();status('Profile queue refreshed.');});
  const loadAchievementsButton=byId('load-achievements');
  function clearAchievements(){
   const list=byId('achievement-list'),toggle=byId('achievement-activity-opt-in');

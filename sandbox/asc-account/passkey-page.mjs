@@ -1,6 +1,6 @@
 // arcscriptcenter-login: three-page STAGING shell. Password method stays intentionally disabled.
 // Live identity requires the existing validated Passkey Session; no local credential storage.
-export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=false,leaderboardPreviewEnabled=false,bioEnabled=false,reviewEnabled=false}={}){
+export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=false,leaderboardPreviewEnabled=false,bioEnabled=false,reviewEnabled=false,profileModeratorEnabled=false}={}){
  if(!/^[A-Za-z0-9_-]{8,100}$/.test(siteKey))throw new Error('Missing QA Turnstile public key');
  return [
   '<!doctype html><html lang="en"><meta charset="utf-8">',
@@ -114,6 +114,12 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
   '<details id="violation-history" hidden><summary>Violation</summary><div id="violations"></div></details>',
   '<details id="moderator" hidden><summary>Admin Panel</summary>',
   '<button id="load-moderation" class="secondary">Refresh review queue</button><p id="active-users"></p><div id="review-queue"></div>',
+  ...(profileModeratorEnabled?[
+   '<details id="moderator-profile-review"><summary>Profile review queue</summary>',
+   '<p class="small">Private QA review only. Check nickname, both images and Bio before approving. Reject unsafe or unreviewable content. Approval does not publish the profile.</p>',
+   '<button id="load-profile-review-queue" type="button" class="secondary">Refresh profile queue</button>',
+   '<div id="moderator-profile-queue"></div></details>',
+  ]:[]),
   '<form id="moderation-form"><label>ArcID<input name="target" type="text" minlength="36" maxlength="36" required></label>',
   '<label>Account status<select name="status"><option value="normal">Normal</option>',
   '<option value="restricted_mode">Restricted Mode</option><option value="banned">Ban in-game</option></select></label>',
