@@ -4,7 +4,7 @@ import {achievements} from './achievements-candidate.mjs';
 const asset=v=>typeof v==='string'&&/^[1-9][0-9]{0,15}$/.test(v)?v:null;
 const color=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)?v:'#003264';
 // Only the already validated, persisted Roblox CDN thumbnail is allowed.
-const thumbnail=v=>{
+export const thumbnail=v=>{
  if(typeof v!=='string'||v.length>400)return null;
  try{
   const u=new URL(v);

@@ -13817,8 +13817,8 @@ if type(getgenv) == "function" and getgenv().__ASC_ACCOUNT_QA then
             refreshProfile(latest)
             setStatus(latest and "Profile refreshed." or "Could not refresh profile.")
         end)
-        action("MyAccount, Feedback & History", function()
-            local url = account.website.."/myaccount"
+        action("MyAccount, Leaderboard & History", function()
+            local url = account.website.."/myaccount#account-leaderboard"
             if type(setclipboard) == "function" then setclipboard(url); setStatus("MyAccount website copied.")
             else setStatus(url) end
         end)

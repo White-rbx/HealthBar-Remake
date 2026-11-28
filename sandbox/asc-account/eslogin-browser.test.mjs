@@ -5,6 +5,7 @@ import {createRequire} from 'node:module';
 import {join} from 'node:path';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
+import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {EDGE_QA_ORIGIN as origin} from './eslogin-independent-edge-qa.mjs';
 
 const runtime = process.env.ASC_ACCOUNT_WORKERD_PREFIX;
@@ -30,7 +31,8 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
   ratelimits:{ACCOUNT_RATE:{namespace_id:'20261125',simple:{limit:40,period:60}}},
   bindings:{ASC_ACCOUNT_MODE:'isolated-qa',ASC_ACCOUNT_AUTH_MODE:'passkey',
    ASC_ACCOUNT_LAUNCH_STATE:'isolated-test-enabled',ASC_ACCOUNT_ACHIEVEMENTS:'isolated-qa-enabled',ASC_ACCOUNT_LEADERBOARD_PREVIEW:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_BIO:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_REVIEW:'isolated-qa-enabled',
-   ASC_ACCOUNT_ACHIEVEMENT_ACTIVITY:'isolated-qa-enabled',ACCOUNT_TOTP_KEY:'ab'.repeat(32),
+   ASC_ACCOUNT_ACHIEVEMENT_ACTIVITY:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_MODERATION:'isolated-qa-enabled',
+   ASC_ACCOUNT_SHARED_PROFILES:'isolated-qa-enabled',ACCOUNT_TOTP_KEY:'ab'.repeat(32),
    ACCOUNT_TURNSTILE_SECRET:'fixture',ACCOUNT_TURNSTILE_SITE_KEY:'fixture_site'},
   outboundService:async request=>{
    if(new URL(request.url).origin==='https://thumbnails.roblox.com'){
@@ -50,6 +52,10 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  }
  const reviewSQL=readFileSync(join(root,'migrations','asc_profile_review_ISOLATED_QA_ONLY.sql'),'utf8');
  await db.batch(reviewSQL.split('-- asc-statement').map(x=>x.replace(/^--.*$/gm,'').trim()).filter(Boolean).map(x=>db.prepare(x)));
+ for(const name of ['asc_profile_review_actions','asc_shared_profiles']){
+  const sql=readFileSync(join(root,'migrations',name+'_ISOLATED_QA_ONLY.sql'),'utf8');
+  await db.batch(sql.replace(/^--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean).map(s=>db.prepare(s)));
+ }
  const browser=await chromium.launch({executablePath:process.env.ASC_CHROMIUM_BIN});
  t.after(()=>browser.close());
  const context=await browser.newContext({viewport:profile.viewport,isMobile:profile.isMobile,hasTouch:profile.hasTouch,serviceWorkers:'block'});
@@ -221,6 +227,42 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  await status('Profile review requested');
  const anonymousReview=await worker.dispatchFetch(origin+api+'profile/review',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:'{}'});
  assert.equal(anonymousReview.status,401);
+ const readerId=randomUUID(),readerToken=randomBytes(32).toString('hex'),now=Math.floor(Date.now()/1000);
+ const readerDigest=createHash('sha256').update(readerToken).digest('hex');
+ await db.prepare("INSERT INTO asc_accounts(id,username,password_hash,nickname,created_at) VALUES(?,'qa_other','unused','QA Other',?)").bind(readerId,now).run();
+ await db.prepare("INSERT INTO asc_account_sessions(id,account_id,digest,scope,created_at,expires_at) VALUES(?,?,?,'web',?,?)").bind(randomUUID(),readerId,readerDigest,now,now+600).run();
+ const reader=(route,body={},cookie=true)=>worker.dispatchFetch(origin+api+route,{
+  method:'POST',headers:{Origin:origin,'Content-Type':'application/json',...(cookie?{Cookie:'__Host-ascqa='+readerToken}:{})},body:JSON.stringify(body),
+ });
+ const roster=async()=>{const response=await reader('leaderboard/account/list');assert.equal(response.status,200);return (await response.json()).profiles;};
+ assert.equal((await reader('leaderboard/account/list',{},false)).status,401);
+ assert.equal((await reader('moderation/profile-queue')).status,403);
+ assert.deepEqual(await roster(),[]);
+ // The fixture selects an approved revision to exercise the reader and owner UI.
+ // Moderator authorization and changes between review and decision have separate D1 coverage.
+ await db.prepare("UPDATE asc_account_profile_review SET decision='approved' WHERE decision='pending'").run();
+ assert.deepEqual(await roster(),[]);
+ await page.locator('#account-leaderboard summary').click();
+ await page.locator('#account-sharing-consent').check();
+ await page.getByRole('button',{name:'Share approved profile',exact:true}).click();
+ await page.locator('#account-sharing-status').filter({hasText:'Your approved profile is shared'}).waitFor();
+ const [profileCard]=await roster();
+ assert.equal(profileCard.nickname,'Browser QA');
+ assert.equal(profileCard.bio,undefined);
+ assert.deepEqual(profileCard.achievements,[]);
+ assert.deepEqual(Object.keys(profileCard).sort(),['achievements','bannerColor','bannerThumbnail','canReport','imageThumbnail','nickname','profileKey']);
+ const view=await reader('leaderboard/account/profile',{profileKey:profileCard.profileKey});
+ assert.match(view.headers.get('Cache-Control'),/no-store/);
+ assert.equal((await view.json()).profile.bio,'I enjoy making games.');
+ const shareCard=page.locator('#account-leaderboard-list .compact-profile-card');
+ await shareCard.getByRole('button',{name:'View Profile',exact:true}).click();
+ await shareCard.locator('.full-profile-details').filter({hasText:'I enjoy making games.'}).waitFor();
+ assert.equal(await shareCard.getByRole('button',{name:'Report Profile'}).count(),0);
+ const report={profileKey:profileCard.profileKey,reason:'other'};
+ const reportAttempts=await Promise.all([reader('leaderboard/account/report',report),reader('leaderboard/account/report',report)]);
+ assert.deepEqual(reportAttempts.map(x=>x.status).sort(),[200,409]);
+ assert.deepEqual(await roster(),[]);
+ assert.equal((await reader('leaderboard/account/profile',{profileKey:profileCard.profileKey})).status,404);
  assert.doesNotMatch(await page.locator('#leaderboard-card-preview').textContent(),/ArcID|syntheticbrowser/);
  await page.locator('#leaderboard-listed').uncheck();
  await page.locator('#save-leaderboard-visibility').click();
@@ -230,6 +272,11 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  await page.locator('#profile-review-refresh').click();
  await status('Profile review refreshed');
  assert.match(await page.locator('#profile-review-status').textContent(),/Not submitted/);
+ assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM asc_account_profile_shares').first()).n,0);
+ await db.batch([
+  db.prepare('DELETE FROM asc_account_sessions WHERE account_id=?').bind(readerId),
+  db.prepare('DELETE FROM asc_accounts WHERE id=?').bind(readerId),
+ ]);
  const anonymousAwards=await worker.dispatchFetch(origin+api+'achievements',{
   method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:'{}',
  });

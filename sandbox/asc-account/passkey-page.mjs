@@ -1,6 +1,6 @@
 // arcscriptcenter-login: three-page STAGING shell. Password method stays intentionally disabled.
 // Live identity requires the existing validated Passkey Session; no local credential storage.
-export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=false,leaderboardPreviewEnabled=false,bioEnabled=false,reviewEnabled=false,profileModeratorEnabled=false}={}){
+export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=false,leaderboardPreviewEnabled=false,bioEnabled=false,reviewEnabled=false,profileModeratorEnabled=false,accountLeaderboardEnabled=false}={}){
  if(!/^[A-Za-z0-9_-]{8,100}$/.test(siteKey))throw new Error('Missing QA Turnstile public key');
  return [
   '<!doctype html><html lang="en"><meta charset="utf-8">',
@@ -101,6 +101,16 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
    '<button type="submit" id="profile-review-submit">Request review</button></form>',
    '<button type="button" id="profile-review-refresh" class="secondary">Refresh status</button>',
    '<button type="button" id="profile-review-withdraw" class="secondary">Withdraw request</button></details>',
+  ]:[]),
+  ...(accountLeaderboardEnabled?[
+   '<details id="account-leaderboard"><summary>Account Leaderboard (private QA)</summary>',
+   '<p class="small">Only signed-in STAGING testers with Access can view shared profiles. Keep personal information out of your profile. Usage Time and Daily Streak stay private.</p>',
+   '<p id="account-sharing-status" aria-live="polite"></p>',
+   '<form id="account-sharing-form"><label class="choice"><input id="account-sharing-consent" type="checkbox" required>Share my approved profile with STAGING testers</label>',
+   '<button type="submit">Share approved profile</button></form>',
+   '<button id="account-unshare" type="button" class="secondary">Stop sharing</button>',
+   '<button id="account-leaderboard-refresh" type="button" class="secondary">Refresh Account Leaderboard</button>',
+   '<div id="account-leaderboard-list" aria-live="polite"></div></details>',
   ]:[]),
   '<details><summary>Security and active sessions</summary>',
   '<button id="load-sessions" class="secondary">Refresh sessions</button><div id="active-sessions"></div></details>',

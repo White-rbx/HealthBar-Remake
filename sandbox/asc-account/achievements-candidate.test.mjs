@@ -351,3 +351,66 @@ test('private moderator queue and decisions require allowlist, active web sessio
  assert.equal((await moderatorProfileQueue(db,mod,8,env)).length,0);
  sqlite.close();
 });
+
+import {ownProfileSharing,readSharedProfiles,reportSharedProfile} from './shared-account-profiles.mjs';
+test('approved profile consent, badge choice, reporting, withdrawal and activity are independent',async()=>{
+ const sqlite=new DatabaseSync(':memory:');sqlite.exec('PRAGMA foreign_keys=ON');
+ for(const name of ['asc_unified_account','asc_achievements','asc_achievement_activity','asc_leaderboard_visibility','asc_profile_bio_draft','asc_profile_review','asc_shared_profiles'])
+  sqlite.exec(readFileSync(new URL('../../migrations/'+name+'_ISOLATED_QA_ONLY.sql',import.meta.url),'utf8'));
+ const db={prepare(sql){return {bind(...args){return {
+  first:async()=>sqlite.prepare(sql).get(...args)||null,
+  execute(){const p=sqlite.prepare(sql);return p.columns().length?{results:p.all(...args)}:{meta:p.run(...args)};},
+ };}};},async batch(ops){
+  sqlite.exec('BEGIN');
+  try{const r=ops.map(x=>x.execute());sqlite.exec('COMMIT');return r;}
+  catch(e){sqlite.exec('ROLLBACK');throw e;}
+ }};
+ const users={};
+ for(const id of ['owner','reader','second','mod']){
+  users[id]={id,session_id:'session-'+id,scope:'web',status:'normal'};
+  sqlite.prepare('INSERT INTO asc_accounts(id,username,password_hash,nickname,created_at) VALUES(?,?,?,?,?)').run(id,'secret_'+id,'hidden-hash','QA '+id,1);
+  sqlite.prepare("INSERT INTO asc_account_sessions(id,account_id,digest,scope,created_at,expires_at) VALUES(?,?,?,'web',1,100)").run(users[id].session_id,id,'digest-'+id);
+ }
+ const {owner,reader,second,mod}=users;
+ sqlite.prepare("INSERT INTO asc_account_leaderboard_visibility VALUES('owner',1,1,1,2)").run();
+ sqlite.prepare("INSERT INTO asc_account_achievement_activity(account_id,opted_in,consent_since,last_day,streak_days,usage_seconds) VALUES('owner',1,2,1,4,3000)").run();
+ const metrics=()=>sqlite.prepare("SELECT opted_in,streak_days,usage_seconds FROM asc_account_achievement_activity WHERE account_id='owner'").get();
+ const original=metrics();
+ for(const badge of ['feedback_first_sent','streak_beginner'])sqlite.prepare("INSERT INTO asc_account_achievements VALUES('owner',?,2)").run(badge);
+ await ownProfileReview(db,owner,3,'submit');
+ const env={ASC_ACCOUNT_MODE:'isolated-qa',ASC_ACCOUNT_AUTH_MODE:'passkey',ASC_ACCOUNT_ACHIEVEMENTS:'isolated-qa-enabled',ASC_ACCOUNT_LEADERBOARD_PREVIEW:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_BIO:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_REVIEW:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_MODERATION:'isolated-qa-enabled',ASC_ACCOUNT_SHARED_PROFILES:'isolated-qa-enabled',ACCOUNT_MODERATOR_IDS:'mod'};
+ const [review]=await moderatorProfileQueue(db,mod,4,env);
+ assert.deepEqual(await ownProfileSharing(db,owner,4,'share'),{denied:true});
+ const approve={action:'review_profile',requestId:review.requestId,decision:'approved'};
+ assert.equal(await applyProfileReviewDecision(db,mod,approve,5,env),true);
+ assert.deepEqual(await readSharedProfiles(db,reader,5),[]);
+ assert.deepEqual(await ownProfileSharing(db,owner,6,'share'),{eligible:true,shared:true});
+ const [card]=await readSharedProfiles(db,reader,6);
+ assert.deepEqual(card.achievements.map(x=>x.id),['feedback_first_sent']);
+ assert.doesNotMatch(JSON.stringify(card),/secret_|hidden-hash|digest|streak/);
+ assert.equal(await reportSharedProfile(db,owner,7,card.profileKey,'other'),false);
+ assert.equal(await reportSharedProfile(db,reader,7,card.profileKey,'personal_information'),true);
+ const [first]=await moderatorProfileQueue(db,mod,7,env);
+ assert.deepEqual(first.reportReasons,['personal_information']);
+ assert.equal(await reportSharedProfile(db,reader,7,card.profileKey,'other'),false);
+ assert.equal(await reportSharedProfile(db,second,8,card.profileKey,'other'),true);
+ assert.equal(await applyProfileReviewDecision(db,mod,{...approve,reportFence:first.reportFence},8,env),false);
+ const [latest]=await moderatorProfileQueue(db,mod,8,env);
+ assert.equal(await applyProfileReviewDecision(db,mod,{...approve,reportFence:latest.reportFence},9,env),true);
+ assert.deepEqual(await moderatorProfileQueue(db,mod,9,env),[]);
+ assert.deepEqual(await readSharedProfiles(db,reader,9),[]);
+ assert.equal((await readSharedProfiles(db,mod,9)).length,1);
+ sqlite.prepare("UPDATE asc_account_leaderboard_visibility SET badges=0 WHERE account_id='owner'").run();
+ assert.deepEqual((await readSharedProfiles(db,mod,10))[0].achievements,[]);
+ assert.equal((await readSharedProfiles(db,mod,10))[0].nickname,card.nickname);
+ assert.deepEqual(await ownProfileSharing(db,owner,11,'unshare'),{eligible:true,shared:false});
+ assert.deepEqual(await readSharedProfiles(db,mod,11),[]);
+ await ownProfileSharing(db,owner,12,'share');
+ await ownLeaderboardDraft(db,owner,13,{listed:false,appearance:false,badges:false});
+ assert.deepEqual(await readSharedProfiles(db,mod,13),[]);
+ assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM asc_account_profile_shares').get().n,0);
+ assert.deepEqual(metrics(),original);
+ assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM asc_account_achievements').get().n,2);
+ assert.equal(await readSharedProfiles(db,reader,100),null);
+ sqlite.close();
+});

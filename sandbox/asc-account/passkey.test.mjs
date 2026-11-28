@@ -31,7 +31,7 @@ function fixture(){
  sqlite.exec(readFileSync(new URL('../../migrations/asc_passkey_recovery_ISOLATED_QA_ONLY.sql',import.meta.url),'utf8'));
  sqlite.exec(readFileSync(new URL('../../migrations/asc_passkey_backup_ISOLATED_QA_ONLY.sql',import.meta.url),'utf8'));
  sqlite.exec(readFileSync(new URL('../../migrations/asc_passkey_account_actions_ISOLATED_QA_ONLY.sql',import.meta.url),'utf8'));
- for(const name of ['asc_leaderboard_visibility','asc_profile_bio_draft','asc_profile_review','asc_profile_review_actions'])
+ for(const name of ['asc_leaderboard_visibility','asc_profile_bio_draft','asc_profile_review','asc_profile_review_actions','asc_shared_profiles'])
   sqlite.exec(readFileSync(new URL('../../migrations/'+name+'_ISOLATED_QA_ONLY.sql',import.meta.url),'utf8'));
  const db={
   prepare(sql){return {bind(...args){return{
@@ -300,6 +300,26 @@ test('synthetic P-256 passkey registers, signs in and rejects replayed assertion
  assert.equal((await profileAction('verify',{response:profileResponse,decision:'denied'},profileFlow)).status,200);
  assert.equal((await profileAction('verify',{response:profileResponse},profileFlow)).status,410);
  assert.equal(f.sqlite.prepare('SELECT decision FROM asc_account_profile_review WHERE request_id=?').get(requestId).decision,'approved');
+ f.env.ASC_ACCOUNT_SHARED_PROFILES='isolated-qa-enabled';
+ const reporter=crypto.randomUUID();
+ f.sqlite.prepare("INSERT INTO asc_accounts(id,username,password_hash,nickname,created_at) VALUES(?,'reporter_fixture','unused','QA reporter',1795440001)").run(reporter);
+ const report=f.sqlite.prepare("INSERT INTO asc_account_profile_reports(request_id,reporter_id,reason,created_at) VALUES(?,?,'other',1795440001) RETURNING id").get(requestId,reporter);
+ const reportDecision={...profileDecision,decision:'denied',reportFence:report.id};
+ const reportStart=await profileAction('options',reportDecision);
+ assert.equal(reportStart.status,200);
+ const reportFlow=flowFrom(reportStart);
+ const reportOptions=(await reportStart.json()).options;
+ assert.equal(reportOptions.userVerification,'required');
+ const ra=authData(hash,0x05,5);
+ const rc=encoder.encode(JSON.stringify({type:'webauthn.get',challenge:reportOptions.challenge,origin,crossOrigin:false}));
+ const rh=await crypto.subtle.digest('SHA-256',rc);
+ const rs=new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},key.privateKey,concat(ra,rh)));
+ const rr=derInteger(rs.slice(0,32)),rS=derInteger(rs.slice(32));
+ const reportResponse={...proof,response:{...proof.response,clientDataJSON:b64(rc),authenticatorData:b64(ra),signature:b64(concat(Buffer.from([0x30,rr.length+rS.length]),rr,rS))}};
+ assert.equal((await profileAction('verify',{response:reportResponse},reportFlow)).status,200);
+ assert.equal((await profileAction('verify',{response:reportResponse},reportFlow)).status,410);
+ assert.equal(f.sqlite.prepare('SELECT decision FROM asc_account_profile_review WHERE request_id=?').get(requestId).decision,'denied');
+ assert.ok(f.sqlite.prepare('SELECT reviewed_at FROM asc_account_profile_reports WHERE id=?').get(report.id).reviewed_at);
  // Recovery requires the *actual* stored offline code, plus Turnstile and a
  // newly user-verified WebAuthn credential. This synthetic flow uses no users.
  f.sqlite.prepare(`INSERT INTO asc_account_sessions(id,account_id,digest,scope,created_at,expires_at)

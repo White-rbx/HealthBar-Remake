@@ -1326,6 +1326,11 @@ assert(card.Size[4]==150 and banner.Size[4]==80 and avatar.Size[1]==65)
 assert(card.BackgroundColor3=='255,255,255' and stroke.Color==card.BackgroundColor3)
 assert(details.TextColor3=='0,0,0' and details.Text:find('&lt;b&gt;QA &amp; User&lt;/b&gt;',1,true))
 assert(avatar.Image:find('id=123&',1,true) and banner.Image:find('id=456&',1,true))
+for _,item in ipairs(items) do
+ if item.Text=='MyAccount, Leaderboard & History' then item.Activated:Fire() end
+end
+advance(0)
+assert(get('AccountProfileStatus').Text=='https://example.invalid/myaccount#account-leaderboard')
 local cards=0
 for _,item in ipairs(items) do if item.Name=='Profile' then cards+=1 end end
 assert(cards==1)

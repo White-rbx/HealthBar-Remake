@@ -90,6 +90,7 @@
  // Register and Recovery are subviews of Sign In, not new top-level pages.
  let authenticated=false;
  let accountId=null, editId=null, achievementGeneration=0;
+ let openAccountLeaderboard=window.location.hash==='#account-leaderboard';
  const paths={home:'/login',login:'/signin',register:'/signin#register',
   recover:'/signin#recover',account:'/myaccount'};
  function show(which,replace=false){
@@ -122,6 +123,7 @@
   clearAchievements();
   clearBioDraft();
   clearLeaderboardDraft();
+  clearAccountLeaderboard();
   byId('identity').textContent=info.nickname+' (@'+info.username+')';
   byId('arc-id').textContent=accountId?'ArcID '+accountId:'';
   byId('profile-nickname').value=info.nickname;
@@ -137,6 +139,15 @@
   byId('profile-form').hidden=info.status==='banned';
   byId('feedback-form').hidden=info.status==='banned';
   show('account');
+  const accountLeaderboard=byId('account-leaderboard');
+  if(accountLeaderboard){
+   accountLeaderboard.hidden=info.status!=='normal';
+   if(openAccountLeaderboard&&!accountLeaderboard.hidden){
+    accountLeaderboard.open=true;
+    accountLeaderboard.scrollIntoView();
+   }
+  }
+  openAccountLeaderboard=false;
   if(accountId)void loadCases().catch(()=>{});
  }
  function displayRecoveryCodes(codes){
@@ -322,7 +333,17 @@
   byId('leaderboard-badges').checked=v.badges;
   if(!data.preview){append(preview,'p','Private profile. No card will be shared.');return;}
   const p=data.preview;
+  renderProfileCard(preview,p,async full=>{
+   append(full,'strong','Bio');
+   if(!byId('profile-bio')){append(full,'p','Bio is not available in this QA version.');return;}
+   const result=await post('profile/bio');
+   if(!full.hidden&&full.isConnected)append(full,'p',result.bio||'No Bio.');
+  });
+  const note=append(preview,'p','Draft preview only. No ranking or public sharing.');note.className='small';
+ }
+ function renderProfileCard(preview,p,loadProfile){
   if(typeof p.nickname!=='string')throw new Error('Card data unavailable.');
+  const owner=accountId,generation=achievementGeneration;
   const card=append(preview,'article','');
   card.className='compact-profile-card';
   const color=/^#[0-9a-f]{6}$/i.test(p.bannerColor||'')?p.bannerColor:'#003264';
@@ -343,10 +364,8 @@
    img.onerror=()=>{img.remove();if(fallback)fallback.hidden=false;};
    img.src=url;
   }
-  if(v.appearance){
-   showThumbnail(banner,p.bannerThumbnail,null,'Profile banner');
-   showThumbnail(avatar,p.imageThumbnail,initial,'Profile avatar');
-  }
+  showThumbnail(banner,p.bannerThumbnail,null,'Profile banner');
+  showThumbnail(avatar,p.imageThumbnail,initial,'Profile avatar');
   const name=append(card,'strong',p.nickname);name.className='compact-name';
   const view=append(card,'button','View Profile');view.type='button';view.className='secondary compact-view';
   const full=append(card,'div','');full.className='full-profile-details';full.hidden=true;
@@ -356,29 +375,26 @@
    view.textContent=full.hidden?'View Profile':'Close Profile';
    full.textContent='';
    if(full.hidden)return;
-   append(full,'strong','Bio');
-   if(!byId('profile-bio')){append(full,'p','Bio is not available in this QA version.');return;}
-   const text=append(full,'p','Loading private Bio…');
+   view.disabled=true;
    try{
-    const result=await post('profile/bio');
-    if(authenticated&&owner===accountId&&generation===achievementGeneration&&!full.hidden&&text.parentNode===full)
-     text.textContent=typeof result.bio==='string'&&result.bio?result.bio:'No Bio.';
-   }catch{if(text.parentNode===full)text.textContent='Bio unavailable.';}
+    await loadProfile(full);
+   }catch{if(full.isConnected)append(full,'p','Profile unavailable.');}
+   finally{view.disabled=false;}
   };
-  if(v.badges&&Array.isArray(p.achievements)&&p.achievements.length){
+  if(Array.isArray(p.achievements)&&p.achievements.length){
    const badges=append(card,'details','');badges.className='compact-badges';
    append(badges,'summary','Achievements');
    for(const award of p.achievements.slice(0,14)){
     if(typeof award.label==='string'&&typeof award.category==='string')append(badges,'p',award.category+' · '+award.label);
    }
   }
-  const note=append(preview,'p','Draft preview only. No ranking or public sharing.');note.className='small';
  }
  const visibilityForm=byId('leaderboard-visibility-form');
  if(visibilityForm)visibilityForm.onsubmit=e=>{
   e.preventDefault();action(async()=>{
    await loadLeaderboardDraft({listed:byId('leaderboard-listed').checked,
     badges:byId('leaderboard-badges').checked});
+   clearAccountLeaderboard();
    status('Visibility draft saved.');
   });
  };
@@ -386,6 +402,52 @@
  if(loadVisibility)loadVisibility.onclick=()=>action(async()=>{
   await loadLeaderboardDraft();status('Visibility draft refreshed.');
  });
+ function clearAccountLeaderboard(){
+  const list=byId('account-leaderboard-list'),label=byId('account-sharing-status'),consent=byId('account-sharing-consent');
+  if(list)list.textContent='';
+  if(label)label.textContent='';
+  if(consent)consent.checked=false;
+ }
+ const reportLabels={personal_information:'Personal information',inappropriate_content:'Inappropriate content',other:'Other'};
+ async function loadAccountLeaderboard(change={}){
+  const list=byId('account-leaderboard-list');
+  if(!authenticated||!accountId||!list)return;
+  const owner=accountId,generation=achievementGeneration;
+  const [sharing,response]=change.action?[
+   await post('leaderboard/account/sharing',change),await post('leaderboard/account/list'),
+  ]:await Promise.all([post('leaderboard/account/sharing'),post('leaderboard/account/list')]);
+  if(!authenticated||owner!==accountId||generation!==achievementGeneration)return;
+  clearAccountLeaderboard();
+  byId('account-sharing-status').textContent=sharing.shared?'Your approved profile is shared with STAGING testers.':
+   sharing.eligible?'Your approved profile is private.':'Request profile review before sharing.';
+  if(!Array.isArray(response.profiles)||response.profiles.length>30)throw new Error('Account Leaderboard unavailable.');
+  if(!response.profiles.length)append(list,'p','No shared profiles.');
+  for(const p of response.profiles)renderProfileCard(list,p,async full=>{
+   const {profile}=await post('leaderboard/account/profile',{profileKey:p.profileKey});
+   if(!full.isConnected||full.hidden||owner!==accountId||generation!==achievementGeneration)return;
+   append(full,'strong','Bio');
+   append(full,'p',profile.bio||'No Bio.');
+   if(!profile.canReport)return;
+   const reason=append(full,'select','');
+   reason.setAttribute('aria-label','Report reason');
+   append(reason,'option','Select a reason').value='';
+   for(const [value,label] of Object.entries(reportLabels))append(reason,'option',label).value=value;
+   button(full,'Report Profile',()=>action(async()=>{
+    if(!Object.hasOwn(reportLabels,reason.value)){status('Select a reason for the report.');return;}
+    await post('leaderboard/account/report',{profileKey:p.profileKey,reason:reason.value});
+    await loadAccountLeaderboard();
+    status('Profile reported and hidden from your list.');
+   }));
+  });
+ }
+ const sharingForm=byId('account-sharing-form');
+ if(sharingForm)sharingForm.onsubmit=e=>{e.preventDefault();action(async()=>{
+  if(byId('account-sharing-consent').checked)await loadAccountLeaderboard({action:'share'});
+ });};
+ const unshare=byId('account-unshare');
+ if(unshare)unshare.onclick=()=>action(()=>loadAccountLeaderboard({action:'unshare'}));
+ const refreshAccounts=byId('account-leaderboard-refresh');
+ if(refreshAccounts)refreshAccounts.onclick=()=>action(()=>loadAccountLeaderboard());
  function clearBioDraft(){
   clearProfileReview();
   const input=byId('profile-bio'),count=byId('profile-bio-count');
@@ -405,7 +467,7 @@
  if(bioInput)bioInput.oninput=updateBioCount;
  const bioForm=byId('profile-bio-form');
  if(bioForm)bioForm.onsubmit=e=>{e.preventDefault();action(async()=>{
-  await loadBioDraft({bio:bioInput.value});clearLeaderboardDraft();status('Bio draft saved.');
+  await loadBioDraft({bio:bioInput.value});clearLeaderboardDraft();clearAccountLeaderboard();status('Bio draft saved.');
  });};
  const refreshBio=byId('refresh-profile-bio');
  if(refreshBio)refreshBio.onclick=()=>action(async()=>{await loadBioDraft();status('Bio draft refreshed.');});
@@ -433,7 +495,7 @@
  const reviewRefresh=byId('profile-review-refresh');
  if(reviewRefresh)reviewRefresh.onclick=()=>action(async()=>{await loadProfileReview();status('Profile review refreshed.');});
  const reviewWithdraw=byId('profile-review-withdraw');
- if(reviewWithdraw)reviewWithdraw.onclick=()=>action(async()=>{await loadProfileReview({action:'withdraw'});status('Profile review withdrawn.');});
+ if(reviewWithdraw)reviewWithdraw.onclick=()=>action(async()=>{await loadProfileReview({action:'withdraw'});clearAccountLeaderboard();status('Profile review withdrawn.');});
  async function loadProfileModeration(){
   const queue=byId('moderator-profile-queue');
   if(!queue||!authenticated||byId('moderator').hidden)return;
@@ -446,6 +508,7 @@
   for(const item of result.profiles){
    const card=append(queue,'article','');
    append(card,'strong',item.nickname);
+   if(item.reportFence)append(card,'p','Reported: '+item.reportReasons.map(reason=>reportLabels[reason]||'Other').join(', '));
    append(card,'p',item.bio||'No Bio.');
    append(card,'p','Banner color: '+(item.bannerColor||'Default'));
    for(const [kind,url,id] of [['Avatar',item.imageThumbnail,item.image],['Banner',item.bannerThumbnail,item.banner]]){
@@ -456,8 +519,8 @@
    }
    for(const [decision,label] of [['approved','Approve profile'],['denied','Deny profile']]){
     button(card,label,()=>action(async()=>{
-     await stepUp({action:'review_profile',requestId:item.requestId,decision},'passkey/profile-review');
-     await loadProfileModeration();status('Profile review saved. Nothing published.');
+     await stepUp({action:'review_profile',requestId:item.requestId,decision,...(item.reportFence?{reportFence:item.reportFence}:{})},'passkey/profile-review');
+     await loadProfileModeration();status(item.reportFence?'Report decision saved.':'Profile review saved.');
     }));
    }
   }
@@ -644,6 +707,7 @@
   clearAchievements();
   clearBioDraft();
   clearLeaderboardDraft();
+  clearAccountLeaderboard();
   resetFeedback();
   for(const id of ['active-sessions','feedback-history','violations','review-queue'])byId(id).replaceChildren();
   for(const id of ['moderator','violation-history'])byId(id).hidden=true;

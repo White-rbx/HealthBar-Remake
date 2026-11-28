@@ -5,7 +5,8 @@ import {achievements} from './achievements-candidate.mjs';
 import {ownAchievementActivity} from './achievement-activity.mjs';
 import {ownLeaderboardDraft,parseVisibility} from './leaderboard-visibility-candidate.mjs';
 import {ownBioDraft,parseBioDraft} from './profile-bio-draft-candidate.mjs';
-import {ownProfileReview,parseProfileReview,profileReviewEnabled,profileModerationEnabled,moderatorProfileQueue} from './profile-review-candidate.mjs';
+import {ownProfileReview,parseProfileReview,profileReviewEnabled,profileModerationEnabled,moderatorProfileQueue,sharedProfilesEnabled} from './profile-review-candidate.mjs';
+import {ownProfileSharing,profileKeyValid,readSharedProfiles,reportReasonValid,reportSharedProfile} from './shared-account-profiles.mjs';
 import {feedbackInput,manageAccountFeedback,mayModerate,submitAccountFeedback} from './account-actions.mjs';
 import {displayTotp,loginPassword,matchingTotpStep,newTotpSecret,passwordHash,passwordMatches,randomHex,readTotp,sealTotp,sha,strongPassword} from './security.mjs';
 import {website} from './website.mjs';
@@ -115,7 +116,8 @@ const webOps=new Set(['passkey/backup/options','passkey/backup/verify-current','
  'passkey/register/options','passkey/register/verify',
  'passkey/recovery/options','passkey/recovery/verify','passkey/login/options','passkey/login/verify',
  'register','login','factor','pair/approve','security/sessions','security/revoke','security/setup','security/enable',
- 'security/disable','security/password','profile','profile/preview','moderation','achievements','achievements/activity','leaderboard/visibility','profile/bio','profile/review']);
+ 'security/disable','security/password','profile','profile/preview','moderation','achievements','achievements/activity','leaderboard/visibility','profile/bio','profile/review',
+ 'leaderboard/account/list','leaderboard/account/profile','leaderboard/account/sharing','leaderboard/account/report']);
 const loaderOps=new Set(['pair/start','pair/poll','session','heartbeat','history','appeal','feedback','logout']);
 const commonOps=new Set(['session','history','appeal','feedback','logout']);
 
@@ -144,13 +146,14 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
   const bioEnabled=leaderboardPreviewEnabled&&env.ASC_ACCOUNT_PROFILE_BIO==='isolated-qa-enabled';
   const reviewEnabled=bioEnabled&&profileReviewEnabled(env);
   const profileModeratorEnabled=reviewEnabled&&profileModerationEnabled(env);
+  const accountLeaderboardEnabled=profileModeratorEnabled&&sharedProfilesEnabled(env);
   if(request.method==='GET'&&url.pathname==='/health')
    return ok({service:'ArcScriptCenter Account QA',status:'isolated-test-enabled',
     environment:'qa',authMode:passkeyMode?'passkey':'legacy-password-qa',
     registrationEnabled:true,loginEnabled:true});
   if(passkeyMode&&request.method==='GET'){
    const {servePasskeyPage}=await import('./passkey-static.mjs');
-   const page=servePasskeyPage(url.pathname,siteKey(env),{achievementsEnabled,activityEnabled,leaderboardPreviewEnabled,bioEnabled,reviewEnabled,profileModeratorEnabled});
+   const page=servePasskeyPage(url.pathname,siteKey(env),{achievementsEnabled,activityEnabled,leaderboardPreviewEnabled,bioEnabled,reviewEnabled,profileModeratorEnabled,accountLeaderboardEnabled});
    if(page)return page;
   }
   if(request.method==='GET'&&url.pathname==='/'){
@@ -168,6 +171,7 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
   if(op==='leaderboard/visibility'&&!leaderboardPreviewEnabled)return fail(404,'not_found');
   if(op==='profile/bio'&&!bioEnabled)return fail(404,'not_found');
   if(op==='profile/review'&&!reviewEnabled)return fail(404,'not_found');
+  if(op.startsWith('leaderboard/account/')&&!accountLeaderboardEnabled)return fail(404,'not_found');
   if((op==='moderation/profile-queue'||op.startsWith('passkey/profile-review/'))&&!profileModeratorEnabled)return fail(404,'not_found');
   if(!web&&(request.headers.has('Origin')||request.headers.has('Cookie')))return fail(403,'forbidden');
   if(web&&request.headers.has('Sec-Fetch-Site')&&request.headers.get('Sec-Fetch-Site')!=='same-origin')return fail(403,'forbidden');
@@ -268,6 +272,25 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
    const account=await loadSession(db,await sha(raw),scope,now);
    if(!account)return fail(401,'session_expired');
    if(!await rate(env,op+':account:'+account.id))return fail(429,'rate_limited');
+   if(op.startsWith('leaderboard/account/')){
+    if(!web||account.status!=='normal')return fail(403,'forbidden');
+    const keys=Object.keys(body).length;
+    if(op==='leaderboard/account/sharing'){
+     if(keys&&!(keys===1&&['share','unshare'].includes(body.action)))return fail(400,'invalid_input');
+     const sharing=await ownProfileSharing(db,account,now,body.action);
+     return sharing===null?fail(401,'session_expired'):sharing.denied?fail(409,'no_status_change'):ok(sharing);
+    }
+    if(op==='leaderboard/account/report'){
+     if(keys!==2||!profileKeyValid(body.profileKey)||!reportReasonValid(body.reason))return fail(400,'invalid_input');
+     return await reportSharedProfile(db,account,now,body.profileKey,body.reason)?ok():fail(409,'no_status_change');
+    }
+    const isList=op==='leaderboard/account/list';
+    if(isList?keys!==0:keys!==1||!profileKeyValid(body.profileKey))return fail(400,'invalid_input');
+    const profiles=await readSharedProfiles(db,account,now,isList?null:body.profileKey);
+    if(profiles===null)return fail(401,'session_expired');
+    if(isList)return ok({profiles});
+    return profiles.length?ok({profile:profiles[0]}):fail(404,'not_found');
+   }
    if(op==='profile/review'){
     if(!web||!reviewEnabled)return fail(404,'not_found');
     const operation=parseProfileReview(body);
