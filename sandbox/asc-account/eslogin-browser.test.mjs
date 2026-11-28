@@ -25,6 +25,7 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  const {Miniflare,Response:LocalResponse} = require('miniflare');
  const {chromium} = require('playwright-core');
  const worker = new Miniflare({
+  unsafeTriggerHandlers:true,
   modules:true,scriptPath:join(root,'sandbox/asc-account/dist/eslogin-edge-qa.mjs'),
   compatibilityDate:'2026-08-06',compatibilityFlags:['nodejs_compat'],
   d1Databases:{ACCOUNT_DB:'browser-fixture'},
@@ -32,7 +33,8 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
   bindings:{ASC_ACCOUNT_MODE:'isolated-qa',ASC_ACCOUNT_AUTH_MODE:'passkey',
    ASC_ACCOUNT_LAUNCH_STATE:'isolated-test-enabled',ASC_ACCOUNT_ACHIEVEMENTS:'isolated-qa-enabled',ASC_ACCOUNT_LEADERBOARD_PREVIEW:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_BIO:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_REVIEW:'isolated-qa-enabled',
    ASC_ACCOUNT_ACHIEVEMENT_ACTIVITY:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_MODERATION:'isolated-qa-enabled',
-   ASC_ACCOUNT_SHARED_PROFILES:'isolated-qa-enabled',ACCOUNT_TOTP_KEY:'ab'.repeat(32),
+   ASC_ACCOUNT_SHARED_PROFILES:'isolated-qa-enabled',ASC_ACCOUNT_SECURITY:'isolated-qa-enabled',
+   ASC_ACCOUNT_DELETION_CRON:'isolated-qa-enabled',ACCOUNT_TOTP_KEY:'ab'.repeat(32),
    ACCOUNT_TURNSTILE_SECRET:'fixture',ACCOUNT_TURNSTILE_SITE_KEY:'fixture_site'},
   outboundService:async request=>{
    if(new URL(request.url).origin==='https://thumbnails.roblox.com'){
@@ -56,6 +58,9 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
   const sql=readFileSync(join(root,'migrations',name+'_ISOLATED_QA_ONLY.sql'),'utf8');
   await db.batch(sql.replace(/^--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean).map(s=>db.prepare(s)));
  }
+ const securitySQL=readFileSync(join(root,'migrations','asc_account_security_ISOLATED_QA_ONLY.sql'),'utf8');
+ const [securityTables,...securityTriggers]=securitySQL.split('-- asc-statement');
+ await db.batch([...securityTables.split(';'),...securityTriggers].map(s=>s.trim()).filter(Boolean).map(s=>db.prepare(s)));
  const browser=await chromium.launch({executablePath:process.env.ASC_CHROMIUM_BIN});
  t.after(()=>browser.close());
  const context=await browser.newContext({viewport:profile.viewport,isMobile:profile.isMobile,hasTouch:profile.hasTouch,serviceWorkers:'block'});
@@ -102,6 +107,7 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
   await form.locator('[type=submit]').click();
  }
  const status=fragment=>page.locator('#status').filter({hasText:fragment}).waitFor();
+ const expand=title=>page.getByText(title,{exact:true}).evaluate(node=>{node.parentElement.open=true;});
  const loader=(op,body={},session)=>worker.dispatchFetch(origin+api+op,{
   method:'POST',headers:{'Content-Type':'application/json',...(session?{Authorization:'Bearer '+session}:{})},
   body:JSON.stringify(body),
@@ -135,6 +141,8 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  await page.locator('#open-signin').click();
  await page.locator('#passkey-login').click();
  await status('Signed in using a passkey');
+ await expand('Security & Privacy');
+ await expand('Manage Passkeys');
  await page.locator('#add-backup-passkey').click();
  await status('Backup passkey added');
  await page.locator('#sign-out').click();
@@ -305,7 +313,8 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  assert.equal(await page.locator('#violations').getByRole('button',{name:'Submit appeal'}).count(),0);
 
  const browserRevoked=await pair();
- await page.getByText('Security and active sessions',{exact:true}).click();
+ await expand('Security & Privacy');
+ await expand('Active Sessions');
  await page.locator('#load-sessions').click();
  await status('Sessions refreshed');
  await page.getByRole('button',{name:'Revoke session'}).click();
@@ -347,6 +356,59 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  const newCodes=(await page.locator('#recovery-code-list').textContent()).trim().split('\n');
  assert.equal(newCodes.length,8);
  assert.ok(!newCodes.some(code=>codes.includes(code)));
+ await expand('Security & Privacy');
+ await expand('Manage Passkeys');
+ await page.locator('#load-passkeys').click();
+ await status('Passkeys refreshed');
+ assert.equal(await page.getByRole('button',{name:'Remove passkey',exact:true}).count(),0);
+ await page.getByLabel('Passkey label').fill('QA phone');
+ await page.getByRole('button',{name:'Rename passkey',exact:true}).click();
+ await status('Passkey renamed');
+ assert.match(await page.locator('#registered-passkeys').innerText(),/QA phone/);
+ await expand('Recovery Codes');
+ await page.locator('#rotate-recovery').click();
+ await status('New recovery codes generated');
+ const regenerated=(await page.locator('#recovery-code-list').textContent()).trim().split('\n');
+ assert.equal(regenerated.length,8);
+ assert.ok(regenerated.every(code=>!newCodes.includes(code)));
+ const activeRecovery=await db.prepare('SELECT code_digest FROM asc_account_passkey_recovery_codes WHERE account_id=?').bind(accountId).all();
+ assert.equal(activeRecovery.results.length,8);
+ assert.ok(activeRecovery.results.every(({code_digest})=>regenerated.some(code=>createHash('sha256').update(code).digest('hex')===code_digest)));
+ const liveLoader=await pair();
+ await expand('Active Sessions');
+ await page.locator('#sign-out-all').click();
+ await status('Signed out of all devices');
+ assert.equal((await loader('session',{},liveLoader)).status,401);
+ async function signInAgain(){
+  await page.locator('#passkey-login').click();
+  await status('Signed in using a passkey');
+ }
+ await page.locator('#open-signin').click();
+ await signInAgain();
+ assert.equal(await page.locator('#recovery-codes').isVisible(),false);
+ const deletionLoader=await pair();
+ await expand('Security & Privacy');
+ await expand('Danger Zone');
+ await page.getByLabel('Type DELETE to confirm').fill('DELETE');
+ await page.getByRole('button',{name:'Delete Account',exact:true}).click();
+ await status('Account scheduled for deletion');
+ assert.equal((await loader('session',{},deletionLoader)).status,401);
+ assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM asc_account_passkey_recovery_codes').first()).n,0);
+ const crossOrigin=await worker.dispatchFetch(origin+api+'passkey/security/cancel',{
+  method:'POST',headers:{Origin:'https://example.invalid','Content-Type':'application/json'},body:'{}',
+ });
+ assert.equal(crossOrigin.status,404);
+ await page.locator('#open-signin').click();
+ await page.locator('#passkey-login').click();
+ await page.getByRole('heading',{name:'Account scheduled for deletion'}).waitFor();
+ assert.match(await page.locator('#deletion-days').textContent(),/30 days remaining/);
+ assert.equal(await page.locator('#account').isVisible(),false);
+ await page.getByRole('button',{name:'Cancel Account Deletion',exact:true}).click();
+ await status('Deletion cancelled');
+ await signInAgain();
+ assert.equal((await loader('session',{},deletionLoader)).status,401);
+ assert.equal((await db.prepare('SELECT status FROM asc_accounts WHERE id=?').bind(accountId).first()).status,'restricted_mode');
+ assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM asc_account_passkey_recovery_codes').first()).n,0);
  // Synthetic cross-context reuse of one resident credential, not Google sync.
  // Only locally generated virtual credentials are copied; never print or persist them.
  if(profile.isMobile){
@@ -382,6 +444,17 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
    await other.locator('#status').filter({hasText:'Signed out'}).waitFor();
   } finally {await desktop.close();}
  }
+ const cutoff=Math.floor(Date.now()/1000)-1,grace=30*86400;
+ await db.prepare('INSERT INTO asc_account_deletions VALUES(?,?,?)').bind(accountId,cutoff-grace,cutoff).run();
+ const scheduled=new URL('/cdn-cgi/handler/scheduled',origin);
+ scheduled.searchParams.set('cron','15 * * * *');
+ assert.equal((await worker.dispatchFetch(scheduled.href)).status,200);
+ assert.ok(await db.prepare('SELECT id FROM asc_accounts WHERE id=?').bind(accountId).first());
+ scheduled.searchParams.set('cron','*/15 * * * *');
+ const cleanup=await worker.dispatchFetch(scheduled.href);
+ assert.equal(cleanup.status,200,await cleanup.text());
+ assert.equal(await db.prepare('SELECT id FROM asc_accounts WHERE id=?').bind(accountId).first(),null);
+ assert.equal((await db.prepare('PRAGMA foreign_key_check').all()).results.length,0);
 
 });
 }

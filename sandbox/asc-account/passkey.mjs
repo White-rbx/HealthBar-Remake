@@ -10,11 +10,12 @@ import {randomHex,sha} from './security.mjs';
 import {executeAction,mayModerate,readAction} from './account-actions.mjs';
 import {applyProfileReviewDecision,parseReviewDecision,profileModerationEnabled} from './profile-review-candidate.mjs';
 import {accountProfile} from './moderation.mjs';
+import {accountSecurityEnabled,cancelDeletion,deletionStatus,executeSecurityAction,moderationDigest,newRecoveryCodes,parseSecurityAction} from './account-security.mjs';
 
 const usernameRE=/^[A-Za-z0-9_]{3,24}$/;
 const credentialRE=/^[A-Za-z0-9_-]{8,2048}$/;
 const recoveryCodeRE=/^[0-9a-f]{32}$/;
-const recoveryCodes=()=>Array.from({length:8},()=>randomHex(16));
+const recoveryCodes=newRecoveryCodes;
 const FLOW_COOKIE='__Host-ascqa-passkey-flow';
 const ttl=300;
 const textEncoder=new TextEncoder();
@@ -27,9 +28,10 @@ function readFlowCookie(request){
  const tokens=(request.headers.get('Cookie')||'').split(';').map(x=>x.trim()).filter(x=>x.startsWith(FLOW_COOKIE+'='));
  return tokens.length===1?tokens[0].slice(FLOW_COOKIE.length+1):null;
 }
-function send(status,body,{issuedSession,clearFlow=false,setFlow}={}){
+function send(status,body,{issuedSession,clearSession=false,clearFlow=false,setFlow}={}){
  const h=new Headers({...headers,'Content-Type':'application/json; charset=utf-8'});
  if(issuedSession)h.append('Set-Cookie','__Host-ascqa='+issuedSession+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=28800');
+ if(clearSession)h.append('Set-Cookie','__Host-ascqa=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0');
  if(clearFlow)h.append('Set-Cookie',flowCookie('',0));
  if(setFlow)h.append('Set-Cookie',flowCookie(setFlow,ttl));
  return new Response(JSON.stringify(body),{status,headers:h});
@@ -83,6 +85,19 @@ export function createPasskeyCeremonies({
   if(!token||!/^[0-9a-f]{64}$/.test(token))return null;
   return flowRow(db,await sha(token),now,purpose);
  }
+ async function securityChallenge(db,account,action,now){
+  const keys=await db.prepare('SELECT credential_id,transports_json FROM asc_account_passkeys WHERE account_id=?')
+   .bind(account.id).all();
+  if(!keys.results?.length)return null;
+  const options=await generateAuthenticationOptions({rpID,userVerification:'required',timeout:60000,
+   allowCredentials:keys.results.map(k=>({id:k.credential_id,transports:JSON.parse(k.transports_json)})),
+  });
+  const cookie=randomHex(32);
+  await db.prepare(`INSERT INTO asc_account_security_flows(flow_hash,account_id,session_id,epoch,challenge,payload,expires_at)
+   VALUES(?,?,?,?,?,?,?)`).bind(await sha(cookie),account.id,account.session_id??null,account.epoch,
+    options.challenge,JSON.stringify(action),now+ttl).run();
+  return {options,cookie};
+ }
  return {
   async handle(op,body,request,env){
    const db=env.ACCOUNT_DB,now=clock();
@@ -93,6 +108,50 @@ export function createPasskeyCeremonies({
    // per-operation bucket would let one QA client throttle all other testers.
    const edgeIp=request.headers.get('CF-Connecting-IP')||'unknown';
    if(!await rate(env,'passkey:'+op+':ip:'+edgeIp))return reject(429,'rate_limited');
+   const securityEnabled=accountSecurityEnabled(env);
+   if(op.startsWith('passkey/security/')){
+    if(!securityEnabled)return reject(404,'not_found');
+    const cancellation=op==='passkey/security/cancel';
+    const account=cancellation?null:await webAccount(db,request,now);
+    if(!cancellation&&!account)return reject(401,'session_expired');
+    if(account&&!await rate(env,'passkey:security:account:'+account.id))return reject(429,'rate_limited');
+    if(op==='passkey/security/options'){
+     const action=parseSecurityAction(body);
+     if(!action)return reject(400,'invalid_input');
+     const next=await securityChallenge(db,account,action,now);
+     return next?approve({options:next.options},{setFlow:next.cookie}):reject(409,'passkey_required');
+    }
+    if(!validResponse(body.response)||Object.keys(body).length!==1)return reject(400,'invalid_input',{clearFlow:true});
+    const digest=await getBackupCookie(request);
+    if(!digest)return reject(410,'challenge_expired',{clearFlow:true});
+    const flow=await db.prepare(`DELETE FROM asc_account_security_flows
+     WHERE flow_hash=? AND expires_at>? AND session_id IS ? AND (? IS NULL OR account_id=?) RETURNING *`)
+     .bind(digest,now,account?.session_id??null,account?.id??null,account?.id??null).first();
+    if(!flow)return reject(410,'challenge_expired',{clearFlow:true});
+    const key=await db.prepare('SELECT * FROM asc_account_passkeys WHERE credential_id=? AND account_id=?')
+     .bind(body.response.id,flow.account_id).first();
+    const handle=body.response.response.userHandle;
+    if(!key||(handle!=null&&(typeof handle!=='string'||Buffer.from(handle,'base64url').toString('utf8')!==flow.account_id)))
+     return reject(401,'passkey_verification_failed',{clearFlow:true});
+    let proof;
+    try{
+     proof=await verifyAuthenticationResponse({response:body.response,expectedChallenge:flow.challenge,expectedOrigin:origin,
+      expectedRPID:rpID,requireUserVerification:true,credential:{id:key.credential_id,
+       publicKey:new Uint8Array(Buffer.from(key.public_key_b64url,'base64url')),
+       counter:key.counter,transports:JSON.parse(key.transports_json)}});
+    }catch{return reject(401,'passkey_verification_failed',{clearFlow:true});}
+    const checkedAt=clock();
+    if(!proof.verified||checkedAt>=flow.expires_at)return reject(401,'passkey_verification_failed',{clearFlow:true});
+    const updated=await db.prepare('UPDATE asc_account_passkeys SET counter=?,last_used_at=? WHERE credential_id=? AND counter=? RETURNING credential_id')
+     .bind(proof.authenticationInfo.newCounter,checkedAt,key.credential_id,key.counter).first();
+    if(!updated)return reject(409,'retry',{clearFlow:true});
+    if(cancellation){
+     const cancelled=await cancelDeletion(db,flow,key.credential_id,checkedAt);
+     return cancelled?approve({cancelled:true},{clearSession:true,clearFlow:true}):reject(409,'no_status_change',{clearFlow:true});
+    }
+    const result=await executeSecurityAction(db,account,flow,key.credential_id,checkedAt);
+    return result?approve(result,{clearFlow:true,clearSession:result.signedOut}):reject(409,'no_status_change',{clearFlow:true});
+   }
    if(['passkey/action/options','passkey/action/verify','passkey/profile-review/options','passkey/profile-review/verify'].includes(op)){
     const profileAction=op.startsWith('passkey/profile-review/');
     if(profileAction&&!profileModerationEnabled(env))return reject(404,'not_found');
@@ -165,6 +224,8 @@ export function createPasskeyCeremonies({
     const username=body.username.toLowerCase();
     if(await db.prepare('SELECT id FROM asc_accounts WHERE username=?').bind(username).first())
      return reject(409,'username_unavailable');
+    if(securityEnabled&&await db.prepare('SELECT 1 FROM asc_account_moderation_retention WHERE subject_digest=? AND expires_at>?')
+     .bind(await moderationDigest(env.ACCOUNT_TOTP_KEY,username),now).first())return reject(409,'username_unavailable');
     const proposed=crypto.randomUUID();
     const options=await generateRegistrationOptions({
      rpName:'ArcScriptCenter Account QA',rpID,
@@ -255,12 +316,13 @@ export function createPasskeyCeremonies({
      return reject(400,'passkey_verification_failed',{clearFlow:true});
     const publicKey=Buffer.from(credential.publicKey).toString('base64url');
     if(!publicKey||publicKey.length>2048)return reject(400,'passkey_verification_failed',{clearFlow:true});
-    const count=await db.prepare('SELECT COUNT(*) AS n FROM asc_account_passkeys WHERE account_id=?')
-     .bind(account.id).first();
-    if(count.n>=5)return reject(409,'passkey_limit',{clearFlow:true});
-    const row=await db.prepare('INSERT INTO asc_account_passkeys (credential_id,account_id,public_key_b64url,counter,transports_json,created_at) VALUES(?,?,?,?,?,?) RETURNING credential_id')
+    const row=await db.prepare(`INSERT INTO asc_account_passkeys
+     (credential_id,account_id,public_key_b64url,counter,transports_json,created_at)
+     SELECT ?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM asc_account_passkeys WHERE account_id=?)<5
+     AND EXISTS (SELECT 1 FROM asc_account_sessions WHERE id=? AND account_id=? AND scope='web'
+      AND expires_at>? AND revoked_at IS NULL) RETURNING credential_id`)
      .bind(credential.id,account.id,publicKey,credential.counter,
-      limitedTransports(body.response.response.transports),now).first();
+      limitedTransports(body.response.response.transports),now,account.id,account.session_id,account.id,clock()).first();
     return row?approve({added:true},{clearFlow:true}):
      reject(409,'retry',{clearFlow:true});
    }
@@ -320,9 +382,16 @@ export function createPasskeyCeremonies({
     const publicKey=Buffer.from(credential.publicKey).toString('base64url');
     if(!publicKey||publicKey.length>2048)return reject(400,'passkey_verification_failed',{clearFlow:true});
     const codes=recoveryCodes(),digests=await Promise.all(codes.map(sha));
-    const [account,passkey,...stored]=await db.batch([
+    const registration=securityEnabled?
+     db.prepare(`INSERT INTO asc_accounts(id,username,password_hash,nickname,created_at)
+      SELECT ?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM asc_account_moderation_retention
+       WHERE subject_digest=? AND expires_at>?) ON CONFLICT(username) DO NOTHING RETURNING id`)
+      .bind(flow.proposed_account_id,flow.username,'passkey-only',flow.username,now,
+       await moderationDigest(env.ACCOUNT_TOTP_KEY,flow.username),now):
      db.prepare('INSERT INTO asc_accounts(id,username,password_hash,nickname,created_at) VALUES(?,?,?,?,?) ON CONFLICT(username) DO NOTHING RETURNING id')
-      .bind(flow.proposed_account_id,flow.username,'passkey-only',flow.username,now),
+      .bind(flow.proposed_account_id,flow.username,'passkey-only',flow.username,now);
+    const [account,passkey,...stored]=await db.batch([
+     registration,
      db.prepare('INSERT INTO asc_account_passkeys(credential_id,account_id,public_key_b64url,counter,transports_json,created_at) SELECT ?,id,?,?,?,? FROM asc_accounts WHERE id=? AND changes()=1 RETURNING credential_id')
       .bind(credential.id,publicKey,credential.counter,limitedTransports(body.response.response.transports),now,flow.proposed_account_id),
      ...digests.map(digest=>db.prepare(`
@@ -367,6 +436,16 @@ export function createPasskeyCeremonies({
     const updated=await db.prepare('UPDATE asc_account_passkeys SET counter=?,last_used_at=? WHERE credential_id=? AND counter=? RETURNING credential_id')
      .bind(verified.authenticationInfo.newCounter,now,row.credential_id,row.counter).first();
     if(!updated)return reject(409,'retry',{clearFlow:true});
+    if(securityEnabled){
+     const pending=await deletionStatus(db,row.id);
+     if(pending){
+      if(pending.delete_after<=clock())return reject(401,'passkey_verification_failed',{clearSession:true,clearFlow:true});
+      const next=await securityChallenge(db,row,{action:'cancel_deletion'},clock());
+      if(!next)return reject(409,'retry',{clearFlow:true});
+      return approve({deletion:{scheduledAt:pending.scheduled_at,deleteAfter:pending.delete_after},options:next.options},
+       {clearSession:true,setFlow:next.cookie});
+     }
+    }
     const session=await issueSession(db,row,'web',now,28800);
     if(!session)return reject(503,'session_unavailable',{clearFlow:true});
     return approve({account:accountProfile(row),canModerate:mayModerate(row,env)},

@@ -90,9 +90,10 @@
  // Register and Recovery are subviews of Sign In, not new top-level pages.
  let authenticated=false;
  let accountId=null, editId=null, achievementGeneration=0;
+ let cancellationOptions=null;
  let openAccountLeaderboard=window.location.hash==='#account-leaderboard';
  const paths={home:'/login',login:'/signin',register:'/signin#register',
-  recover:'/signin#recover',account:'/myaccount'};
+  recover:'/signin#recover',account:'/myaccount',deletion:'/signin'};
  function show(which,replace=false){
   if(which==='account'&&!authenticated)which='login';
   byId('landing').hidden=which!=='home';
@@ -100,6 +101,8 @@
   byId('registration').hidden=which!=='register';
   byId('recovery').hidden=which!=='recover';
   byId('account').hidden=which!=='account';
+  const pending=byId('pending-deletion');
+  if(pending)pending.hidden=which!=='deletion';
   byId('tab-account').hidden=!authenticated;
   byId('tab-register').hidden=which==='account'||which==='home';
   byId('tab-recovery').hidden=which==='account'||which==='home';
@@ -120,6 +123,7 @@
   authenticated=true;
   accountId=info.id||null;
   achievementGeneration++;
+  hideRecoveryCodes();
   clearAchievements();
   clearBioDraft();
   clearLeaderboardDraft();
@@ -155,7 +159,28 @@
   if(!valid)throw new Error('Recovery codes were not issued correctly. Do not sign out.');
   byId('recovery-code-list').textContent=codes.join('\n');
   byId('recovery-codes').hidden=false;
+  byId('recovery-codes').scrollIntoView?.({block:'nearest'});
  }
+ function hideRecoveryCodes(){
+  byId('recovery-code-list').textContent='';
+  byId('recovery-codes').hidden=true;
+ }
+ const copyCodes=byId('copy-recovery-codes'),downloadCodes=byId('download-recovery-codes'),hideCodes=byId('hide-recovery-codes');
+ if(copyCodes)copyCodes.onclick=()=>action(async()=>{
+  const text=byId('recovery-code-list').textContent;
+  if(text){await navigator.clipboard.writeText(text);status('Recovery codes copied.');}
+ });
+ if(downloadCodes)downloadCodes.onclick=()=>{
+  const text=byId('recovery-code-list').textContent;
+  if(!text)return;
+  const url=URL.createObjectURL(new Blob([text+'\n'],{type:'text/plain'}));
+  const link=document.createElement('a');
+  link.href=url;link.download='ArcScriptCenter-Recovery-Codes.txt';
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+ };
+ if(hideCodes)hideCodes.onclick=hideRecoveryCodes;
+ window.addEventListener('pagehide',hideRecoveryCodes);
  async function action(fn){
   if(busy)return;
   busy=true;status('Working…');
@@ -247,16 +272,69 @@
   const {options}=await post(route+'/options',request);
   const credential=await navigator.credentials.get({publicKey:authenticationOptions(options)});
   if(!credential)throw new Error('Passkey verification was cancelled.');
-  await post(route+'/verify',{response:credentialJSON(credential)});
+  return post(route+'/verify',{response:credentialJSON(credential)});
  }
+ const securityAction=request=>stepUp(request,'passkey/security');
+ async function loadPasskeys(){
+  const {passkeys}=await post('security/passkeys');
+  const list=byId('registered-passkeys');
+  list.replaceChildren();
+  for(const key of passkeys){
+   const row=append(list,'article','');
+   append(row,'strong',key.label);
+   append(row,'p','Added '+new Date(key.createdAt*1000).toLocaleString());
+   if(key.lastUsedAt)append(row,'p','Last used '+new Date(key.lastUsedAt*1000).toLocaleString());
+   const label=append(row,'label','Passkey label');
+   const input=append(label,'input','');
+   input.value=key.label;input.maxLength=40;
+   button(row,'Rename passkey',()=>action(async()=>{
+    await securityAction({action:'rename_passkey',id:key.id,label:input.value});
+    await loadPasskeys();status('Passkey renamed.');
+   }));
+   if(passkeys.length>1)button(row,'Remove passkey',()=>action(async()=>{
+    await securityAction({action:'remove_passkey',id:key.id});
+    await loadPasskeys();status('Passkey removed.');
+   }));
+  }
+ }
+ const refreshPasskeys=byId('load-passkeys'),rotateRecovery=byId('rotate-recovery'),signOutAll=byId('sign-out-all'),deleteForm=byId('delete-account-form'),cancelAccountDeletion=byId('cancel-deletion');
+ if(refreshPasskeys)refreshPasskeys.onclick=()=>action(async()=>{await loadPasskeys();status('Passkeys refreshed.');});
+ if(rotateRecovery)rotateRecovery.onclick=()=>action(async()=>{
+  const result=await securityAction({action:'rotate_recovery'});
+  displayRecoveryCodes(result.recoveryCodes);status('New recovery codes generated.');
+ });
+ if(signOutAll)signOutAll.onclick=()=>action(async()=>{
+  await securityAction({action:'sign_out_all'});leaveAccount('Signed out of all devices.');
+ });
+ if(deleteForm)deleteForm.onsubmit=event=>{
+  event.preventDefault();
+  const confirmation=new FormData(deleteForm).get('confirmation');
+  if(confirmation!=='DELETE')return;
+  void action(async()=>{
+   const result=await securityAction({action:'delete_account',confirmation});
+   deleteForm.reset();
+   leaveAccount('Account scheduled for deletion on '+new Date(result.deleteAfter*1000).toLocaleString()+'.');
+  });
+ };
+ if(cancelAccountDeletion)cancelAccountDeletion.onclick=()=>action(async()=>{
+  checkPasskey();
+  if(!cancellationOptions)throw new Error('Sign in again to restart cancellation.');
+  const credential=await navigator.credentials.get({publicKey:authenticationOptions(cancellationOptions)});
+  if(!credential)throw new Error('Passkey verification was cancelled.');
+  cancellationOptions=null;
+  try{await post('passkey/security/cancel',{response:credentialJSON(credential)});}
+  catch(error){show('login');throw error;}
+  show('login');
+  status('Deletion cancelled. Sign in again and generate new recovery codes.');
+ });
  async function loadSessions(){
   const {current,sessions}=await post('security/sessions');
   const panel=byId('active-sessions');
   panel.replaceChildren();
   for(const session of sessions){
    const row=append(panel,'article','');
-   const title=session.scope==='loader'?'ExperienceSettings':'Browser';
-   append(row,'strong',session.id===current?'This browser':title);
+   const title=session.scope==='loader'?'ExperienceSettings Loader':'Website';
+   append(row,'strong',session.id===current?'Website (this browser)':title);
    append(row,'p','Expires '+new Date(session.expiresAt*1000).toLocaleString());
    if(session.id!==current)button(row,'Revoke session',()=>action(async()=>{
     await stepUp({action:'revoke_session',id:session.id});
@@ -624,6 +702,16 @@
   const credential=await navigator.credentials.get({publicKey:authenticationOptions(options)});
   if(!credential)throw new Error('No passkey was selected.');
   const data=await post('passkey/login/verify',{response:credentialJSON(credential)});
+  if(data.deletion&&byId('pending-deletion')){
+   leaveAccount('');
+   cancellationOptions=data.options;
+   const {scheduledAt,deleteAfter}=data.deletion;
+   byId('deletion-date').textContent='Scheduled on '+new Date(scheduledAt*1000).toLocaleString()+
+    '. Deletion deadline '+new Date(deleteAfter*1000).toLocaleString()+'.';
+   const days=Math.max(0,Math.ceil((deleteAfter-Date.now()/1000)/86400));
+   byId('deletion-days').textContent=days+' day'+(days===1?'':'s')+' remaining';
+   show('deletion');return;
+  }
   account(data.account,data.canModerate);
   status('Signed in using a passkey.');
  });
@@ -696,13 +784,12 @@
    status('Pairing approved. Return to ESLogin in Roblox.');
   });
  };
- byId('sign-out').onclick=()=>action(async()=>{
-  await post('logout');
-  byId('recovery-code-list').textContent='';
-  byId('recovery-codes').hidden=true;
-  status('Signed out.');
+ function leaveAccount(message){
+  hideRecoveryCodes();
+  status(message);
   authenticated=false;
   accountId=null;
+  cancellationOptions=null;
   achievementGeneration++;
   clearAchievements();
   clearBioDraft();
@@ -710,8 +797,13 @@
   clearAccountLeaderboard();
   resetFeedback();
   for(const id of ['active-sessions','feedback-history','violations','review-queue'])byId(id).replaceChildren();
+  byId('registered-passkeys')?.replaceChildren();
   for(const id of ['moderator','violation-history'])byId(id).hidden=true;
   show('home');
+ }
+ byId('sign-out').onclick=()=>action(async()=>{
+  await post('logout');
+  leaveAccount('Signed out.');
  });
  // MyAccount displays only account data from a successful, scoped server session.
  // A direct /myaccount link without a session redirects to /signin (no client trust).

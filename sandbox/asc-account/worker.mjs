@@ -11,6 +11,7 @@ import {feedbackInput,manageAccountFeedback,mayModerate,submitAccountFeedback} f
 import {displayTotp,loginPassword,matchingTotpStep,newTotpSecret,passwordHash,passwordMatches,randomHex,readTotp,sealTotp,sha,strongPassword} from './security.mjs';
 import {website} from './website.mjs';
 import provisioning from './provisioning-worker.mjs';
+import {accountSecurityEnabled,listPasskeys} from './account-security.mjs';
 
 const defaultOrigin='https://arcscriptcenter-account-qa.kogpasan14.workers.dev';
 const prefix='/api/v1/accounts/';
@@ -112,6 +113,7 @@ function accountQAReady(env){
 }
 
 const webOps=new Set(['passkey/backup/options','passkey/backup/verify-current','passkey/backup/verify',
+ 'passkey/security/options','passkey/security/verify','passkey/security/cancel','security/passkeys',
  'passkey/action/options','passkey/action/verify','passkey/profile-review/options','passkey/profile-review/verify','feedback/manage','moderation/queue','moderation/profile-queue',
  'passkey/register/options','passkey/register/verify',
  'passkey/recovery/options','passkey/recovery/verify','passkey/login/options','passkey/login/verify',
@@ -147,13 +149,14 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
   const reviewEnabled=bioEnabled&&profileReviewEnabled(env);
   const profileModeratorEnabled=reviewEnabled&&profileModerationEnabled(env);
   const accountLeaderboardEnabled=profileModeratorEnabled&&sharedProfilesEnabled(env);
+  const securityEnabled=accountSecurityEnabled(env);
   if(request.method==='GET'&&url.pathname==='/health')
    return ok({service:'ArcScriptCenter Account QA',status:'isolated-test-enabled',
     environment:'qa',authMode:passkeyMode?'passkey':'legacy-password-qa',
     registrationEnabled:true,loginEnabled:true});
   if(passkeyMode&&request.method==='GET'){
    const {servePasskeyPage}=await import('./passkey-static.mjs');
-   const page=servePasskeyPage(url.pathname,siteKey(env),{achievementsEnabled,activityEnabled,leaderboardPreviewEnabled,bioEnabled,reviewEnabled,profileModeratorEnabled,accountLeaderboardEnabled});
+   const page=servePasskeyPage(url.pathname,siteKey(env),{achievementsEnabled,activityEnabled,leaderboardPreviewEnabled,bioEnabled,reviewEnabled,profileModeratorEnabled,accountLeaderboardEnabled,securityEnabled});
    if(page)return page;
   }
   if(request.method==='GET'&&url.pathname==='/'){
@@ -272,6 +275,11 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
    const account=await loadSession(db,await sha(raw),scope,now);
    if(!account)return fail(401,'session_expired');
    if(!await rate(env,op+':account:'+account.id))return fail(429,'rate_limited');
+   if(op==='security/passkeys'){
+    if(!securityEnabled||!web)return fail(404,'not_found');
+    if(Object.keys(body).length)return fail(400,'invalid_input');
+    return ok({passkeys:await listPasskeys(db,account)});
+   }
    if(op.startsWith('leaderboard/account/')){
     if(!web||account.status!=='normal')return fail(403,'forbidden');
     const keys=Object.keys(body).length;

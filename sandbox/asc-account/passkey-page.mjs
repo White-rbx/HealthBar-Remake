@@ -1,6 +1,6 @@
 // arcscriptcenter-login: three-page STAGING shell. Password method stays intentionally disabled.
 // Live identity requires the existing validated Passkey Session; no local credential storage.
-export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=false,leaderboardPreviewEnabled=false,bioEnabled=false,reviewEnabled=false,profileModeratorEnabled=false,accountLeaderboardEnabled=false}={}){
+export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=false,leaderboardPreviewEnabled=false,bioEnabled=false,reviewEnabled=false,profileModeratorEnabled=false,accountLeaderboardEnabled=false,securityEnabled=false}={}){
  if(!/^[A-Za-z0-9_-]{8,100}$/.test(siteKey))throw new Error('Missing QA Turnstile public key');
  return [
   '<!doctype html><html lang="en"><meta charset="utf-8">',
@@ -43,6 +43,12 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
   '<span>I understand my existing passkeys and sessions will be revoked.</span></label>',
   '<div class="cf-turnstile" data-sitekey="'+siteKey+'" data-action="asc_recover"></div>',
   '<button type="submit">Recover with a new passkey</button></form></section>',
+  ...(securityEnabled?[
+   '<section id="pending-deletion" hidden><h2>Account scheduled for deletion</h2>',
+   '<p id="deletion-date"></p><p id="deletion-days"></p>',
+   '<p>To keep your ArcScriptCenter account, verify your passkey before the deletion deadline.</p>',
+   '<button id="cancel-deletion" type="button">Cancel Account Deletion</button></section>',
+  ]:[]),
   '<section id="account" hidden><h2>MyAccount</h2><p id="identity"></p><p id="arc-id" class="small"></p>',
   '<div id="profile-banner" class="profile-banner"><img id="banner-image" alt="" hidden><img id="avatar-image" alt="Profile image" hidden></div>',
   '<details><summary>Profile</summary><form id="profile-form">',
@@ -52,11 +58,19 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
   '<label>Banner color<input id="profile-color" name="color" type="color" value="#102757"></label>',
   '<button type="button" id="preview-profile" class="secondary">Preview images</button> ',
    '<button type="submit">Save profile</button></form></details>',
-  '<p class="small">You can register a backup passkey on a second trusted device. For safety, first reauthenticate with your current passkey.</p>',
-  '<button id="add-backup-passkey" class="secondary">Add a backup passkey</button>',
+  ...(!securityEnabled?[
+   '<p class="small">You can register a backup passkey on a second trusted device. For safety, first reauthenticate with your current passkey.</p>',
+   '<button id="add-backup-passkey" class="secondary">Add a backup passkey</button>',
+  ]:[]),
   '<div id="recovery-codes" hidden role="region" aria-label="Recovery codes">',
   '<p class="warning">Save these eight recovery codes offline now. They appear once, and each can be used only once. Never share them.</p>',
-  '<pre id="recovery-code-list"></pre></div>',
+  '<pre id="recovery-code-list"></pre>',
+  ...(securityEnabled?[
+   '<button id="copy-recovery-codes" type="button" class="secondary">Copy codes</button>',
+   '<button id="download-recovery-codes" type="button" class="secondary">Download codes</button>',
+   '<button id="hide-recovery-codes" type="button" class="secondary">Hide codes</button>',
+  ]:[]),
+  '</div>',
   '<p class="small">When you run ESLogin in Roblox, use its one-time pairing code below. Confirm only codes you requested.</p>',
   '<form id="pair-form"><label>ESLogin pairing code',
   '<input type="text" name="code" pattern="[A-Fa-f0-9]{12}" minlength="12" maxlength="12" required autocomplete="off"></label>',
@@ -112,8 +126,25 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
    '<button id="account-leaderboard-refresh" type="button" class="secondary">Refresh Account Leaderboard</button>',
    '<div id="account-leaderboard-list" aria-live="polite"></div></details>',
   ]:[]),
-  '<details><summary>Security and active sessions</summary>',
-  '<button id="load-sessions" class="secondary">Refresh sessions</button><div id="active-sessions"></div></details>',
+  ...(securityEnabled?[
+   '<details id="security-privacy"><summary>Security &amp; Privacy</summary>',
+   '<details><summary>Manage Passkeys</summary><p class="small">Keep at least one working passkey. Renaming changes the label shown here.</p>',
+   '<button id="load-passkeys" type="button" class="secondary">Refresh passkeys</button>',
+   '<button id="add-backup-passkey" type="button" class="secondary">Add a backup passkey</button>',
+   '<div id="registered-passkeys"></div></details>',
+   '<details><summary>Recovery Codes</summary><p class="small">Generating a new set invalidates all previous codes.</p>',
+   '<button id="rotate-recovery" type="button" class="secondary">Generate new recovery codes</button></details>',
+   '<details><summary>Active Sessions</summary>',
+   '<button id="load-sessions" type="button" class="secondary">Refresh sessions</button><div id="active-sessions"></div>',
+   '<button id="sign-out-all" type="button" class="secondary">Sign out of all devices</button></details>',
+   '<details><summary>Danger Zone</summary>',
+   '<p>Your profile will be hidden and every session will end immediately. After 30 days your ArcScriptCenter passkeys, profile, account history and achievements will be deleted. Limited sanctions may be retained briefly. Your Roblox account is separate.</p>',
+   '<form id="delete-account-form"><label>Type DELETE to confirm<input name="confirmation" autocomplete="off" pattern="DELETE" maxlength="6" required></label>',
+   '<button type="submit">Delete Account</button></form></details></details>',
+  ]:[
+   '<details><summary>Security and active sessions</summary>',
+   '<button id="load-sessions" class="secondary">Refresh sessions</button><div id="active-sessions"></div></details>',
+  ]),
   '<details><summary>Feedback and case history</summary>',
   '<button id="load-cases" class="secondary">Refresh and Check Server\'s case</button>',
   '<form id="feedback-form"><label>Topic<input id="feedback-topic" name="topic" type="text" minlength="3" maxlength="50" required></label>',
