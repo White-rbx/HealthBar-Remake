@@ -63,6 +63,12 @@ An independent full-file SQL export + import test is still needed via an authori
 
 **Important:** STAGING Pages uses a `production` environment label for its own `main` branch; it remains a separate project from the actual Production Pages project.
 
+## Read-only readiness recheck on 29 November 2026
+
+- Production D1 and the existing logical clone each report 22 tables, successful `PRAGMA quick_check` and zero foreign-key violations. Their user schema objects and normalized definitions match. This recheck compared schema metadata only. The 17 November comparison remains the row-content evidence for its original snapshot.
+- Cloudflare returned a current Production Time Travel bookmark. The audit found zero clone bindings across 14 Worker script settings. Production API still serves version `298de84d-418c-489c-b133-c549c785f66e` at 100%. Production Pages still reports deployment `b3bb02db-229c-46ec-a69b-3322359778f2`.
+- The remaining readiness gate is an independently readable private SQL archive from the approved source and a tested import into a fresh isolated D1. Verify archive integrity, restored schema and scoped aggregate or content checks inside the controlled environment. Preserve a recovery bookmark and choose the data rollback point separately from Worker or Pages rollback. This recheck performed no export, import, restore, binding change, or write.
+
 ## Production deployment gate — not satisfied yet
 
 1. Independently obtain a **durable SQL export file**, verify its integrity and confidentiality, then rehearse **actual import** into a fresh isolated D1. Never upload Production SQL to a public repository.

@@ -19,7 +19,7 @@
 - `sandbox/asc-account/login-pages.test.mjs` verifies no `passkey/backup/verify` request is sent after this browser-side failure.
 - GitHub Actions consolidated CI: `45727947314` **SUCCESS**; Stage 16.80 offline QA: `45727947315` **SUCCESS**.
 
-## Current Cloudflare snapshot
+## Cloudflare snapshot from the Stage 6 test
 
 - Independent ESLogin STAGING Worker **Version 10**: `d615ff9c-7631-499e-9031-b1b2ca2b96d5`, 100% traffic.
 - Version 10 is a narrow replacement of the two client-source spans inside the checked Version 9 Worker bundle. Eight bindings, including QA-only D1, rate limiter, secret bindings and Passkey launch flags, remain intact.
@@ -28,8 +28,10 @@
 - Original Account QA Worker remains Version 10 `6b9420db-381c-4d53-8692-a82b76399b52` at 100% traffic; Production unchanged.
 - Latest read-only D1 aggregate: **1 account, 1 registered Passkey, 8 recovery-code records, 0 currently active web sessions**; foreign-key violations 0. Do not infer an authentication failure from the lack of a currently live session; it may expire or have been signed out.
 
-## Outstanding gates
+## Cross-device and recovery readiness on 29 November 2026
 
-- **Stage 6 is PARTIAL, NOT CLOSED:** Backup on an independent authenticator remains blocked by device availability; live Recovery remains untested. Do not delete the original Passkey or consume recovery codes solely to force a PASS.
-- Proceed with non-destructive Stage 7 Roblox ESLogin/Loader work only under the existing Access boundary. The browser and Roblox HTTP client have independent Access authentication. Never copy browser Access cookies into Roblox, share an Access service credential, or bypass the policy.
-- PR #16 must remain Draft; do not merge, activate original QA V11, or treat STAGING as Production.
+The Edge v18 CI ran ESLogin registration, sign-in, backup, pairing and recovery with virtual authenticators in mobile and desktop Chromium. The new physical Verified Account acceptance confirms fresh Founder Passkey verification on Android in its approved workflow. Physical cross-device sign-in, independent backup enrollment, and recovery remain open. [Edge v18 CI](https://github.com/White-rbx/HealthBar-Remake/actions/runs/46266316926) · [Owner UAT evidence](asc-client-sandbox-qa.md#verified-account-owner-uat)
+
+Google Password Manager can sync credentials and compatible browsers can also use a nearby device to authenticate with a passkey. Verify a second-device sign-in and an independently enrolled backup credential as separate cases. A test on two compatible phones can exercise the cross-device path without using a PC. Check which provider the system prompt offers and use the existing approved Access identity. [Google Passkey support](https://developers.google.com/identity/passkeys/supported-environments)
+
+Run recovery only on a disposable QA ArcID, using a recovery code kept private and a fresh credential. Confirm an existing session is revoked, old credentials fail and the used code cannot be reused. Keep the Founder account outside recovery testing. See the [consolidated mobile checklist](asc-public-release-tracker.md#one-mobile-acceptance-checklist).

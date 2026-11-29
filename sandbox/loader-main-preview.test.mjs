@@ -39,7 +39,7 @@ test('ESLogin is compiled in the first Loader bootstrap stage and X cancels the 
   assert.match(accountLogin,/if busy or not canContinue\(\) then return end/);
   assert.match(accountLogin,/pcall\(client\.poll, pair, false, canContinue, showVerification\)/);
   assert.match(accountClient,/function client\.poll\(pair, _remember, stillOpen, onVerifying\)/);
-  assert.match(accountClient,/if cancelled\(\) then return cancelIssuedSession\(\) end/);
+  assert.match(accountClient,/if cancelled\(\) then return failVerification\("cancelled"\) end/);
   assert.match(accountClient,/local cleared = erase\(\)/);
   assert.doesNotMatch(main,/if not login\(account, accountHost\.guiParent, reason\) then\s+bootEnv\.__ASC_ACCOUNT_QA = account/);
 });

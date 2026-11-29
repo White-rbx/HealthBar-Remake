@@ -11,14 +11,14 @@
   "usageReconciliationRef": null,
   "recordedUsagePolicy": "preserve_lifetime_total_pending_evidence_of_correction",
   "legacyActivityDateZone": "Asia/Bangkok",
-  "oauth": {
-    "provider": "Roblox OpenID Connect",
-    "scope": "openid",
-    "callbackUri": "https://arcscriptcenter-eslogin-edge-qa.kogpasan14.workers.dev/oauth/roblox/callback",
-    "appApprovalRef": null,
-    "bindingNames": ["ASC_ROBLOX_OAUTH_CLIENT_ID", "ASC_ROBLOX_OAUTH_CLIENT_SECRET"],
-    "enablement": false
-  },
   "migrationEnabled": false,
-  "newUsageTimeCollectionEnabled": false
+  "newUsageTimeCollectionEnabled": false,
+  "ownershipVerification": {
+    "state": "unapproved",
+    "approvedMethodRef": null,
+    "approvedReviewerRef": null,
+    "freshArcIdPasskeyRequired": true,
+    "robloxOAuthAllowed": false,
+    "privateOneToOneAttributionRequired": true
+  }
 }

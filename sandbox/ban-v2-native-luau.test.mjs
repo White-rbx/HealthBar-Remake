@@ -1434,6 +1434,104 @@ assert(progress==1)
 `);
 });
 
+test('Luau VM: superseded pairing replies cannot clear a newer account',()=>{
+ luau(String.raw`
+local values, issued, revoked = {}, {}, {}
+local startCount = 0
+local function json(value)
+    table.insert(values,value)
+    return tostring(#values)
+end
+local env={
+    game={GetService=function(_,name)
+        assert(name=="HttpService")
+        return {JSONEncode=function(_,body) return json(body) end,JSONDecode=function(_,raw) return values[tonumber(raw)] end}
+    end},
+    Instance={new=function(name)
+        assert(name=="BindableEvent")
+        local event=signal()
+        return {Event=event,Fire=function() event:Fire() end,Destroy=function() end}
+    end},
+}
+local secrets, credentials = {}, {}
+for index = 1, 8 do
+    secrets[index] = string.rep(string.char(96+index%6+1),63)..index
+    credentials[index] = string.rep(tostring(index),64)
+end
+local function request(options)
+    local op=options.Url:match('/accounts/(.+)$')
+    local result={ok=true}
+    if op=='pair/start' then
+        startCount+=1
+        local index=startCount
+        if index==5 then runtime.task.wait(2) end
+        if index==8 then runtime.task.wait(3) end
+        result.code=string.format('%012X',index)
+        result.secret=secrets[index]
+        result.expiresAt=300
+    elseif op=='pair/poll' then
+        local body=values[tonumber(options.Body)]
+        local index=assert(table.find(secrets,body.secret))
+        if index==3 then runtime.task.wait(2) end
+        result.state,result.expiresAt,result.session='ready',300,credentials[index]
+        issued[result.session]=index
+    else
+        local token=options.Headers.Authorization:sub(8)
+        local index=assert(issued[token])
+        if op=='logout' then
+            revoked[index]=(revoked[index] or 0)+1
+        else
+            if index==1 or index==7 then runtime.task.wait(2) end
+            result.account={id='account-'..index,nickname='QA profile '..index,status='normal',image=tostring(index)}
+        end
+    end
+    return {StatusCode=200,Body=json(result)}
+end
+local client=run('accountClient',env)(request)
+local outcomes={}
+local function poll(index)
+    local pair,startReason=client.begin()
+    if not pair then outcomes[index]=startReason;return end
+    local ready,reason=client.poll(pair,false)
+    outcomes[index]=ready and ready.state or reason
+end
+runtime.task.spawn(poll,1)
+advance(0.1)
+runtime.task.spawn(poll,2)
+advance(3)
+assert(outcomes[2]=='ready' and outcomes[1]~='ready')
+assert(client.profile() and client.profile().id=='account-2','a superseded verification must not clear the newer profile')
+assert(revoked[1]==1 and revoked[2]==nil)
+runtime.task.spawn(function() assert(client.logout()) end)
+advance(3)
+runtime.task.spawn(poll,3)
+advance(3.1)
+runtime.task.spawn(poll,4)
+advance(6)
+assert(outcomes[4]=='ready' and outcomes[3]=='cancelled')
+assert(client.profile() and client.profile().id=='account-4','a superseded poll must not replace the newer profile')
+assert(revoked[3]==1 and revoked[4]==nil,'revoke only the session issued for the superseded poll')
+runtime.task.spawn(function() assert(client.logout()) end)
+advance(6)
+runtime.task.spawn(poll,5)
+advance(6.1)
+runtime.task.spawn(poll,6)
+advance(9)
+assert(outcomes[5]=='cancelled' and outcomes[6]=='ready')
+assert(client.profile() and client.profile().id=='account-6','a late pairing start must not replace the active challenge')
+runtime.task.spawn(function() assert(client.logout()) end)
+advance(9)
+runtime.task.spawn(poll,7)
+advance(9.1)
+runtime.task.spawn(poll,8)
+advance(11.1)
+assert(outcomes[7]=='cancelled' and revoked[7]==1)
+assert(not client.hasSession(),'do not complete an obsolete verification while a newer challenge is being created')
+advance(13)
+assert(outcomes[8]=='ready' and client.profile().id=='account-8')
+`);
+});
+
 test('Luau VM: Studio server controls heartbeat cadence and invalidates the verified view',()=>{
  luau(String.raw`
 local players={PlayerRemoving=signal()}

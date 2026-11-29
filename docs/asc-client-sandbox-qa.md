@@ -14,6 +14,18 @@ The owner also ran `node sandbox/asc-account/gateway-owner-uat.mjs` on Android i
 
 The helper prints the first line after checking the scoped session and authenticated heartbeat, including owner progress. It prints the second after logout and confirmation that the revoked session is rejected with HTTP 401. This completes live backend pairing acceptance independent of Roblox.
 
+### Verified Account Owner UAT
+
+On 29 November 2026 (Bangkok), the owner accepted **17/17 PASS** on physical Android using **protected Account Edge v18**. **FAIL 0, SKIPPED 0.**
+
+| Group | Owner result | Scope |
+| --- | --- | --- |
+| Requester Account | 5/5 PASS | Opened Verified Account from Feedback and case history, checked session-derived ArcID, submitted QA data, saw Pending, and verified duplicate handling. |
+| Founder Administration | 7/7 PASS | Opened Admin Panel and its request queue, checked new request count, searched by ArcID, reviewed request details and synthetic evidence, requested more information, and approved with a fresh Passkey. |
+| Badge & Security | 5/5 PASS | Saw the approved badge, confirmed an approved account could not submit again, revoked the badge, checked request history and audit log, and confirmed an ordinary account could not open the Founder panel. |
+
+This acceptance is complete for v18. [Consolidated release tracker](asc-public-release-tracker.md)
+
 ### Offline Account Fixture
 
 Owner reported **8/8 PASS** on 29 November 2026 for the simulated fixture. The mock verified event displayed sample data, appearance updated, and Restricted Mode showed correctly. Expiry cleared private fields, revocation locked Loader and Rejoiner, pending deletion hid account data, and cancellation kept the old session locked. A fresh mock event displayed sample data again. This is isolated UI fixture evidence. The separate Android Termux results cover live HTTPS.
@@ -29,7 +41,7 @@ Owner reported **8/8 PASS** on 29 November 2026 for the simulated fixture. The m
 
 The local runtime suites used the same Edge and Gateway bundles as the [v17 CI artifact](https://github.com/White-rbx/HealthBar-Remake/actions/runs/46247032396/artifacts/15304541833). See [consolidated v17 CI](https://github.com/White-rbx/HealthBar-Remake/actions/runs/46247032396) and [offline v17 CI](https://github.com/White-rbx/HealthBar-Remake/actions/runs/46247032342).
 
-## Live STAGING verification
+## Live STAGING verification from the v17 pairing round
 
 | Resource | Verified result |
 | --- | --- |
@@ -48,10 +60,9 @@ Both activity recording flags are absent. Owner progress can be read from the ex
 | --- | --- |
 | `ESLogin.lua` | Standalone LocalScript for tester ID `8728964745` in an owner-authorized Roblox QA experience. Get Pairing Code gives UI-only feedback. This uses PlayerGui and requires no bridge or HTTP. |
 | `ASCAccountLoaderPreview.lua` | The Client Sandbox runs the original UI using an authorized host that provides reviewed modules, a supported `requestHTTPS` adapter, and the capabilities expected by Loader, Rejoiner and Arcsen. It fails closed without the transport and needs no mandatory ServerScriptService. |
-| `ASCAccountStudioQA.client.lua` | Optional [Studio adapter](asc-native-account-qa.md) for an owner-controlled experience with compatible Loader/Arcsen entry points. |
 | `gateway-owner-uat.mjs` | Supported Node.js HTTPS test. Uses no Roblox runtime or Access credential transfer. |
 
-The Sandbox host must supply a reviewed local module loader and an HTTPS transport with TLS validation and redirect rejection. Loader secrets stay in memory. An optional permitted website opener can hand off to the protected site. Standard Roblox LocalScript testing has been verified only for the UI-only preview. The remaining live Sandbox run requires an authorized runtime that supports this transport and the existing downstream UI APIs. The Studio adapter can be tested independently when an authorized experience and its compatible integrations are available.
+The Sandbox host must supply a reviewed local module loader and an HTTPS transport with TLS validation and redirect rejection. Loader secrets stay in memory. An optional permitted website opener can hand off to the protected site. Standard Roblox LocalScript testing has been verified only for the UI-only preview. The remaining live Sandbox run requires an authorized runtime that supports this transport and the existing downstream UI APIs. The current release checklist uses the universal client and the already accepted HTTP check.
 
 ## Offline mobile rehearsal
 
@@ -67,14 +78,8 @@ node -e 'require("node:http").createServer((_, res) => {
 
 Open `http://127.0.0.1:8787/account-uat-fixture.html`. You can also download the file and open it locally in a browser that supports local HTML. Tap **Apply mock verified event**, **Apply mock appearance update**, and **Apply mock Restricted Mode**. Try expiry, revocation, pending deletion and cancellation. The sample appearance and progress should clear, and Loader and Rejoiner should show locked. Apply another mock verified event to check reopening. This documents the expected state transitions. The actual Roblox layout, in-game controls, agreement with the live session, and physical input acceptance are separate checks.
 
-## Final owner UAT checklist
+## Remaining owner acceptance
 
-Use disposable STAGING accounts for destructive actions. Keep the completed mobile preview, Trusted Devices and Android HTTPS pairing results.
+Use the [consolidated mobile checklist](asc-public-release-tracker.md#one-mobile-acceptance-checklist) for physical WarningUI, native ESLogin and Arcsen, cross-device Passkeys, and related release checks. A regression now verifies that late pairing start, poll, and profile verification replies cannot cancel or replace a newer account. Obsolete issued credentials are revoked through the existing logout operation when possible.
 
-1. **Mobile Roblox account flow.** In the supported host, open ESLogin. Check a fresh pairing code, countdown, X cancellation, expiration and a fresh retry. Verify Loader opens only after approval and verification, Rejoiner stays in the existing flow, and Restricted Mode still applies.
-2. **Mobile Arcsen.** Check Avatar, Nickname, Banner, Account Status, Usage Time, Daily Streak and Achievements. Change appearance in MyAccount and refresh the verified profile. Exercise AI Chat, HereChat, chat tabs and settings. Revoke the Loader session or sign out from MyAccount. Confirm Loader locks and private Arcsen data clears on the next verification. Check the same after pending deletion on a disposable account, then cancel deletion and confirm a fresh pairing is required.
-3. **PC Roblox account flow.** On a supported host, run the outstanding account flow with mouse input and window resizing. The standalone tester can already be used for PC readability and mouse checks.
-4. **Live Android and desktop account lifecycle.** Confirm Google Password Manager where available, phone-assisted desktop sign-in and a separate backup Passkey. Verify recovery code regeneration, recovery with a disposable account, individual session revocation and sign-out-all. Schedule and cancel deletion on a disposable account, then confirm previous sessions and trust stay revoked. Automated isolated D1 and workerd tests cover permanent deletion without shortening a live account deadline.
-5. **Live Profile Review and Account Leaderboard.** An Access-approved QA moderator and a second account are required. The current STAGING moderator allowlist is unset. Submit a revision, review it with fresh Passkey verification, explicitly share it and check View Profile. Verify Show Achievements and Join Leaderboard independently, then report or withdraw the share and verify removal. Private and unapproved revisions stay inaccessible. Native shared profiles and reporting remain on the protected website until supported privacy checks and text filtering are available.
-
-[Legacy migration](asc-legacy-migration-staging.md) is a Public Release blocker pending the approved identity provider, historical Leaderboard reconciliation and cutoff. Account-based timed sanctions still require separate reconciliation.
+[Legacy migration](asc-legacy-migration-staging.md) remains gated by independent ownership evidence, the dated historical Leaderboard source, cutoff and exclusions. Account-based timed sanctions still require separate reconciliation.

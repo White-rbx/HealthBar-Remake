@@ -8,6 +8,7 @@ local function newClient(requestFn)
     }
     local session, sessionExpiresAt, current, currentPolicy, expectedAccountId
     local pendingPair, pairingSecret
+    local pairingGeneration = 0
     local requestSequence, appliedSequence = 0, 0
     local function credential(value)
         return type(value) == "string" and #value == 64 and value:match("^[0-9a-f]+$") ~= nil
@@ -161,8 +162,11 @@ local function newClient(requestFn)
         return false
     end
     function client.begin()
+        pairingGeneration += 1
+        local generation = pairingGeneration
         pendingPair, pairingSecret = nil, nil
         local pair, reason = send("pair/start", {})
+        if generation ~= pairingGeneration then return nil, "cancelled" end
         if not pair then return nil, reason end
         if type(pair.code) ~= "string" or #pair.code ~= 12 or not pair.code:match("^[0-9A-F]+$")
             or not credential(pair.secret) or type(pair.expiresAt) ~= "number"
@@ -173,6 +177,17 @@ local function newClient(requestFn)
     function client.cancelPair(pair)
         if pair == pendingPair then pendingPair, pairingSecret = nil, nil end
     end
+    local function discardPairSession(data, installed)
+        if not data or data.state ~= "ready" or not credential(data.session)
+            or type(data.expiresAt) ~= "number" or data.expiresAt <= os.time() then return end
+        if data.session == session then
+            if not installed then return end
+            erase()
+        end
+        -- The returned credential belongs to this attempt. Preserve a later pairing and session.
+        send("logout", {}, true, data.session)
+    end
+
     function client.poll(pair, _remember, stillOpen, onVerifying)
         local function cancelled()
             return type(stillOpen) == "function" and not stillOpen()
@@ -183,8 +198,12 @@ local function newClient(requestFn)
             client.cancelPair(pair)
             return nil, "session_expired"
         end
+        local generation = pairingGeneration
         local data, reason = send("pair/poll", {secret=pairingSecret})
-        if pair ~= pendingPair then return nil, "cancelled" end
+        if pair ~= pendingPair then
+            discardPairSession(data, false)
+            return nil, "cancelled"
+        end
         if (data and data.state ~= "pending") or reason == "session_expired" or cancelled() then
             client.cancelPair(pair)
         end
@@ -193,19 +212,20 @@ local function newClient(requestFn)
         if data.state ~= "ready" or not credential(data.session) then return nil, "unavailable" end
         if type(data.expiresAt) ~= "number" or data.expiresAt <= os.time() then return nil, "session_expired" end
         session, sessionExpiresAt, current, currentPolicy, expectedAccountId = data.session, data.expiresAt, nil, nil, nil
-        local function cancelIssuedSession()
-            -- A session created while closing the GUI must never be remembered locally.
-            client.logout() -- attempt remote revocation and always invalidate locally
-            return nil, "cancelled"
+        local function failVerification(reason)
+            discardPairSession(data, true)
+            return nil, reason
         end
-        if cancelled() then return cancelIssuedSession() end
+        if cancelled() then return failVerification("cancelled") end
         if type(onVerifying) == "function" then pcall(onVerifying) end
-        local account, errorCode = client.refresh()
-        if cancelled() then return cancelIssuedSession() end
-        if not account then
-            client.logout()
-            return nil, errorCode or "session_expired"
+        if cancelled() or generation ~= pairingGeneration or session ~= data.session then
+            return failVerification("cancelled")
         end
+        local account, errorCode = client.refresh()
+        if cancelled() or generation ~= pairingGeneration or (session and session ~= data.session) then
+            return failVerification("cancelled")
+        end
+        if not account then return failVerification(errorCode or "session_expired") end
         return {state="ready",saved=false}
     end
 
@@ -244,6 +264,7 @@ local function newClient(requestFn)
         local previous = session
         local previouslyExpired = sessionExpiresAt and sessionExpiresAt <= os.time()
         local cleared = erase()
+        pairingGeneration += 1
         pendingPair, pairingSecret = nil, nil
         if not previous or previouslyExpired then return true, cleared end
         local result, reason = send("logout", {}, true, previous)
