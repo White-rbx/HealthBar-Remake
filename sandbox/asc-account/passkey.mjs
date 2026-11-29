@@ -11,6 +11,7 @@ import {executeAction,mayModerate,readAction} from './account-actions.mjs';
 import {applyProfileReviewDecision,parseReviewDecision,profileModerationEnabled} from './profile-review-candidate.mjs';
 import {accountProfile} from './moderation.mjs';
 import {accountSecurityEnabled,cancelDeletion,deletionStatus,executeSecurityAction,moderationDigest,newRecoveryCodes,parseSecurityAction} from './account-security.mjs';
+import {changeTrustedDevices,deviceCookie,readDeviceAction,rememberBrowser,trustedDevicesEnabled} from './trusted-devices.mjs';
 
 const usernameRE=/^[A-Za-z0-9_]{3,24}$/;
 const credentialRE=/^[A-Za-z0-9_-]{8,2048}$/;
@@ -28,12 +29,13 @@ function readFlowCookie(request){
  const tokens=(request.headers.get('Cookie')||'').split(';').map(x=>x.trim()).filter(x=>x.startsWith(FLOW_COOKIE+'='));
  return tokens.length===1?tokens[0].slice(FLOW_COOKIE.length+1):null;
 }
-function send(status,body,{issuedSession,clearSession=false,clearFlow=false,setFlow}={}){
+function send(status,body,{issuedSession,clearSession=false,clearFlow=false,setFlow,trustCookie}={}){
  const h=new Headers({...headers,'Content-Type':'application/json; charset=utf-8'});
  if(issuedSession)h.append('Set-Cookie','__Host-ascqa='+issuedSession+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=28800');
  if(clearSession)h.append('Set-Cookie','__Host-ascqa=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0');
  if(clearFlow)h.append('Set-Cookie',flowCookie('',0));
  if(setFlow)h.append('Set-Cookie',flowCookie(setFlow,ttl));
+ if(trustCookie)h.append('Set-Cookie',trustCookie);
  return new Response(JSON.stringify(body),{status,headers:h});
 }
 const reject=(status,code,options={})=>send(status,{ok:false,code},options);
@@ -109,6 +111,7 @@ export function createPasskeyCeremonies({
    const edgeIp=request.headers.get('CF-Connecting-IP')||'unknown';
    if(!await rate(env,'passkey:'+op+':ip:'+edgeIp))return reject(429,'rate_limited');
    const securityEnabled=accountSecurityEnabled(env);
+   const trustedDevices=trustedDevicesEnabled(env);
    if(op.startsWith('passkey/security/')){
     if(!securityEnabled)return reject(404,'not_found');
     const cancellation=op==='passkey/security/cancel';
@@ -116,7 +119,7 @@ export function createPasskeyCeremonies({
     if(!cancellation&&!account)return reject(401,'session_expired');
     if(account&&!await rate(env,'passkey:security:account:'+account.id))return reject(429,'rate_limited');
     if(op==='passkey/security/options'){
-     const action=parseSecurityAction(body);
+     const action=parseSecurityAction(body)||(trustedDevices?readDeviceAction(body):null);
      if(!action)return reject(400,'invalid_input');
      const next=await securityChallenge(db,account,action,now);
      return next?approve({options:next.options},{setFlow:next.cookie}):reject(409,'passkey_required');
@@ -149,8 +152,14 @@ export function createPasskeyCeremonies({
      const cancelled=await cancelDeletion(db,flow,key.credential_id,checkedAt);
      return cancelled?approve({cancelled:true},{clearSession:true,clearFlow:true}):reject(409,'no_status_change',{clearFlow:true});
     }
-    const result=await executeSecurityAction(db,account,flow,key.credential_id,checkedAt);
-    return result?approve(result,{clearFlow:true,clearSession:result.signedOut}):reject(409,'no_status_change',{clearFlow:true});
+    const payload=JSON.parse(flow.payload);
+    const devices=trustedDevices&&readDeviceAction(payload);
+    const result=devices?await changeTrustedDevices(db,account,flow,key.credential_id,checkedAt,request)
+     :await executeSecurityAction(db,account,flow,key.credential_id,checkedAt);
+    if(!result)return reject(409,'no_status_change',{clearFlow:true});
+    const {clearDevice,...safe}=result;
+    return approve(safe,{clearFlow:true,clearSession:result.signedOut,
+     trustCookie:trustedDevices&&(clearDevice||result.signedOut||payload.action==='rotate_recovery'||payload.action==='remove_passkey')?deviceCookie():undefined});
    }
    if(['passkey/action/options','passkey/action/verify','passkey/profile-review/options','passkey/profile-review/verify'].includes(op)){
     const profileAction=op.startsWith('passkey/profile-review/');
@@ -410,6 +419,8 @@ export function createPasskeyCeremonies({
      recoveryCodes:codes},{issuedSession:session,clearFlow:true});
    }
    if(op==='passkey/login/verify'){
+    if(Object.hasOwn(body,'rememberBrowser')&&(!trustedDevices||typeof body.rememberBrowser!=='boolean'))
+     return reject(400,'invalid_input',{clearFlow:true});
     const flow=await consume(db,request,now,'login');
     if(!flow)return reject(410,'challenge_expired',{clearFlow:true});
     if(!validResponse(body.response))return reject(400,'invalid_input',{clearFlow:true});
@@ -443,13 +454,15 @@ export function createPasskeyCeremonies({
       const next=await securityChallenge(db,row,{action:'cancel_deletion'},clock());
       if(!next)return reject(409,'retry',{clearFlow:true});
       return approve({deletion:{scheduledAt:pending.scheduled_at,deleteAfter:pending.delete_after},options:next.options},
-       {clearSession:true,setFlow:next.cookie});
+       {clearSession:true,setFlow:next.cookie,trustCookie:trustedDevices?deviceCookie():undefined});
      }
     }
     const session=await issueSession(db,row,'web',now,28800);
     if(!session)return reject(503,'session_unavailable',{clearFlow:true});
-    return approve({account:accountProfile(row),canModerate:mayModerate(row,env)},
-     {issuedSession:session,clearFlow:true});
+    const trust=trustedDevices?await rememberBrowser(db,request,row,session,clock(),body.rememberBrowser===true):null;
+    return approve({account:accountProfile(row),canModerate:mayModerate(row,env),
+     ...(trust?{browserRemembered:trust.remembered}:{})},
+     {issuedSession:session,clearFlow:true,trustCookie:trust?.cookie});
    }
    if(op==='passkey/recovery/verify'){
     const token=readFlowCookie(request);
@@ -514,7 +527,7 @@ export function createPasskeyCeremonies({
     const session=account&&await issueSession(db,account,'web',now,28800);
     if(!session)return reject(503,'session_unavailable',{clearFlow:true});
     return approve({account:accountProfile(account),canModerate:mayModerate(account,env),
-     recoveryCodes:codes},{issuedSession:session,clearFlow:true});
+     recoveryCodes:codes},{issuedSession:session,clearFlow:true,trustCookie:trustedDevices?deviceCookie():undefined});
    }
    return reject(404,'not_found');
   },

@@ -12,6 +12,7 @@ import {displayTotp,loginPassword,matchingTotpStep,newTotpSecret,passwordHash,pa
 import {website} from './website.mjs';
 import provisioning from './provisioning-worker.mjs';
 import {accountSecurityEnabled,listPasskeys} from './account-security.mjs';
+import {deviceCookie,listTrustedDevices,requireFreshPairing,restoreBrowser,touchTrustedDevice,trustedDevicesEnabled} from './trusted-devices.mjs';
 
 const defaultOrigin='https://arcscriptcenter-account-qa.kogpasan14.workers.dev';
 const prefix='/api/v1/accounts/';
@@ -113,6 +114,7 @@ function accountQAReady(env){
 }
 
 const webOps=new Set(['passkey/backup/options','passkey/backup/verify-current','passkey/backup/verify',
+ 'security/trusted-devices','trusted-browser/restore',
  'passkey/security/options','passkey/security/verify','passkey/security/cancel','security/passkeys',
  'passkey/action/options','passkey/action/verify','passkey/profile-review/options','passkey/profile-review/verify','feedback/manage','moderation/queue','moderation/profile-queue',
  'passkey/register/options','passkey/register/verify',
@@ -150,13 +152,14 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
   const profileModeratorEnabled=reviewEnabled&&profileModerationEnabled(env);
   const accountLeaderboardEnabled=profileModeratorEnabled&&sharedProfilesEnabled(env);
   const securityEnabled=accountSecurityEnabled(env);
+  const trustedDevices=trustedDevicesEnabled(env);
   if(request.method==='GET'&&url.pathname==='/health')
    return ok({service:'ArcScriptCenter Account QA',status:'isolated-test-enabled',
     environment:'qa',authMode:passkeyMode?'passkey':'legacy-password-qa',
     registrationEnabled:true,loginEnabled:true});
   if(passkeyMode&&request.method==='GET'){
    const {servePasskeyPage}=await import('./passkey-static.mjs');
-   const page=servePasskeyPage(url.pathname,siteKey(env),{achievementsEnabled,activityEnabled,leaderboardPreviewEnabled,bioEnabled,reviewEnabled,profileModeratorEnabled,accountLeaderboardEnabled,securityEnabled});
+   const page=servePasskeyPage(url.pathname,siteKey(env),{achievementsEnabled,activityEnabled,leaderboardPreviewEnabled,bioEnabled,reviewEnabled,profileModeratorEnabled,accountLeaderboardEnabled,securityEnabled,trustedDevices});
    if(page)return page;
   }
   if(request.method==='GET'&&url.pathname==='/'){
@@ -175,6 +178,7 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
   if(op==='profile/bio'&&!bioEnabled)return fail(404,'not_found');
   if(op==='profile/review'&&!reviewEnabled)return fail(404,'not_found');
   if(op.startsWith('leaderboard/account/')&&!accountLeaderboardEnabled)return fail(404,'not_found');
+  if((op==='trusted-browser/restore'||op==='security/trusted-devices')&&!trustedDevices)return fail(404,'not_found');
   if((op==='moderation/profile-queue'||op.startsWith('passkey/profile-review/'))&&!profileModeratorEnabled)return fail(404,'not_found');
   if(!web&&(request.headers.has('Origin')||request.headers.has('Cookie')))return fail(403,'forbidden');
   if(web&&request.headers.has('Sec-Fetch-Site')&&request.headers.get('Sec-Fetch-Site')!=='same-origin')return fail(403,'forbidden');
@@ -182,6 +186,17 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
    const db=env.ACCOUNT_DB,now=clock(),ip=request.headers.get('CF-Connecting-IP')||'unknown';
    if(!await rate(env,op+':ip:'+ip))return fail(429,'rate_limited');
    const body=await parseBody(request);
+   if(op==='trusted-browser/restore'){
+    if(Object.keys(body).length)return fail(400,'invalid_input');
+    const current=browserToken(request);
+    if(credentialPattern.test(current)&&await loadSession(db,await sha(current),'web',now))return fail(409,'no_status_change');
+    const restored=await restoreBrowser(db,request,now);
+    if(!restored)return fail(401,'session_expired');
+    const response=json(200,{ok:true});
+    response.headers.append('Set-Cookie',cookie(restored.session,restored.maxAge));
+    response.headers.append('Set-Cookie',restored.cookie);
+    return response;
+   }
    if(passkeyMode&&['register','login','factor','security/password','security/setup',
       'security/enable','security/disable','security/revoke','moderation'].includes(op))
     return fail(403,'password_flow_disabled');
@@ -275,6 +290,10 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
    const account=await loadSession(db,await sha(raw),scope,now);
    if(!account)return fail(401,'session_expired');
    if(!await rate(env,op+':account:'+account.id))return fail(429,'rate_limited');
+   if(op==='security/trusted-devices'){
+    if(Object.keys(body).length)return fail(400,'invalid_input');
+    return ok({devices:await listTrustedDevices(db,account,request,now)});
+   }
    if(op==='security/passkeys'){
     if(!securityEnabled||!web)return fail(404,'not_found');
     if(Object.keys(body).length)return fail(400,'invalid_input');
@@ -334,11 +353,16 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
     const data=await ownAchievementActivity(db,account,now,body.trackActivity??null);
     return data===null?fail(401,'session_expired'):data.denied?fail(403,'forbidden'):ok(data);
    }
-   if(op==='session')return ok({account:accountProfile(account),expiresAt:account.expires_at,
-    ...(passkeyMode&&web?{canModerate:mayModerate(account,env)}:{})});
+   if(op==='session'){
+    if(trustedDevices&&web)await touchTrustedDevice(db,account,now);
+    return ok({account:accountProfile(account),expiresAt:account.expires_at,
+     ...(passkeyMode&&web?{canModerate:mayModerate(account,env)}:{})});
+   }
    if(op==='logout'){
     await db.prepare('UPDATE asc_account_sessions SET revoked_at=? WHERE id=?').bind(now,account.session_id).run();
-    return json(200,{ok:true},web?{'Set-Cookie':cookie('',0)}:{});
+    const response=json(200,{ok:true},web?{'Set-Cookie':cookie('',0)}:{});
+    if(web&&trustedDevices)response.headers.append('Set-Cookie',deviceCookie());
+    return response;
    }
    if(op==='heartbeat'){
     const r=await db.prepare(`
@@ -412,6 +436,7 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
    }
    if(op==='pair/approve'){
     if(typeof body.code!=='string'||!pairCode.test(body.code)||body.confirm!==true)return fail(400,'invalid_input');
+    if(trustedDevices&&await requireFreshPairing(db,account.session_id))return fail(403,'pairing_passkey_required');
     const changed=await db.prepare(`
      UPDATE asc_account_pairings SET account_id=?1,authorizing_session_id=?2
      WHERE code=?3 AND expires_at>?4 AND account_id IS NULL

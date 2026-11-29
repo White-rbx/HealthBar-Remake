@@ -13,6 +13,7 @@
   rate_limited:'Too many attempts. Try again later.',
   session_expired:'Session expired. Sign in again.',
   pairing_unavailable:'The pairing code is invalid or expired.',
+  pairing_passkey_required:'Select Sign in and verify with your passkey before approving a Loader pairing.',
   recovery_failed:'That account or recovery code could not be verified.',
   verification_unavailable:'Verification is temporarily unavailable.',
   account_qa_provisioning:'This Account QA service is not ready yet.',
@@ -275,6 +276,41 @@
   return post(route+'/verify',{response:credentialJSON(credential)});
  }
  const securityAction=request=>stepUp(request,'passkey/security');
+ const trustedList=byId('trusted-devices'),forgetBrowser=byId('forget-browser'),revokeTrusted=byId('revoke-all-trusted-devices');
+ async function loadTrustedDevices(){
+  const {devices}=await post('security/trusted-devices');
+  trustedList.replaceChildren();
+  forgetBrowser.disabled=!devices.some(device=>device.current);
+  revokeTrusted.disabled=devices.length===0;
+  if(!devices.length)append(trustedList,'p','No trusted browsers.');
+  for(const device of devices){
+   const row=append(trustedList,'article','');
+   append(row,'strong',device.label+(device.current?' (this browser)':''));
+   append(row,'p',device.browser+' · Device ID '+device.maskedId);
+   for(const [label,time] of [['Registered',device.registeredAt],['Last active',device.lastActive],['Trust expires',device.expiresAt]])
+    append(row,'p',label+' '+new Date(time*1000).toLocaleString());
+   const input=append(append(row,'label','Device name'),'input','');
+   input.maxLength=40;
+   input.value=device.label;
+   button(row,'Rename Device',()=>action(async()=>{
+    await securityAction({action:'rename_trusted_device',id:device.id,label:input.value});
+    await loadTrustedDevices();
+    status('Trusted browser renamed.');
+   }));
+   button(row,'Revoke Device',()=>action(()=>revokeBrowser({action:'revoke_trusted_device',id:device.id})));
+  }
+ }
+ async function revokeBrowser(request){
+  const result=await securityAction(request);
+  if(result.signedOut){leaveAccount('Browser trust revoked. Sign in again with a passkey.');return;}
+  await loadTrustedDevices();
+  status('Browser trust revoked.');
+ }
+ if(trustedList){
+  byId('load-trusted-devices').onclick=()=>action(loadTrustedDevices);
+  forgetBrowser.onclick=()=>action(()=>revokeBrowser({action:'forget_this_browser'}));
+  revokeTrusted.onclick=()=>action(()=>revokeBrowser({action:'revoke_all_trusted_devices'}));
+ }
  async function loadPasskeys(){
   const {passkeys}=await post('security/passkeys');
   const list=byId('registered-passkeys');
@@ -696,12 +732,23 @@
  });
  byId('tab-register').onclick=()=>{status('');show('register')};
  byId('tab-recovery').onclick=()=>{status('');show('recover')};
+ const rememberBrowser=byId('remember-browser'),restoreBrowser=byId('restore-browser');
+ if(rememberBrowser)rememberBrowser.checked=false;
+ if(restoreBrowser)restoreBrowser.onclick=()=>action(async()=>{
+  await post('trusted-browser/restore');
+  const data=await post('session');
+  account(data.account,data.canModerate);
+  status('Website session restored. Loader pairing still requires passkey sign-in.');
+ });
  byId('passkey-login').onclick=()=>action(async()=>{
+  const remember=rememberBrowser?.checked===true;
+  if(rememberBrowser)rememberBrowser.checked=false;
   checkPasskey();
   const {options}=await post('passkey/login/options');
   const credential=await navigator.credentials.get({publicKey:authenticationOptions(options)});
   if(!credential)throw new Error('No passkey was selected.');
-  const data=await post('passkey/login/verify',{response:credentialJSON(credential)});
+  const data=await post('passkey/login/verify',{response:credentialJSON(credential),
+   ...(rememberBrowser?{rememberBrowser:remember}:{})});
   if(data.deletion&&byId('pending-deletion')){
    leaveAccount('');
    cancellationOptions=data.options;
@@ -713,7 +760,8 @@
    show('deletion');return;
   }
   account(data.account,data.canModerate);
-  status('Signed in using a passkey.');
+  status(remember?(data.browserRemembered?'Signed in. This browser is remembered.':'Signed in. This browser could not be remembered.'):
+   'Signed in using a passkey.');
  });
  byId('register-form').onsubmit=e=>{
   e.preventDefault();
@@ -798,6 +846,9 @@
   resetFeedback();
   for(const id of ['active-sessions','feedback-history','violations','review-queue'])byId(id).replaceChildren();
   byId('registered-passkeys')?.replaceChildren();
+  trustedList?.replaceChildren();
+  if(forgetBrowser)forgetBrowser.disabled=true;
+  if(revokeTrusted)revokeTrusted.disabled=true;
   for(const id of ['moderator','violation-history'])byId(id).hidden=true;
   show('home');
  }

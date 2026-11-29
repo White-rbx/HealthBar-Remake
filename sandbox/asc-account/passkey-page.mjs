@@ -1,6 +1,6 @@
 // arcscriptcenter-login: three-page STAGING shell. Password method stays intentionally disabled.
 // Live identity requires the existing validated Passkey Session; no local credential storage.
-export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=false,leaderboardPreviewEnabled=false,bioEnabled=false,reviewEnabled=false,profileModeratorEnabled=false,accountLeaderboardEnabled=false,securityEnabled=false}={}){
+export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=false,leaderboardPreviewEnabled=false,bioEnabled=false,reviewEnabled=false,profileModeratorEnabled=false,accountLeaderboardEnabled=false,securityEnabled=false,trustedDevices=false}={}){
  if(!/^[A-Za-z0-9_-]{8,100}$/.test(siteKey))throw new Error('Missing QA Turnstile public key');
  return [
   '<!doctype html><html lang="en"><meta charset="utf-8">',
@@ -25,7 +25,13 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
   '<label>Password<input type="password" placeholder="Password sign-in unavailable" autocomplete="off" disabled></label>',
   '</div>',
   '<p class="subtitle">Use your device unlock or passkey manager. No ArcScriptCenter password is requested.</p>',
-  '<button id="passkey-login">Sign in with a passkey</button></section>',
+  ...(trustedDevices?[
+   '<label class="choice"><input id="remember-browser" type="checkbox" autocomplete="off"> Remember this browser for up to 30 days</label>',
+   '<p class="small">Use this option only on a browser you control. Leave it unchecked to sign in without remembering this browser.</p>',
+  ]:[]),
+  '<button id="passkey-login">Sign in with a passkey</button>',
+  ...(trustedDevices?['<button id="restore-browser" type="button" class="secondary">Continue with a remembered browser</button>']:[]),
+  '</section>',
   '<section id="registration" hidden><h2>Register a passkey account</h2>',
   '<form id="register-form"><label>Username',
   '<input name="username" type="text" pattern="[A-Za-z0-9_]{3,24}" minlength="3" maxlength="24" autocomplete="username" required></label>',
@@ -137,6 +143,14 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
    '<details><summary>Active Sessions</summary>',
    '<button id="load-sessions" type="button" class="secondary">Refresh sessions</button><div id="active-sessions"></div>',
    '<button id="sign-out-all" type="button" class="secondary">Sign out of all devices</button></details>',
+   ...(trustedDevices?[
+    '<details><summary>Trusted Devices</summary>',
+    '<p class="small">Each entry is a browser registration. It does not identify your hardware or authorize ExperienceSettings Loader. Separate profiles, private browsing and clearing cookies can change which registration this browser uses.</p>',
+    '<button id="load-trusted-devices" type="button" class="secondary">Refresh trusted browsers</button>',
+    '<button id="forget-browser" type="button" class="secondary" disabled>Forget This Browser</button>',
+    '<button id="revoke-all-trusted-devices" type="button" class="secondary" disabled>Revoke All Trusted Devices</button>',
+    '<div id="trusted-devices"></div></details>',
+   ]:[]),
    '<details><summary>Danger Zone</summary>',
    '<p>Your profile will be hidden and every session will end immediately. After 30 days your ArcScriptCenter passkeys, profile, account history and achievements will be deleted. Limited sanctions may be retained briefly. Your Roblox account is separate.</p>',
    '<form id="delete-account-form"><label>Type DELETE to confirm<input name="confirmation" autocomplete="off" pattern="DELETE" maxlength="6" required></label>',

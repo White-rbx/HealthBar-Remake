@@ -34,6 +34,7 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
    ASC_ACCOUNT_LAUNCH_STATE:'isolated-test-enabled',ASC_ACCOUNT_ACHIEVEMENTS:'isolated-qa-enabled',ASC_ACCOUNT_LEADERBOARD_PREVIEW:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_BIO:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_REVIEW:'isolated-qa-enabled',
    ASC_ACCOUNT_ACHIEVEMENT_ACTIVITY:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_MODERATION:'isolated-qa-enabled',
    ASC_ACCOUNT_SHARED_PROFILES:'isolated-qa-enabled',ASC_ACCOUNT_SECURITY:'isolated-qa-enabled',
+   ASC_ACCOUNT_TRUSTED_DEVICES:'isolated-qa-enabled',
    ASC_ACCOUNT_DELETION_CRON:'isolated-qa-enabled',ACCOUNT_TOTP_KEY:'ab'.repeat(32),
    ACCOUNT_TURNSTILE_SECRET:'fixture',ACCOUNT_TURNSTILE_SITE_KEY:'fixture_site'},
   outboundService:async request=>{
@@ -61,6 +62,9 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  const securitySQL=readFileSync(join(root,'migrations','asc_account_security_ISOLATED_QA_ONLY.sql'),'utf8');
  const [securityTables,...securityTriggers]=securitySQL.split('-- asc-statement');
  await db.batch([...securityTables.split(';'),...securityTriggers].map(s=>s.trim()).filter(Boolean).map(s=>db.prepare(s)));
+ const trustSQL=readFileSync(join(root,'migrations','asc_trusted_devices_ISOLATED_QA_ONLY.sql'),'utf8');
+ const [trustTables,...trustTriggers]=trustSQL.split('-- asc-statement');
+ await db.batch([...trustTables.split(';'),...trustTriggers].map(s=>s.trim()).filter(Boolean).map(s=>db.prepare(s)));
  const browser=await chromium.launch({executablePath:process.env.ASC_CHROMIUM_BIN});
  t.after(()=>browser.close());
  const context=await browser.newContext({viewport:profile.viewport,isMobile:profile.isMobile,hasTouch:profile.hasTouch,serviceWorkers:'block'});
@@ -139,8 +143,10 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  await page.locator('#sign-out').click();
  await status('Signed out');
  await page.locator('#open-signin').click();
+ assert.equal(await page.locator('#remember-browser').isChecked(),false);
  await page.locator('#passkey-login').click();
  await status('Signed in using a passkey');
+ assert.equal((await context.cookies()).some(c=>c.name==='__Host-ascqa-device'),false);
  await expand('Security & Privacy');
  await expand('Manage Passkeys');
  await page.locator('#add-backup-passkey').click();
@@ -148,8 +154,58 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  await page.locator('#sign-out').click();
  await status('Signed out');
  await page.locator('#open-signin').click();
- await page.locator('#passkey-login').click();
- await status('Signed in using a passkey');
+ async function remember(){
+  await page.locator('#remember-browser').check();
+  await page.locator('#passkey-login').click();
+  await status('This browser is remembered.');
+  const cookie=(await context.cookies()).find(c=>c.name==='__Host-ascqa-device');
+  assert.equal(cookie.httpOnly,true);
+  assert.equal(cookie.secure,true);
+  assert.equal(cookie.sameSite,'Strict');
+  return cookie;
+ }
+ const original=await remember();
+ await expand('Security & Privacy');
+ await expand('Trusted Devices');
+ await page.locator('#load-trusted-devices').click();
+ const list=page.locator('#trusted-devices');
+ await list.getByText(/this browser/).waitFor();
+ assert.match(await list.innerText(),/Device ID ••••[a-f0-9]{6}/);
+ await list.getByLabel('Device name').fill('QA browser');
+ await list.getByRole('button',{name:'Rename Device',exact:true}).click();
+ await status('Trusted browser renamed.');
+ assert.match(await list.innerText(),/QA browser/);
+ const row=await db.prepare('SELECT id, session_id, secret_digest FROM asc_account_trusted_devices').first();
+ assert.equal(row.secret_digest,createHash('sha256').update(original.value).digest('hex'));
+ await db.prepare('UPDATE asc_account_sessions SET expires_at=0 WHERE id=?').bind(row.session_id).run();
+ await page.goto(origin+'/signin');
+ await page.locator('#restore-browser').click();
+ await status('Website session restored.');
+ const rotated=(await context.cookies()).find(c=>c.name==='__Host-ascqa-device');
+ assert.notEqual(rotated.value,original.value);
+ assert.equal(rotated.value.split('.')[0],row.id);
+ const old=await worker.dispatchFetch(origin+api+'trusted-browser/restore',{
+  method:'POST',headers:{Origin:origin,'Content-Type':'application/json',Cookie:original.name+'='+original.value},body:'{}',
+ });
+ assert.equal(old.status,401);
+ const pending=await (await loader('pair/start')).json();
+ const form=page.locator('#pair-form');
+ await form.locator('[name=code]').fill(pending.code);
+ await form.locator('[name=confirm]').check();
+ await form.locator('button').click();
+ await status('verify with your passkey before approving');
+ assert.equal((await (await loader('pair/poll',{secret:pending.secret})).json()).state,'pending');
+ await page.locator('#tab-login').click();
+ const renewed=await remember();
+ assert.equal(renewed.value.split('.')[0],row.id);
+ assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM asc_account_trusted_devices').first()).n,1);
+ await expand('Security & Privacy');
+ await expand('Trusted Devices');
+ await page.locator('#load-trusted-devices').click();
+ await list.getByText(/this browser/).waitFor();
+ await page.locator('#forget-browser').click();
+ await status('Browser trust revoked.');
+ assert.equal((await context.cookies()).some(c=>c.name==='__Host-ascqa-device'),false);
  await page.getByText('Profile',{exact:true}).click();
  await page.locator('#profile-nickname').fill('Browser QA');
  await page.locator('#profile-image').fill('123');
