@@ -16,6 +16,11 @@ import {deviceCookie,listTrustedDevices,requireFreshPairing,restoreBrowser,touch
 import {legacyEnabled,legacyPreview} from './legacy-account.mjs';
 import {callbackPath,legacyRobloxLink,robloxLinkAvailable} from './legacy-roblox-link.mjs';
 
+import {
+ checkVerificationProfile, existingVerification, followupVerification, isVerificationFounder, ownVerification, parseVerificationSubmission,
+ submitVerification, verificationQueue, verifiedAccountEnabled,
+} from './verified-account.mjs';
+
 const defaultOrigin='https://arcscriptcenter-account-qa.kogpasan14.workers.dev';
 const prefix='/api/v1/accounts/';
 const loginName=/^[A-Za-z0-9_]{3,24}$/;
@@ -116,7 +121,7 @@ function accountQAReady(env){
 }
 
 const webOps=new Set(['passkey/backup/options','passkey/backup/verify-current','passkey/backup/verify',
- 'legacy/preview',
+ 'legacy/preview','verification/submit','verification/status','verification/queue','verification/followup','verification/profile',
  'security/trusted-devices','trusted-browser/restore',
  'passkey/security/options','passkey/security/verify','passkey/security/cancel','security/passkeys',
  'passkey/action/options','passkey/action/verify','passkey/profile-review/options','passkey/profile-review/verify','feedback/manage','moderation/queue','moderation/profile-queue',
@@ -167,13 +172,14 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
   const accountLeaderboardEnabled=profileModeratorEnabled&&sharedProfilesEnabled(env);
   const securityEnabled=accountSecurityEnabled(env);
   const trustedDevices=trustedDevicesEnabled(env);
+  const verifiedAccount=verifiedAccountEnabled(env,origin);
   if(request.method==='GET'&&url.pathname==='/health')
    return ok({service:'ArcScriptCenter Account QA',status:'isolated-test-enabled',
     environment:'qa',authMode:passkeyMode?'passkey':'legacy-password-qa',
     registrationEnabled:true,loginEnabled:true});
   if(passkeyMode&&request.method==='GET'){
    const {servePasskeyPage}=await import('./passkey-static.mjs');
-   const page=servePasskeyPage(url.pathname,siteKey(env),{achievementsEnabled,activityEnabled,leaderboardPreviewEnabled,bioEnabled,reviewEnabled,profileModeratorEnabled,accountLeaderboardEnabled,securityEnabled,trustedDevices,legacyAccount:legacyEnabled(env)});
+   const page=servePasskeyPage(url.pathname,siteKey(env),{achievementsEnabled,activityEnabled,leaderboardPreviewEnabled,bioEnabled,reviewEnabled,profileModeratorEnabled,accountLeaderboardEnabled,securityEnabled,trustedDevices,legacyAccount:legacyEnabled(env),verifiedAccount});
    if(page)return page;
   }
   if(request.method==='GET'&&url.pathname==='/'){
@@ -193,13 +199,17 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
   if(op==='profile/review'&&!reviewEnabled)return fail(404,'not_found');
   if(op.startsWith('leaderboard/account/')&&!accountLeaderboardEnabled)return fail(404,'not_found');
   if((op==='trusted-browser/restore'||op==='security/trusted-devices')&&!trustedDevices)return fail(404,'not_found');
+  const verificationOp=op.startsWith('verification/');
+  if(verificationOp&&!verifiedAccount)return fail(404,'not_found');
   if(op==='legacy/preview'&&!legacyEnabled(env))return fail(404,'not_found');
   if((op==='moderation/profile-queue'||op.startsWith('passkey/profile-review/'))&&!profileModeratorEnabled)return fail(404,'not_found');
   if(!web&&(request.headers.has('Origin')||request.headers.has('Cookie')))return fail(403,'forbidden');
   if(web&&request.headers.has('Sec-Fetch-Site')&&request.headers.get('Sec-Fetch-Site')!=='same-origin')return fail(403,'forbidden');
   try{
    const db=env.ACCOUNT_DB,now=clock(),ip=request.headers.get('CF-Connecting-IP')||'unknown';
-   if(!await rate(env,op+':ip:'+ip))return fail(429,'rate_limited');
+   const throttle=()=>verificationOp?json(429,{ok:false,code:'rate_limited',retryAfter:60},{'Retry-After':'60'})
+    :fail(429,'rate_limited');
+   if(!await rate(env,op+':ip:'+ip))return throttle();
    const body=await parseBody(request);
    if(op==='trusted-browser/restore'){
     if(Object.keys(body).length)return fail(400,'invalid_input');
@@ -304,7 +314,39 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
    const scope=web?'web':'loader';
    const account=await loadSession(db,await sha(raw),scope,now);
    if(!account)return fail(401,'session_expired');
-   if(!await rate(env,op+':account:'+account.id))return fail(429,'rate_limited');
+   if(!await rate(env,op+':account:'+account.id))return throttle();
+   if(verificationOp){
+    if(account.status!=='normal')return fail(403,'forbidden');
+    if(op==='verification/status'){
+     if(Object.keys(body).length)return fail(400,'invalid_input');
+     return ok({...await ownVerification(db,account,now),canReview:isVerificationFounder(account,env)});
+    }
+    if(op==='verification/queue'){
+     const result=await verificationQueue(db,account,now,env,body);
+     return result===null?fail(403,'forbidden'):result===false?fail(400,'invalid_input'):ok(result);
+    }
+    if(op==='verification/profile'){
+     const result=await checkVerificationProfile(db,account,now,env,body,fetcher);
+     return result===null?fail(403,'forbidden'):result===false?fail(404,'not_found'):ok(result);
+    }
+    if(op==='verification/followup'){
+     const changed=await followupVerification(db,account,now,body);
+     return changed===null?fail(400,'invalid_input'):changed?ok():fail(409,'no_status_change');
+    }
+    const input=parseVerificationSubmission(body);
+    if(!input)return fail(400,'invalid_input');
+    let result=await existingVerification(db,account,input,now);
+    if(!result){
+     const verified=await siteverify(request,body,env,origin,fetcher,'asc_verified_account');
+     if(verified===null)return fail(503,'verification_unavailable');
+     if(verified)result=await submitVerification(db,account,input,clock(),env);
+     else result=await existingVerification(db,account,input,clock());
+    }
+    if(!result)return fail(400,'verification_required');
+    if(result.status)return json(result.status,{ok:false,code:result.code,retryAfter:result.retryAfter},
+      result.retryAfter?{'Retry-After':String(result.retryAfter)}:{});
+    return ok(result);
+   }
    if(op==='legacy/preview'){
     if(Object.keys(body).length)return fail(400,'invalid_input');
     const state=await legacyPreview(db,account,now,env,robloxLinkAvailable(env));

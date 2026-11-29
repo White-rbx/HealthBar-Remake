@@ -28,7 +28,7 @@ const files = {
  accountStudioBridge: read('ASCAccountStudioBridge.server.lua'),
  accountAccessChallenge: section(read('ASCAccountClientPreview.lua'),
    'local function accessChallenge(reply, status, raw)',
-   'local function send(route, body, authenticated)') + '\nreturn accessChallenge',
+   'local function send(route, body, authenticated, revokedSession)') + '\nreturn accessChallenge',
  testerUi: read('ESLoginTesterPreview.lua'), testerEntry: read('ASCAccountTesterPreview.lua'),
  sandboxEntry: read('ASCAccountLoaderPreview.lua'),
  boot: section(main, 'local policyMode =', '-- ASC BAN V2 BOOTSTRAP END') + '\nreturn policyMode',
@@ -139,7 +139,7 @@ function luau(script) {
 
 test('standalone tester preserves WarningUI styling, queue and informational notice logic', () => {
  const original=files.renderer;
- const tester=files.legacyTester.replace(/^ {4}/gm,'');
+ const tester=files.legacyTester.replace(/^ {4}/gm,'').replace(/<= now\(\)/g,'<= os.time()');
  for(const [start,end] of [
   ['local function Corner','-- ====FUNCTION UIPADDING'],
   ['local function makeButtonCallback','-- Server warnings are already-verified'],
@@ -156,7 +156,8 @@ test('Luau VM: standalone legacy tester gates locally and uses original queue wi
  luau(String.raw`
 local instances={}
 local function make(class)
- local obj={ClassName=class,Rotation=0,Activated=signal()}
+ local obj={ClassName=class,Rotation=0,Activated=signal(),Destroying=signal(),AbsoluteSize={X=320,Y=260}}
+ function obj:GetPropertyChangedSignal(name) assert(name=="AbsoluteSize");return signal() end
  function obj:FindFirstChild(name)
     for _,child in ipairs(instances) do if child.Parent==self and child.Name==name then return child end end
  end
@@ -164,6 +165,7 @@ local function make(class)
     for _,child in ipairs(instances) do if child.Parent==self and child.ClassName==kind then return child end end
  end
  function obj:Destroy()
+    self.Destroying:Fire()
     for _,child in ipairs(instances) do if child.Parent==self then child:Destroy() end end
     self.Parent=nil
  end
@@ -240,6 +242,24 @@ assert(not popup() and destination.Visible)
 assert(destination.Text:find("No credentials or permissions granted",1,true))
 tap("ResetPreview")
 assert(not destination.Visible and not popup())
+assert(status.AutomaticSize==env.Enum.AutomaticSize.Y and destination.AutomaticSize==env.Enum.AutomaticSize.Y)
+for _,case in ipairs({{"SelectZeroUsage","0 seconds"},{"SelectOutsideTop50","rank 57"}}) do
+ tap(case[1])
+ assert(status.Text:find(case[2],1,true))
+ tap("ShowUpgrade")
+ assert(popup():FindFirstChild("Title").Text=="Account Upgrade")
+ local size=popup().Size
+ assert(size[1]<=320-24 and size[2]<=260-16)
+ tap("ResetPreview")
+end
+tap("SimulateExpiry")
+assert(popup():FindFirstChild("Title").Text=="[CLIENT] Policy Warning Preview")
+press("Button1")
+assert(not popup() and status.Text:find("expired",1,true))
+tap("ResetPreview")
+tap("SimulatePriority")
+press("Button1")
+assert(popup():FindFirstChild("Title").Text=="Account Upgrade")
 `);
 });
 
@@ -1300,6 +1320,7 @@ local session=string.rep('a',64)
 local status='restricted_mode'
 local fail,cancelWhilePolling=false,false
 local slowSession,remoteExpired=false,false
+local heartbeatVersion,logoutDelay=0,0
 local accessRedirect=false
 local revoked=0
 local auth={
@@ -1329,7 +1350,19 @@ local auth={
             table.insert(values,{ok=false,code='session_expired'})
             return {StatusCode=401,Body=tostring(#values)}
         end
-        if op~='logout' then v.account={id='account-qa',nickname='Synthetic',status=status} else revoked+=1 end
+        if op=='heartbeat' then
+            heartbeatVersion+=1
+            local version=heartbeatVersion
+            if version==1 then runtime.task.wait(2) end
+            v.account={id='account-qa',nickname='Version '..version,status=status,
+                image=tostring(version),banner=tostring(version+1),bannerColor='#00000'..version,
+                progress={usageSeconds=90,streakDays=0,achievements={}}}
+        elseif op=='logout' then
+            if logoutDelay>0 then runtime.task.wait(logoutDelay) end
+            revoked+=1
+        else
+            v.account={id='account-qa',nickname='Synthetic',status=status}
+        end
     end
     table.insert(values,v)
     return {StatusCode=200,Body=tostring(#values)}
@@ -1379,9 +1412,24 @@ runtime.task.spawn(function()
     remoteExpired=true
     profile,reason=c.refresh()
     assert(not profile and reason=='session_expired' and not c.hasSession())
+    remoteExpired=false
+    assert(c.poll(assert(c.begin()),false).state=='ready')
+    runtime.task.spawn(function() c.heartbeat() end)
+    runtime.task.wait(0.1)
+    assert(c.heartbeat().nickname=='Version 2')
+    runtime.task.wait(2.1)
+    assert(c.profile().image=='2' and c.profile().banner=='3' and c.profile().bannerColor=='#000002')
+    assert(c.refresh().progress.usageSeconds==90)
+    logoutDelay=2
+    runtime.task.spawn(function() assert(c.logout()) end)
+    runtime.task.wait(0.1)
+    assert(not c.hasSession() and c.profile()==nil,'local logout clears before the network reply')
+    assert(c.poll(assert(c.begin()),false).state=='ready')
+    runtime.task.wait(2.1)
+    assert(c.hasSession(),'a delayed logout response cannot clear a newer session')
     progress=1
 end)
-advance(30)
+advance(40)
 assert(progress==1)
 `);
 });

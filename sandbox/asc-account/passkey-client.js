@@ -11,6 +11,10 @@
   verification_required:'Complete the verification challenge.',
   passkey_verification_failed:'The passkey could not be verified.',
   rate_limited:'Too many attempts. Try again later.',
+  verification_active:'An active request or approved badge already exists for this ArcID.',
+  verification_key_conflict:'The request was changed. Refresh the history before submitting again.',
+  verification_capacity:'The verification service is temporarily at capacity.',
+  verification_cooldown:'Verification requests are temporarily limited.',
   session_expired:'Session expired. Sign in again.',
   pairing_unavailable:'The pairing code is invalid or expired.',
   pairing_passkey_required:'Select Sign in and verify with your passkey before approving a Loader pairing.',
@@ -32,7 +36,9 @@
   });
   const result=await res.json();
   if(!res.ok||result.ok!==true){
-   const error=new Error(errMessages[result.code]||'Request could not be completed.');
+   const delay=Number(res.headers?.get('Retry-After'));
+   const retry=delay>0?' Try again in about '+Math.ceil(delay/60)+' minute(s).':'';
+   const error=new Error((errMessages[result.code]||'Request could not be completed.')+retry);
    error.code=result.code;
    throw error;
   }
@@ -143,6 +149,15 @@
   previewImage('avatar-image',info.imageThumbnail);
   previewImage('banner-image',info.bannerThumbnail);
   byId('moderator').hidden=!canModerate;
+  const moderationControls=byId('moderator-controls');
+  if(moderationControls)moderationControls.hidden=!canModerate;
+  clearVerification();
+  if(verificationChannel){
+   verificationChannel.hidden=info.status!=='normal';
+   if(!verificationChannel.hidden)void refreshVerification().catch(error=>{
+    if(authenticated&&!verificationChannel.hidden)byId('verification-status').textContent=error.message;
+   });
+  }
   const profileQueue=byId('moderator-profile-queue');if(profileQueue)profileQueue.textContent='';
   byId('profile-form').hidden=info.status==='banned';
   byId('feedback-form').hidden=info.status==='banned';
@@ -296,6 +311,160 @@
   return post(route+'/verify',{response:credentialJSON(credential)});
  }
  const securityAction=request=>stepUp(request,'passkey/security');
+ const verificationChannel=byId('verification-channel'),verificationAdmin=byId('verification-admin');
+ const verificationForm=byId('verification-form'),verificationFilters=byId('verification-filters');
+ const verificationStatuses={pending:'Pending',reviewing:'Reviewing',additional_information:'Additional Information Required',
+  approved:'Approved',denied:'Denied',revoked:'Revoked'};
+ const verificationActions={review:'Mark Reviewing',more_info:'Request additional information',approve:'Approve',
+  deny:'Deny',revoke:'Revoke badge',restrict:'Restrict verification submissions',lift_restriction:'Lift verification restriction'};
+ let verificationAttempt=null,verificationOffset=0,verificationFilter={},verificationRead=0,verificationQueueRead=0;
+ function clearVerification(){
+  verificationRead++;
+  verificationQueueRead++;
+  if(!verificationChannel)return;
+  verificationChannel.hidden=true;
+  verificationAdmin.hidden=true;
+  verificationAttempt=null;
+  verificationOffset=0;
+  verificationFilter={};
+  verificationForm.reset();
+  verificationFilters.reset();
+  for(const id of ['verification-status','verification-history','verification-requests','verification-audit','verification-counts',
+   'verification-indicator'])byId(id).replaceChildren();
+  byId('verification-next').hidden=true;
+ }
+ function verificationHistory(target,events){
+  target.replaceChildren();
+  for(const event of events){
+   const row=append(target,'article','');
+   append(row,'strong',verificationActions[event.action]||event.action.replaceAll('_',' '));
+   append(row,'p',new Date(event.at*1000).toLocaleString()+' · '+verificationStatuses[event.status]);
+   if(event.arcId)append(row,'p','ArcID '+event.arcId+' · Actor '+event.actorId+' · Request '+event.requestId);
+   if(event.message)append(row,'p',event.message);
+  }
+ }
+ async function refreshVerification(){
+  if(!verificationChannel||verificationChannel.hidden||!authenticated)return;
+  const owner=accountId,read=++verificationRead;
+  const result=await post('verification/status');
+  if(!authenticated||accountId!==owner||read!==verificationRead)return;
+  verificationAdmin.hidden=!result.canReview;
+  const moderationControls=byId('moderator-controls');
+  if(moderationControls)byId('moderator').hidden=moderationControls.hidden&&!result.canReview;
+  const label=byId('verification-status');
+  const latest=result.requests[0];
+  label.textContent=result.verified?'Verified Account':latest?verificationStatuses[latest.status]:'No verification request yet.';
+  verificationForm.hidden=result.requests.some(item=>['pending','reviewing','additional_information','approved'].includes(item.status));
+  const history=byId('verification-history');
+  verificationHistory(history,result.events);
+  const followup=result.requests.find(item=>item.status==='additional_information');
+  if(followup){
+   const form=document.createElement('form');
+   const field=append(form,'label','Additional information');
+   const message=append(field,'textarea','');
+   message.required=true;message.maxLength=1000;
+   const send=append(form,'button','Send information');
+   send.type='submit';
+   form.onsubmit=e=>{e.preventDefault();action(async()=>{
+    await post('verification/followup',{id:followup.id,revision:followup.revision,message:message.value.trim()});
+    await refreshVerification();
+   });};
+   history.prepend(form);
+  }
+  if(result.canReview)void refreshVerificationQueue().catch(error=>{
+   if(authenticated&&accountId===owner&&!verificationAdmin.hidden)byId('verification-counts').textContent=error.message;
+  });
+ }
+ async function refreshVerificationQueue(){
+  const owner=accountId,read=++verificationQueueRead;
+  const counts=byId('verification-counts');
+  counts.textContent='Loading requests…';
+  const data=await post('verification/queue',{...verificationFilter,offset:verificationOffset});
+  if(!authenticated||accountId!==owner||read!==verificationQueueRead||verificationAdmin.hidden)return;
+  counts.textContent='Pending '+(data.counts.pending||0)+' · Reviewing '+(data.counts.reviewing||0)+
+   ' · Awaiting information '+(data.counts.additional_information||0)+' · Rate-limited today '+data.spamBlockedToday;
+  byId('verification-indicator').textContent=data.counts.pending?'· '+data.counts.pending+' pending':'';
+  const list=byId('verification-requests');
+  list.replaceChildren();
+  if(!data.requests.length)append(list,'p','No verification requests match.');
+  byId('verification-next').hidden=!data.hasMore;
+  verificationHistory(byId('verification-audit'),data.events);
+  for(const item of data.requests){
+   const card=append(list,'article','');
+   append(card,'strong','@'+item.robloxUsername+' · '+verificationStatuses[item.status]);
+   append(card,'p','ArcID '+item.arcId+' · Roblox UserId '+item.robloxUserId);
+   if(item.support)append(card,'p',item.support);
+   if(item.message)append(card,'p',item.message);
+   append(card,'p',item.legacySource
+    ?'Reviewed legacy source '+item.legacySource+' · Participation '+(item.legacyParticipant?'confirmed':'unconfirmed')
+    :'Reviewed legacy evidence unavailable.');
+   if(item.restrictedUntil>Date.now()/1000)append(card,'p','Verification submissions restricted until '+new Date(item.restrictedUntil*1000).toLocaleString());
+   const actions={
+    pending:['review','more_info','approve','deny'],reviewing:['more_info','approve','deny'],
+    additional_information:['deny'],approved:['revoke'],denied:[],revoked:[],
+   }[item.status];
+   if(item.arcId===owner||!actions)continue;
+   const check=append(card,'button','Check Roblox profile');
+   check.type='button';check.className='secondary';
+   const checkResult=append(card,'p','');
+   checkResult.setAttribute('role','status');
+   check.onclick=()=>action(async()=>{
+    const {consistency}=await post('verification/profile',{id:item.id,arcId:item.arcId});
+    const messages={match:'Public profile matches the account details. Ownership still requires independent evidence.',
+     no_match:'The public profile details do not match.',unavailable:'Public profile lookup is temporarily unavailable.'};
+    checkResult.textContent=messages[consistency]||messages.unavailable;
+   });
+   const decisionForm=append(card,'form','');
+   const select=append(append(decisionForm,'label','Action'),'select','');
+   for(const name of [...actions,'restrict',...(item.restrictedUntil>Date.now()/1000?['lift_restriction']:[])]){
+    const option=append(select,'option',verificationActions[name]);option.value=name;
+   }
+   const durationLabel=append(decisionForm,'label','Restriction duration');
+   const duration=append(durationLabel,'select','');
+   for(const [name,seconds] of [['1 hour',3600],['24 hours',86400],['7 days',604800]]){
+    const option=append(duration,'option',name);option.value=String(seconds);
+   }
+   const note=append(append(decisionForm,'label','Message visible to the requester'),'textarea','');
+   note.required=true;note.maxLength=1000;
+   const apply=append(decisionForm,'button','Verify passkey and apply');
+   apply.type='submit';
+   const syncDuration=()=>{durationLabel.hidden=select.value!=='restrict';};
+   select.onchange=syncDuration;syncDuration();
+   decisionForm.onsubmit=e=>{e.preventDefault();action(async()=>{
+    const decision=select.value;
+    const approval=decision==='approve'?' Confirm ArcScriptCenter account control and review the supporting evidence before issuing this badge.':'';
+    if(!window.confirm(verificationActions[decision]+' for @'+item.robloxUsername+'?'+approval))return;
+    await securityAction({action:'verification_review',id:item.id,arcId:item.arcId,revision:item.revision,
+     decision,message:note.value.trim(),duration:decision==='restrict'?Number(duration.value):0});
+    await refreshVerificationQueue();
+    status('Verification decision saved.');
+   });};
+  }
+ }
+ if(verificationChannel){
+  byId('verification-refresh').onclick=()=>action(refreshVerification);
+  verificationForm.onsubmit=e=>{e.preventDefault();action(async()=>{
+   const form=new FormData(verificationForm);
+   const fields={robloxUserId:String(form.get('robloxUserId')),robloxUsername:String(form.get('robloxUsername')),
+    support:String(form.get('support')).trim()};
+   const fingerprint=JSON.stringify(fields);
+   if(verificationAttempt?.fingerprint!==fingerprint)verificationAttempt={fingerprint,id:crypto.randomUUID()};
+   try{
+    await post('verification/submit',{...fields,id:verificationAttempt.id,turnstile:String(form.get('cf-turnstile-response')||'')});
+    verificationAttempt=null;
+    verificationForm.reset();
+    await refreshVerification();
+    status('Verification request received.');
+   }finally{window.turnstile?.reset('#verification-challenge');}
+  });};
+  verificationFilters.onsubmit=e=>{e.preventDefault();action(async()=>{
+   const form=new FormData(verificationFilters);
+   verificationFilter={arcId:String(form.get('arcId')).trim().toLowerCase(),status:String(form.get('status'))};
+   verificationOffset=0;
+   await refreshVerificationQueue();
+  });};
+  byId('verification-next').onclick=()=>action(async()=>{verificationOffset+=25;await refreshVerificationQueue();});
+ }
  const legacyLink=byId('legacy-link'),legacyRefresh=byId('legacy-refresh'),legacyConsent=byId('legacy-consent');
  const legacyConfirm=byId('legacy-confirm'),legacySection=legacyLink&&byId('legacy-migration');
  let legacyRevision=null,legacyCanLink=false;
@@ -923,6 +1092,7 @@
   byId('registered-passkeys')?.replaceChildren();
   trustedList?.replaceChildren();
   clearLegacy();
+  clearVerification();
   if(forgetBrowser)forgetBrowser.disabled=true;
   if(revokeTrusted)revokeTrusted.disabled=true;
   for(const id of ['moderator','violation-history'])byId(id).hidden=true;

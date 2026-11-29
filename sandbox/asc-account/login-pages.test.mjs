@@ -46,6 +46,7 @@ test('notice-only MyAccount includes information and exposes no migration or OAu
 async function visit(pathname,validSession,hash=''){
  const dom=new Map();
  function element(id){
+  if(id.startsWith('verification-'))return null;
   if(!dom.has(id))dom.set(id,{id,hidden:false,textContent:'',disabled:false,onclick:null});
   return dom.get(id);
  }
@@ -118,6 +119,7 @@ test('the first page is a landing page when there is no authenticated session',a
 test('duplicate backup credential has a clear message and never submits a duplicate',async()=>{
  const dom=new Map();
  const get=id=>{
+  if(id.startsWith('verification-'))return null;
   if(!dom.has(id))dom.set(id,{id,hidden:false,textContent:'',disabled:false,onclick:null});
   return dom.get(id);
  };

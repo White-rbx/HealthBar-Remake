@@ -1,6 +1,6 @@
 // arcscriptcenter-login: three-page STAGING shell. Password method stays intentionally disabled.
 // Live identity requires the existing validated Passkey Session; no local credential storage.
-export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=false,leaderboardPreviewEnabled=false,bioEnabled=false,reviewEnabled=false,profileModeratorEnabled=false,accountLeaderboardEnabled=false,securityEnabled=false,trustedDevices=false,legacyAccount=false}={}){
+export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=false,leaderboardPreviewEnabled=false,bioEnabled=false,reviewEnabled=false,profileModeratorEnabled=false,accountLeaderboardEnabled=false,securityEnabled=false,trustedDevices=false,legacyAccount=false,verifiedAccount=false}={}){
  if(!/^[A-Za-z0-9_-]{8,100}$/.test(siteKey))throw new Error('Missing QA Turnstile public key');
  return [
   '<!doctype html><html lang="en"><meta charset="utf-8">',
@@ -179,9 +179,23 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
   '<label>Description<textarea id="feedback-description" name="description" minlength="50" maxlength="1500" required></textarea></label>',
   '<button id="send-feedback" type="submit">Submit Feedback</button>',
   '<button id="cancel-feedback-edit" type="button" class="secondary" hidden>Cancel edit</button></form>',
-  '<div id="feedback-history"></div></details>',
+  '<div id="feedback-history"></div>',
+  ...(verifiedAccount?[
+   '<details id="verification-channel" hidden><summary>Verified Account</summary>',
+   '<p class="small">Request the ArcScriptCenter badge through Feedback &amp; Appeal. If you came from the official moderated Discord ticket channel, submit this form while signed in. Discord participation is optional.</p>',
+   '<p id="verification-status" role="status"></p>',
+   '<form id="verification-form"><label>Roblox UserId<input name="robloxUserId" type="text" inputmode="numeric" pattern="[1-9][0-9]{0,15}" maxlength="16" required></label>',
+   '<label>Roblox Username<input name="robloxUsername" type="text" pattern="[A-Za-z0-9_]{3,20}" maxlength="20" required></label>',
+   '<label>Supporting information<textarea name="support" maxlength="1000"></textarea></label>',
+   '<div id="verification-challenge" class="cf-turnstile" data-sitekey="'+siteKey+'" data-action="asc_verified_account" data-size="compact"></div>',
+   '<button id="verification-submit" type="submit">Submit request</button></form>',
+   '<button id="verification-refresh" type="button" class="secondary">Refresh request history</button>',
+   '<div id="verification-history"></div></details>',
+  ]:[]),
+  '</details>',
   '<details id="violation-history" hidden><summary>Violation</summary><div id="violations"></div></details>',
   '<details id="moderator" hidden><summary>Admin Panel</summary>',
+  '<div id="moderator-controls">',
   '<button id="load-moderation" class="secondary">Refresh review queue</button><p id="active-users"></p><div id="review-queue"></div>',
   ...(profileModeratorEnabled?[
    '<details id="moderator-profile-review"><summary>Profile review queue</summary>',
@@ -194,7 +208,20 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
   '<option value="restricted_mode">Restricted Mode</option><option value="banned">Ban in-game</option></select></label>',
   '<label>Reason<textarea name="reason" maxlength="1500" required></textarea></label>',
   '<label>Moderator message<textarea name="message" maxlength="2000"></textarea></label>',
-  '<button type="submit">Verify passkey and apply status</button></form></details>',
+  '<button type="submit">Verify passkey and apply status</button></form></div>',
+  ...(verifiedAccount?[
+   '<details id="verification-admin" hidden><summary>Verified Account requests <span id="verification-indicator"></span></summary>',
+   '<p id="verification-counts" role="status"></p>',
+   '<form id="verification-filters"><label>Search ArcID<input name="arcId" type="text" maxlength="36"></label>',
+   '<label>Status<select name="status"><option value="">All statuses</option><option value="pending">Pending</option>',
+   '<option value="reviewing">Reviewing</option><option value="additional_information">Additional Information Required</option>',
+   '<option value="approved">Approved</option><option value="denied">Denied</option><option value="revoked">Revoked</option></select></label>',
+   '<button type="submit">Search and refresh</button></form>',
+   '<div id="verification-requests"></div>',
+   '<button id="verification-next" type="button" class="secondary" hidden>Next page</button>',
+   '<details><summary>Audit history</summary><div id="verification-audit"></div></details></details>',
+  ]:[]),
+  '</details>',
   '<button id="sign-out" class="secondary">Sign out</button>',
   '<p class="warning">Keep your passkey and offline recovery codes safe. This QA version cannot restore access without one of them.</p></section>',
   '<footer>arcscriptcenter-login · Isolated QA only. Do not enter passwords, use Production credentials, or share pairing codes.</footer>',

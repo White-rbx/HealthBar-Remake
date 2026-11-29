@@ -57,3 +57,11 @@ textarea{min-height:78px;resize:vertical}
 #account article .compact-view{margin:0 10px 6px 66px;padding:7px 10px;font-size:.8rem}
 #account article.expanded-profile .compact-view{margin-left:95px}
 .full-profile-details{margin:6px 12px;padding:10px;border:1px solid currentColor;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere}
+
+#verification-channel,#verification-admin{overflow-wrap:anywhere}
+#verification-channel button,#verification-admin button,#verification-admin select{min-height:44px;max-width:100%}
+#verification-challenge{min-width:0;overflow-x:auto}
+#verification-counts,#verification-status{color:#a6d5ff}
+@media(max-width:420px){
+ #account details#verification-channel,#account details#verification-admin{padding:8px}
+}

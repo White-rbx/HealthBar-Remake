@@ -8,11 +8,13 @@ local function newClient(requestFn)
     }
     local session, sessionExpiresAt, current, currentPolicy, expectedAccountId
     local pendingPair, pairingSecret
+    local requestSequence, appliedSequence = 0, 0
     local function credential(value)
         return type(value) == "string" and #value == 64 and value:match("^[0-9a-f]+$") ~= nil
     end
     local function erase()
         session, sessionExpiresAt, current, currentPolicy, expectedAccountId = nil, nil, nil, nil, nil
+        appliedSequence = requestSequence
         return true
     end
     -- Cloudflare Access is a different authentication layer from ESLogin Passkeys.
@@ -38,14 +40,14 @@ local function newClient(requestFn)
             or prefix:find(".cloudflareaccess.com", 1, true) ~= nil
     end
 
-    local function send(route, body, authenticated)
+    local function send(route, body, authenticated, revokedSession)
         if not requestFn then return nil, "transport_unavailable" end
-        if authenticated and not session then return nil, "session_expired" end
-        if authenticated and sessionExpiresAt and sessionExpiresAt <= os.time() then
+        if authenticated and not (revokedSession or session) then return nil, "session_expired" end
+        if authenticated and not revokedSession and sessionExpiresAt and sessionExpiresAt <= os.time() then
             erase()
             return nil, "session_expired"
         end
-        local expected = session
+        local expected = revokedSession or session
         local completed, response, why = false, nil, nil
         local signal = Instance.new("BindableEvent")
         local function finish(value, failure)
@@ -78,7 +80,7 @@ local function newClient(requestFn)
         end)
         if not completed then signal.Event:Wait() end
         signal:Destroy()
-        if authenticated and session ~= expected then return nil, "session_expired" end
+        if authenticated and not revokedSession and session ~= expected then return nil, "session_expired" end
         if authenticated and why == "session_expired" and route ~= "logout" then erase() end
         return response, why
     end
@@ -110,21 +112,40 @@ local function newClient(requestFn)
         return current
     end
 
-    function client.refresh()
+    local function readProfile(route)
         if not session then
             current, currentPolicy = nil, nil
             return nil, "no_session"
         end
-        local data, reason = send("session", {}, true)
-        if data and data.expiresAt ~= nil and (type(data.expiresAt) ~= "number" or data.expiresAt <= os.time()) then
-            erase()
-            return nil, "session_expired"
+        local expected = session
+        requestSequence += 1
+        local sequence = requestSequence
+        local data, reason = send(route, {}, true)
+        if session ~= expected then return nil, reason or "session_expired" end
+        if sequence < appliedSequence then
+            if current then return current end
+            return nil, reason
         end
+        appliedSequence = sequence
+        if data and data.expiresAt ~= nil then
+            if type(data.expiresAt) ~= "number" or data.expiresAt <= os.time() then
+                erase()
+                return nil, "session_expired"
+            end
+            sessionExpiresAt = math.min(sessionExpiresAt or data.expiresAt, data.expiresAt)
+        end
+        local previous = current
         local account = applyProfile(data)
-        -- A transient request failure must not leave an old verified identity
-        -- visible to owner-scoped UI. Preserve the token for a later retry.
+        if route == "session" and account and previous and account.id == previous.id
+            and account.status == previous.status and account.progress == nil then
+            account.progress = previous.progress
+        end
+        -- Clear the last profile while a new server response cannot be verified.
         if not account then current, currentPolicy = nil, nil end
         return account, reason or (not account and "session_expired" or nil)
+    end
+    function client.refresh()
+        return readProfile("session")
     end
     function client.profile()
         if sessionExpiresAt and sessionExpiresAt <= os.time() then erase() end
@@ -170,7 +191,8 @@ local function newClient(requestFn)
         if cancelled() and (not data or data.state ~= "ready") then return nil, "cancelled" end
         if not data or data.state == "pending" then return data, reason end
         if data.state ~= "ready" or not credential(data.session) then return nil, "unavailable" end
-        session, sessionExpiresAt, current, currentPolicy, expectedAccountId = data.session, nil, nil, nil, nil
+        if type(data.expiresAt) ~= "number" or data.expiresAt <= os.time() then return nil, "session_expired" end
+        session, sessionExpiresAt, current, currentPolicy, expectedAccountId = data.session, data.expiresAt, nil, nil, nil
         local function cancelIssuedSession()
             -- A session created while closing the GUI must never be remembered locally.
             client.logout() -- attempt remote revocation and always invalidate locally
@@ -180,19 +202,15 @@ local function newClient(requestFn)
         if type(onVerifying) == "function" then pcall(onVerifying) end
         local account, errorCode = client.refresh()
         if cancelled() then return cancelIssuedSession() end
-        if not account or type(data.expiresAt) ~= "number" or data.expiresAt <= os.time() then
+        if not account then
             client.logout()
             return nil, errorCode or "session_expired"
         end
-        sessionExpiresAt = data.expiresAt
         return {state="ready",saved=false}
     end
 
     function client.heartbeat()
-        local reply, reason = send("heartbeat", {}, true)
-        local account = applyProfile(reply)
-        if not account then current, currentPolicy = nil, nil end
-        return account, reason
+        return readProfile("heartbeat")
     end
     function client.policy()
         local started = os.clock()
@@ -223,8 +241,12 @@ local function newClient(requestFn)
     function client.logout()
         -- Clear the in-memory session even if remote revocation fails.
         -- false means the server-side token may remain valid until expiry.
-        local result, reason = send("logout",{},true)
+        local previous = session
+        local previouslyExpired = sessionExpiresAt and sessionExpiresAt <= os.time()
         local cleared = erase()
+        pendingPair, pairingSecret = nil, nil
+        if not previous or previouslyExpired then return true, cleared end
+        local result, reason = send("logout", {}, true, previous)
         return result ~= nil or reason == "session_expired", cleared
     end
     return client

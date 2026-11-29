@@ -15,6 +15,8 @@ import {changeTrustedDevices,deviceCookie,readDeviceAction,rememberBrowser,trust
 import {migrateLegacy,readLegacyAction} from './legacy-account.mjs';
 import {legacyRobloxLink,robloxLinkAvailable} from './legacy-roblox-link.mjs';
 
+import {isVerificationFounder,parseVerificationReview,reviewVerification,verifiedAccountEnabled} from './verified-account.mjs';
+
 const usernameRE=/^[A-Za-z0-9_]{3,24}$/;
 const credentialRE=/^[A-Za-z0-9_-]{8,2048}$/;
 const recoveryCodeRE=/^[0-9a-f]{32}$/;
@@ -123,7 +125,9 @@ export function createPasskeyCeremonies({
     if(!cancellation&&!account)return reject(401,'session_expired');
     if(account&&!await rate(env,'passkey:security:account:'+account.id))return reject(429,'rate_limited');
     if(op==='passkey/security/options'){
-     const action=parseSecurityAction(body)||(trustedDevices?readDeviceAction(body):null)||readLegacyAction(body,env);
+     const verification=verifiedAccountEnabled(env,origin)&&parseVerificationReview(body);
+     if(verification&&!isVerificationFounder(account,env))return reject(403,'forbidden');
+     const action=parseSecurityAction(body)||(trustedDevices?readDeviceAction(body):null)||readLegacyAction(body,env)||verification;
      if(!action)return reject(400,'invalid_input');
      if(action.action==='link_roblox'&&!robloxLinkAvailable(env))return reject(503,'migration_unavailable');
      const next=await securityChallenge(db,account,action,now);
@@ -158,6 +162,12 @@ export function createPasskeyCeremonies({
      return cancelled?approve({cancelled:true},{clearSession:true,clearFlow:true}):reject(409,'no_status_change',{clearFlow:true});
     }
     const payload=JSON.parse(flow.payload);
+    if(payload.action==='verification_review'){
+     const review=verifiedAccountEnabled(env,origin)&&parseVerificationReview(payload);
+     if(!review||!isVerificationFounder(account,env))return reject(403,'forbidden',{clearFlow:true});
+     const changed=await reviewVerification(db,account,flow,key.credential_id,checkedAt,env,review);
+     return changed?approve({reviewed:true},{clearFlow:true}):reject(409,'no_status_change',{clearFlow:true});
+    }
     const legacy=readLegacyAction(payload,env);
     if(legacy?.action==='link_roblox'){
      if(!robloxLinkAvailable(env))return reject(503,'migration_unavailable',{clearFlow:true});

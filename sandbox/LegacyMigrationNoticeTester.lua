@@ -7,7 +7,7 @@ if not player or player.UserId ~= 8728964745 then return end
 local playerGui = player:WaitForChild("PlayerGui", 5)
 if not playerGui or playerGui:FindFirstChild("LegacyMigrationNoticeTester") then return end
 
-local function newWarningUI(parent)
+local function newWarningUI(parent, now)
     local function Corner(Scale, Offset, Parent)
       local Corner = Instance.new("UICorner")
       Corner.CornerRadius = UDim.new(Scale or 0, Offset or 0)
@@ -179,11 +179,17 @@ local function newWarningUI(parent)
       local frm = Instance.new("Frame")
       frm.Name = "PopUp"
       layout.VerticalAlignment = compact and Enum.VerticalAlignment.Bottom or Enum.VerticalAlignment.Center
-      frm.Size = compact and UDim2.new(0.8, 0, 0.36, 0) or UDim2.new(0.8, 0, 0.42, 0)
-      local limit = Instance.new("UISizeConstraint")
-      limit.MinSize = compact and Vector2.new(240, 206) or Vector2.new(240, 210)
-      limit.MaxSize = compact and Vector2.new(420, 236) or Vector2.new(570, 450)
-      limit.Parent = frm
+      local function fit()
+        local viewport = hr.AbsoluteSize
+        local width = math.min(compact and 420 or 570, math.max(0, viewport.X - 24))
+        local available = math.max(0, viewport.Y - 16)
+        local height = compact and math.min(206, math.floor(available * 0.7))
+          or math.min(450, math.max(206, math.floor(available * 0.64)))
+        frm.Size = UDim2.fromOffset(width, math.min(height, available))
+      end
+      local resize = hr:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+      frm.Destroying:Connect(function() resize:Disconnect() end)
+      fit()
       frm.BackgroundColor3 = Color3.fromRGB(0,0,25)
       frm.BorderMode = Enum.BorderMode.Inset
       frm.BorderSizePixel = 5
@@ -238,7 +244,8 @@ local function newWarningUI(parent)
       message.BorderSizePixel = 0
       message.CanvasSize = UDim2.new()
       message.AutomaticCanvasSize = Enum.AutomaticSize.Y
-      message.ScrollBarThickness = 3
+      message.ScrollBarThickness = 4
+      message.ScrollingDirection = Enum.ScrollingDirection.Y
       message.Parent = frm
 
       local des = Instance.new("TextLabel")
@@ -252,7 +259,7 @@ local function newWarningUI(parent)
       des.Text = tostring(ndes or "This a blank message for the example.\nThis is from the server by moderator or client saying:\n\nHello, World.")
       des.TextWrapped  = true
       --des.TextScaled = true
-      des.TextSize = 13
+      des.TextSize = 15
       des.TextYAlignment = Enum.TextYAlignment.Top
       des.RichText = false
       des.Parent = message
@@ -382,7 +389,7 @@ local function newWarningUI(parent)
     local function showNext()
       if state.dead or state.active or #state.queue == 0 then return end
       local entry = table.remove(state.queue, 1)
-      while entry and entry.expiresAt and entry.expiresAt <= os.time() do
+      while entry and entry.expiresAt and entry.expiresAt <= now() do
         entry = table.remove(state.queue, 1)
       end
       if not entry then return end
@@ -451,7 +458,7 @@ local function newWarningUI(parent)
     function api.showInformation(data)
       if type(data) ~= "table" or data.category ~= "Legacy Account Migration"
         or data.id ~= "legacy-account-migration-v1" or type(data.expiresAt) ~= "number"
-        or data.expiresAt <= os.time() then return false, "Invalid or expired information" end
+        or data.expiresAt <= now() then return false, "Invalid or expired information" end
       if state.information[data.id] then return false, "Already queued this session" end
       if type(data.primaryScriptId) ~= "string" or not state.scripts[data.primaryScriptId] then
         return false, "Registered callback required"
@@ -491,6 +498,7 @@ end
 local controls = Instance.new("ScreenGui")
 controls.Name = "LegacyMigrationNoticeTester"
 controls.ResetOnSpawn = false
+controls.ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 controls.DisplayOrder = 100
 controls.Parent = playerGui
 
@@ -501,6 +509,7 @@ panel.Position = UDim2.fromOffset(8,8)
 panel.CanvasSize = UDim2.new()
 panel.AutomaticCanvasSize = Enum.AutomaticSize.Y
 panel.ScrollBarThickness = 4
+panel.ScrollingDirection = Enum.ScrollingDirection.Y
 panel.BackgroundColor3 = Color3.fromRGB(25,35,51)
 panel.Parent = controls
 local limit = Instance.new("UISizeConstraint")
@@ -531,6 +540,10 @@ local function textRow(class, name, text, height)
     row.BackgroundTransparency = class == "TextLabel" and 1 or 0
     row.BackgroundColor3 = Color3.fromRGB(39,63,91)
     row.Size = UDim2.new(1,-5,0,height)
+    if class == "TextLabel" and height == 0 then
+        row.AutomaticSize = Enum.AutomaticSize.Y
+        row.TextXAlignment = Enum.TextXAlignment.Left
+    end
     row.LayoutOrder = order
     row.Parent = panel
     return row
@@ -541,17 +554,20 @@ local function button(name, label, callback)
 end
 
 textRow("TextLabel", "PreviewLabel", "TESTER PREVIEW · Synthetic data only", 32)
-local status = textRow("TextLabel", "PreviewStatus", "", 54)
+local status = textRow("TextLabel", "PreviewStatus", "", 0)
 
 -- Fixtures describe states. They carry no account identifiers or credentials.
 local eligible = {historicalParticipant = true}
 local scenario = eligible
-local ui = newWarningUI(playerGui)
+local timeOffset = 0
+local function previewNow()
+    return os.time() + timeOffset
+end
+local ui = newWarningUI(playerGui, previewNow)
 local destination = textRow("TextLabel", "MockMigration", "", 0)
 destination.Visible = false
 local function showDestination()
     destination.Text = "TESTER PREVIEW · Migration interface opened (simulated). No credentials or permissions granted."
-    destination.Size = UDim2.new(1,-5,0,60)
     destination.Visible = true
     status.Text = "Upgrade My Account handoff simulated."
 end
@@ -560,7 +576,7 @@ local function registerCallback()
 end
 registerCallback()
 
-local function showUpgrade()
+local function showUpgrade(expiresIn)
     if scenario.excluded then
         status.Text = "Synthetic test account excluded. No notice queued."
         return
@@ -584,14 +600,14 @@ local function showUpgrade()
         primaryLabel = "Upgrade My Account",
         secondaryLabel = "Remind Me Later",
         primaryScriptId = "PreviewMigration",
-        expiresAt = os.time() + 300,
+        expiresAt = previewNow() + (expiresIn or 300),
     })
     status.Text = queued and "Account Upgrade queued. Dismiss any earlier policy warning first."
         or ("No duplicate notice. " .. tostring(reason))
 end
 
 button("ShowUpgrade", "Show Account Upgrade", showUpgrade)
-button("SimulatePolicy", "Simulate an existing policy warning", function()
+local function showPolicy(expireNotice)
     -- Keep one active/queued fixture policy, with the same keyed queue priority.
     ui.dismissClient("fixture-policy")
     ui.showClient({
@@ -599,9 +615,24 @@ button("SimulatePolicy", "Simulate an existing policy warning", function()
         title = "Policy Warning Preview",
         description = "Synthetic policy warning for queue testing. No restriction is applied.",
         primaryLabel = "Dismiss Policy Preview",
+        onPrimary = expireNotice and function()
+            timeOffset += 300
+            status.Text = "The queued notice expired. Dismissing the policy warning should leave the preview closed."
+        end or nil,
         compact = true,
     })
     status.Text = "Policy warning queued. Tap Show Account Upgrade before dismissing it."
+end
+button("SimulatePolicy", "Simulate an existing policy warning", function()
+    showPolicy(false)
+end)
+button("SimulatePriority", "Test policy priority and upgrade queue", function()
+    showPolicy(false)
+    showUpgrade()
+end)
+button("SimulateExpiry", "Test queued notice expiry", function()
+    showPolicy(true)
+    showUpgrade(30)
 end)
 local function selectFixture(fixture, message)
     scenario = fixture
@@ -609,7 +640,13 @@ local function selectFixture(fixture, message)
     status.Text = message
 end
 button("SelectEligible", "Simulate an eligible legacy participant", function()
-    selectFixture(eligible, "Eligible fixture selected. Zero Usage Time does not prevent eligibility.")
+    selectFixture(eligible, "Eligible fixture selected. Tap Show Account Upgrade.")
+end)
+button("SelectZeroUsage", "Simulate a participant with zero Usage Time", function()
+    selectFixture({historicalParticipant = true, usageSeconds = 0}, "Eligible fixture selected with 0 seconds of Usage Time.")
+end)
+button("SelectOutsideTop50", "Simulate a participant outside Top 50", function()
+    selectFixture({historicalParticipant = true, rank = 57}, "Eligible fixture selected at historical rank 57.")
 end)
 button("SelectNonParticipant", "Simulate a non-participant", function()
     selectFixture({}, "Non-participant fixture selected.")
@@ -622,8 +659,10 @@ button("SelectMigrated", "Simulate an already migrated account", function()
 end)
 button("ResetPreview", "Reset Preview Session", function()
     ui.destroy()
-    ui = newWarningUI(playerGui)
+    timeOffset = 0
+    ui = newWarningUI(playerGui, previewNow)
     registerCallback()
+    panel.CanvasPosition = Vector2.new()
     selectFixture(eligible, "Preview session reset. Eligible fixture selected.")
 end)
 
