@@ -1,4 +1,4 @@
--- So uhm just a script lol. 6.978
+-- So uhm just a script lol. 6.979
 
 -- Loadstring (optional colorful labels; never block the main UI)
 task.spawn(function()
@@ -410,7 +410,7 @@ imag.Name = "a1_Icon"
 imag.Active = false
 imag.Size = UDim2.new(0,100,0,100)
 imag.BackgroundTransparency = 0.3
-imag.Image = "rbxassetid://121425662574184" -- profile
+imag.Image = "rbxassetid://138313795488647" -- profile
 imag.Parent = in1
 Corner(0, 8, imag)
 
