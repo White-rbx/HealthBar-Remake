@@ -154,9 +154,7 @@
   clearVerification();
   if(verificationChannel){
    verificationChannel.hidden=info.status!=='normal';
-   if(!verificationChannel.hidden)void refreshVerification().catch(error=>{
-    if(authenticated&&!verificationChannel.hidden)byId('verification-status').textContent=error.message;
-   });
+   if(!verificationChannel.hidden)void refreshVerification();
   }
   const profileQueue=byId('moderator-profile-queue');if(profileQueue)profileQueue.textContent='';
   byId('profile-form').hidden=info.status==='banned';
@@ -346,12 +344,17 @@
  async function refreshVerification(){
   if(!verificationChannel||verificationChannel.hidden||!authenticated)return;
   const owner=accountId,read=++verificationRead;
-  const result=await post('verification/status');
-  if(!authenticated||accountId!==owner||read!==verificationRead)return;
+  const current=()=>authenticated&&accountId===owner&&read===verificationRead;
+  const label=byId('verification-status');
+  label.textContent='Loading verification status…';
+  const result=await post('verification/status').catch(error=>{
+   if(current())label.textContent=error.message;
+   return null;
+  });
+  if(!current()||!result)return;
   verificationAdmin.hidden=!result.canReview;
   const moderationControls=byId('moderator-controls');
   if(moderationControls)byId('moderator').hidden=moderationControls.hidden&&!result.canReview;
-  const label=byId('verification-status');
   const latest=result.requests[0];
   label.textContent=result.verified?'Verified Account':latest?verificationStatuses[latest.status]:'No verification request yet.';
   verificationForm.hidden=result.requests.some(item=>['pending','reviewing','additional_information','approved'].includes(item.status));
@@ -371,23 +374,25 @@
    });};
    history.prepend(form);
   }
-  if(result.canReview)void refreshVerificationQueue().catch(error=>{
-   if(authenticated&&accountId===owner&&!verificationAdmin.hidden)byId('verification-counts').textContent=error.message;
-  });
+  if(result.canReview)void refreshVerificationQueue();
  }
  async function refreshVerificationQueue(){
   const owner=accountId,read=++verificationQueueRead;
-  const counts=byId('verification-counts');
+  const current=()=>authenticated&&accountId===owner&&read===verificationQueueRead&&!verificationAdmin.hidden;
+  const counts=byId('verification-counts'),next=byId('verification-next');
   counts.textContent='Loading requests…';
-  const data=await post('verification/queue',{...verificationFilter,offset:verificationOffset});
-  if(!authenticated||accountId!==owner||read!==verificationQueueRead||verificationAdmin.hidden)return;
+  const data=await post('verification/queue',{...verificationFilter,offset:verificationOffset}).catch(error=>{
+   if(current())counts.textContent=error.message;
+   return null;
+  });
+  if(!current()||!data)return false;
   counts.textContent='Pending '+(data.counts.pending||0)+' · Reviewing '+(data.counts.reviewing||0)+
    ' · Awaiting information '+(data.counts.additional_information||0)+' · Rate-limited today '+data.spamBlockedToday;
   byId('verification-indicator').textContent=data.counts.pending?'· '+data.counts.pending+' pending':'';
   const list=byId('verification-requests');
   list.replaceChildren();
   if(!data.requests.length)append(list,'p','No verification requests match.');
-  byId('verification-next').hidden=!data.hasMore;
+  next.hidden=!data.hasMore;
   verificationHistory(byId('verification-audit'),data.events);
   for(const item of data.requests){
    const card=append(list,'article','');
@@ -426,20 +431,40 @@
    }
    const note=append(append(decisionForm,'label','Message visible to the requester'),'textarea','');
    note.required=true;note.maxLength=1000;
+   const evidenceLabel=append(decisionForm,'label','');
+   evidenceLabel.className='choice';
+   const evidence=append(evidenceLabel,'input','');
+   evidence.type='checkbox';
+   append(evidenceLabel,'span','I checked ArcScriptCenter account control and reviewed the supporting evidence.');
+
    const apply=append(decisionForm,'button','Verify passkey and apply');
    apply.type='submit';
-   const syncDuration=()=>{durationLabel.hidden=select.value!=='restrict';};
-   select.onchange=syncDuration;syncDuration();
+   const syncDecision=()=>{
+    durationLabel.hidden=select.value!=='restrict';
+    evidenceLabel.hidden=select.value!=='approve';
+    evidence.required=select.value==='approve';
+    evidence.checked=false;
+   };
+   select.onchange=syncDecision;syncDecision();
    decisionForm.onsubmit=e=>{e.preventDefault();action(async()=>{
     const decision=select.value;
-    const approval=decision==='approve'?' Confirm ArcScriptCenter account control and review the supporting evidence before issuing this badge.':'';
-    if(!window.confirm(verificationActions[decision]+' for @'+item.robloxUsername+'?'+approval))return;
-    await securityAction({action:'verification_review',id:item.id,arcId:item.arcId,revision:item.revision,
-     decision,message:note.value.trim(),duration:decision==='restrict'?Number(duration.value):0});
-    await refreshVerificationQueue();
-    status('Verification decision saved.');
+    if(!window.confirm(verificationActions[decision]+' for @'+item.robloxUsername+'?')){
+     status('Verification decision cancelled.');
+     return;
+    }
+    try{
+     await securityAction({action:'verification_review',id:item.id,arcId:item.arcId,revision:item.revision,
+      decision,message:note.value.trim(),duration:decision==='restrict'?Number(duration.value):0,
+      ...(decision==='approve'?{evidenceReviewed:evidence.checked}:{})});
+    }catch(error){
+     if(current())counts.textContent=error.message;
+     throw error;
+    }
+    const refreshed=await refreshVerificationQueue();
+    status(refreshed?'Verification decision saved.':'Verification decision saved. Refresh the queue to see it.');
    });};
   }
+  return true;
  }
  if(verificationChannel){
   byId('verification-refresh').onclick=()=>action(refreshVerification);
@@ -449,12 +474,17 @@
     support:String(form.get('support')).trim()};
    const fingerprint=JSON.stringify(fields);
    if(verificationAttempt?.fingerprint!==fingerprint)verificationAttempt={fingerprint,id:crypto.randomUUID()};
+   const owner=accountId,label=byId('verification-status');
+   label.textContent='Submitting verification request…';
    try{
     await post('verification/submit',{...fields,id:verificationAttempt.id,turnstile:String(form.get('cf-turnstile-response')||'')});
     verificationAttempt=null;
     verificationForm.reset();
     await refreshVerification();
     status('Verification request received.');
+   }catch(error){
+    if(authenticated&&accountId===owner)label.textContent=error.message;
+    throw error;
    }finally{window.turnstile?.reset('#verification-challenge');}
   });};
   verificationFilters.onsubmit=e=>{e.preventDefault();action(async()=>{
@@ -463,7 +493,10 @@
    verificationOffset=0;
    await refreshVerificationQueue();
   });};
-  byId('verification-next').onclick=()=>action(async()=>{verificationOffset+=25;await refreshVerificationQueue();});
+  byId('verification-next').onclick=()=>action(async()=>{
+   verificationOffset+=25;
+   if(!await refreshVerificationQueue())verificationOffset-=25;
+  });
  }
  const legacyLink=byId('legacy-link'),legacyRefresh=byId('legacy-refresh'),legacyConsent=byId('legacy-consent');
  const legacyConfirm=byId('legacy-confirm'),legacySection=legacyLink&&byId('legacy-migration');

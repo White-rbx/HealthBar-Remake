@@ -1,6 +1,7 @@
 // Local Chromium plus a virtual authenticator. No request goes to an edge Worker.
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import {createRequire} from 'node:module';
 import {join} from 'node:path';
 import test from 'node:test';
@@ -574,3 +575,196 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
 
 });
 }
+
+test('protected Verified Account works at 320 px with separate applicant and Founder Passkeys', {
+ skip: !runtime && 'requires Miniflare, playwright-core and Chromium', timeout: 90000,
+}, async t=>{
+ const require=createRequire(join(runtime,'package.json'));
+ const {Miniflare,Response:LocalResponse}=require('miniflare');
+ const {chromium}=require('playwright-core');
+ const persistence=mkdtempSync(join(tmpdir(),'asc-verification-mobile-'));
+ const acceptedTokens=new Set();
+ const options={
+  modules:true,scriptPath:join(root,'sandbox/asc-account/dist/eslogin-edge-qa.mjs'),
+  compatibilityDate:'2026-08-06',compatibilityFlags:['nodejs_compat'],
+  d1Databases:{ACCOUNT_DB:'protected-verification-browser'},d1Persist:persistence,
+  ratelimits:{ACCOUNT_RATE:{namespace_id:'32119',simple:{limit:40,period:60}}},
+  bindings:{ASC_ACCOUNT_MODE:'isolated-qa',ASC_ACCOUNT_AUTH_MODE:'passkey',
+   ASC_ACCOUNT_LAUNCH_STATE:'isolated-test-enabled',ASC_ACCOUNT_SECURITY:'isolated-qa-enabled',
+   ACCOUNT_TOTP_KEY:'bc'.repeat(32),ACCOUNT_TURNSTILE_SECRET:'synthetic',ACCOUNT_TURNSTILE_SITE_KEY:'fixture_site'},
+  outboundService:async request=>{
+   if(request.url==='https://users.roblox.com/v1/users'){
+    assert.deepEqual((await request.json()).userIds,[12345]);
+    return LocalResponse.json({data:[{id:12345,name:'SyntheticLegacy',displayName:'Legacy setup'}]});
+   }
+   assert.equal(request.url,'https://challenges.cloudflare.com/turnstile/v0/siteverify');
+   const {response}=await request.json();
+   const [action]=response.split(':');
+   const success=['asc_register','asc_verified_account'].includes(action)&&!acceptedTokens.has(response);
+   if(success)acceptedTokens.add(response);
+   return LocalResponse.json({success,hostname:new URL(origin).hostname,action});
+  },
+ };
+ const worker=new Miniflare(options);
+ t.after(async()=>{await worker.dispose();rmSync(persistence,{recursive:true,force:true});});
+ let db=await worker.getD1Database('ACCOUNT_DB');
+ for(const name of ['unified_account','passkey','passkey_recovery','passkey_backup','passkey_account_actions',
+  'eslogin_gateway_budget','achievements','achievement_activity','leaderboard_visibility','profile_bio_draft',
+  'profile_review','profile_review_actions','shared_profiles','account_security','verified_account']){
+  const ddl=readFileSync(join(root,'migrations','asc_'+name+'_ISOLATED_QA_ONLY.sql'),'utf8');
+  const [tables,...triggers]=ddl.split('-- asc-statement');
+  const statements=[...tables.replace(/^--.*$/gm,'').split(';'),...triggers].map(s=>s.trim()).filter(Boolean);
+  await db.batch(statements.map(s=>db.prepare(s)));
+ }
+ await db.prepare('INSERT INTO asc_verification_legacy_evidence VALUES(?,?,?,1)')
+  .bind('12345','SyntheticLegacy','Synthetic reviewed roster').run();
+ const browser=await chromium.launch({executablePath:process.env.ASC_CHROMIUM_BIN});
+ t.after(()=>browser.close());
+ let stepups=0,successfulAssertion,slowQueue=null;
+ async function makeMobile(){
+  const context=await browser.newContext({viewport:{width:320,height:720},isMobile:true,hasTouch:true,serviceWorkers:'block'});
+  const page=await context.newPage();
+  page.setDefaultTimeout(6000);
+  await context.route('**/*',async route=>{
+   const req=route.request(),url=new URL(req.url());
+   if(url.origin!==origin)return route.abort();
+   const headers=await req.allHeaders(),body=req.postData()??undefined;
+   if(url.pathname===api+'passkey/security/options')stepups++;
+   if(url.pathname===api+'verification/queue'&&slowQueue)await slowQueue;
+   const response=await worker.dispatchFetch(url.href,{method:req.method(),headers,body});
+   if(url.pathname===api+'passkey/security/verify'&&response.ok)successfulAssertion={url:url.href,headers,body};
+   const responseHeaders=Object.fromEntries(response.headers);
+   if(response.headers.has('set-cookie'))responseHeaders['set-cookie']=response.headers.getSetCookie().join('\n');
+   return route.fulfill({status:response.status,headers:responseHeaders,body:Buffer.from(await response.arrayBuffer())});
+  });
+  const cdp=await context.newCDPSession(page);
+  await cdp.send('WebAuthn.enable');
+  await cdp.send('WebAuthn.addVirtualAuthenticator',{options:{protocol:'ctap2',transport:'internal',
+   hasResidentKey:true,hasUserVerification:true,automaticPresenceSimulation:true,isUserVerified:true}});
+  return page;
+ }
+ const status=(page,message)=>page.locator('#status').filter({hasText:message}).waitFor();
+ function addToken(form,action){
+  return form.evaluate((form,value)=>{
+   const field=document.createElement('input');
+   field.type='hidden';field.name='cf-turnstile-response';field.value=value;
+   form.append(field);
+  },action+':'+randomUUID());
+ }
+ async function register(page,username){
+  await page.goto(origin+'/signin');
+  await page.locator('#tab-register').tap();
+  const form=page.locator('#register-form');
+  await form.locator('[name=username]').fill(username);
+  await form.locator('[name=presence]').check();
+  await addToken(form,'asc_register');
+  await form.locator('button[type=submit]').tap();
+  await status(page,'Passkey registered');
+  const arcId=(await page.locator('#arc-id').innerText()).replace(/^ArcID /,'');
+  assert.match(arcId,/^[a-f0-9-]{36}$/);
+  return arcId;
+ }
+ const owner=await makeMobile(),applicant=await makeMobile();
+ const founder=await register(owner,'SyntheticFounder');
+ assert.equal(await owner.locator('#verification-channel').count(),0);
+ await owner.locator('#sign-out').tap();
+ await status(owner,'Signed out');
+ // The fixture explicitly selects the registered Founder ArcID, just as protected deployment does.
+ await worker.setOptions({...options,bindings:{...options.bindings,
+  ASC_VERIFIED_ACCOUNT:'protected-isolated-qa-enabled',ASC_VERIFIED_FOUNDER_ID:founder}});
+ db=await worker.getD1Database('ACCOUNT_DB');
+ const arcId=await register(applicant,'SyntheticApplicant');
+ assert.notEqual(arcId,founder);
+ await owner.goto(origin+'/signin');
+ await owner.locator('#passkey-login').tap();
+ await status(owner,'Signed in using a passkey');
+ await owner.locator('#moderator > summary').tap();
+ await owner.locator('#verification-admin > summary').tap();
+ const panel=owner.locator('#verification-admin');
+ const counters=panel.locator('#verification-counts'),list=panel.locator('#verification-requests');
+ await counters.filter({hasText:'Pending 0'}).waitFor();
+
+ async function applyRequest(page, robloxUserId, username){
+  await page.getByText('Feedback and case history',{exact:true}).tap();
+  await page.locator('#verification-channel > summary').tap();
+  const form=page.locator('#verification-form');
+  await form.locator('[name=robloxUserId]').fill(robloxUserId);
+  await form.locator('[name=robloxUsername]').fill(username);
+  await form.locator('[name=support]').fill('Synthetic review note with a long word '+ 'x'.repeat(110));
+  await addToken(form,'asc_verified_account');
+  await form.evaluate(f=>{f.requestSubmit();f.requestSubmit();});
+  await status(page,'Verification request received.');
+  assert.equal(await page.locator('#verification-admin').isVisible(),false);
+ }
+ await applyRequest(applicant,'12345','SyntheticLegacy');
+ assert.equal((await db.prepare('SELECT count(*) AS n FROM asc_verification_requests').first()).n,1);
+ const search=panel.locator('#verification-filters');
+ const searchID=search.locator('[name=arcId]');
+ await searchID.fill('bad-id');
+ await search.locator('button').tap();
+ await counters.filter({hasText:'Check the fields'}).waitFor();
+ await searchID.fill(arcId);
+ let release;
+ slowQueue=new Promise(resolve=>{release=resolve;});
+ try{
+  await search.locator('button').tap();
+  await counters.filter({hasText:'Loading requests'}).waitFor();
+ }finally{
+  slowQueue=null;
+  release();
+ }
+ await counters.filter({hasText:'Pending 1'}).waitFor();
+ await panel.locator('#verification-indicator').filter({hasText:'1 pending'}).waitFor();
+ await list.getByText('Reviewed legacy source Synthetic reviewed roster · Participation confirmed').waitFor();
+ await list.getByRole('button',{name:'Check Roblox profile'}).tap();
+ await list.getByText(/Public profile matches/).waitFor();
+ assert.ok(await panel.evaluate(el=>el.ownerDocument.documentElement.scrollWidth===el.ownerDocument.defaultView.innerWidth));
+ assert.ok((await list.getByRole('button',{name:'Verify passkey and apply'}).boundingBox()).height>=44);
+
+ async function review(decision,note,{approve=true}={}){
+  await list.getByLabel('Action').selectOption(decision);
+  await list.getByLabel('Message visible to the requester').fill(note);
+  if(decision==='approve')await list.getByRole('checkbox').check();
+  owner.once('dialog',dialog=>approve?dialog.accept():dialog.dismiss());
+  await list.getByRole('button',{name:'Verify passkey and apply'}).tap();
+  await status(owner,approve?'Verification decision saved.':'Verification decision cancelled.');
+ }
+ await review('review','Reviewing the QA evidence');
+ await counters.filter({hasText:'Reviewing 1'}).waitFor();
+ await review('more_info','Please add QA evidence');
+ await counters.filter({hasText:'Awaiting information 1'}).waitFor();
+ await applicant.locator('#verification-refresh').tap();
+ await applicant.getByLabel('Additional information',{exact:true}).fill('Synthetic additional evidence');
+ await applicant.getByRole('button',{name:'Send information'}).tap();
+ await applicant.locator('#verification-status').filter({hasText:'Reviewing'}).waitFor();
+ await search.locator('button').tap();
+ await list.getByText('Synthetic additional evidence',{exact:true}).waitFor();
+ const before=stepups;
+ await review('approve','Reviewed the QA evidence',{approve:false});
+ assert.equal(stepups,before);
+ await review('approve','Reviewed the QA evidence');
+ const replay=await worker.dispatchFetch(successfulAssertion.url,{method:'POST',headers:successfulAssertion.headers,body:successfulAssertion.body});
+ assert.equal(replay.status,410);
+ await applicant.locator('#verification-refresh').tap();
+ await applicant.locator('#verification-status').filter({hasText:'Verified Account'}).waitFor();
+ assert.equal((await db.prepare("SELECT count(*) AS n FROM asc_account_achievements WHERE account_id=? AND achievement_id='special_legacy_account'").bind(arcId).first()).n,0);
+ await review('revoke','QA badge revoked');
+ await applicant.locator('#verification-refresh').tap();
+ await applicant.locator('#verification-status').filter({hasText:'Revoked'}).waitFor();
+ await panel.getByText('Audit history',{exact:true}).tap();
+ await panel.locator('#verification-audit').getByText('Reviewed the QA evidence',{exact:true}).waitFor();
+
+ await applicant.locator('#sign-out').tap();
+ await status(applicant,'Signed out');
+ const second=await register(applicant,'SyntheticSecondApplicant');
+ await applyRequest(applicant,'34567','SyntheticOther');
+ assert.doesNotMatch(await applicant.locator('#verification-history').innerText(),/QA badge revoked/);
+ await searchID.fill(second);
+ await search.locator('button').tap();
+ await list.getByText('@SyntheticOther · Pending').waitFor();
+ await review('deny','QA request denied');
+ await applicant.locator('#verification-refresh').tap();
+ await applicant.locator('#verification-status').filter({hasText:'Denied'}).waitFor();
+ const states=await db.prepare('SELECT status FROM asc_verification_requests ORDER BY status').all();
+ assert.deepEqual(states.results.map(r=>r.status),['denied','revoked']);
+});

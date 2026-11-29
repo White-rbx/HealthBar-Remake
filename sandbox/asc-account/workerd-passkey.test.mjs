@@ -265,7 +265,7 @@ test('protected Verified Account routes use isolated D1 and keep the Founder que
  assert.equal(queue.counts.pending,1);
  assert.equal(queue.spamBlockedToday,1);
  assert.equal(queue.events.length,1);
- const action={action:'verification_review',id:winner.id,arcId:member,decision:'approve',revision:1,message:'fixture'};
+ const action={action:'verification_review',id:winner.id,arcId:member,decision:'approve',revision:1,message:'fixture',evidenceReviewed:true};
  assert.equal((await call('passkey/security/options',member,action)).status,403);
  assert.equal((await call('passkey/security/options',founder,action)).status,409);
  assert.equal((await db.prepare("SELECT count(*) AS n FROM asc_verification_requests WHERE status='approved'").first()).n,0);

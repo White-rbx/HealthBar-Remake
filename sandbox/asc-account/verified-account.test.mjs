@@ -60,7 +60,7 @@ function fixture(t){
  const count=table=>sql.prepare('SELECT count(*) AS n FROM '+table).get().n;
  const review=(member,input,decision,revision=1,at=now,extra={},actor=founder,key=actor.id+'-key')=>{
   const req=parseVerificationReview({action:'verification_review',id:input.id,arcId:member.id,decision,revision,
-   message:'Synthetic review',...extra});
+   message:'Synthetic review',...(decision==='approve'?{evidenceReviewed:true}:{}),...extra});
   assert.ok(req);
   return reviewVerification(db,actor,{epoch:0},key,at,env,req);
  };
@@ -220,7 +220,69 @@ test('protected Worker binds ArcID from the web session and requires Turnstile f
  const status=await (await request('verification/status')).json();
  assert.equal(status.requests[0].id,input.id);
  assert.equal(status.canReview,false);
- const elevated={action:'verification_review',id:input.id,arcId:member.id,revision:1,decision:'approve',message:'Fixture evidence'};
+ const elevated={action:'verification_review',id:input.id,arcId:member.id,revision:1,decision:'approve',message:'Fixture evidence',evidenceReviewed:true};
  assert.equal((await request('passkey/security/options',elevated)).status,403);
  assert.equal((await request('passkey/security/verify',{response:{id:'fakecredential',type:'public-key',response:{}}})).status,410);
+});
+
+test('the default global quota atomically accepts the 150th request and reopens after 24 hours',async t=>{
+ const {db,makeAccount,count}=fixture(t);
+ for(let i=0;i<149;i++){
+  const result=await submitVerification(db,makeAccount(),submission(),now,env);
+  assert.equal(result.state,'pending');
+ }
+ const edge=[makeAccount(),makeAccount()].map(account=>({account,input:submission()}));
+ const outcomes=await Promise.all(edge.map(({account,input})=>submitVerification(db,account,input,now,env)));
+ assert.equal(outcomes.filter(r=>r.state==='pending').length,1);
+ const blocked=outcomes.findIndex(r=>r.status===429);
+ assert.ok(blocked>=0);
+ assert.equal(outcomes[blocked].retryAfter,day);
+ assert.equal(count('asc_verification_requests'),150);
+ assert.equal(count('asc_verification_history'),150);
+ const {account,input}=edge[blocked];
+ assert.equal((await submitVerification(db,account,input,now+day-1,env)).retryAfter,1);
+ assert.equal((await submitVerification(db,account,input,now+day,env)).state,'pending');
+});
+
+test('retention removes denied and revoked requests and their audits only after 180 days',async t=>{
+ const {db,sql,makeAccount,review}=fixture(t);
+ const subjects=[];
+ for(const [index,state] of ['denied','revoked','approved','pending'].entries()){
+  const account=makeAccount(),input=submission({robloxUserId:String(200+index)});
+  await submitVerification(db,account,input,now,env);
+  if(state==='denied')assert.equal(await review(account,input,'deny'),true);
+  if(['revoked','approved'].includes(state))assert.equal(await review(account,input,'approve'),true);
+  if(state==='revoked')assert.equal(await review(account,input,'revoke',2),true);
+  subjects.push({id:input.id,state});
+ }
+ await purgeVerification(db,now+180*day);
+ assert.equal(sql.prepare('SELECT count(*) AS n FROM asc_verification_requests').get().n,4);
+ await purgeVerification(db,now+180*day+1);
+ for(const {id,state} of subjects){
+  const row=sql.prepare('SELECT status FROM asc_verification_requests WHERE id=?').get(id);
+  const audit=sql.prepare('SELECT count(*) AS n FROM asc_verification_history WHERE request_id=?').get(id).n;
+  if(['denied','revoked'].includes(state)){
+   assert.equal(row,undefined);
+   assert.equal(audit,0);
+  }else{
+   assert.equal(row.status,state);
+   assert.ok(audit>0);
+  }
+ }
+ assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);
+});
+
+test('Founder approval requires an explicit evidence attestation bound to the WebAuthn action',async t=>{
+ const {db,makeAccount,founder,count}=fixture(t);
+ const member=makeAccount(),input=submission();
+ await submitVerification(db,member,input,now,env);
+ const approval={action:'verification_review',id:input.id,arcId:member.id,revision:1,decision:'approve',message:'Reviewed synthetic evidence'};
+ assert.equal(parseVerificationReview(approval),null);
+ assert.equal(parseVerificationReview({...approval,evidenceReviewed:false}),null);
+ assert.equal(parseVerificationReview({...approval,decision:'deny',evidenceReviewed:true}),null);
+ assert.equal(await reviewVerification(db,founder,{epoch:0},founder.id+'-key',now,env,approval),false);
+ const attested=parseVerificationReview({...approval,evidenceReviewed:true});
+ assert.deepEqual(parseVerificationReview(JSON.parse(JSON.stringify(attested))),attested);
+ assert.equal(await reviewVerification(db,founder,{epoch:0},founder.id+'-key',now,env,attested),true);
+ assert.equal(count('asc_verification_history'),2);
 });

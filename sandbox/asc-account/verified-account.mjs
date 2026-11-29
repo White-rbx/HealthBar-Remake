@@ -161,16 +161,19 @@ export function parseVerificationReview(body) {
    || typeof body.id !== 'string' || !id.test(body.id) || typeof body.arcId !== 'string' || !id.test(body.arcId)
    || !Number.isSafeInteger(body.revision) || body.revision < 1 || typeof body.message !== 'string'
    || body.message.length>1000 || !body.message.trim()
-   || !Object.keys(body).every(k=>['action','id','arcId','revision','decision','message','duration'].includes(k))) return null;
+   || !Object.keys(body).every(k=>['action','id','arcId','revision','decision','message','duration','evidenceReviewed'].includes(k))) return null;
+ const approval=body.decision==='approve';
+ if(approval ? body.evidenceReviewed!==true : Object.hasOwn(body,'evidenceReviewed'))return null;
  const duration = body.decision==='restrict' ? body.duration : 0;
  if (body.decision==='restrict' ? ![3600,86400,604800].includes(duration) : (body.duration!==undefined && body.duration!==0))
   return null;
  return {action:body.action,id:body.id,arcId:body.arcId,revision:body.revision,decision:body.decision,
-  message:body.message.trim(),duration};
+  message:body.message.trim(),duration,...(approval?{evidenceReviewed:true}:{})};
 }
 
 export async function reviewVerification(db, account, flow, credential, now, env, input) {
- if (!isVerificationFounder(account,env) || input.arcId===account.id) return false;
+ if (!isVerificationFounder(account,env) || input.arcId===account.id
+   || (input.decision==='approve'&&input.evidenceReviewed!==true)) return false;
  const [target, from] = transitions[input.decision];
  const restriction = input.decision==='restrict' ? now+input.duration : null;
  const changed = await db.prepare(`UPDATE OR IGNORE asc_verification_requests SET
