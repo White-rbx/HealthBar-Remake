@@ -15,6 +15,7 @@ local accountHost = {
     requestHTTPS = host.requestHTTPS,
     openWebsite = host.openWebsite,
     guiParent = host.guiParent,
+    legacyMigrationNotice = host.legacyMigrationNotice == true,
 }
 function accountHost.restartLoader()
     return accountHost.loadReviewedModule("LoaderMainPreview.lua")("account_qa", accountHost)

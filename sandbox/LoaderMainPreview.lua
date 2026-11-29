@@ -461,7 +461,9 @@ if type(warningCache) ~= "table" then
 end
 warningCache.seen = type(warningCache.seen) == "table" and warningCache.seen or {}
 warningCache.order = type(warningCache.order) == "table" and warningCache.order or {}
-local state = { queue = {}, active = nil, seen = warningCache.seen, seenOrder = warningCache.order, run = 0, dead = false, scripts = {} }
+warningCache.information = type(warningCache.information) == "table" and warningCache.information or {}
+local state = { queue = {}, active = nil, seen = warningCache.seen, seenOrder = warningCache.order,
+  information = warningCache.information, run = 0, dead = false, scripts = {} }
 
 local function pop(ntitle, ndes, nbtn1, twoButtons, nbtn2, onClose, onPrimary, onSecondary, compact)
   local frmbtn = twoButtons == true
@@ -665,6 +667,10 @@ end
 local function showNext()
   if state.dead or state.active or #state.queue == 0 then return end
   local entry = table.remove(state.queue, 1)
+  while entry and entry.expiresAt and entry.expiresAt <= os.time() do
+    entry = table.remove(state.queue, 1)
+  end
+  if not entry then return end
   state.active = pop(entry.title, entry.description, entry.primaryLabel,
       entry.secondaryLabel ~= nil, entry.secondaryLabel,
       function()
@@ -678,7 +684,8 @@ local function queueWarning(entry, source)
   if state.dead or type(entry) ~= "table" then return false, "Invalid warning" end
   if #state.queue >= 20 then return false, "Warning queue is full" end
   local prefix = source == "server" and "SERVER" or "CLIENT"
-  local title = "[" .. prefix .. "] " .. tostring(entry.title or "Warning")
+  local title = source == "information" and tostring(entry.title)
+    or ("[" .. prefix .. "] " .. tostring(entry.title or "Warning"))
   local description = tostring(entry.description or entry.message or "")
   if description == "" then return false, "Message is empty" end
   -- For local client callbacks the function is supplied directly in Luau.
@@ -707,6 +714,7 @@ local function queueWarning(entry, source)
   local key = source == "client" and entry.clientKey or nil
   local item = {
     clientKey = key,
+    expiresAt = source == "information" and entry.expiresAt or nil,
     compact = source == "client" and entry.compact == true,
     title = title:sub(1, 120),
     description = description:sub(1, 1500),
@@ -723,6 +731,27 @@ end
 -- Client warnings are local; they work without any network request.
 function api.showClient(data)
   return queueWarning(data, "client")
+end
+
+function api.showInformation(data)
+  if type(data) ~= "table" or data.category ~= "Legacy Account Migration"
+    or data.id ~= "legacy-account-migration-v1" or type(data.expiresAt) ~= "number"
+    or data.expiresAt <= os.time() then return false, "Invalid or expired information" end
+  if state.information[data.id] then return false, "Already queued this session" end
+  if type(data.primaryScriptId) ~= "string" or not state.scripts[data.primaryScriptId] then
+    return false, "Registered callback required"
+  end
+  local ok, reason = queueWarning({
+    title = data.title,
+    description = data.description,
+    primaryLabel = data.primaryLabel,
+    secondaryLabel = data.secondaryLabel,
+    primaryAction = "RequireScript",
+    primaryScriptId = data.primaryScriptId,
+    expiresAt = data.expiresAt,
+  }, "information")
+  if ok then state.information[data.id] = true end
+  return ok, reason
 end
 
 function api.dismissClient(key)
@@ -1227,6 +1256,64 @@ if not canStartMain() then
 end
 -- From this point Main UI is allowed; further stages handle their own startup guards.
 bootEnv.__ES_BOOTSTRAP_BUSY = nil
+
+-- ASC LEGACY INFORMATION BEGIN
+local function showLegacyMigrationNotice()
+    if (policyMode ~= "account_qa" and policyMode ~= "universal_case_qa" and policyMode ~= "public_qa")
+        or type(accountHost) ~= "table" or accountHost.legacyMigrationNotice ~= true then return end
+    local function loaderAllowed()
+        return bootEnv.__ES_LOAD_GRANTED == true and bootEnv.__ES_READY == true
+            and not bootEnv.__ES_BANNED and not bootEnv.__ASC_ACCOUNT_UI_LOCKED
+            and (policyMode ~= "account_qa" or bootEnv.__ASC_ACCOUNT_QA ~= nil)
+    end
+    if not loaderAllowed() then return end
+    local ui = ensureWarningUI()
+    if type(ui.showInformation) ~= "function" or type(ui.registerScript) ~= "function" then return end
+
+    local link = "https://arcscriptcenter-eslogin-edge-qa.kogpasan14.workers.dev/myaccount#legacy-migration"
+    local description = "ExperienceSettings is upgrading to a new account system!\n\n"
+        .. "Eligible legacy Leaderboard participants can preserve their existing Usage Time and unlock a special achievement.\n\n"
+        .. "Achievement: Legacy Account\n"
+        .. "Description: Accounts that previously used the old system are now being upgraded to the new system."
+    local fallback = "Open your usual ArcScriptCenter website in your browser and sign in to MyAccount."
+    local opener = accountHost.openWebsite
+    if type(opener) ~= "function" then description ..= "\n\n" .. fallback end
+
+    local scriptId = "OpenLegacyAccountMigration"
+    local used = false
+    local expiresAt = os.time() + 300
+    if not ui.registerScript(scriptId, function()
+        if used or expiresAt <= os.time() or not loaderAllowed() then return end
+        used = true
+        if type(opener) == "function" then
+            local ok, opened = pcall(opener, link)
+            if ok and opened == true then return end
+        end
+        pcall(function()
+            game:GetService("StarterGui"):SetCore("SendNotification", {
+                Title = "Account Upgrade",
+                Text = fallback,
+                Duration = 8,
+            })
+        end)
+    end) then return end
+
+    ui.showInformation({
+        id = "legacy-account-migration-v1",
+        category = "Legacy Account Migration",
+        title = "Account Upgrade",
+        description = description,
+        primaryLabel = "Upgrade My Account",
+        secondaryLabel = "Remind Me Later",
+        primaryScriptId = scriptId,
+        expiresAt = expiresAt,
+    })
+end
+-- ASC LEGACY INFORMATION END
+task.defer(function()
+    local ok, err = pcall(showLegacyMigrationNotice)
+    if not ok then warn("[ES][AccountQA] Migration information unavailable:", err) end
+end)
 
 -- Global announcements keep their existing post-SetUp startup.
 -- Policy notices can already have initialized the same WarningUI.

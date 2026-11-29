@@ -33,6 +33,7 @@ const files = {
  boot: section(main, 'local policyMode =', '-- ASC BAN V2 BOOTSTRAP END') + '\nreturn policyMode',
  waiting: section(rejoiner, 'local function canContinue()', '-- Continue (ONE TIME)') + '\nreturn canContinue',
  warning: section(main, '-- ASC POLICY WARNING BEGIN', '-- ASC POLICY WARNING END') + '\nsetupWarningReady = true; return syncPolicyWarning',
+ legacyNotice: section(main, '-- ASC LEGACY INFORMATION BEGIN', '-- ASC LEGACY INFORMATION END') + '\nreturn showLegacyMigrationNotice',
  renderer: main.split('local sourceUI = [=====[')[1].split(']=====]')[0],
  warningQueue: section(main, 'local function showNext()', '-- Server warnings are already-verified') + '\nreturn api',
  gateCheck: section(arcsen, '    local function check()', '    local controller = {') + '\nreturn check',
@@ -693,6 +694,120 @@ local second=holder:FindFirstChild("PopUp")
 assert(second:FindFirstChild("Title").Text=="[CLIENT] Ban in-game")
 assert(holder.BackgroundTransparency==0.2)
 assert(holder:FindFirstChildOfClass("UIListLayout").VerticalAlignment == enums.VerticalAlignment.Center)
+local clicks=0
+assert(ui.registerScript("OpenLegacy",function() clicks+=1 end))
+local notice={id="legacy-account-migration-v1",category="Legacy Account Migration",title="Account Upgrade",
+    description="Legacy Account",primaryLabel="Upgrade My Account",secondaryLabel="Remind Me Later",
+    primaryScriptId="OpenLegacy",expiresAt=100}
+assert(ui.showInformation(notice))
+assert(not ui.showInformation(notice))
+assert(holder:FindFirstChild("PopUp")==second, "informational notices wait their turn")
+ui.dismissClient("ban")
+table.remove(deferred,1)()
+local info=assert(holder:FindFirstChild("PopUp"))
+assert(info:FindFirstChild("Title").Text=="Account Upgrade")
+assert(info:FindFirstChild("Tab"):FindFirstChild("Button1").Text=="Upgrade My Account")
+local later=info:FindFirstChild("Tab"):FindFirstChild("Button2")
+assert(later.Text=="Remind Me Later")
+later.MouseButton1Click.fn()
+table.remove(deferred,1)()
+assert(clicks==0 and info.Parent==nil)
+assert(not ui.showInformation(notice))
+ui.destroy()
+local restarted=run("renderer",globals)
+assert(restarted.registerScript("OpenLegacy",function() clicks+=1 end))
+assert(not restarted.showInformation(notice), "dismissal survives same-session Loader re-execution")
+`);
+});
+
+test('Luau VM: expired queued migration information is dropped without disturbing policy warnings',()=>{
+ luau(String.raw`
+local shown={}
+local state={queue={},information={},scripts={OpenLegacy=function()end}}
+local api=run('warningQueue',{api={},state=state,makeButtonCallback=function()end,
+ pop=function(title,_,_,_,_,close)
+    table.insert(shown,title)
+    return {close=close}
+ end})
+local entry={id='legacy-account-migration-v1',category='Legacy Account Migration',title='Account Upgrade',
+ description='Legacy Account',primaryScriptId='OpenLegacy',expiresAt=0}
+assert(not api.showInformation(entry))
+assert(api.showClient({title='Existing notice',description='Existing'}))
+entry.expiresAt=1
+assert(api.showInformation(entry))
+assert(api.showClient({title='Current policy',description='Policy',clientKey='ban'}))
+advance(2)
+state.active.close()
+advance(2)
+assert(#shown==2 and shown[2]=='[CLIENT] Current policy')
+state.active.close()
+advance(2)
+assert(#shown==2)
+`);
+});
+
+test('Luau VM: migration announcement is generic, post-gate and uses only the registered local handoff',()=>{
+ luau(String.raw`
+local env={__ES_READY=true,__ES_LOAD_GRANTED=false}
+local host={legacyMigrationNotice=true}
+local notice,callback,opens,help=nil,nil,0,0
+local ui={
+ registerScript=function(id,fn)
+    assert(id=='OpenLegacyAccountMigration')
+    callback=fn
+    return true
+ end,
+ showInformation=function(data) notice=data end,
+}
+local function build(mode)
+ return run('legacyNotice',{bootEnv=env,policyMode=mode,accountHost=host,
+    ensureWarningUI=function() return ui end,
+    game={GetService=function(_,service)
+      assert(service=='StarterGui')
+      return {SetCore=function(_,key,message)
+          assert(key=='SendNotification' and not message.Text:find('https://',1,true))
+          help+=1
+      end}
+    end},})
+end
+local show=build('public_qa')
+show()
+assert(not notice)
+env.__ES_LOAD_GRANTED=true
+host.legacyMigrationNotice=false
+show()
+assert(not notice)
+host.legacyMigrationNotice=true
+env.__ES_BANNED=true
+show()
+assert(not notice)
+env.__ES_BANNED=false
+build('account_qa')()
+assert(not notice)
+show()
+assert(not notice.description:find('https://',1,true))
+callback()
+assert(help==1)
+assert(not env.__ASC_ACCOUNT_QA)
+
+host.openWebsite=function(url)
+ assert(url=='https://arcscriptcenter-eslogin-edge-qa.kogpasan14.workers.dev/myaccount#legacy-migration')
+ opens+=1
+ return true
+end
+env.__ASC_ACCOUNT_QA={profile=function() error('announcement must not inspect private account data') end}
+build('account_qa')()
+assert(notice.category=='Legacy Account Migration' and notice.primaryLabel=='Upgrade My Account')
+assert(notice.secondaryLabel=='Remind Me Later' and not notice.secondaryAction)
+assert(notice.description:find('Eligible legacy Leaderboard participants',1,true))
+assert(notice.primaryScriptId=='OpenLegacyAccountMigration' and not notice.invitation)
+env.__ASC_ACCOUNT_UI_LOCKED=true
+callback()
+assert(opens==0)
+env.__ASC_ACCOUNT_UI_LOCKED=false
+callback()
+callback()
+assert(opens==1 and help==1)
 `);
 });
 

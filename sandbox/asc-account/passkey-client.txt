@@ -95,6 +95,7 @@
  let cancellationOptions=null;
  let openAccountLeaderboard=window.location.hash==='#account-leaderboard';
  const legacyReturn=window.location.hash;
+ let openLegacyNotice=legacyReturn==='#legacy-migration'||legacyReturn==='#roblox-link-unavailable';
  const paths={home:'/login',login:'/signin',register:'/signin#register',
   recover:'/signin#recover',account:'/myaccount',deletion:'/signin'};
  function show(which,replace=false){
@@ -146,6 +147,14 @@
   byId('profile-form').hidden=info.status==='banned';
   byId('feedback-form').hidden=info.status==='banned';
   show('account');
+  if(openLegacyNotice){
+   openLegacyNotice=false;
+   const upgrade=byId('legacy-migration');
+   if(upgrade){
+    upgrade.open=true;
+    upgrade.scrollIntoView?.({block:'nearest'});
+   }
+  }
   const accountLeaderboard=byId('account-leaderboard');
   if(accountLeaderboard){
    accountLeaderboard.hidden=info.status!=='normal';
@@ -288,7 +297,7 @@
  }
  const securityAction=request=>stepUp(request,'passkey/security');
  const legacyLink=byId('legacy-link'),legacyRefresh=byId('legacy-refresh'),legacyConsent=byId('legacy-consent');
- const legacyConfirm=byId('legacy-confirm'),legacySection=byId('legacy-migration');
+ const legacyConfirm=byId('legacy-confirm'),legacySection=legacyLink&&byId('legacy-migration');
  let legacyRevision=null,legacyCanLink=false;
  function syncLegacyButtons(){
   if(!legacySection)return;
@@ -927,10 +936,7 @@
  // A direct /myaccount link without a session redirects to /signin (no client trust).
  post('session').then(({account:profile,canModerate})=>{
   account(profile,canModerate);
-  if(legacySection&&['#legacy-migration','#roblox-link-unavailable'].includes(legacyReturn)){
-   legacySection.open=true;
-   if(legacyReturn==='#roblox-link-unavailable')status('Roblox verification was not completed. Check your account link.');
-  }
+  if(legacySection&&legacyReturn==='#roblox-link-unavailable')status('Roblox verification was not completed. Check your account link.');
  }).catch(()=>{
   const pathname=window.location.pathname,hash=window.location.hash;
   if(pathname==='/signin')

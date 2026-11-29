@@ -4,6 +4,8 @@
 
 The [real-data reconciliation](asc-legacy-real-data-reconciliation.md) records the Production aggregate audit and approval steps. It found 935 provisional candidates while the final eligible population remains undetermined.
 
+The [STAGING WarningUI notice](asc-legacy-migration-notice-staging.md) is the initial migration entrypoint. It is informational and uses no recipient lookup. OAuth and actual migration remain disabled pending approved ownership verification.
+
 ## Legacy schema and trust audit
 
 | Data | Evidence in the repository | Disposition |

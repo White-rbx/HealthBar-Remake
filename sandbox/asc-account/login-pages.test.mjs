@@ -35,13 +35,21 @@ test('bundled browser JS and CSS exactly match reviewed sources',()=>{
  assert.equal(readFileSync(styles,'utf8'),readFileSync(bundledStyles,'utf8'));
 });
 
-async function visit(pathname,validSession){
+test('notice-only MyAccount includes information and exposes no migration or OAuth controls',()=>{
+ const html=passkeyPage('synthetic_turnstile_public_key',{securityEnabled:true});
+ const account=html.indexOf('<section id="account" hidden>');
+ assert.ok(account>=0&&html.indexOf('id="legacy-migration"',account)>account);
+ assert.match(html,/Migration is currently unavailable/);
+ assert.doesNotMatch(html,/id="legacy-(?:link|confirm|refresh)"|oauth\/roblox\/callback/);
+});
+
+async function visit(pathname,validSession,hash=''){
  const dom=new Map();
  function element(id){
   if(!dom.has(id))dom.set(id,{id,hidden:false,textContent:'',disabled:false,onclick:null});
   return dom.get(id);
  }
- const location={pathname,hash:''};
+ const location={pathname,hash};
  const writes=[];
  const history={
   pushState(_s,_t,route){writes.push(route);update(route)},
@@ -71,6 +79,15 @@ test('an unauthenticated /myaccount deep link is redirected to Sign In',async()=
  assert.equal(result.element('sign-in').hidden,false);
  assert.match(result.element('status').textContent,/Sign in before opening MyAccount/);
  assert.equal(result.element('tab-account').hidden,true);
+});
+
+test('the notice deep link opens only after a verified MyAccount session',async()=>{
+ const denied=await visit('/myaccount',false,'#legacy-migration');
+ assert.equal(denied.element('account').hidden,true);
+ assert.notEqual(denied.element('legacy-migration').open,true);
+ const allowed=await visit('/myaccount',true,'#legacy-migration');
+ assert.equal(allowed.element('account').hidden,false);
+ assert.equal(allowed.element('legacy-migration').open,true);
 });
 
 test('a valid server session opens MyAccount and maintains the three-page navigation',async()=>{
