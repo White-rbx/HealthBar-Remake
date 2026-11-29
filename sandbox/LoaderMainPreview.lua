@@ -22,8 +22,9 @@
 -- Ban Policy, Account session, and SetUp bootstrap. Never treat a local UserId
 -- check as proof of an authenticated ArcScriptCenter account.
 if (...) == "account_qa_tester" then
-    local source = "https://raw.githubusercontent.com/White-rbx/HealthBar-Remake/refs/heads/feedback-appeal-release-track/sandbox/ESLoginTesterPreview.lua"
-    return assert(loadstring(game:HttpGet(source)))()
+    local _, host = ...
+    if type(host) ~= "table" or type(host.loadReviewedModule) ~= "function" then return false end
+    return host.loadReviewedModule("ESLoginTesterPreview.lua")(host)
 end
 
 -- =========================================
@@ -32,6 +33,12 @@ end
 local policyMode = (...) == "roblox_server" and "roblox_server"
     or ((...) == "universal_case_qa" and "universal_case_qa" or "public_qa")
 if (...) == "account_qa" then policyMode = "account_qa" end
+local _, accountHost = ...
+if policyMode == "account_qa" and (type(accountHost) ~= "table"
+    or type(accountHost.loadReviewedModule) ~= "function" or type(accountHost.requestHTTPS) ~= "function") then
+    warn("[ES][AccountQA] Authorized HTTPS transport unavailable.")
+    return false
+end
 if policyMode == "public_qa" then
     warn("[ES][QA] Ban Policy preview does not show ESLogin. To test Account Login use sandbox/ASCAccountLoaderPreview.lua (account_qa).")
 end
@@ -51,18 +58,15 @@ bootEnv.__ASC_ACCOUNT_QA = nil
 bootEnv.__ASC_ACCOUNT_SIGN_OUT = nil
 bootEnv.__ASC_ACCOUNT_OPEN_LOGIN = nil
 bootEnv.__ASC_ACCOUNT_UI_LOCKED = policyMode == "account_qa"
-local accountLoginSource
 local okClient, client = pcall(function()
     if policyMode == "account_qa" then
-        local base = "https://raw.githubusercontent.com/White-rbx/HealthBar-Remake/refs/heads/feedback-appeal-release-track/sandbox/"
-        -- Compile the original ESLogin GUI at the very start of the Account QA Loader.
-        -- Only show it when there is no verified in-memory session.
-        accountLoginSource = base.."ESLogin.lua"
-        local login = assert(loadstring(game:HttpGet(accountLoginSource)))
-        local account = assert(loadstring(game:HttpGet(base.."ASCAccountClientPreview.lua")))()
+        local login = accountHost.loadReviewedModule("ESLogin.lua")
+        local newClient = accountHost.loadReviewedModule("ASCAccountClientPreview.lua")
+        local account = newClient(accountHost.requestHTTPS)
+        account.openWebsite = accountHost.openWebsite
         local profile, reason = account.refresh()
         if not profile then
-            if not login(account, nil, reason) or not account.profile() then return nil end
+            if not login(account, accountHost.guiParent, reason) or not account.profile() then return nil end
         end
         bootEnv.__ASC_ACCOUNT_QA = account
         bootEnv.__ASC_ACCOUNT_UI_LOCKED = false
@@ -1653,8 +1657,7 @@ task.spawn(function()
 end)
 
 if policyMode == "account_qa" then
-    local accountTools = "https://raw.githubusercontent.com/White-rbx/HealthBar-Remake/refs/heads/feedback-appeal-release-track/sandbox/FunctionTwoAccountPreview.lua"
-    assert(loadstring(game:HttpGet(accountTools)))()
+    accountHost.loadReviewedModule("FunctionTwoAccountPreview.lua")()
 else
     -- Function_Two.lua
     loadstring(game:HttpGet("https://raw.githubusercontent.com/White-rbx/HealthBar-Remake/refs/heads/ExperienceSettings-(loadstring)/Function_Two.lua"))()
@@ -1728,11 +1731,8 @@ if policyMode == "account_qa" then
         if gate and gate.stop then pcall(gate.stop) end
         local remotelyRevoked = not account.hasSession()
         if not remotelyRevoked then
-            local ok, confirmed, localCleared = pcall(account.logout)
+            local ok, confirmed = pcall(account.logout)
             remotelyRevoked = ok and confirmed == true
-            if localCleared == false then
-                warn("[ES][AccountQA] This client could not clear its saved session file. Remove ArcScriptCenter/Account.json before rejoining.")
-            end
             -- Never leave a still-present local credential behind on a failed call.
             if account.hasSession() then
                 warn("[ES][AccountQA] Sign Out could not invalidate the local credential.")
@@ -1752,33 +1752,24 @@ if policyMode == "account_qa" then
             end)
         end
         local loginOpen = false
-        bootEnv.__ASC_ACCOUNT_OPEN_LOGIN = function()
-            if not signedOut or not bootEnv.__ASC_ACCOUNT_UI_LOCKED or loginOpen or account.hasSession() then return end
-            loginOpen = true
-            task.spawn(function()
-                local ok, ready = pcall(function()
-                    local login = assert(loadstring(game:HttpGet(accountLoginSource)))
-                    return login(account, nil, nil)
+        if type(accountHost.restartLoader) == "function" then
+            bootEnv.__ASC_ACCOUNT_OPEN_LOGIN = function()
+                if not signedOut or not bootEnv.__ASC_ACCOUNT_UI_LOCKED or loginOpen or account.hasSession() then return end
+                loginOpen = true
+                task.spawn(function()
+                    local ok = pcall(accountHost.restartLoader)
+                    loginOpen = false
+                    if not ok then warn("[ES][AccountQA] Login unavailable. Open ESLogin to try again.") end
                 end)
-                loginOpen = false
-                if ok and ready then
-                    -- A fresh startup is required; never restore prior UI closures.
-                    pcall(function()
-                        game:GetService("StarterGui"):SetCore("SendNotification", {
-                            Title = "ArcScriptCenter", Text = "Rejoin for a fresh Loader session. The previous UI stays locked.",
-                        })
-                    end)
-                elseif not ok then
-                    warn("[ES][AccountQA] Login unavailable. Open ESLogin to try again.")
-                end
-            end)
+            end
+            task.defer(bootEnv.__ASC_ACCOUNT_OPEN_LOGIN)
         end
-        task.defer(bootEnv.__ASC_ACCOUNT_OPEN_LOGIN)
         return true
     end
     task.spawn(function()
         while asrt.Parent and bootEnv.__ASC_ACCOUNT_QA == account do
-            if not account.heartbeat() and not account.hasSession() then
+            local profile = account.heartbeat()
+            if not profile or profile.status == "banned" then
                 bootEnv.__ASC_ACCOUNT_SIGN_OUT()
                 break
             end
@@ -1846,6 +1837,9 @@ local arcsenUrl = "https://raw.githubusercontent.com/White-rbx/HealthBar-Remake/
 print("[ES][QA] Starting Arcsen-Preview.lua")
 qaArcsenStarted = true
 local qaArcsenOk, qaArcsenErr = xpcall(function()
+    if policyMode == "account_qa" then
+        return accountHost.loadReviewedModule("Arcsen-Preview.lua")("ban_qa")
+    end
     local source = game:HttpGet(arcsenUrl)
     local compiled, compileError = loadstring(source)
     assert(compiled, tostring(compileError))

@@ -289,13 +289,10 @@ end
 if parent then
     mount(parent)
 else
-    local mounted = pcall(function() mount(game:GetService("CoreGui")) end)
-    if not mounted then
-        local player = game:GetService("Players").LocalPlayer
-        local playerGui = player and player:WaitForChild("PlayerGui", 5)
-        if not playerGui then ESLoginGui:Destroy(); return false end
-        mount(playerGui)
-    end
+    local player = game:GetService("Players").LocalPlayer
+    local playerGui = player and player:WaitForChild("PlayerGui", 5)
+    if not playerGui then ESLoginGui:Destroy(); return false end
+    mount(playerGui)
 end
 
 -- StarterGui.ESLoginGui.Main
@@ -536,7 +533,7 @@ local messages = {
     account_qa_provisioning = "STAGING sign-in is locked. The website shows the current status.",
     tester_preview_only = "Tester UI only. Login is locked; no account or password will be sent.",
     unavailable = "Account service unavailable. Try Login again.",
-    transport_unavailable = "This client cannot reach Account QA.",
+    transport_unavailable = "Sign-in unavailable. This Sandbox needs an authorized HTTPS transport.",
     rate_limited = "Too many requests. Wait and try again.",
     verification_required = "Complete verification on the account website.",
 }
@@ -548,16 +545,11 @@ local function status(message)
     end
 end
 local function navigate()
-    local copied = false
+    if client.testerPreview then return nil end
     if type(client.openWebsite) == "function" then
         local ok, opened = pcall(client.openWebsite, client.website)
         if ok and opened == true then return "Passkey page opened in your browser." end
     end
-    if type(setclipboard) == "function" then
-        local ok, result = pcall(setclipboard, client.website)
-        copied = ok and result ~= false
-    end
-    return copied and "Website copied. Open it in your browser." or nil
 end
 Linl.Activated:Connect(function()
     local navigation = navigate()
@@ -581,7 +573,7 @@ Login.Activated:Connect(function()
     local navigation
     local hasSavedSession = type(client.hasSession) == "function" and client.hasSession()
     if hasSavedSession then
-        status("Checking your saved session...")
+        status("Checking your current session...")
     else
         -- Browser handoff is available even when the pairing endpoint is locked.
         navigation = navigate()

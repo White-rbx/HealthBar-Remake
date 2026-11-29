@@ -1,7 +1,6 @@
 -- ArcScriptCenter ESLogin tester preview | STAGING UI ONLY
--- Authorized local UI tester ID: 8728964745.
--- This client-side check is a convenience gate, NOT server authentication.
--- Never issue an account session, create a pairing, or bypass Account QA.
+-- Local tester ID: 8728964745. Cloudflare never uses it for authentication.
+local host = ...
 local Players = game:GetService("Players")
 local localPlayer = Players.LocalPlayer
 if not localPlayer or localPlayer.UserId ~= 8728964745 then
@@ -9,10 +8,8 @@ if not localPlayer or localPlayer.UserId ~= 8728964745 then
     return false
 end
 
-local base = "https://raw.githubusercontent.com/White-rbx/HealthBar-Remake/refs/heads/feedback-appeal-release-track/sandbox/"
 local testerClient = {
-    -- The live QA site deliberately remains locked. Do not claim /signin is active yet.
-    website = "https://arcscriptcenter-account-qa.kogpasan14.workers.dev/signin",
+    website = "https://arcscriptcenter-eslogin-edge-qa.kogpasan14.workers.dev/signin",
     isolatedQA = true,
     accountMode = false,
     testerPreview = true,
@@ -27,9 +24,16 @@ function testerClient.poll()
 end
 
 local ok, result = pcall(function()
-    local source = game:HttpGet(base .. "ESLogin.lua")
-    local login = assert(loadstring(source))
-    return login(testerClient, nil, "tester_preview_only")
+    local login, parent
+    if type(host) == "table" and type(host.loadReviewedModule) == "function" then
+        login = host.loadReviewedModule("ESLogin.lua")
+        parent = host.guiParent
+    elseif typeof(script) == "Instance" and script.Parent then
+        local sibling = script.Parent:FindFirstChild("ESLogin")
+        if sibling and sibling:IsA("ModuleScript") then login = require(sibling) end
+    end
+    if type(login) ~= "function" then error("Mount the reviewed ESLogin UI module in this preview host.") end
+    return login(testerClient, parent, "tester_preview_only")
 end)
 if not ok then
     warn("[ESLogin Tester] UI preview failed: " .. tostring(result))

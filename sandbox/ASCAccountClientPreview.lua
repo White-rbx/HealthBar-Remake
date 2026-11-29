@@ -1,4 +1,4 @@
--- Isolated QA client. A ModuleScript receives a server-side Roblox HTTP transport.
+-- Isolated QA client. The caller supplies its supported HTTPS transport.
 local function newClient(requestFn)
     local service = game:GetService("HttpService")
     local gatewayOrigin = "https://arcscriptcenter-eslogin-pairing-qa.kogpasan14.workers.dev"
@@ -7,6 +7,7 @@ local function newClient(requestFn)
         publicLookup = false, isolatedQA = true, accountMode = true,
     }
     local session, sessionExpiresAt, current, currentPolicy, expectedAccountId
+    local pendingPair, pairingSecret
     local function credential(value)
         return type(value) == "string" and #value == 64 and value:match("^[0-9a-f]+$") ~= nil
     end
@@ -57,6 +58,7 @@ local function newClient(requestFn)
             local success, data, code = pcall(function()
                 local headers = { ["Content-Type"] = "application/json" }
                 if authenticated then headers.Authorization = "Bearer " .. expected end
+                if route == "heartbeat" then headers["X-ASC-Owner-Progress"] = "1" end
                 local reply = requestFn({ Url = gatewayOrigin .. "/api/v1/accounts/" .. route,
                     Method = "POST", Headers = headers, Body = next(body) and service:JSONEncode(body) or "{}", Timeout = 8 })
                 if type(reply) ~= "table" then return nil, "unavailable" end
@@ -114,6 +116,10 @@ local function newClient(requestFn)
             return nil, "no_session"
         end
         local data, reason = send("session", {}, true)
+        if data and data.expiresAt ~= nil and (type(data.expiresAt) ~= "number" or data.expiresAt <= os.time()) then
+            erase()
+            return nil, "session_expired"
+        end
         local account = applyProfile(data)
         -- A transient request failure must not leave an old verified identity
         -- visible to owner-scoped UI. Preserve the token for a later retry.
@@ -121,6 +127,7 @@ local function newClient(requestFn)
         return account, reason or (not account and "session_expired" or nil)
     end
     function client.profile()
+        if sessionExpiresAt and sessionExpiresAt <= os.time() then erase() end
         return current
     end
     function client.hasSession()
@@ -133,20 +140,30 @@ local function newClient(requestFn)
         return false
     end
     function client.begin()
+        pendingPair, pairingSecret = nil, nil
         local pair, reason = send("pair/start", {})
         if not pair then return nil, reason end
         if type(pair.code) ~= "string" or #pair.code ~= 12 or not pair.code:match("^[0-9A-F]+$")
             or not credential(pair.secret) or type(pair.expiresAt) ~= "number"
             or pair.expiresAt <= os.time() then return nil, "unavailable" end
-        return pair
+        pendingPair, pairingSecret = {code=pair.code, expiresAt=pair.expiresAt}, pair.secret
+        return pendingPair
     end
     function client.poll(pair, _remember, stillOpen)
         local function cancelled()
             return type(stillOpen) == "function" and not stillOpen()
         end
         if cancelled() then return nil, "cancelled" end
-        if type(pair) ~= "table" or not credential(pair.secret) then return nil, "unavailable" end
-        local data, reason = send("pair/poll", {secret=pair.secret})
+        if pair ~= pendingPair or not pairingSecret then return nil, "unavailable" end
+        if pair.expiresAt <= os.time() then
+            pendingPair, pairingSecret = nil, nil
+            return nil, "session_expired"
+        end
+        local data, reason = send("pair/poll", {secret=pairingSecret})
+        if pair ~= pendingPair then return nil, "cancelled" end
+        if (data and data.state ~= "pending") or reason == "session_expired" or cancelled() then
+            pendingPair, pairingSecret = nil, nil
+        end
         if cancelled() and (not data or data.state ~= "ready") then return nil, "cancelled" end
         if not data or data.state == "pending" then return data, reason end
         if data.state ~= "ready" or not credential(data.session) then return nil, "unavailable" end
@@ -209,23 +226,4 @@ local function newClient(requestFn)
     return client
 end
 
-if typeof(script) == "Instance" and script:IsA("ModuleScript") then
-    return newClient
-end
-
--- Retire saved sessions from older previews without reading their contents.
-if type(isfile) == "function" and type(delfile) == "function" then
-    pcall(function()
-        local path = "ArcScriptCenter/Account.json"
-        if isfile(path) then delfile(path) end
-    end)
-end
-
--- Compatibility with the existing opt-in preview entry.
-local env = getgenv()
-local candidates = table.pack(request, http_request, type(syn) == "table" and syn.request,
-    type(http) == "table" and http.request, env.request)
-for i = 1, candidates.n do
-    if type(candidates[i]) == "function" then return newClient(candidates[i]) end
-end
-return newClient(nil)
+return newClient

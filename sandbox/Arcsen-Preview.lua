@@ -13707,7 +13707,10 @@ local function presentationAccount()
         }
     end
 end
-local studioAccount = presentationAccount()
+local studioAccount
+if not (type(getgenv) == "function" and getgenv().__ASC_ACCOUNT_QA) then
+    studioAccount = presentationAccount()
+end
 if studioAccount or (type(getgenv) == "function" and getgenv().__ASC_ACCOUNT_QA) then
     addset("ArcScriptCenter Account", "ArcScriptCenterAccount", 120, 205, 255, function(frame)
         local env = type(getgenv) == "function" and getgenv() or {}
@@ -13858,14 +13861,17 @@ if studioAccount or (type(getgenv) == "function" and getgenv().__ASC_ACCOUNT_QA)
             end)
         end
         action("Refresh profile", function()
-            local latest = account.refresh()
+            local latest = (account.heartbeat or account.refresh)()
             refreshProfile(latest)
             setStatus(latest and "Profile refreshed." or "Could not refresh profile.")
         end)
         action("MyAccount, Leaderboard & History", function()
             local url = account.website.."/myaccount#account-leaderboard"
-            if type(setclipboard) == "function" then setclipboard(url); setStatus("MyAccount website copied.")
-            else setStatus(url) end
+            if type(account.openWebsite) == "function" and account.openWebsite(url) == true then
+                setStatus("MyAccount opened in your browser.")
+            else
+                setStatus(url)
+            end
         end)
         action("Logout", function()
             local logout = studioAccount and studioAccount.logout or env.__ASC_ACCOUNT_SIGN_OUT

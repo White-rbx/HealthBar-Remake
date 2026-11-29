@@ -29,6 +29,7 @@ const files = {
    'local function accessChallenge(reply, status, raw)',
    'local function send(route, body, authenticated)') + '\nreturn accessChallenge',
  testerUi: read('ESLoginTesterPreview.lua'), testerEntry: read('ASCAccountTesterPreview.lua'),
+ sandboxEntry: read('ASCAccountLoaderPreview.lua'),
  boot: section(main, 'local policyMode =', '-- ASC BAN V2 BOOTSTRAP END') + '\nreturn policyMode',
  waiting: section(rejoiner, 'local function canContinue()', '-- Continue (ONE TIME)') + '\nreturn canContinue',
  warning: section(main, '-- ASC POLICY WARNING BEGIN', '-- ASC POLICY WARNING END') + '\nsetupWarningReady = true; return syncPolicyWarning',
@@ -817,7 +818,7 @@ end
 local tuple=function(...) return {...} end
 local root=instance('PlayerGui')
 local copied,polls,done
-local client={website='https://synthetic.test',begin=function() return {code='ABCDEF123456',expiresAt=10} end,
+local client={website='https://synthetic.test',openWebsite=function(url) copied=url;return true end,begin=function() return {code='ABCDEF123456',expiresAt=10} end,
  poll=function(pair,remember) assert(pair.code=='ABCDEF123456' and remember); polls=(polls or 0)+1; if polls>1 then return {state='ready'} end return {state='pending'} end}
 local enum=setmetatable({},{__index=function() return setmetatable({},{__index=function(_,k) return k end}) end})
 local guiEnv={
@@ -825,7 +826,7 @@ local guiEnv={
  Instance={new=instance},Enum=enum,UDim={new=tuple},UDim2={new=tuple},Vector2={new=tuple},
  Color3={new=tuple,fromRGB=tuple},ColorSequence={new=tuple},ColorSequenceKeypoint={new=tuple},
  NumberSequence={new=tuple},NumberSequenceKeypoint={new=tuple},typeof=function(v) return type(v)=='table' and 'Color3' or type(v) end,
- setclipboard=function(url) copied=url end,
+
 }
 runtime.task.spawn(function() done=run('accountUi',guiEnv,client,root,'session_expired') end)
 advance(0)
@@ -957,10 +958,9 @@ local screen=setmetatable({
 })
 local env={
  policyMode='account_qa',bootEnv=state,display=screen,displayProperty='Visible',
- accountLoginSource='qa-login-source',asrt={Parent=nil},
+ accountHost={restartLoader=function() reopened+=1 end},asrt={Parent=nil},
  warn=function(message) assert(message:find('revocation',1,true)); warned+=1 end,
  game={
-  HttpGet=function(_,url) assert(url=='qa-login-source');return 'qa-script' end,
   GetService=function(_,name)
    assert(name=='StarterGui')
    return {SetCore=function(_,name,data)
@@ -970,10 +970,6 @@ local env={
    end}
   end,
  },
- loadstring=function(src)
-  assert(src=='qa-script')
-  return function(client) assert(client==account);reopened+=1;return false end
- end,
 }
 local signOut=run('signOut',env)
 assert(type(signOut)=='function' and signOut()==true)
@@ -1036,10 +1032,13 @@ local auth={
 }
 local progress=0
 runtime.task.spawn(function()
-    local c=run('accountClient',auth)
+    local create=run('accountClient',auth)
+    local c=create(auth.request)
     assert(not c.hasSession() and c.refresh()==nil)
-    assert(c.poll(assert(c.begin()),true).saved==false and not c.canRemember())
-    assert(not run('accountClient',auth).hasSession(),'rejoin starts without a credential')
+    local pair=assert(c.begin())
+    assert(pair.secret==nil and c.poll({code=pair.code})==nil)
+    assert(c.poll(pair,true).saved==false and not c.canRemember())
+    assert(not create(auth.request).hasSession(),'rejoin starts without a credential')
     assert(not c.hasPrivateCaseChannel() and c.history()==nil)
     assert(c.policy().state=='restricted_mode')
     status='banned'; assert(c.policy().state=='ban_ingame')
@@ -1225,35 +1224,32 @@ end
 function account.profile()
     return mode=='paired' and {id='verified'} or nil
 end
-local env={
-    getgenv=function() return global end,
-    game={HttpGet=function(_,url)
-        if url:match('/ESLogin%.lua$') then return 'login-source' end
-        if url:match('/ASCAccountClientPreview%.lua$') then return 'account-source' end
-        error('Unexpected URL')
-    end},
-    loadstring=function(source)
-        if source=='account-source' then return function() return account end end
-        assert(source=='login-source')
-        return function(client,parent,reason)
-            assert(client==account and parent==nil and reason=='no_session')
-            launches+=1
-            return mode~='closed'
-        end
-    end,
-}
+local env={getgenv=function() return global end}
+local requestHTTPS=function() error('bootstrap fixture never dials a network') end
+local host={requestHTTPS=requestHTTPS,loadReviewedModule=function(name)
+ if name=='ASCAccountClientPreview.lua' then
+  return function(transport) assert(transport==requestHTTPS);return account end
+ end
+ assert(name=='ESLogin.lua')
+ return function(client,parent,reason)
+  assert(client==account and parent==nil and reason=='no_session')
+  launches+=1
+  return mode~='closed'
+ end
+end}
+assert(run('boot',env,'account_qa')==false and next(global)==nil)
 mode='closed'
-assert(run('boot',env,'account_qa')==nil and launches==1)
+assert(run('boot',env,'account_qa',host)==nil and launches==1)
 assert(global.__ES_BOOTSTRAP_BUSY==nil and global.__ASC_ACCOUNT_QA==nil)
 mode='unverified'
-assert(run('boot',env,'account_qa')==nil and launches==2)
+assert(run('boot',env,'account_qa',host)==nil and launches==2)
 assert(global.__ASC_BAN_V2_CLIENT==nil and global.__ES_BOOTSTRAP_BUSY==nil)
 mode='paired'
-assert(run('boot',env,'account_qa')=='account_qa' and launches==3)
+assert(run('boot',env,'account_qa',host)=='account_qa' and launches==3)
 assert(global.__ASC_ACCOUNT_QA==account and global.__ASC_BAN_V2_CLIENT==account)
 table.clear(global)
 mode='saved'
-assert(run('boot',env,'account_qa')=='account_qa' and launches==3)
+assert(run('boot',env,'account_qa',host)=='account_qa' and launches==3)
 assert(global.__ASC_ACCOUNT_QA==account and global.__ASC_BAN_V2_CLIENT==account)
 `);
 });
@@ -1263,56 +1259,66 @@ test('Luau VM: tester identity gates a UI-only ESLogin and never authenticates o
 local player={UserId=0}
 local loads=0
 local uiOpened=0
-local env={
- game={
-  GetService=function(_,name)
-   assert(name=='Players')
-   return {LocalPlayer=player}
-  end,
-  HttpGet=function(_,url)
-   loads+=1
-   assert(url:match('/ESLogin%.lua$'))
-   return 'tester-ui-source'
-  end,
- },
- loadstring=function(source)
-  assert(source=='tester-ui-source')
-  return function(client,parent,reason)
-   uiOpened+=1
-   assert(parent==nil and reason=='tester_preview_only')
-   assert(client.testerPreview==true and client.accountMode==false)
-   assert(client.website:match('/signin$'))
-   assert(client.canRemember()==false and client.hasSession()==false)
-   assert(client.refresh()==nil and client.profile()==nil)
-   local pair,why=client.begin()
-   assert(pair==nil and why=='tester_preview_only')
-   local ok=pcall(client.poll)
-   assert(ok==false,'no pairing is permitted')
-   return true -- even a fake successful UI return must not unlock Loader.
-  end
- end,
-}
-assert(run('testerUi',env)==false)
+local env={game={GetService=function(_,name)
+ assert(name=='Players')
+ return {LocalPlayer=player}
+end}}
+local host={loadReviewedModule=function(name)
+ if name=='ESLoginTesterPreview.lua' then return function(ctx) return run('testerUi',env,ctx) end end
+ assert(name=='ESLogin.lua')
+ loads+=1
+ return function(client,parent,reason)
+  uiOpened+=1
+  assert(parent==nil and reason=='tester_preview_only')
+  assert(client.testerPreview==true and client.accountMode==false)
+  assert(client.website:match('/signin$'))
+  assert(client.canRemember()==false and client.hasSession()==false)
+  assert(client.refresh()==nil and client.profile()==nil)
+  local pair,why=client.begin()
+  assert(pair==nil and why=='tester_preview_only')
+  assert(not pcall(client.poll),'tester must not poll a pairing')
+  return true
+ end
+end}
+assert(run('testerUi',env,host)==false)
 assert(loads==0 and uiOpened==0,'non-testers cannot load ESLogin')
 player.UserId=8728964745
-assert(run('testerUi',env)==false)
+assert(run('testerUi',env,host)==false)
 assert(loads==1 and uiOpened==1,'tester sees one mock GUI and no account auth')
-local entryLoads=0
-local entryEnv={
- game={HttpGet=function(_,url)
-  entryLoads+=1
-  assert(url:match('/LoaderMainPreview%.lua$'))
-  return 'main-source'
- end},
- loadstring=function(source)
-  assert(source=='main-source')
-  return function(mode)
-   assert(mode=='account_qa_tester')
-   return false
+assert(run('testerEntry',env,host)==false and uiOpened==2)
+`);
+});
+
+test('Luau VM: Sandbox entry opens the original GUI without transport and only hands authorized hosts to Loader',()=>{
+ luau(String.raw`
+local parent={}
+local opened,loaded=0,0
+local function transport() error('the entry must not call the network itself') end
+local host={guiParent=parent,loadReviewedModule=function(name)
+ if name=='ESLogin.lua' then
+  return function(client,gui,reason)
+   assert(gui==parent and reason=='transport_unavailable' and not client.hasSession())
+   opened+=1
+   return true -- even a successful preview return cannot continue without transport
   end
- end,
-}
-assert(run('testerEntry',entryEnv)==false and entryLoads==1)
+ elseif name=='ASCAccountClientPreview.lua' then
+  return function(requestHTTPS)
+   assert(requestHTTPS==nil)
+   return {hasSession=function() return false end}
+  end
+ end
+ assert(name=='LoaderMainPreview.lua')
+ return function(mode,admittedHost)
+  assert(mode=='account_qa' and admittedHost.requestHTTPS==transport)
+  assert(admittedHost.guiParent==parent and type(admittedHost.restartLoader)=='function')
+  loaded+=1
+ end
+end}
+local ok,why=run('sandboxEntry',{},host)
+assert(ok==false and why=='transport_unavailable' and opened==1 and loaded==0)
+host.requestHTTPS=transport
+run('sandboxEntry',{},host)
+assert(opened==1 and loaded==1)
 `);
 });
 

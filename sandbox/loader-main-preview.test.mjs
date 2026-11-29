@@ -27,11 +27,11 @@ test('Account QA explains provisioning and first sign-in without pretending auth
 
 test('ESLogin is compiled in the first Loader bootstrap stage and X cancels the sign-in gate', () => {
   const prefix = main.slice(0,main.indexOf('-- ASC BAN V2 BOOTSTRAP END'));
-  assert.match(prefix,/accountLoginSource = base\.\."ESLogin\.lua"/);
-  assert.match(prefix,/local login = assert\(loadstring\(game:HttpGet\(accountLoginSource\)\)\)/);
-  assert.ok(prefix.indexOf('local login = assert(loadstring(game:HttpGet(accountLoginSource)))')
+  assert.match(prefix,/accountHost\.loadReviewedModule\("ESLogin\.lua"\)/);
+  assert.match(prefix,/local login = accountHost\.loadReviewedModule\("ESLogin\.lua"\)/);
+  assert.ok(prefix.indexOf('local login = accountHost.loadReviewedModule("ESLogin.lua")')
     < prefix.indexOf('local profile, reason = account.refresh()'), 'ESLogin compiles before session refresh');
-  assert.match(prefix,/if not login\(account, nil, reason\) or not account\.profile\(\) then return nil end/);
+  assert.match(prefix,/if not login\(account, accountHost\.guiParent, reason\) or not account\.profile\(\) then return nil end/);
   assert.match(accountLogin,/CloseLogin\.Name = "Close"/);
   assert.match(accountLogin,/CloseLogin\.Text = "X"/);
   assert.match(accountLogin,/CloseLogin\.Activated:Connect\(function\(\)/);
@@ -42,14 +42,14 @@ test('ESLogin is compiled in the first Loader bootstrap stage and X cancels the 
   assert.match(accountClient,/function client\.poll\(pair, _remember, stillOpen\)/);
   assert.match(accountClient,/if cancelled\(\) then return cancelIssuedSession\(\) end/);
   assert.match(accountClient,/local cleared = erase\(\)/);
-  assert.doesNotMatch(main,/if not login\(account, nil, reason\) then\s+bootEnv\.__ASC_ACCOUNT_QA = account/);
+  assert.doesNotMatch(main,/if not login\(account, accountHost\.guiParent, reason\) then\s+bootEnv\.__ASC_ACCOUNT_QA = account/);
 });
 
 test('Account QA explicitly invokes ESLogin and legacy QA tells testers the correct entrypoint', () => {
   assert.match(main, /if \(\.\.\.\) == "account_qa" then policyMode = "account_qa" end/);
   assert.match(main, /ASCAccountClientPreview\.lua/);
-  assert.match(main, /accountLoginSource = base\.\."ESLogin\.lua"/);
-  assert.match(main, /if not login\(account, nil, reason\) or not account\.profile\(\) then return nil end/);
+  assert.match(main, /accountHost\.loadReviewedModule\("ESLogin\.lua"\)/);
+  assert.match(main, /if not login\(account, accountHost\.guiParent, reason\) or not account\.profile\(\) then return nil end/);
   assert.match(main, /Ban Policy preview does not show ESLogin/);
   assert.match(main, /Account Client or ESLogin failed to initialize/);
 });
@@ -58,8 +58,8 @@ test('Tester ID 8728964745 enables ESLogin UI preview only, not a verified Accou
   const testerRoute=main.slice(0,main.indexOf('-- SERIAL STARTUP'));
   assert.match(testerRoute,/if \(\.\.\.\) == "account_qa_tester" then/);
   assert.match(testerRoute,/ESLoginTesterPreview\.lua/);
-  assert.match(testerEntry,/LoaderMainPreview\.lua/);
-  assert.match(testerEntry,/\("account_qa_tester"\)/);
+  assert.match(testerEntry,/ESLoginTesterPreview\.lua/);
+  assert.doesNotMatch(testerEntry,/LoaderMainPreview\.lua|requestHTTPS/);
   assert.match(testerUi,/localPlayer\.UserId ~= 8728964745/);
   assert.match(testerUi,/if not localPlayer or/);
   assert.match(testerUi,/ESLogin\.lua/);
@@ -108,7 +108,7 @@ test('preview extends the real Loader and keeps the reviewed bootstrap and main 
     assert.ok(a>=0 && b>a);
     assert.ok(unindent(prefix).includes(unindent(original.slice(a,b).trimEnd())), start);
   }
-  assert.match(prefix,/if policyMode == "account_qa" then\s+local accountTools = "[^"]+FunctionTwoAccountPreview\.lua"\s+assert\(loadstring\(game:HttpGet\(accountTools\)\)\)\(\)\s+else/);
+  assert.match(prefix,/if policyMode == "account_qa" then\s+accountHost\.loadReviewedModule\("FunctionTwoAccountPreview\.lua"\)\(\)\s+else/);
   assert.match(prefix,/__ASC_BAN_POLICY_ERROR == true/);
   assert.match(prefix,/local client = bootEnv.__ASC_BAN_V2_CLIENT/);
 });
@@ -311,7 +311,7 @@ test('Stage 7 Roblox pairing cannot bypass Cloudflare Access or impersonate Chro
   assert.match(accountClient,/if raw:match\("\^%s\*<"\) then return nil, "unavailable" end/);
   assert.match(accountLogin,/Roblox HTTP pairing is blocked by Cloudflare Access/);
   assert.match(accountLogin,/failure == "access_required" or failure == "pairing_gateway_locked" then[\s\S]*?finalMessage = messages\[failure\][\s\S]*?break/);
-  assert.match(main,/if not login\(account, nil, reason\) or not account\.profile\(\) then return nil end/);
+  assert.match(main,/if not login\(account, accountHost\.guiParent, reason\) or not account\.profile\(\) then return nil end/);
   for(const src of [accountClient, accountLogin]){
     assert.doesNotMatch(src,/CF_Authorization\s*=|CF-Access-Client-Secret|cf-access-token|cloudflare_access_cookie/i);
   }

@@ -1,0 +1,27 @@
+# ESLogin client Sandbox acceptance
+
+ArcScriptCenter on Cloudflare owns sign-in, pairing, status and revocation. The Client Sandbox uses its existing Loader, Rejoiner and Arcsen when hosted in an authorized runtime that supports their capabilities. The optional Studio adapter remains separate. Activity collection is disabled.
+
+## Existing entrypoints
+
+| Entry | Requirements | Result |
+| --- | --- | --- |
+| `ASCAccountTesterPreview.lua` | A local preview host with the reviewed ESLogin modules, and tester ID `8728964745` | Opens the original ESLogin UI with the **TESTER PREVIEW** label. Login cannot create or poll a pairing or start Loader. The ID is checked locally and is never sent as proof of identity. |
+| `ASCAccountLoaderPreview.lua` | An authorized host supplying `loadReviewedModule(filename)` and a supported `requestHTTPS(options)` | Uses the normal Cloudflare Passkey approval and pairing. Only a Gateway-verified profile can start the original account-mode Loader. Without HTTPS, the host can display ESLogin with sign-in unavailable. |
+| `ASCAccountStudioQA.client.lua` | The existing optional Studio QA adapter | Independent path for an owner-controlled experience. |
+
+The reviewed module loader returns the callable UI or entry module for each Sandbox filename. For `ASCAccountClientPreview.lua` it returns the result of loading the factory module. The optional `guiParent` defaults to the local PlayerGui. The optional `openWebsite(url)` returns true after the host opens the protected site. Without it, ESLogin and Arcsen display the URL. The transport must use normal TLS validation with redirect rejection. It receives only fixed HTTPS Gateway requests and must not add Access cookies, record credentials or expose the transport across untrusted code. Tokens never persist between client runs. Use only a runtime whose documented capabilities already support the existing Loader dependencies.
+
+The legacy Loader's downstream UI still uses its existing shared UI helpers and runtime APIs. Supplying a function of the right name cannot make those dependencies available in a normal Roblox client. No supported standalone Roblox LocalScript HTTPS integration was verified. The original Sandbox GUI can be mounted from the local reviewed modules without a Studio bridge or HTTPS. The tester also supports loading a sibling ESLogin ModuleScript.
+
+## Verification and mobile UAT
+
+Automated Luau tests cover the original GUI layout, Login, polling, X, cancellation, loss of authorization and the tester lock. The authenticated network flow is exercised separately by the isolated workerd shared-D1 tests. To exercise the actual STAGING Gateway using supported Node HTTPS, run `node sandbox/asc-account/gateway-owner-uat.mjs` in an authorized terminal. Approve the printed one-time code on the protected MyAccount page using a disposable account. The tool reads only that account's authorized profile and progress, then revokes its temporary session. It prints no bearer. This test exercises HTTPS, not the physical Roblox UI.
+
+1. On mobile, open the tester with the configured local tester ID. Check the original layout, tap Login and confirm **TESTER PREVIEW** remains visible without a pairing code. Tap X and confirm Loader and Rejoiner stay closed.
+2. In the authorized Sandbox host, open the account Loader entry. Confirm Login hands off to the protected site and returns only after approving the displayed code. Close with X while waiting or let a code expire, then confirm a fresh pairing is required.
+3. Confirm the existing Loader and Rejoiner appear after verification. Check Arcsen tabs, chat, HereChat, settings, animations and the private Avatar, Nickname, Banner, Status, Usage Time, Daily Streak and Achievements. Open MyAccount to see the protected profile features.
+4. Verify Restricted Mode with a restricted QA account. With a disposable account, revoke the session in MyAccount, sign out of all devices and test pending deletion. Check that the profile and progress clear, the previous UI stays locked and fresh pairing is required after authorization returns.
+5. With a second approved tester on the protected site, verify Join Leaderboard, Show Achievements, View Profile and Report Profile. Confirm a private or unapproved revision remains absent and visibility changes do not change earned awards.
+
+Physical-device testing and authenticated approval on the real STAGING site must be recorded separately. The automated fixtures do not authenticate a real owner or establish an approved client runtime.

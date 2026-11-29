@@ -1,3 +1,22 @@
--- Opt-in isolated Account QA. Default and production entrypoints stay unchanged.
-local source = "https://raw.githubusercontent.com/White-rbx/HealthBar-Remake/refs/heads/feedback-appeal-release-track/sandbox/LoaderMainPreview.lua"
-return assert(loadstring(game:HttpGet(source)))("account_qa")
+-- Isolated Sandbox entry. The host supplies reviewed modules and authorized HTTPS.
+local host = ...
+if type(host) ~= "table" or type(host.loadReviewedModule) ~= "function" then
+    warn("[ES][AccountQA] An authorized Sandbox host is required. Use the ESLogin tester for UI-only review.")
+    return false, "transport_unavailable"
+end
+if type(host.requestHTTPS) ~= "function" then
+    local openLogin = host.loadReviewedModule("ESLogin.lua")
+    local newClient = host.loadReviewedModule("ASCAccountClientPreview.lua")
+    openLogin(newClient(nil), host.guiParent, "transport_unavailable")
+    return false, "transport_unavailable"
+end
+local accountHost = {
+    loadReviewedModule = host.loadReviewedModule,
+    requestHTTPS = host.requestHTTPS,
+    openWebsite = host.openWebsite,
+    guiParent = host.guiParent,
+}
+function accountHost.restartLoader()
+    return accountHost.loadReviewedModule("LoaderMainPreview.lua")("account_qa", accountHost)
+end
+return accountHost.restartLoader()
