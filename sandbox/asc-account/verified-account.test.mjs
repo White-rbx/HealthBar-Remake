@@ -178,7 +178,7 @@ test('legacy source and public consistency are visible only to the Founder and c
  const fetcher=async (url,options)=>{
   assert.equal(url,'https://users.roblox.com/v1/users');
   assert.deepEqual(JSON.parse(options.body).userIds,[12345]);
-  assert.equal(options.redirect,'error');
+  assert.equal(options.redirect,'manual');
   return Response.json({data:[{id:12345,name:'legacyqa',displayName:'Fixture'}]});
  };
  assert.deepEqual(await checkVerificationProfile(db,founder,now,env,payload,fetcher),{consistency:'match'});

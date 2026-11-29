@@ -639,7 +639,7 @@ test('protected Verified Account works at 320 px with separate applicant and Fou
   });
   const cdp=await context.newCDPSession(page);
   await cdp.send('WebAuthn.enable');
-  await cdp.send('WebAuthn.addVirtualAuthenticator',{options:{protocol:'ctap2',transport:'internal',
+  await cdp.send('WebAuthn.addVirtualAuthenticator',{options:{protocol:'ctap2',transport:'usb',
    hasResidentKey:true,hasUserVerification:true,automaticPresenceSimulation:true,isUserVerified:true}});
   return page;
  }

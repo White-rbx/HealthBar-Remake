@@ -36,7 +36,7 @@ export function createRobloxPublicDirectory({fetchImpl=globalThis.fetch, now=()=
   const controller=new AbortController();
   const timeout=setTimeout(()=>controller.abort(),4500);
   try {
-   const response=await fetchImpl(ROOT+path,{method,redirect:'error',credentials:'omit',cache:'no-store',
+   const response=await fetchImpl(ROOT+path,{method,redirect:'manual',credentials:'omit',cache:'no-store',
     headers:body?{'Accept':'application/json','Content-Type':'application/json'}:{'Accept':'application/json'},
     ...(body?{body:JSON.stringify(body)}:{}),signal:controller.signal});
    if(!response.ok)throw Error('Roblox directory service unavailable');

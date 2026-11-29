@@ -218,6 +218,10 @@ test('protected Verified Account routes use isolated D1 and keep the Founder que
    ASC_VERIFICATION_GLOBAL_DAILY:'1',ACCOUNT_TOTP_KEY:'ab'.repeat(32),
    ACCOUNT_TURNSTILE_SECRET:'fixture',ACCOUNT_TURNSTILE_SITE_KEY:'fixture_site'},
   outboundService:async request=>{
+   if(request.url==='https://users.roblox.com/v1/users'){
+    assert.deepEqual((await request.json()).userIds,[12345]);
+    return MockResponse.json({data:[{id:12345,name:'SyntheticQA',displayName:'Synthetic QA'}]});
+   }
    assert.equal(request.url,'https://challenges.cloudflare.com/turnstile/v0/siteverify');
    return MockResponse.json({success:true,hostname:new URL(edge).hostname,action:'asc_verified_account'});
   },
@@ -265,6 +269,9 @@ test('protected Verified Account routes use isolated D1 and keep the Founder que
  assert.equal(queue.counts.pending,1);
  assert.equal(queue.spamBlockedToday,1);
  assert.equal(queue.events.length,1);
+ const query={id:winner.id,arcId:member};
+ assert.equal((await call('verification/profile',member,query)).status,403);
+ assert.deepEqual(await (await call('verification/profile',founder,query)).json(),{ok:true,consistency:'match'});
  const action={action:'verification_review',id:winner.id,arcId:member,decision:'approve',revision:1,message:'fixture',evidenceReviewed:true};
  assert.equal((await call('passkey/security/options',member,action)).status,403);
  assert.equal((await call('passkey/security/options',founder,action)).status,409);
