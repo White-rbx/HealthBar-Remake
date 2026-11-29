@@ -1,10 +1,6 @@
-local v_ver = [[ExperienceSettingsLogin 0.1 Draft]]
---[[ UI_functions version: 2.3 ( Reduced Locals for more less risk to due Out Of Local ) ]]
+-- ExperienceSettingsLogin 1.0 | STAGING Preview
+-- Visual presentation adapted from the owner's ExperienceSettingsLogin 0.0 Draft.
 
-------------------------------------------------------------------------------------------
-
--- =====>> Saved Functions <<=====
--- ====FUNCTION CORNER===== Example: Corner(Scale, Offset, Parent)
 local function Corner(Scale, Offset, Parent)
   local Corner = Instance.new("UICorner")
   Corner.CornerRadius = UDim.new(Scale or 0, Offset or 0)
@@ -60,616 +56,420 @@ local function Stroke(parent, ASM, R, G, B, LJM, Tn, Transy)
     stroke.Parent = parent
     return stroke
 end
--- =====END FUNCTION UISTROKE=====
-
--- ====FUNCTION UIGRADIENT===== Example: Gradient(parent, rotation, offsetX, offsetY, {...}, {...})
-local function Gradient(parent, rotation, offsetX, offsetY, colors, transparencies)
-    local grad = parent:FindFirstChildOfClass("UIGradient") or Instance.new("UIGradient")
-
-    grad.Rotation = rotation or 0
-    grad.Offset = Vector2.new(offsetX or 0, offsetY or 0)
-
-    -- Color
-    local colorKeypoints = {}
-
-    if not colors or #colors == 0 then
-        colorKeypoints = {
-            ColorSequenceKeypoint.new(0, Color3.new(1,1,1)),
-            ColorSequenceKeypoint.new(1, Color3.new(1,1,1))
-        }
-    elseif #colors == 1 then
-        colorKeypoints = {
-            ColorSequenceKeypoint.new(0, colors[1]),
-            ColorSequenceKeypoint.new(1, colors[1])
-        }
-    else
-        for i, c in ipairs(colors) do
-            local t = (i-1) / (#colors-1)
-            table.insert(colorKeypoints, ColorSequenceKeypoint.new(t, c))
-        end
-    end
-
-    grad.Color = ColorSequence.new(colorKeypoints)
-
-
-    -- Transparency
-    local transparencyKeypoints = {}
-
-    if not transparencies or #transparencies == 0 then
-        transparencyKeypoints = {
-            NumberSequenceKeypoint.new(0, 0),
-            NumberSequenceKeypoint.new(1, 0)
-        }
-    elseif #transparencies == 1 then
-        transparencyKeypoints = {
-            NumberSequenceKeypoint.new(0, transparencies[1]),
-            NumberSequenceKeypoint.new(1, transparencies[1])
-        }
-    else
-        for i, tValue in ipairs(transparencies) do
-            local t = (i-1) / (#transparencies-1)
-            table.insert(
-                transparencyKeypoints,
-                NumberSequenceKeypoint.new(t, tValue)
-            )
-        end
-    end
-
-    grad.Transparency = NumberSequence.new(transparencyKeypoints)
-
-    grad.Parent = parent
-    return grad
-end
--- =====END FUNCTION UIGRADIENT=====
-
--- ====FUNCTION UIPADDING ===== Example: Padding(parent, {X, Y}, {X, Y}, {X, Y}, {X, Y})
-local function Padding(parent, bottom, left, right, top)
-    local pad = parent:FindFirstChildOfClass("UIPadding") or Instance.new("UIPadding")
-    local function toUDim(value)
-        if typeof(value) == "UDim" then
-            return value
-        elseif type(value) == "number" then
-            return UDim.new(0, value)
-        elseif type(value) == "table" and #value >= 2 then
-            return UDim.new(value[1] or 0, value[2] or 0)
-        else
-            return UDim.new(0, 0)
-        end
-    end
-
-    pad.PaddingBottom = toUDim(bottom)
-    pad.PaddingLeft   = toUDim(left)
-    pad.PaddingRight  = toUDim(right)
-    pad.PaddingTop    = toUDim(top)
-
-    pad.Parent = parent
-    return pad
-end
-
--- =====FUNCTION UIASPECTRATIONCONSTRAINT==== Example: Aspect(parent, ratio, aspectType, dominantAxis)
-
---// ENUM SHORTCUTS
-local Axis = Enum.DominantAxis
-local Type = Enum.AspectType
-
-local AspectUI = {
- Axis = Enum.DominantAxis,
- Type = Enum.AspectType,
-
--- optional ultra-short aliases
- Width = Axis.Width,
- Height = Axis.Height,
-
- Fit = Type.FitWithinMaxSize,
- Scale = Type.ScaleWithParentSize
-}
-
-
---// ASPECT FUNCTION
-function Aspect(parent, ratio, aspectType, dominantAxis)
-	if not parent then return end
-
-	-- prevent duplicates
-	local existing = parent:FindFirstChildOfClass("UIAspectRatioConstraint")
-	if existing then
-		-- update instead
-		existing.AspectRatio = AspectUI[ratio] or existing.AspectRatio
-		existing.AspectType = AspectUI[aspectType] or existing.AspectType
-		existing.DominantAxis = AspectUI[dominantAxis] or existing.DominantAxis
-		return existing
-	end
-
-	-- create new
-	local constraint = Instance.new("UIAspectRatioConstraint")
-	constraint.Parent = parent
-
-	constraint.AspectRatio = AspectUI[ratio] or 1
-	constraint.AspectType = AspectUI[aspectType] or AspectUI.Fit
-	constraint.DominantAxis = AspectUI[dominantAxis] or AspectUI.Width
-
-	return constraint
-end
-
--- =====END FUNCTION UIASPECTRATIONCONSTRAINT=====
-
---[[
-====== CLIENT SERVICES ( OLD ) ======
-
--- UI / Player Interface
-local CoreGui = game:GetService("CoreGui")
-local StarterGui = game:GetService("StarterGui")
-local GuiService = game:GetService("GuiService")
-local Players = game:GetService("Players")
-
--- 3D/2D Destroy
-local Debris = game:GetService("Debris")
-
--- 3D Wprkspace
-local Workspace = game:GetService("Workspace")
-local TeleportService = game:GetService("TeleportService")
-local Lighting = game:GetService("Lighting")
-local Camera = Workspace.CurrentCamera
-
--- Storage
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
--- Third Party
-local HttpService = game:GetService("HttpService")
-
--- Audio / Feedback
-local SoundService = game:GetService("SoundService")
-
--- Commerce / Monetization
-local MarketplaceService = game:GetService("MarketplaceService")
-
--- Runtime / Frame Updates
-local RunService = game:GetService("RunService")
-local TextService = game:GetService("TextService")
-local TextChatService = game:GetService("TextChatService")
-
--- Animation / Transitions
-local TweenService = game:GetService("TweenService")
-local ContentProvider = game:GetService("ContentProvider")
-
--- Input (Desktop / Mobile)
-local UserInputService = game:GetService("UserInputService")
-local TouchInputService = game:GetService("TouchInputService")
-]]
-
---====== CLIENT SERVICES ( TABLE ); Use like this 'Service.Example' ======--
 
 local function openLogin(client, parent, initialStatus)
-if type(client) ~= "table" then return false end
-local testerPreview = client.testerPreview == true
-if testerPreview then
+    if type(client) ~= "table" then return false end
+    local testerPreview = client.testerPreview == true
     local player = game:GetService("Players").LocalPlayer
-    if not player or player.UserId ~= 8728964745 then
+    if testerPreview and (not player or player.UserId ~= 8728964745) then
         warn("[ESLogin Tester] This UI preview is reserved for the configured tester.")
         return false
     end
-    initialStatus = "tester_preview_only"
-end
 
-local tweenService = game:GetService("TweenService")
-local loc = {}
+    local guiParent = parent or (player and player:WaitForChild("PlayerGui", 5))
+    if not guiParent or guiParent:FindFirstChild("ExperienceSettings-Login") then return false end
 
-local tweenStyle = {
-    Linear = Enum.EasingStyle.Linear,
-    Sine = Enum.EasingStyle.Sine,
-    Back = Enum.EasingStyle.Back,
-    Quad = Enum.EasingStyle.Quad,
-    Quart = Enum.EasingStyle.Quart,
-    Quint = Enum.EasingStyle.Quint,
-    Bounce = Enum.EasingStyle.Bounce,
-    Elastic = Enum.EasingStyle.Elastic,
-    Exponential = Enum.EasingStyle.Exponential,
-    Circular = Enum.EasingStyle.Circular,
-    Cubic = Enum.EasingStyle.Cubic
-}
+    local screen = Instance.new("ScreenGui")
+    screen.Name = "ExperienceSettings-Login"
+    screen.ResetOnSpawn = false
+    screen.DisplayOrder = 2147483647
 
-local function Tween(obj, propertie, time, style)
-    local properties = propertie or {}
+    local main = Instance.new("Frame")
+    main.Name = "Main"
+    main.Size = UDim2.fromScale(1,1)
+    main.BackgroundTransparency = 1
+    main.Parent = screen
 
-    local selectedStyle = tweenStyle[style] or style or Enum.EasingStyle.Quad
+    local fra = Instance.new("Frame")
+    fra.Name = "Page"
+    fra.Size = UDim2.new(0.8,0,0.8,0)
+    fra.AnchorPoint = Vector2.new(0.5,0.5)
+    fra.Position = UDim2.new(0.5,0,0.5,0)
+    fra.BackgroundColor3 = Color3.fromRGB(18,18,21)
+    fra.BorderMode = Enum.BorderMode.Inset
+    fra.BorderSizePixel = 10
+    fra.BackgroundTransparency = 0.05
+    fra.Parent = main
+    Corner(0,8,fra)
 
-    local tweenInfo = TweenInfo.new(
-        time or 0.5,
-        selectedStyle,
-        Enum.EasingDirection.Out
-    )
+    local gra = Instance.new("ImageLabel")
+    gra.Name = "Grach"
+    gra.Active = false
+    gra.Size = UDim2.new(1,0,1,0)
+    gra.BackgroundColor3 = Color3.new(1,1,1)
+    gra.BackgroundTransparency = 1
+    gra.BorderMode = Enum.BorderMode.Inset
+    gra.BorderSizePixel = 10
+    gra.Image = "rbxassetid://83287919609198"
+    gra.Parent = fra
+    Corner(0,8,gra)
 
-    local tween = tweenService:Create(obj, tweenInfo, properties)
-    tween:Play()
-    return tween
-end
+    local page = Instance.new("Frame")
+    page.Name = "Page"
+    page.Size = UDim2.new(0.5,0,1,0)
+    page.Position = UDim2.new(0,0,0,0)
+    page.BackgroundTransparency = 0.5
+    page.BackgroundColor3 = Color3.fromRGB(65,65,65)
+    page.BorderMode = Enum.BorderMode.Inset
+    page.BorderSizePixel = 10
+    page.Parent = gra
+    Corner(0,8,page)
 
----------------------------------------------------------------------------------------
+    local title = Instance.new("TextLabel")
+    title.Name = "Title"
+    title.Size = UDim2.new(1,0,0,35)
+    title.BackgroundTransparency = 1
+    title.TextScaled = true
+    title.TextColor3 = Color3.new(1,1,1)
+    title.RichText = true
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Text = "<b>Login</b>"
+    title.Parent = page
 
--- StarterGui.ESLoginGui
-local ESLoginGui = Instance.new("ScreenGui")
-ESLoginGui.Name = "ESLoginGui"
-ESLoginGui.ResetOnSpawn = false
-ESLoginGui.DisplayOrder = 2147483647
-local function mount(guiParent)
-    local existing = guiParent:FindFirstChild("ESLoginGui")
-    if existing then existing:Destroy() end
-    ESLoginGui.Parent = guiParent
-end
-if parent then
-    mount(parent)
-else
-    local player = game:GetService("Players").LocalPlayer
-    local playerGui = player and player:WaitForChild("PlayerGui", 5)
-    if not playerGui then ESLoginGui:Destroy(); return false end
-    mount(playerGui)
-end
+    local lpa = Instance.new("ScrollingFrame")
+    lpa.Name = "LoginPage"
+    lpa.Size = UDim2.new(1,0,1,-140)
+    lpa.BorderSizePixel = 0
+    lpa.ScrollBarThickness = 3
+    lpa.ScrollingDirection = Enum.ScrollingDirection.Y
+    lpa.CanvasSize = UDim2.new(0,0,0,0)
+    lpa.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    lpa.Position = UDim2.new(0,0,0,40)
+    lpa.BackgroundTransparency = 1
+    lpa.Parent = page
+    ListLayout(lpa,0,5,"HLeft","VTop","SLayout","FillV")
 
--- StarterGui.ESLoginGui.Main
-local Main = Instance.new("Frame")
-Main.Name = "Main"
-Main.ClipsDescendants = true
-Main.AnchorPoint = Vector2.new(0.5, 0.5)
-Main.Position = UDim2.new(0.5, 0, 0.5, 0)
-Main.Size = UDim2.new(0.84, 0, 0.7, 0)
-Main.BackgroundColor3 = Color3.fromRGB(0, 11, 52)
-Main.BorderSizePixel = 5
-Main.BorderMode = Enum.BorderMode.Inset
-Main.Parent = ESLoginGui
-local minimum = Instance.new("UISizeConstraint")
-minimum.MinSize = Vector2.new(260,320)
-minimum.MaxSize = Vector2.new(480,480)
-minimum.Parent = Main
-Corner(0,8,Main)
-loc.MStr = Stroke(Main, ASMBorder, 255,255,255, LJMRound, 5, 0)
-Gradient(loc.MStr, 0,0,0,{Color3.fromRGB(0,78,255), Color3.new(1,1,1)})
+    local pair = Instance.new("TextLabel")
+    pair.Name = "Pairing"
+    pair.Size = UDim2.new(1,0,0,20)
+    pair.BackgroundTransparency = 1
+    pair.TextScaled = true
+    pair.TextColor3 = Color3.new(1,1,1)
+    pair.RichText = true
+    pair.TextXAlignment = Enum.TextXAlignment.Left
+    pair.Text = "Pairing Code"
+    pair.LayoutOrder = 1
+    pair.Parent = lpa
 
--- StarterGui.ESLoginGui.Main.Inside
-local Inside = Instance.new("Frame")
-Inside.Name = "Inside"
-Inside.Position = UDim2.new(0, 0, 0, 32)
-Inside.Size = UDim2.new(1, 0, 1, -32)
-Inside.BackgroundTransparency = 1
-Inside.Parent = Main
+    local bpair = Instance.new("TextBox")
+    bpair.Name = "PairBox"
+    bpair.Size = UDim2.new(1,0,0,20)
+    bpair.TextScaled = true
+    bpair.TextColor3 = Color3.new(0,0,0)
+    bpair.BackgroundColor3 = Color3.new(1,1,1)
+    bpair.RichText = true
+    bpair.BorderMode = Enum.BorderMode.Inset
+    bpair.BorderSizePixel = 2
+    bpair.TextEditable = false
+    bpair.Text = ""
+    bpair.PlaceholderText = "Click Get Code"
+    bpair.ClearTextOnFocus = false
+    bpair.LayoutOrder = 2
+    bpair.Parent = lpa
+    Corner(0,5,bpair)
 
--- StarterGui.ESLoginGui.Main.Inside.Username
-local Username = Instance.new("TextLabel")
-Username.Name = "Username"
-Username.Size = UDim2.new(1, 0, 0, 22)
-Username.BackgroundTransparency = 1
-Username.Text = "Username"
-Username.TextScaled = false
-Username.TextSize = 18
-Username.TextColor3 = Color3.fromRGB(255, 255, 255)
-Username.TextXAlignment = Enum.TextXAlignment.Left
-Username.Parent = Inside
+    local gb = Instance.new("TextButton")
+    gb.Name = "GetCodeButton"
+    gb.Size = UDim2.new(0.5,0,0,20)
+    gb.BackgroundColor3 = Color3.fromRGB(0,85,255)
+    gb.TextColor3 = Color3.new(1,1,1)
+    gb.BorderMode = Enum.BorderMode.Inset
+    gb.BorderSizePixel = 2
+    gb.TextScaled = true
+    gb.Text = "Get Pairing Code"
+    gb.LayoutOrder = 3
+    gb.Parent = lpa
+    local buttonSize = Instance.new("UISizeConstraint")
+    buttonSize.MinSize = Vector2.new(100,28)
+    buttonSize.Parent = gb
+    Corner(0,5,gb)
 
--- StarterGui.ESLoginGui.Main.Inside.UserInput
-local UserInput = Instance.new("TextBox")
-UserInput.Name = "UserInput"
-UserInput.Position = UDim2.new(0, 0, 0, 22)
-UserInput.Size = UDim2.new(1, 0, 0, 28)
-UserInput.BackgroundTransparency = 0.5
-UserInput.BackgroundColor3 = Color3.fromRGB(0, 20, 255)
-UserInput.Text = ""
-UserInput.PlaceholderText = "Sign in on arcscriptcenter-login"
-UserInput.TextEditable = false
-UserInput.ClearTextOnFocus = false
-UserInput.TextScaled = true
-UserInput.TextColor3 = Color3.fromRGB(255, 255, 255)
-UserInput.Parent = Inside
-Corner(0,8,UserInput)
+    local signInStatus = Instance.new("TextLabel")
+    signInStatus.Name = "SignInStatus"
+    signInStatus.Size = UDim2.new(1,-5,0,48)
+    signInStatus.BackgroundTransparency = 1
+    signInStatus.TextColor3 = Color3.new(1,1,1)
+    signInStatus.TextStrokeTransparency = 0.4
+    signInStatus.Font = Enum.Font.GothamMedium
+    signInStatus.TextSize = 14
+    signInStatus.TextWrapped = true
+    signInStatus.TextXAlignment = Enum.TextXAlignment.Left
+    signInStatus.LayoutOrder = 4
+    signInStatus.Parent = lpa
 
--- StarterGui.ESLoginGui.Main.Inside.Password
-local Password = Instance.new("TextLabel")
-Password.Name = "Password"
-Password.Position = UDim2.new(0, 0, 0, 50)
-Password.Size = UDim2.new(1, 0, 0, 22)
-Password.BackgroundTransparency = 1
-Password.Text = "Password"
-Password.TextScaled = false
-Password.TextSize = 18
-Password.TextColor3 = Color3.fromRGB(255, 255, 255)
-Password.TextXAlignment = Enum.TextXAlignment.Left
-Password.Parent = Inside
+    local clip = Instance.new("Frame")
+    clip.Name = "Clip"
+    clip.Size = UDim2.new(1,0,0,100)
+    clip.Position = UDim2.new(0,0,1,-100)
+    clip.BackgroundTransparency = 0.5
+    clip.BackgroundColor3 = Color3.fromRGB(0,85,255)
+    clip.BorderMode = Enum.BorderMode.Inset
+    clip.BorderSizePixel = 5
+    clip.Parent = page
+    Corner(0,8,clip)
 
--- StarterGui.ESLoginGui.Main.Inside.PassInput
-local PassInput = Instance.new("TextBox")
-PassInput.Name = "PassInput"
-PassInput.Position = UDim2.new(0, 0, 0, 72)
-PassInput.Size = UDim2.new(1, 0, 0, 28)
-PassInput.BackgroundTransparency = 0.5
-PassInput.BackgroundColor3 = Color3.fromRGB(0, 20, 255)
-PassInput.Text = ""
-PassInput.PlaceholderText = "Enter on the secure website"
-PassInput.TextEditable = false
-PassInput.ClearTextOnFocus = false
-PassInput.TextWrapped = true
-PassInput.TextScaled = true
-PassInput.TextColor3 = Color3.fromRGB(255, 255, 255)
-PassInput.Parent = Inside
-Corner(0,8,PassInput)
+    local cd = Instance.new("TextButton")
+    cd.Name = "Clipboard"
+    cd.Size = UDim2.new(1,0,0,60)
+    cd.BackgroundTransparency = 1
+    cd.TextColor3 = Color3.new(1,1,1)
+    cd.BorderMode = Enum.BorderMode.Inset
+    cd.BorderSizePixel = 2
+    cd.TextYAlignment = Enum.TextYAlignment.Top
+    cd.TextScaled = true
+    cd.RichText = true
+    cd.Text = "ArcScriptCenter account sign-in"
+    cd.TextWrapped = true
+    cd.Parent = clip
 
--- Original Username/Password layout restored; do not collect secrets in Roblox.
--- Pairing is handled on the secure website, in separate read-only controls.
-local PairingLabel = Instance.new("TextLabel")
-PairingLabel.Name = "PairingLabel"
-PairingLabel.Text = "Pairing code (browser sign-in)"
-PairingLabel.Size = UDim2.new(1, 0, 0, 19)
-PairingLabel.Position = UDim2.new(0, 0, 0, 105)
-PairingLabel.BackgroundTransparency = 1
-PairingLabel.TextXAlignment = Enum.TextXAlignment.Left
-PairingLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-PairingLabel.TextScaled = true
-PairingLabel.Parent = Inside
+    local lnk = Instance.new("TextBox")
+    lnk.Name = "Link"
+    lnk.Size = UDim2.new(1,0,0,20)
+    lnk.Position = UDim2.new(0,0,1,-20)
+    lnk.TextScaled = true
+    lnk.TextColor3 = Color3.new(0,0,0)
+    lnk.BackgroundColor3 = Color3.new(1,1,1)
+    lnk.RichText = true
+    lnk.BorderMode = Enum.BorderMode.Inset
+    lnk.BorderSizePixel = 2
+    lnk.TextEditable = false
+    lnk.Text = "ArcScriptCenter Sign In"
+    lnk.ClearTextOnFocus = false
+    lnk.Parent = clip
+    Corner(0,5,lnk)
 
-local PairingInput = Instance.new("TextBox")
-PairingInput.Name = "PairingInput"
-PairingInput.Position = UDim2.new(0, 0, 0, 126)
-PairingInput.Size = UDim2.new(1, 0, 0, 28)
-PairingInput.BackgroundColor3 = Color3.fromRGB(0, 20, 255)
-PairingInput.BackgroundTransparency = 0.5
-PairingInput.Text = ""
-PairingInput.PlaceholderText = "Tap Login to get a code"
-PairingInput.TextEditable = false
-PairingInput.ClearTextOnFocus = false
-PairingInput.TextScaled = true
-PairingInput.TextColor3 = Color3.fromRGB(255, 255, 255)
-PairingInput.Parent = Inside
-Corner(0, 8, PairingInput)
+    local exit = Instance.new("TextButton")
+    exit.Name = "Exit"
+    exit.Size = UDim2.new(0,35,0,35)
+    exit.Position = UDim2.new(1,-35,0,0)
+    exit.BackgroundColor3 = Color3.new(1,0,0)
+    exit.BorderMode = Enum.BorderMode.Inset
+    exit.BorderSizePixel = 3
+    exit.TextColor3 = Color3.new(1,1,1)
+    exit.RichText = true
+    exit.TextScaled = true
+    exit.Text = "<b>X</b>"
+    exit.ZIndex = 3
+    exit.Parent = page
+    Corner(0,8,exit)
+    Stroke(exit,"ASMBorder",170,0,0,"LJMRound",3,0)
 
-local SignInStatus = Instance.new("TextLabel")
-SignInStatus.Name = "SignInStatus"
-SignInStatus.Position = UDim2.new(0, 0, 0, 158)
-SignInStatus.Size = UDim2.new(1, 0, 0, 46)
-SignInStatus.BackgroundTransparency = 1
-SignInStatus.TextWrapped = true
-SignInStatus.TextScaled = true
-SignInStatus.TextColor3 = Color3.fromRGB(170, 210, 255)
-SignInStatus.Parent = Inside
+    local how = Instance.new("Frame")
+    how.Name = "How"
+    how.Size = UDim2.new(0.5,0,1,0)
+    how.Position = UDim2.new(0.5,0,0,0)
+    how.BackgroundTransparency = 1
+    how.BorderMode = Enum.BorderMode.Inset
+    how.BorderSizePixel = 10
+    how.Parent = gra
+    ListLayout(how,0,5,"HCenter","VCenter","SLayout","FillV")
 
--- StarterGui.ESLoginGui.Main.Inside.Buttons
-local Buttons = Instance.new("Frame")
-Buttons.Name = "Buttons"
-Buttons.Position = UDim2.new(0, 0, 1, -80)
-Buttons.Size = UDim2.new(1, 0, 0, 80)
-Buttons.BackgroundTransparency = 1
-Buttons.Parent = Inside
-ListLayout(Buttons, 0, 5, "HCenter","VCenter","SLayout","FillV")
+    local logo = Instance.new("ImageLabel")
+    logo.Name = "Logo"
+    logo.Size = UDim2.new(1,0,0.4,0)
+    logo.BackgroundTransparency = 1
+    logo.ScaleType = Enum.ScaleType.Fit
+    logo.Image = "rbxassetid://112573082223455"
+    logo.LayoutOrder = 1
+    logo.Parent = how
 
--- StarterGui.ESLoginGui.Main.Inside.Buttons.Login
-local Login = Instance.new("TextButton")
-Login.Name = "Login"
-Login.Size = UDim2.new(0, 182, 0, 24)
-local loginWidth = Instance.new("UISizeConstraint")
-loginWidth.MaxSize = Vector2.new(182,24)
-loginWidth.Parent = Login
-Login.BackgroundColor3 = Color3.fromRGB(0, 234, 255)
-Login.Text = "Login"
-Login.Parent = Buttons
-Corner(0,8,Login)
+    local instructions = Instance.new("ScrollingFrame")
+    instructions.Name = "Instructions"
+    instructions.Size = UDim2.new(1,0,0.6,-5)
+    instructions.BackgroundTransparency = 1
+    instructions.BorderSizePixel = 0
+    instructions.ScrollBarThickness = 3
+    instructions.ScrollingDirection = Enum.ScrollingDirection.Y
+    instructions.CanvasSize = UDim2.new(0,0,0,0)
+    instructions.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    instructions.LayoutOrder = 2
+    instructions.Parent = how
 
--- StarterGui.ESLoginGui.Main.Inside.Buttons.Linl
-local Linl = Instance.new("TextButton")
-Linl.Name = "Linl"
-Linl.Size = UDim2.new(1, 0, 0, 18)
-Linl.BackgroundTransparency = 1
-Linl.BackgroundColor3 = Color3.fromRGB(0, 234, 255)
-Linl.RichText = true
-Linl.Text = "<i>arcscriptcenter-login · Open Sign In</i>"
-Linl.TextColor3 = Color3.fromRGB(0, 151, 255)
-Linl.TextScaled = true
-Linl.TextWrapped = true
-Linl.Parent = Buttons
+    local howto = Instance.new("TextLabel")
+    howto.Name = "HowTo"
+    howto.Size = UDim2.new(1,-6,0,0)
+    howto.AutomaticSize = Enum.AutomaticSize.Y
+    howto.BackgroundTransparency = 1
+    howto.TextColor3 = Color3.new(1,1,1)
+    howto.TextStrokeTransparency = 0
+    howto.RichText = true
+    howto.TextWrapped = true
+    howto.TextSize = 14
+    howto.TextXAlignment = Enum.TextXAlignment.Left
+    howto.Text = [[<b>How to sign in to ExperienceSettings</b>
 
--- StarterGui.ESLoginGui.Main.Holder
-local Holder = Instance.new("Frame")
-Holder.Name = "Holder"
-Holder.Size = UDim2.new(1, 0, 0, 32)
-Holder.BackgroundTransparency = 1
-Holder.Parent = Main
+    1. <b>Get Pairing Code</b> — Click the Get Pairing Code button to generate a code.
+    2. <b>Open ArcScriptCenter</b> — Copy the website link and open it in your browser.
+    3. <b>Sign In or Create an Account</b> — Sign in using your Passkey, or create an account if you don't have one.
+    4. <b>Enter Pairing Code</b> — Enter the code displayed in ExperienceSettings.
+    5. <b>Approve Pairing Request</b> — Review and approve the connection request.
+    6. <b>Return to ExperienceSettings</b> — Wait for your session to be verified.
+    7. <b>You're Ready to Go!</b> — ExperienceSettings will open automatically once authentication is successful.]]
+    howto.Parent = instructions
 
--- StarterGui.ESLoginGui.Main.Holder.Topic
-local Topic = Instance.new("TextLabel")
-Topic.Name = "Topic"
-Topic.LayoutOrder = 1
-Topic.Size = UDim2.new(0, 0, 0, 32)
-Topic.AutomaticSize = Enum.AutomaticSize.X
-Topic.BackgroundTransparency = 1
-Topic.Text = "Welcome"
-Topic.TextColor3 = Color3.fromRGB(255, 255, 255)
-Topic.TextScaled = true
-Topic.TextXAlignment = Enum.TextXAlignment.Left
-Topic.Parent = Holder
-
-ListLayout(Holder, 0,5, "HCenter","VCenter","SLayout","FillH")
-
--- Close only this sign-in GUI. The Loader will stop on a cancelled login.
--- Keep the X outside Holder's UIListLayout so the original header layout stays intact.
-local cancelled = false
-local CloseLogin = Instance.new("TextButton")
-CloseLogin.Name = "Close"
-CloseLogin.AnchorPoint = Vector2.new(1, 0)
-CloseLogin.Position = UDim2.new(1, -5, 0, 4)
-CloseLogin.Size = UDim2.new(0, 26, 0, 24)
-CloseLogin.BackgroundColor3 = Color3.fromRGB(135, 35, 48)
-CloseLogin.BackgroundTransparency = 0.12
-CloseLogin.BorderSizePixel = 0
-CloseLogin.Text = "X"
-CloseLogin.TextColor3 = Color3.fromRGB(255, 255, 255)
-CloseLogin.TextScaled = true
-CloseLogin.Font = Enum.Font.GothamBold
-CloseLogin.ZIndex = 10
-CloseLogin.Parent = Main
-Corner(0, 6, CloseLogin)
-CloseLogin.Activated:Connect(function()
-    if cancelled then return end
-    cancelled = true
-    ESLoginGui:Destroy()
-end)
-
--- StarterGui.ESLoginGui.Main.Holder.Logo
-local Logo = Instance.new("ImageLabel")
-Logo.Name = "Logo"
-Logo.Size = UDim2.new(0, 32, 0, 32)
-Logo.BackgroundTransparency = 1
-Logo.Image = "rbxassetid://120500539322715"
-Logo.Parent = Holder
-local remembered = false
-local remember = Linl:Clone()
-remember.Name = "Remember"
-remember.Text = "Remember on this device [OFF]"
-remember.LayoutOrder = 2
-remember.Parent = Buttons
-local polling = false
-local canRemember = not testerPreview and (type(client.canRemember) ~= "function" or client.canRemember())
-if not canRemember then
-    remember.Text = "Remember unavailable on this client"
-    remember.Interactable = false
-end
-remember.Activated:Connect(function()
-    if polling or not canRemember then return end
-    remembered = not remembered
-    remember.Text = remembered and "Remember on this device [ON]" or "Remember on this device [OFF]"
-end)
-
-local ready, busy = false, false
-local messages = {
-    session_expired = "Session expired. Sign in again.",
-    no_session = "Tap Login, then use your passkey in the browser.",
-    access_required = "Roblox HTTP pairing is blocked by Cloudflare Access. Browser login is separate; do not copy Access cookies.",
-    pairing_gateway_locked = "STAGING pairing is currently locked.",
-    pairing_unavailable = "Pairing service unavailable. Try Login again.",
-    account_qa_provisioning = "STAGING sign-in is locked. The website shows the current status.",
-    tester_preview_only = "Tester UI only. Pairing and sign-in are disabled.",
-    unavailable = "Account service unavailable. Try Login again.",
-    transport_unavailable = "Sign-in unavailable. This Sandbox needs an authorized HTTPS transport.",
-    rate_limited = "Too many requests. Wait and try again.",
-    verification_required = "Complete verification on the account website.",
-}
-local function status(message)
-    if testerPreview then
-        SignInStatus.Text = "TESTER PREVIEW · " .. tostring(message or "")
+    local messages = {
+        no_session = "Ready to sign in",
+        tester_preview_only = "Pairing and sign-in are disabled.",
+        unavailable = "Unable to connect to ArcScriptCenter.",
+        transport_unavailable = "Authorized transport unavailable.",
+        session_expired = "Your session expired. Sign in again.",
+        cancelled = "Pairing request cancelled.",
+        pairing_gateway_locked = "STAGING pairing is currently locked.",
+        account_qa_provisioning = "STAGING sign-in is currently locked.",
+        access_required = "The authorized host could not reach the pairing service.",
+        rate_limited = "Too many requests. Please wait.",
+    }
+    local hasTransport = not testerPreview and initialStatus ~= "transport_unavailable"
+        and type(client.begin) == "function" and type(client.poll) == "function"
+    local canOpenWebsite = hasTransport and type(client.openWebsite) == "function"
+    local website = "https://arcscriptcenter-eslogin-edge-qa.kogpasan14.workers.dev/signin"
+    if canOpenWebsite then
+        cd.Text = "Open ArcScriptCenter Sign In"
+        lnk.Text = website
     else
-        SignInStatus.Text = tostring(message or "")
+        cd.Text = testerPreview and "Website handoff is disabled in this preview."
+            or "Sign-in link available in the STAGING QA runbook."
+        cd.Interactable = false
     end
-end
-local function navigate()
-    if type(client.openWebsite) == "function" then
-        local ok, opened = pcall(client.openWebsite, client.website)
-        if ok and opened == true then return "Passkey page opened in your browser." end
+
+    local function status(message)
+        signInStatus.Text = testerPreview and "TESTER PREVIEW\n" .. message or message
     end
-end
-Linl.Activated:Connect(function()
-    if testerPreview then
-        status(messages.tester_preview_only)
-        return
+    local function canContinue()
+        return screen.Parent == guiParent
     end
-    local navigation = navigate()
-    if navigation then status(navigation)
-    else
-        status("Open in your browser: " .. tostring(client.website))
+
+    local function refreshInstructionSize()
+        howto.TextSize = math.clamp(math.floor(how.AbsoluteSize.X / 20), 14, 24)
     end
-end)
-local function canContinue()
-    return not cancelled and ESLoginGui.Parent ~= nil
-end
-local function complete()
-    if not canContinue() then return end
-    ready = true
-    ESLoginGui:Destroy()
-end
-status(messages[initialStatus] or messages.no_session)
-Login.Activated:Connect(function()
-    if busy or not canContinue() then return end
-    if testerPreview then
-        status(messages.tester_preview_only)
-        return
+    how:GetPropertyChangedSignal("AbsoluteSize"):Connect(refreshInstructionSize)
+
+    local function fitLoginPanel()
+        local height = math.clamp(math.floor(page.AbsoluteSize.Y - 180), 56, 100)
+        clip.Size = UDim2.new(1,0,0,height)
+        clip.Position = UDim2.new(0,0,1,-height)
+        cd.Size = UDim2.new(1,0,0,math.min(60, height - 20))
+        lpa.Size = UDim2.new(1,0,1,-(40 + height))
     end
-    busy,Login.Interactable = true,false
-    local navigation
-    local hasSavedSession = type(client.hasSession) == "function" and client.hasSession()
-    if hasSavedSession then
-        status("Checking your current session...")
-    else
-        -- Browser handoff is available even when the pairing endpoint is locked.
-        navigation = navigate()
-        if navigation then status(navigation)
-        else
-            status("Open in your browser: " .. tostring(client.website))
+    page:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitLoginPanel)
+
+    local ready, busy = false, false
+    local pendingPair
+    exit.Activated:Connect(function()
+        if not canContinue() then return end
+        status(messages.cancelled)
+        screen:Destroy()
+    end)
+    cd.Activated:Connect(function()
+        if not canOpenWebsite or not canContinue() then return end
+        local ok, opened = pcall(client.openWebsite, website)
+        if (not ok or opened ~= true) and canContinue() and not busy then
+            status("Use the ArcScriptCenter sign-in link in the STAGING QA runbook.")
         end
+    end)
+
+    local function complete(revokeIfClosed)
+        status("Successfully signed in!")
+        task.wait(0.55)
+        if not canContinue() then
+            if revokeIfClosed and type(client.logout) == "function" then pcall(client.logout) end
+            return
+        end
+        ready = true
+        screen:Destroy()
     end
-    task.spawn(function()
-        local finalMessage
-        if hasSavedSession then
-            local ok, profile, reason = pcall(client.refresh)
-            if not canContinue() then return end
-            if ok and profile then complete(); return end
-            finalMessage = messages[reason] or messages.unavailable
-        else
-            local ok, pair, why = pcall(client.begin)
-            if not canContinue() then return end
-            if ok and pair then
-                PairingInput.Text = pair.code
-                if navigation then status("Sign in with your passkey, then approve this code.")
-                else
-                    status("Approve code at: " .. tostring(client.website))
-                end
-                finalMessage = "Pairing expired. Tap Login for a new code."
-                while canContinue() and os.time() < pair.expiresAt do
-                    task.wait(3)
-                    if not canContinue() or os.time() >= pair.expiresAt then break end
-                    polling = true
-                    local checked, response, failure = pcall(client.poll, pair, remembered, canContinue)
-                    polling = false
-                    if not canContinue() then return end
-                    if checked and response and response.state == "ready" then
-                        if remembered and response.saved == false then
-                            task.defer(function()
-                                pcall(function()
-                                    game:GetService("StarterGui"):SetCore("SendNotification", {
-                                        Title = "ArcScriptCenter",
-                                        Text = "Signed in for this session. Remember could not save on this client.",
-                                    })
-                                end)
-                            end)
-                        end
-                        complete()
-                        return
-                    end
-                    if failure == "session_expired" then break end
-                    if failure == "account_qa_provisioning" or failure == "transport_unavailable"
-                        or failure == "access_required" or failure == "pairing_gateway_locked" then
-                        finalMessage = messages[failure]
-                        break
-                    end
-                    if failure == "rate_limited" then
-                        status(messages.rate_limited)
-                        task.wait(6)
-                    elseif not checked or failure then
-                        status(messages[failure] or messages.unavailable)
-                    end
-                end
-            else
-                finalMessage = messages[why] or messages.unavailable
+
+    local function pairAccount()
+        status("Generating pairing code...")
+        local ok, pair, reason = pcall(client.begin)
+        if not ok or type(pair) ~= "table" or type(pair.code) ~= "string" or type(pair.expiresAt) ~= "number" then
+            return messages[ok and reason] or messages.unavailable
+        end
+        pendingPair = pair
+        if not canContinue() then return messages.cancelled end
+        if pair.expiresAt <= os.time() then return "Pairing code expired." end
+        bpair.Text = pair.code
+
+        local verifying = false
+        task.spawn(function()
+            while canContinue() and pendingPair == pair and not verifying do
+                local remaining = math.max(0, math.ceil(pair.expiresAt - os.time()))
+                status(("Waiting for approval...\n%d:%02d remaining"):format(math.floor(remaining / 60), remaining % 60))
+                if remaining == 0 then return end
+                task.wait(1)
+            end
+        end)
+        local function showVerification()
+            if canContinue() then
+                verifying = true
+                status("Verifying your session...")
             end
         end
-        if not canContinue() then return end
-        if not navigation and not hasSavedSession and finalMessage == messages.account_qa_provisioning then
-            status("STAGING sign-in is locked. Website: " .. tostring(client.website))
-        else
-            status(finalMessage)
+
+        while canContinue() and pair.expiresAt > os.time() do
+            task.wait(math.min(3, pair.expiresAt - os.time()))
+            if not canContinue() or pair.expiresAt <= os.time() then break end
+            local checked, response, failure = pcall(client.poll, pair, false, canContinue, showVerification)
+            if not canContinue() then return messages.cancelled end
+            if checked and response and response.state == "ready" then
+                -- The native client verifies before returning ready. The optional
+                -- Studio adapter independently checks its server session before starting Loader.
+                if type(client.profile) == "function" and not client.profile() then
+                    return messages.session_expired
+                end
+                complete(true)
+                return
+            end
+            if checked and failure == "session_expired" then return "Pairing code expired." end
+            if not checked or not response or response.state ~= "pending" then
+                return messages[checked and failure] or messages.unavailable
+            end
         end
-        PairingInput.Text = ""
-        busy,Login.Interactable = false,true
+        return canContinue() and "Pairing code expired." or messages.cancelled
+    end
+
+    local function attemptLogin()
+        if type(client.hasSession) ~= "function" or not client.hasSession() then return pairAccount() end
+        status("Verifying your session...")
+        local profile, reason = client.refresh()
+        if not canContinue() then return messages.cancelled end
+        if not profile then return messages[reason] or messages.unavailable end
+        complete(false)
+    end
+
+    gb.Activated:Connect(function()
+        if busy or not canContinue() then return end
+        if testerPreview then status(messages.tester_preview_only); return end
+        if not hasTransport then status(messages.transport_unavailable); return end
+        busy = true
+        gb.Interactable = false
+        task.spawn(function()
+            if not canContinue() then busy = false; return end
+            local ok, message = pcall(attemptLogin)
+            if pendingPair then
+                if type(client.cancelPair) == "function" then pcall(client.cancelPair, pendingPair) end
+                pendingPair = nil
+            end
+            busy = false
+            if canContinue() then
+                bpair.Text = ""
+                status((ok and message) or messages.unavailable)
+                gb.Interactable = true
+            end
+        end)
     end)
-end)
-while ESLoginGui.Parent and not ready and not cancelled do task.wait(0.2) end
-return ready and not cancelled
+
+    status(testerPreview and messages.tester_preview_only
+        or (hasTransport and (messages[initialStatus] or messages.no_session) or messages.transport_unavailable))
+    screen.Parent = guiParent
+    refreshInstructionSize()
+    fitLoginPanel()
+    while canContinue() or busy do task.wait(0.2) end
+    return ready
 end
 
 if typeof(script) == "Instance" then
     if script:IsA("ModuleScript") then return openLogin end
-    -- Install this same source as a LocalScript for standalone UI-only QA.
     if script:IsA("LocalScript") then return openLogin({ testerPreview = true }) end
 end
 return openLogin(...)

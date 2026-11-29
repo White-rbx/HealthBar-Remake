@@ -149,20 +149,23 @@ local function newClient(requestFn)
         pendingPair, pairingSecret = {code=pair.code, expiresAt=pair.expiresAt}, pair.secret
         return pendingPair
     end
-    function client.poll(pair, _remember, stillOpen)
+    function client.cancelPair(pair)
+        if pair == pendingPair then pendingPair, pairingSecret = nil, nil end
+    end
+    function client.poll(pair, _remember, stillOpen, onVerifying)
         local function cancelled()
             return type(stillOpen) == "function" and not stillOpen()
         end
-        if cancelled() then return nil, "cancelled" end
+        if cancelled() then client.cancelPair(pair); return nil, "cancelled" end
         if pair ~= pendingPair or not pairingSecret then return nil, "unavailable" end
         if pair.expiresAt <= os.time() then
-            pendingPair, pairingSecret = nil, nil
+            client.cancelPair(pair)
             return nil, "session_expired"
         end
         local data, reason = send("pair/poll", {secret=pairingSecret})
         if pair ~= pendingPair then return nil, "cancelled" end
         if (data and data.state ~= "pending") or reason == "session_expired" or cancelled() then
-            pendingPair, pairingSecret = nil, nil
+            client.cancelPair(pair)
         end
         if cancelled() and (not data or data.state ~= "ready") then return nil, "cancelled" end
         if not data or data.state == "pending" then return data, reason end
@@ -174,6 +177,7 @@ local function newClient(requestFn)
             return nil, "cancelled"
         end
         if cancelled() then return cancelIssuedSession() end
+        if type(onVerifying) == "function" then pcall(onVerifying) end
         local account, errorCode = client.refresh()
         if cancelled() then return cancelIssuedSession() end
         if not account or type(data.expiresAt) ~= "number" or data.expiresAt <= os.time() then

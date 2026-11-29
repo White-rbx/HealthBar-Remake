@@ -18,8 +18,8 @@ const previewUrl = 'https://raw.githubusercontent.com/White-rbx/HealthBar-Remake
 const count = (re,s) => [...s.matchAll(re)].length;
 
 test('Account QA explains provisioning and first sign-in without pretending authentication works', () => {
-  assert.match(accountLogin,/account_qa_provisioning = "STAGING sign-in is locked/);
-  assert.match(accountLogin,/no_session = "Tap Login, then use your passkey in the browser/);
+  assert.match(accountLogin,/account_qa_provisioning = "STAGING sign-in is currently locked/);
+  assert.match(accountLogin,/no_session = "Ready to sign in/);
   assert.match(accountClient,/if not session then\s+current, currentPolicy = nil, nil\s+return nil, "no_session"/);
   assert.match(accountClient,/if not account then current, currentPolicy = nil, nil end/);
   assert.match(accountClient,/function client.logout\(\)[\s\S]*?local result, reason = send\("logout",\{\},true\)\s+local cleared = erase\(\)/);
@@ -32,14 +32,13 @@ test('ESLogin is compiled in the first Loader bootstrap stage and X cancels the 
   assert.ok(prefix.indexOf('local login = accountHost.loadReviewedModule("ESLogin.lua")')
     < prefix.indexOf('local profile, reason = account.refresh()'), 'ESLogin compiles before session refresh');
   assert.match(prefix,/if not login\(account, accountHost\.guiParent, reason\) or not account\.profile\(\) then return nil end/);
-  assert.match(accountLogin,/CloseLogin\.Name = "Close"/);
-  assert.match(accountLogin,/CloseLogin\.Text = "X"/);
-  assert.match(accountLogin,/CloseLogin\.Activated:Connect\(function\(\)/);
-  assert.match(accountLogin,/cancelled = true\s+ESLoginGui:Destroy\(\)/);
+  assert.match(accountLogin,/exit\.Name = "Exit"/);
+  assert.match(accountLogin,/exit\.Text = "<b>X<\/b>"/);
+  assert.match(accountLogin,/exit\.Activated:Connect\(function\(\)/);
+  assert.match(accountLogin,/status\(messages\.cancelled\)\s+screen:Destroy\(\)/);
   assert.match(accountLogin,/if busy or not canContinue\(\) then return end/);
-  assert.match(accountLogin,/return ready and not cancelled/);
-  assert.match(accountLogin,/pcall\(client\.poll, pair, remembered, canContinue\)/);
-  assert.match(accountClient,/function client\.poll\(pair, _remember, stillOpen\)/);
+  assert.match(accountLogin,/pcall\(client\.poll, pair, false, canContinue, showVerification\)/);
+  assert.match(accountClient,/function client\.poll\(pair, _remember, stillOpen, onVerifying\)/);
   assert.match(accountClient,/if cancelled\(\) then return cancelIssuedSession\(\) end/);
   assert.match(accountClient,/local cleared = erase\(\)/);
   assert.doesNotMatch(main,/if not login\(account, accountHost\.guiParent, reason\) then\s+bootEnv\.__ASC_ACCOUNT_QA = account/);
@@ -68,7 +67,7 @@ test('Tester ID 8728964745 enables ESLogin UI preview only, not a verified Accou
   assert.doesNotMatch(testerUi,/ASCAccountClientPreview\.lua|Authorization|writefile\(|session =|poll\(pair/);
   assert.match(accountLogin,/script:IsA\("LocalScript"\) then return openLogin\(\{ testerPreview = true \}\)/);
   assert.match(accountLogin,/player\.UserId ~= 8728964745/);
-  assert.match(accountLogin,/tester_preview_only = "Tester UI only/);
+  assert.match(accountLogin,/tester_preview_only = "Pairing and sign-in are disabled\."/);
   assert.doesNotMatch(testerRoute,/__ASC_ACCOUNT_QA\s*=\s*account|__ES_READY\s*=\s*true/);
 });
 
@@ -307,8 +306,8 @@ test('Stage 7 Roblox pairing cannot bypass Cloudflare Access or impersonate Chro
   assert.match(accountClient,/prefix:find\("cloudflare access"/);
   assert.match(accountClient,/if accessChallenge\(reply, status, raw\) then return nil, "access_required" end/);
   assert.match(accountClient,/if raw:match\("\^%s\*<"\) then return nil, "unavailable" end/);
-  assert.match(accountLogin,/Roblox HTTP pairing is blocked by Cloudflare Access/);
-  assert.match(accountLogin,/failure == "access_required" or failure == "pairing_gateway_locked" then[\s\S]*?finalMessage = messages\[failure\][\s\S]*?break/);
+  assert.match(accountLogin,/access_required = "The authorized host could not reach the pairing service/);
+  assert.match(accountLogin,/if not checked or not response or response\.state ~= "pending" then\s+return messages\[checked and failure\] or messages\.unavailable/);
   assert.match(main,/if not login\(account, accountHost\.guiParent, reason\) or not account\.profile\(\) then return nil end/);
   for(const src of [accountClient, accountLogin]){
     assert.doesNotMatch(src,/CF_Authorization\s*=|CF-Access-Client-Secret|cf-access-token|cloudflare_access_cookie/i);

@@ -798,18 +798,14 @@ assert(warning.description:find("Reference: ••••AB",1,true))
 const fakeESLoginGui = String.raw`
 local objects = {}
 local function instance(class)
-    local item = {ClassName=class,Activated=signal()}
+    local item = {ClassName=class,Activated=signal(),AbsoluteSize={X=300,Y=300},changed=signal()}
+    function item:GetPropertyChangedSignal(name) assert(name=="AbsoluteSize");return self.changed end
     function item:Destroy() self.Parent=nil end
     function item:FindFirstChild(name)
         for _,child in ipairs(objects) do if child.Parent==self and child.Name==name then return child end end
     end
     function item:FindFirstChildOfClass(name)
         for _,child in ipairs(objects) do if child.Parent==self and child.ClassName==name then return child end end
-    end
-    function item:Clone()
-        local copy=instance(self.ClassName)
-        for key,value in pairs(self) do if key~='Activated' then copy[key]=value end end
-        return copy
     end
     table.insert(objects,item)
     return item
@@ -821,124 +817,169 @@ local enum=setmetatable({},{__index=function() return setmetatable({},{__index=f
 local guiEnv={
  game={GetService=function(_,name)
     if name=='Players' then return {LocalPlayer=player} end
-    assert(name=='TweenService','unexpected service: '..name)
-    return {}
+    error('unexpected service: '..name)
  end},
- Instance={new=instance},Enum=enum,UDim={new=tuple},UDim2={new=tuple},Vector2={new=tuple},
+ Instance={new=instance},Enum=enum,UDim={new=tuple},UDim2={new=tuple,fromScale=function(x,y) return {x,0,y,0} end},Vector2={new=tuple},
  Color3={new=tuple,fromRGB=tuple},ColorSequence={new=tuple},ColorSequenceKeypoint={new=tuple},
  NumberSequence={new=tuple},NumberSequenceKeypoint={new=tuple},
  typeof=function(v) return type(v)=='table' and (v.IsA and 'Instance' or 'Color3') or type(v) end,
 }
+local function preview()
+    local screen=assert(root:FindFirstChild('ExperienceSettings-Login'))
+    local left=screen:FindFirstChild('Main'):FindFirstChild('Page'):FindFirstChild('Grach'):FindFirstChild('Page')
+    return screen,left,left:FindFirstChild('LoginPage')
+end
 `;
 
-test('Luau VM: ESLogin keeps its layout and automatically completes website pairing', () => {
+test('Luau VM: owner artwork and layout survive resize, pairing, and repeated presses', () => {
  luau(fakeESLoginGui + String.raw`
-local copied,polls,done
-local client={website='https://synthetic.test',openWebsite=function(url) copied=url;return true end,begin=function() return {code='ABCDEF123456',expiresAt=10} end,
- poll=function(pair,remember) assert(pair.code=='ABCDEF123456' and remember); polls=(polls or 0)+1; if polls>1 then return {state='ready'} end return {state='pending'} end}
-runtime.task.spawn(function() done=run('accountUi',guiEnv,client,root,'session_expired') end)
+local opened, done
+local begins,polls=0,0
+local verified
+local client={
+ openWebsite=function(url) opened=url; return true end,
+ begin=function() begins+=1; runtime.task.wait(1); return {code='ABCDEF123456',expiresAt=12} end,
+ poll=function(pair,remember,stillOpen,onVerifying)
+    assert(pair.code=='ABCDEF123456' and remember==false and stillOpen())
+    polls+=1
+    if polls==1 then return {state='pending'} end
+    onVerifying()
+    runtime.task.wait(1)
+    verified={id='qa',status='restricted_mode'}
+    return {state='ready'}
+ end,
+ profile=function() return verified end,
+}
+runtime.task.spawn(function() done=run('accountUi',guiEnv,client,root) end)
 advance(0)
-local screen=assert(root:FindFirstChild('ESLoginGui'))
-local main=screen:FindFirstChild('Main')
-assert(main.Position[1]==0.5 and main.Size[1]==0.84 and main.BackgroundColor3[3]==52)
-assert(main:FindFirstChild('Holder'):FindFirstChild('Logo').Image=='rbxassetid://120500539322715')
-local inside=main:FindFirstChild('Inside')
-assert(inside:FindFirstChild('Username').Text=='Username')
-assert(inside:FindFirstChild('Password').Text=='Password')
-assert(inside:FindFirstChild('Username').TextSize==18)
-assert(inside:FindFirstChild('Password').TextSize==18)
-assert(inside:FindFirstChild('UserInput').Text=='')
-assert(inside:FindFirstChild('PassInput').Text=='')
-assert(inside:FindFirstChild('PairingInput').Text=='')
-assert(inside:FindFirstChild('UserInput').TextEditable==false)
-assert(inside:FindFirstChild('SignInStatus').Text=='Session expired. Sign in again.')
-assert(inside:FindFirstChild('PassInput').TextEditable==false)
-local buttons=inside:FindFirstChild('Buttons')
-buttons:FindFirstChild('Remember').Activated:Fire()
-buttons:FindFirstChild('Login').Activated:Fire()
+local screen,left,login=preview()
+local bg=screen:FindFirstChild('Main'):FindFirstChild('Page')
+assert(bg.Size[1]==0.8 and bg.Size[3]==0.8 and bg.BackgroundColor3[1]==18)
+bg=bg:FindFirstChild('Grach')
+assert(bg.Image=='rbxassetid://83287919609198')
+local right=bg:FindFirstChild('How')
+assert(left.Size[1]==0.5 and right.Size[1]==0.5 and right.Position[1]==0.5)
+assert(left.BackgroundTransparency==0.5 and left:FindFirstChild('Title').Text=='<b>Login</b>')
+assert(right:FindFirstChild('Logo').Image=='rbxassetid://112573082223455')
+local instructions=right:FindFirstChild('Instructions')
+local text=instructions:FindFirstChild('HowTo')
+assert(instructions.ClassName=='ScrollingFrame' and text.TextWrapped)
+for step=1,7 do assert(text.Text:find(tostring(step)..'. <b>',1,true)) end
+right.AbsoluteSize={X=500,Y=370}
+right.changed:Fire()
+assert(text.TextSize==24)
+right.AbsoluteSize={X=160,Y=300}
+right.changed:Fire()
+assert(text.TextSize==14)
+local clip=left:FindFirstChild('Clip')
+assert(clip.Size[4]==100)
+left.AbsoluteSize={X=160,Y=230}
+left.changed:Fire()
+assert(clip.Size[4]==56 and login.Size[4]==-96)
+local link=clip:FindFirstChild('Link')
+assert(link.Text=='https://arcscriptcenter-eslogin-edge-qa.kogpasan14.workers.dev/signin' and not link.TextEditable)
+clip:FindFirstChild('Clipboard').Activated:Fire()
+assert(opened==link.Text)
+assert(login:FindFirstChild('SignInStatus').Text=='Ready to sign in')
+assert(login:FindFirstChild('PairBox').Text=='' and not login:FindFirstChild('PairBox').TextEditable)
+local button=login:FindFirstChild('GetCodeButton')
+button.Activated:Fire()
+button.Activated:Fire()
 advance(0)
-assert(inside:FindFirstChild('PairingInput').Text=='ABCDEF123456')
-assert(copied==client.website)
+assert(login:FindFirstChild('SignInStatus').Text=='Generating pairing code...' and begins==1)
+advance(1)
+assert(login:FindFirstChild('PairBox').Text=='ABCDEF123456')
+assert(login:FindFirstChild('SignInStatus').Text:find('0:11 remaining',1,true))
+assert(run('accountUi',guiEnv,client,root)==false and preview()==screen)
+button.Activated:Fire()
 advance(7)
-assert(polls==2 and done and root:FindFirstChild('ESLoginGui')==nil)
-
-local opened,lockedResult
-local lockedClient={website=client.website,
-    openWebsite=function(url) opened=url; return true end,
-    begin=function() assert(opened==client.website); return nil,'account_qa_provisioning' end}
-runtime.task.spawn(function() lockedResult=run('accountUi',guiEnv,lockedClient,root,'no_session') end)
-advance(7)
-local locked=assert(root:FindFirstChild('ESLoginGui')):FindFirstChild('Main')
-local lockedInside=locked:FindFirstChild('Inside')
-lockedInside:FindFirstChild('Buttons'):FindFirstChild('Login').Activated:Fire()
-advance(7)
-assert(opened==client.website and lockedInside:FindFirstChild('PairingInput').Text=='')
-assert(lockedInside:FindFirstChild('SignInStatus').Text:find('STAGING sign-in is locked',1,true))
-locked:FindFirstChild('Close').Activated:Fire()
+assert(begins==1 and polls==2 and done==nil)
+assert(login:FindFirstChild('SignInStatus').Text=='Verifying your session...')
 advance(8)
-assert(lockedResult==false and root:FindFirstChild('ESLoginGui')==nil)
-
-local resumed
-local savedClient={website=client.website,hasSession=function() return true end,
-    refresh=function() return {id='saved-qa-profile'} end,
-    begin=function() error('saved session must not start another pair') end}
-runtime.task.spawn(function() resumed=run('accountUi',guiEnv,savedClient,root,'unavailable') end)
-advance(8)
-root:FindFirstChild('ESLoginGui'):FindFirstChild('Main'):FindFirstChild('Inside')
-    :FindFirstChild('Buttons'):FindFirstChild('Login').Activated:Fire()
+assert(login:FindFirstChild('SignInStatus').Text=='Successfully signed in!')
 advance(9)
-assert(resumed==true and root:FindFirstChild('ESLoginGui')==nil)
-
-local manualEnv=table.clone(guiEnv)
-manualEnv.setclipboard=nil
-manualEnv.game={GetService=function(_,name)
-    if name=='TweenService' then return {} end
-    if name=='CoreGui' then error('CoreGui access denied') end
-    assert(name=='Players')
-    return {LocalPlayer={WaitForChild=function(_,child) assert(child=='PlayerGui');return root end}}
-end}
-local manualResult
-local manualClient={website=client.website,begin=function()
-    task.wait(2)
-    return {code='ABCDEF123456',expiresAt=20}
-end}
-runtime.task.spawn(function() manualResult=run('accountUi',manualEnv,manualClient,nil,'no_session') end)
-advance(9)
-local manual=assert(root:FindFirstChild('ESLoginGui')):FindFirstChild('Main')
-local manualInside=manual:FindFirstChild('Inside')
-manualInside:FindFirstChild('Buttons'):FindFirstChild('Login').Activated:Fire()
-assert(manualInside:FindFirstChild('SignInStatus').Text:find(client.website,1,true))
-manual:FindFirstChild('Close').Activated:Fire()
-advance(13)
-assert(manualResult==false and root:FindFirstChild('ESLoginGui')==nil)
-
--- A tester-only UI cannot activate Remember even if a misleading client
--- method were to report persistence capability.
-local testerResult
-local function mustNotCall() error('tester used a live account callback') end
-local testerClient={testerPreview=true,canRemember=mustNotCall,hasSession=mustNotCall,
- openWebsite=mustNotCall,begin=mustNotCall,poll=mustNotCall,refresh=mustNotCall}
-runtime.task.spawn(function()
- testerResult=run('accountUi',guiEnv,testerClient,root,'tester_preview_only')
-end)
-advance(13)
-local tester=assert(root:FindFirstChild('ESLoginGui')):FindFirstChild('Main')
-local testerInside=tester:FindFirstChild('Inside')
-assert(testerInside:FindFirstChild('SignInStatus').Text:find('TESTER PREVIEW',1,true))
-local testerRemember=testerInside:FindFirstChild('Buttons'):FindFirstChild('Remember')
-assert(testerRemember.Interactable==false)
-assert(testerRemember.Text=='Remember unavailable on this client')
-testerInside:FindFirstChild('Buttons'):FindFirstChild('Login').Activated:Fire()
-testerInside:FindFirstChild('Buttons'):FindFirstChild('Linl').Activated:Fire()
-advance(13)
-assert(testerInside:FindFirstChild('PairingInput').Text=='')
-tester:FindFirstChild('Close').Activated:Fire()
-advance(14)
-assert(testerResult==false and root:FindFirstChild('ESLoginGui')==nil)
+assert(done==true and verified.status=='restricted_mode' and not root:FindFirstChild('ExperienceSettings-Login'))
 `);
 });
 
-test('Luau VM: standalone LocalScript mounts the original tester UI with no host, sibling or backend', () => {
+test('Luau VM: ESLogin rejects expired and unverified pairing and cleans up closed requests', () => {
+ luau(fakeESLoginGui + String.raw`
+local done
+local begins,polls,cancels=0,0,0
+local mode='expiry'
+local client={
+ begin=function()
+    begins+=1
+    if mode=='unavailable' then return nil,'unavailable' end
+    return {code='ABCDEF123456',expiresAt=runtime.os.time()+(mode=='expiry' and 4 or 30)}
+ end,
+ poll=function(_,_,stillOpen)
+    polls+=1
+    if mode=='cancel' then runtime.task.wait(2); assert(not stillOpen()); return nil,'cancelled' end
+    return {state=mode=='expiry' and 'pending' or 'ready'}
+ end,
+ profile=function() return nil end,
+ cancelPair=function() cancels+=1 end,
+}
+runtime.task.spawn(function() done=run('accountUi',guiEnv,client) end)
+advance(0)
+local _,left,login=preview()
+local button=login:FindFirstChild('GetCodeButton')
+local status=login:FindFirstChild('SignInStatus')
+button.Activated:Fire()
+advance(5)
+assert(begins==1 and polls==1 and cancels==1 and status.Text=='Pairing code expired.')
+assert(login:FindFirstChild('PairBox').Text=='' and button.Interactable)
+mode='unverified'
+button.Activated:Fire()
+advance(9)
+assert(done==nil and cancels==2 and status.Text=='Your session expired. Sign in again.')
+mode='unavailable'
+button.Activated:Fire()
+advance(9)
+assert(status.Text=='Unable to connect to ArcScriptCenter.' and button.Interactable)
+mode='cancel'
+button.Activated:Fire()
+advance(12)
+left:FindFirstChild('Exit').Activated:Fire()
+assert(not root:FindFirstChild('ExperienceSettings-Login') and status.Text=='Pairing request cancelled.')
+advance(16)
+assert(done==false and cancels==3 and polls==3)
+runtime.task.spawn(function() done=run('accountUi',guiEnv,client,root,'transport_unavailable') end)
+advance(16)
+local _,locked,lockedLogin=preview()
+lockedLogin:FindFirstChild('GetCodeButton').Activated:Fire()
+advance(20)
+assert(lockedLogin:FindFirstChild('SignInStatus').Text=='Authorized transport unavailable.')
+assert(begins==4 and polls==3 and lockedLogin:FindFirstChild('PairBox').Text=='')
+locked:FindFirstChild('Exit').Activated:Fire()
+advance(21)
+assert(not root:FindFirstChild('ExperienceSettings-Login') and done==false)
+`);
+});
+
+test('Luau VM: ESLogin resumes only a freshly verified in-memory session', () => {
+ luau(fakeESLoginGui + String.raw`
+local result
+local allowed=false
+local function mustNotCall() error('a current session must be checked before pairing') end
+local client={hasSession=function() return true end,begin=mustNotCall,poll=mustNotCall,
+ refresh=function() if allowed then return {id='qa', status='normal'} end return nil,'session_expired' end}
+runtime.task.spawn(function() result=run('accountUi',guiEnv,client,root,'session_expired') end)
+advance(0)
+local _,_,page=preview()
+local button=page:FindFirstChild('GetCodeButton')
+button.Activated:Fire()
+advance(1)
+assert(result==nil and page:FindFirstChild('SignInStatus').Text=='Your session expired. Sign in again.')
+allowed=true
+button.Activated:Fire()
+advance(2)
+assert(result==true and not root:FindFirstChild('ExperienceSettings-Login'))
+`);
+});
+
+test('Luau VM: standalone LocalScript mounts the redesign with no host, sibling or backend', () => {
  luau(fakeESLoginGui + String.raw`
 guiEnv.script={IsA=function(_,class) return class=='LocalScript' end}
 guiEnv.require=function() error('standalone preview must not require any modules') end
@@ -946,26 +987,27 @@ guiEnv.warn=function(message) error(message) end
 local result
 runtime.task.spawn(function() result=run('accountUi',guiEnv) end)
 advance(0)
-local main=assert(root:FindFirstChild('ESLoginGui')):FindFirstChild('Main')
-assert(main.Position[1]==0.5 and main.Size[1]==0.84)
-local inside=main:FindFirstChild('Inside')
-local status=inside:FindFirstChild('SignInStatus')
+local _,left,login=preview()
+local status=login:FindFirstChild('SignInStatus')
 assert(status.Text:find('TESTER PREVIEW',1,true))
-local login=inside:FindFirstChild('Buttons'):FindFirstChild('Login')
-assert(login.Text=='Login')
-login.Activated:Fire()
+local button=login:FindFirstChild('GetCodeButton')
+assert(button.Text=='Get Pairing Code')
+button.Activated:Fire()
+local website=left:FindFirstChild('Clip'):FindFirstChild('Clipboard')
+assert(website.Interactable==false)
+website.Activated:Fire()
 advance(5)
 assert(status.Text:find('Pairing and sign-in are disabled.',1,true))
-assert(inside:FindFirstChild('PairingInput').Text=='' and root:FindFirstChild('ESLoginGui'))
-local close=main:FindFirstChild('Close')
-assert(close.Text=='X')
+assert(login:FindFirstChild('PairBox').Text=='' and root:FindFirstChild('ExperienceSettings-Login'))
+local close=left:FindFirstChild('Exit')
+assert(close.Text=='<b>X</b>' and close.BackgroundColor3[1]==1)
 close.Activated:Fire()
 advance(6)
-assert(result==false and root:FindFirstChild('ESLoginGui')==nil)
+assert(result==false and root:FindFirstChild('ExperienceSettings-Login')==nil)
 player.UserId=0
 local warning
 guiEnv.warn=function(message) warning=message end
-assert(run('accountUi',guiEnv)==false and root:FindFirstChild('ESLoginGui')==nil)
+assert(run('accountUi',guiEnv)==false and root:FindFirstChild('ExperienceSettings-Login')==nil)
 assert(warning:find('configured tester',1,true))
 `);
 });
@@ -1347,18 +1389,18 @@ for _,entry in ipairs({'testerEntry','testerUi'}) do
     warning=nil
     assert(run(entry,guiEnv,{})==false)
     assert(warning:find('sandbox/ESLogin.lua as a LocalScript',1,true))
-    assert(root:FindFirstChild('ESLoginGui')==nil)
+    assert(root:FindFirstChild('ExperienceSettings-Login')==nil)
 end
 sibling=module
 for _,entry in ipairs({'testerEntry','testerUi'}) do
     local result
     runtime.task.spawn(function() result=run(entry,guiEnv,{}) end)
     advance(now)
-    local main=assert(root:FindFirstChild('ESLoginGui')):FindFirstChild('Main')
-    assert(main:FindFirstChild('Inside'):FindFirstChild('SignInStatus').Text:find('TESTER PREVIEW',1,true))
-    main:FindFirstChild('Close').Activated:Fire()
+    local _,left,login=preview()
+    assert(login:FindFirstChild('SignInStatus').Text:find('TESTER PREVIEW',1,true))
+    left:FindFirstChild('Exit').Activated:Fire()
     advance(now+1)
-    assert(result==false and root:FindFirstChild('ESLoginGui')==nil)
+    assert(result==false and root:FindFirstChild('ExperienceSettings-Login')==nil)
 end
 `);
 });
