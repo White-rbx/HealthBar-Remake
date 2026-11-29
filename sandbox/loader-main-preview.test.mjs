@@ -22,7 +22,7 @@ test('Account QA explains provisioning and first sign-in without pretending auth
   assert.match(accountLogin,/no_session = "Ready to sign in/);
   assert.match(accountClient,/if not session then\s+current, currentPolicy = nil, nil\s+return nil, "no_session"/);
   assert.match(accountClient,/if not account then current, currentPolicy = nil, nil end/);
-  assert.match(accountClient,/function client.logout\(\)[\s\S]*?local result, reason = send\("logout",\{\},true\)\s+local cleared = erase\(\)/);
+  assert.match(accountClient,/function client.logout\(\)[\s\S]*?local previous = session[\s\S]*?local cleared = erase\(\)[\s\S]*?send\("logout", \{\}, true, previous\)/);
 });
 
 test('ESLogin is compiled in the first Loader bootstrap stage and X cancels the sign-in gate', () => {
