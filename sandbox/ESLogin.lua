@@ -298,13 +298,13 @@ local function openLogin(client, parent, initialStatus)
     howto.TextXAlignment = Enum.TextXAlignment.Left
     howto.Text = [[<b>How to sign in to ExperienceSettings</b>
 
-    1. <b>Get Pairing Code</b> — Click the Get Pairing Code button to generate a code.
-    2. <b>Open ArcScriptCenter</b> — Copy the website link and open it in your browser.
-    3. <b>Sign In or Create an Account</b> — Sign in using your Passkey, or create an account if you don't have one.
-    4. <b>Enter Pairing Code</b> — Enter the code displayed in ExperienceSettings.
-    5. <b>Approve Pairing Request</b> — Review and approve the connection request.
-    6. <b>Return to ExperienceSettings</b> — Wait for your session to be verified.
-    7. <b>You're Ready to Go!</b> — ExperienceSettings will open automatically once authentication is successful.]]
+1. <b>Get Pairing Code</b> — Click the Get Pairing Code button to generate a code.
+2. <b>Open ArcScriptCenter</b> — Copy the website link and open it in your browser.
+3. <b>Sign In or Create an Account</b> — Sign in using your Passkey, or create an account if you don't have one.
+4. <b>Enter Pairing Code</b> — Enter the code displayed in ExperienceSettings.
+5. <b>Approve Pairing Request</b> — Review and approve the connection request.
+6. <b>Return to ExperienceSettings</b> — Wait for your session to be verified.
+7. <b>You're Ready to Go!</b> — ExperienceSettings will open automatically once authentication is successful.]]
     howto.Parent = instructions
 
     local messages = {
