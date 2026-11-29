@@ -28,3 +28,16 @@ The dry run identified 935 provisional candidates. It did not recover the full d
 5. Run the UI with synthetic fixture accounts only. Real migration, historical recipient targeting and invitation acceptance remain pending rather than counting this as delivery or ownership evidence.
 
 The automated Luau fixtures exercise the existing WarningUI, its queue, callback registration, expiry, dismissals and authorization-gate isolation. The account and pairing suites exercise existing spoof rejection, expired confirmation, one-time claims, exclusions and migrated-account status in isolation. These tests do not verify that the notice has appeared on a real device or been privately delivered to an eligible participant.
+
+## Standalone mobile tester
+
+Use [LegacyMigrationNoticeTester.lua](../sandbox/LegacyMigrationNoticeTester.lua) from this branch. Run the single file as a LocalScript in an owner-authorized QA container such as StarterPlayer → StarterPlayerScripts, or in an authorized client QA host with the same supported PlayerGui and TweenService APIs. The single-script LocalScript path is an optional test harness for the universal project. Open it as Roblox UserId `8728964745`. The local ID only controls visibility of synthetic fixtures. No Loader, SetUp, Rejoiner or backend setup is needed.
+
+1. Confirm **TESTER PREVIEW** appears. Tap **Show Account Upgrade** and check the original WarningUI panel, copy and buttons. Scroll the message if the phone layout clips the text.
+2. Tap **Remind Me Later**. Tap **Show Account Upgrade** again and confirm the popup stays closed. Re-running the tester in the same client also leaves its one preview panel in place.
+3. Tap **Reset Preview Session**, then **Simulate an existing policy warning**. While it is showing, tap **Show Account Upgrade** above the warning, preferably in portrait. The policy preview stays on top until you dismiss it. The Account Upgrade notice then appears once.
+4. Tap **Upgrade My Account**. Check that the local simulated migration interface appears and no browser or account screen opens.
+5. Reset before each scenario. Select **Simulate a non-participant**, **Simulate an excluded test account**, or **Simulate an already migrated account**, then tap **Show Account Upgrade**. Each must stay closed and show its synthetic status. Select **Simulate an eligible legacy participant** and confirm the notice can appear without a minimum time or rank.
+6. Record device and outcome separately from automated QA. The standalone fixture does not contact any service, assert real eligibility, send a notice or verify ownership.
+
+The standalone file vendors the local WarningUI renderer and queue to avoid loading another module at runtime. Tests compare shared styling, queue logic and notice copy to the Loader source and exercise the controls in a mocked Luau client. The standalone mount uses PlayerGui, screen safe insets, touch-compatible button events, and a scrollable message area. The Loader's WarningUI rendering remains unchanged.

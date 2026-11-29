@@ -22,6 +22,7 @@ const section = (source, start, end) => {
 };
 const files = {
  entry, client, server, topbar,
+ legacyTester: read('LegacyMigrationNoticeTester.lua'),
  accountUi: read('ESLogin.lua'), accountClient: read('ASCAccountClientPreview.lua'),
  accountLoaderGate: read('ASCAccountLoaderGate.lua'),
  accountStudioBridge: read('ASCAccountStudioBridge.server.lua'),
@@ -135,6 +136,112 @@ function luau(script) {
   rmSync(tmp, { recursive: true, force: true });
  }
 }
+
+test('standalone tester preserves WarningUI styling, queue and informational notice logic', () => {
+ const original=files.renderer;
+ const tester=files.legacyTester.replace(/^ {4}/gm,'');
+ for(const [start,end] of [
+  ['local function Corner','-- ====FUNCTION UIPADDING'],
+  ['local function makeButtonCallback','-- Server warnings are already-verified'],
+ ]){
+  const expected=section(original,start,end).trim();
+  assert.ok(tester.includes(expected),start+' must match the original WarningUI');
+ }
+ const description=source=>source.match(/"ExperienceSettings is upgrading to a new account system![\s\S]+?old system are now being upgraded to the new system\."/)[0].replace(/^\s*/gm,'');
+ assert.equal(description(files.legacyTester),description(main));
+ assert.doesNotMatch(files.legacyTester,/HttpGet|HttpService|RequestAsync|CoreGui|getgenv|loadstring|require\s*\(|RemoteFunction|ServerScriptService/);
+});
+
+test('Luau VM: standalone legacy tester gates locally and uses original queue without account state', () => {
+ luau(String.raw`
+local instances={}
+local function make(class)
+ local obj={ClassName=class,Rotation=0,Activated=signal()}
+ function obj:FindFirstChild(name)
+    for _,child in ipairs(instances) do if child.Parent==self and child.Name==name then return child end end
+ end
+ function obj:FindFirstChildOfClass(kind)
+    for _,child in ipairs(instances) do if child.Parent==self and child.ClassName==kind then return child end end
+ end
+ function obj:Destroy()
+    for _,child in ipairs(instances) do if child.Parent==self then child:Destroy() end end
+    self.Parent=nil
+ end
+ table.insert(instances,obj)
+ return obj
+end
+local root=make("PlayerGui")
+local player={UserId=7,WaitForChild=function(_,name) assert(name=="PlayerGui");return root end}
+local tween={Create=function(_,instance,_,props)
+ return {Play=function() for k,v in pairs(props) do instance[k]=v end end}
+end}
+local function enum()
+ return setmetatable({}, {__index=function(t,k) local v=enum();rawset(t,k,v);return v end})
+end
+local ctor={new=table.pack,fromRGB=table.pack,fromOffset=table.pack}
+local env={
+ game={GetService=function(_,name)
+    if name=="Players" then return {LocalPlayer=player} end
+    assert(name=="TweenService",name)
+    return tween
+ end},
+ Enum=enum(),Instance={new=make}
+}
+for _,name in ipairs({"UDim","UDim2","Vector2","Color3","ColorSequenceKeypoint","ColorSequence","NumberSequenceKeypoint","NumberSequence","TweenInfo"}) do env[name]=ctor end
+run("legacyTester",env)
+assert(not root:FindFirstChild("LegacyMigrationNoticeTester"))
+player.UserId=8728964745
+run("legacyTester",env)
+local control=assert(root:FindFirstChild("LegacyMigrationNoticeTester"))
+local count=#instances
+run("legacyTester",env)
+assert(#instances==count,"same-client re-execution creates no duplicate controls")
+local panel=control:FindFirstChild("PreviewControls")
+local status=panel:FindFirstChild("PreviewStatus")
+local destination=panel:FindFirstChild("MockMigration")
+local function tap(name)
+ assert(panel:FindFirstChild(name)).Activated:Fire()
+end
+local function popup()
+ return root:FindFirstChild("LegacyMigrationNoticeTesterWarning"):FindFirstChild("Holder"):FindFirstChild("PopUp")
+end
+local function press(name)
+ assert(popup():FindFirstChild("Tab"):FindFirstChild(name)).Activated:Fire()
+ advance(now+1)
+end
+assert(panel:FindFirstChild("PreviewLabel").Text:find("TESTER PREVIEW",1,true))
+for _,case in ipairs({
+ {"SelectNonParticipant","did not participate"},
+ {"SelectExcluded","excluded"},
+ {"SelectMigrated","already migrated"},
+}) do
+ tap(case[1])
+ tap("ShowUpgrade")
+ assert(not popup() and not destination.Visible)
+ assert(status.Text:find(case[2],1,true))
+end
+tap("SelectEligible")
+tap("SimulatePolicy")
+tap("ShowUpgrade")
+tap("ShowUpgrade")
+assert(status.Text:find("No duplicate",1,true))
+assert(popup():FindFirstChild("Title").Text=="[CLIENT] Policy Warning Preview")
+press("Button1")
+assert(popup():FindFirstChild("Title").Text=="Account Upgrade")
+assert(popup():FindFirstChild("MessageScroll"):FindFirstChild("Description").Text:find("Legacy Account",1,true))
+press("Button2")
+assert(not popup() and not destination.Visible)
+tap("ShowUpgrade")
+assert(not popup())
+tap("ResetPreview")
+tap("ShowUpgrade")
+press("Button1")
+assert(not popup() and destination.Visible)
+assert(destination.Text:find("No credentials or permissions granted",1,true))
+tap("ResetPreview")
+assert(not destination.Visible and not popup())
+`);
+});
 
 test('Luau VM: bridge derives the subject, enforces one request in flight, and fails closed', () => {
  luau(String.raw`
