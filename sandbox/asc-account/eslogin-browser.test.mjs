@@ -12,6 +12,43 @@ const runtime = process.env.ASC_ACCOUNT_WORKERD_PREFIX;
 const root = fileURLToPath(new URL('../../',import.meta.url));
 const api = '/api/v1/accounts/';
 
+test('isolated touch UI fixture clears private sample data and cannot call a service', {
+ skip: !runtime && 'requires playwright-core and Chromium', timeout: 30000,
+}, async t=>{
+ const require=createRequire(join(runtime,'package.json'));
+ const {chromium}=require('playwright-core');
+ const browser=await chromium.launch({executablePath:process.env.ASC_CHROMIUM_BIN});
+ t.after(()=>browser.close());
+ const page=await browser.newPage({viewport:{width:360,height:640},isMobile:true,hasTouch:true});
+ let requests=0;
+ await page.route('**/*',async route=>{requests++;await route.abort();});
+ await page.setContent(readFileSync(new URL('./account-uat-fixture.html',import.meta.url),'utf8'));
+ const tap=state=>page.locator('[data-state="'+state+'"]').tap();
+ const status=()=>page.locator('#status').innerText();
+ const visible=()=>page.locator('#account').isVisible();
+ assert.equal(await visible(),false);
+ await tap('normal');
+ assert.equal(await visible(),true);
+ assert.equal(await page.locator('#nickname').innerText(),'Sample QA player');
+ await page.locator('#change').tap();
+ assert.equal(await page.locator('#nickname').innerText(),'Sample updated player');
+ assert.equal(await page.locator('#banner').innerText(),'Sample green banner');
+ assert.equal(await page.locator('#avatar').innerText(),'Sample avatar B');
+ await tap('restricted');
+ assert.equal(await page.locator('#account-state').innerText(),'Restricted Mode');
+ assert.match(await page.locator('#chat').innerText(),/locked/);
+ for(const state of ['revoked','expired','deleted','cancelled']){
+  await tap(state);
+  assert.equal(await visible(),false);
+  assert.equal(await page.locator('#nickname').textContent(),'');
+  assert.equal(await page.locator('#usage').textContent(),'');
+  assert.equal(await page.locator('#rejoiner').innerText(),'Rejoiner · locked');
+ }
+ assert.match(await status(),/previous session remains invalid/);
+ assert.equal(await page.getByRole('button',{name:'MyAccount · offline',includeHidden:true}).isDisabled(),true);
+ assert.equal(requests,0);
+});
+
 // These are synthetic browser profiles, not real Google Password Manager devices.
 // Each case starts with an independent in-memory Worker and D1 fixture.
 for(const profile of [

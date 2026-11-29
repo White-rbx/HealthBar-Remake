@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>ArcScriptCenter Account UI Fixture</title>
+<style>
+ :root { color-scheme: dark; font: 1rem system-ui, sans-serif; background: #101724; color: #f1f5ff; }
+ main { max-width: 42rem; margin: auto; padding: 1rem; }
+ h1 { font-size: 1.4rem; }
+ h2 { font-size: 1.15rem; }
+ section { border: 1px solid #536782; border-radius: .6rem; padding: 1rem; margin: 1rem 0; background: #172439; }
+ button { font: inherit; cursor: pointer; min-height: 44px; padding: .45rem .7rem; border: 1px solid #7893b4; border-radius: .4rem; background: #233b58; color: inherit; text-align: left; }
+ button:disabled { opacity: .55; cursor: default; }
+ button:focus-visible { outline: 3px solid #95caff; outline-offset: 2px; }
+ .controls { display: grid; gap: .5rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+ .banner { display: grid; gap: .5rem; border-radius: .4rem; padding: .75rem; background: #224d79; }
+ .banner strong { color: white; }
+ .updated { background: #244d42; }
+ dt { font-weight: bold; }
+ dd { margin: 0 0 .5rem; }
+</style>
+<main>
+ <h1>Loader, Rejoiner &amp; Arcsen UI fixture</h1>
+ <p><strong>SIMULATED · OFFLINE</strong> · Sample data only. These controls never open Roblox, MyAccount, or chat and cannot create a session.</p>
+ <section aria-labelledby="scenario-heading">
+  <h2 id="scenario-heading">Scenario</h2>
+  <div class="controls" id="scenarios">
+   <button type="button" data-state="normal">Apply mock verified event</button>
+   <button type="button" data-state="restricted">Apply mock Restricted Mode</button>
+   <button type="button" data-state="expired">Simulate expiry</button>
+   <button type="button" data-state="revoked">Simulate revocation</button>
+   <button type="button" data-state="deleted">Simulate pending deletion</button>
+   <button type="button" data-state="cancelled">Simulate deletion cancellation</button>
+   <button type="button" data-state="reset">Reset fixture</button>
+  </div>
+  <p id="status" role="status"></p>
+ </section>
+ <section aria-labelledby="loader-heading">
+  <h2 id="loader-heading">Loader and Rejoiner</h2>
+  <p id="loader"></p>
+  <p id="rejoiner"></p>
+ </section>
+ <section aria-labelledby="arcsen-heading">
+  <h2 id="arcsen-heading">Arcsen account panel</h2>
+  <p id="locked">Private sample data cleared.</p>
+  <div id="account" hidden>
+   <div id="appearance" class="banner">
+    <span id="banner"></span>
+    <strong id="nickname"></strong>
+    <span id="avatar"></span>
+   </div>
+   <dl>
+    <dt>Account Status</dt><dd id="account-state"></dd>
+    <dt>Usage Time</dt><dd id="usage"></dd>
+    <dt>Daily Streak</dt><dd id="streak"></dd>
+    <dt>Achievements</dt><dd id="achievements"></dd>
+   </dl>
+   <button id="change" type="button">Apply mock appearance update</button>
+   <button type="button" disabled>MyAccount · offline</button>
+  </div>
+  <p id="chat"></p>
+ </section>
+</main>
+<script>
+ const field = id => document.getElementById(id);
+ const set = (id, text) => { field(id).textContent = text; };
+ const messages = {
+  reset: 'Waiting for a mock verified event.',
+  normal: 'Mock account status is active.',
+  restricted: 'Mock Restricted Mode applied.',
+  expired: 'Mock session expired. A fresh verified event is required.',
+  revoked: 'Mock session revoked. A fresh verified event is required.',
+  deleted: 'Mock deletion is pending. Account UI locked.',
+  cancelled: 'Mock deletion cancelled. The previous session remains invalid.',
+ };
+ const samples = {
+  nickname: 'Sample QA player', banner: 'Sample blue banner', avatar: 'Sample avatar A',
+  usage: '1h 01m', streak: '2 days', achievements: 'Feedback · First sent',
+ };
+ const updated = { nickname: 'Sample updated player', banner: 'Sample green banner', avatar: 'Sample avatar B' };
+ function render(state) {
+  const verified = state === 'normal' || state === 'restricted';
+  set('status', messages[state]);
+  set('loader', verified ? 'Loader · mock initialization allowed' : 'Loader · locked');
+  set('rejoiner', verified ? 'Rejoiner · mock panel available' : 'Rejoiner · locked');
+  set('chat', state === 'normal' ? 'AI Chat, HereChat, tabs and settings · mock menu visible, actions disabled'
+   : 'Authenticated chat actions · locked');
+  field('account').hidden = !verified;
+  field('locked').hidden = verified;
+  field('appearance').classList.remove('updated');
+  for (const [id, value] of Object.entries(samples)) set(id, verified ? value : '');
+  set('account-state', verified ? (state === 'normal' ? 'Active' : 'Restricted Mode') : '');
+ }
+ field('scenarios').addEventListener('click', event => {
+  const state = event.target.dataset.state;
+  if (Object.hasOwn(messages, state)) render(state);
+ });
+ field('change').addEventListener('click', () => {
+  if (field('account').hidden) return;
+  for (const [id, value] of Object.entries(updated)) set(id, value);
+  field('appearance').classList.add('updated');
+ });
+ render('reset');
+</script>

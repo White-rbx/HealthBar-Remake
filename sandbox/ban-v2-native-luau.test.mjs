@@ -1481,7 +1481,7 @@ assert(not send.Active and not send.Interactable and not box.TextEditable)
 `);
 });
 
-test('Luau VM: owner profile card renders authenticated appearance, escapes details and clears on sign-out',()=>{
+test('Luau VM: owner card refreshes verified appearance and clears private fields on revocation and logout',()=>{
  luau(String.raw`
 local items={}
 local frame={Parent={}}
@@ -1525,6 +1525,7 @@ assert(card.BackgroundColor3=='255,255,255' and stroke.Color==card.BackgroundCol
 assert(details.TextColor3=='0,0,0' and details.Text:find('&lt;b&gt;QA &amp; User&lt;/b&gt;',1,true))
 assert(details.Text:find('Restricted Mode',1,true))
 assert(get('AccountProgress').Text:find('Usage Time  1h 01m',1,true))
+assert(get('AccountProgress').Text:find('Daily Streak  1 days',1,true))
 assert(get('AccountProgress').Text:find('First sent',1,true))
 assert(avatar.Image:find('id=123&',1,true) and banner.Image:find('id=456&',1,true))
 for _,item in ipairs(items) do
@@ -1535,15 +1536,23 @@ assert(get('AccountProfileStatus').Text=='https://example.invalid/myaccount#acco
 local cards=0
 for _,item in ipairs(items) do if item.Name=='Profile' then cards+=1 end end
 assert(cards==1)
-profile={id='qa-arc',nickname='Updated',image='789',bannerColor='#003264'}
+profile={id='qa-arc',nickname='Updated',image='789',bannerColor='#003264',status='normal'}
 advance(1)
 assert(card.BackgroundColor3=='0,50,100' and details.TextColor3=='255,255,255')
 assert(details.Text:find('Updated',1,true) and banner.Image=='' and avatar.Image:find('id=789&',1,true))
+assert(details.Text:find('Active',1,true))
 assert(refreshCalls==0,'cache polling must not add HTTP calls')
-env.__ASC_ACCOUNT_QA=nil
+local verified=profile
+profile=nil
 advance(2)
-assert(avatar.Image=='' and banner.Image=='' and not details.Text:find('qa-arc',1,true))
+assert(avatar.Image=='' and banner.Image=='' and not details.Text:find('Updated',1,true))
 assert(not get('AccountProgress').Visible and get('AccountProgress').Text=='')
+profile=verified
+advance(3)
+assert(details.Text:find('Updated',1,true))
+env.__ASC_ACCOUNT_QA=nil
+advance(4)
+assert(details.Text=='Account service unavailable.' and avatar.Image=='' and banner.Image=='')
 `);
 });
 
