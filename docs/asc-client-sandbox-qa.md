@@ -1,28 +1,52 @@
-# ESLogin client Sandbox acceptance
+# ArcScriptCenter account release readiness in STAGING
 
-ArcScriptCenter on Cloudflare owns sign-in, pairing, status and revocation. The Client Sandbox uses its existing Loader, Rejoiner and Arcsen when hosted in an authorized runtime that supports their capabilities. The optional Studio adapter remains separate. Activity collection is disabled.
+The protected website and Gateway passed automated regression and live boundary checks. Authenticated HTTPS acceptance and the physical Roblox account flow are tracked separately in the checklist below.
+
+## Accepted by the owner
+
+On 29 November 2026, the owner reported **23/23 PASS** across [ExperienceSettingsLogin 1.0 Mobile UI](asc-eslogin-tester-id-preview.md#owner-mobile-uat) and [Edge v17 Trusted Devices](asc-eslogin-trusted-devices-staging.md#owner-uat). Carry those results forward for the unchanged implementations. Earlier [Edge v13 website preview checks](asc-v13-uat-arcsen-account-card.md) and [Stage 6 Android Passkey checks](asc-eslogin-stage6-android-passkey-20261126.md) apply to their recorded builds and test scopes.
+
+## Automated QA
+
+| Suite | Result and scope |
+| --- | --- |
+| Luau and Loader | **53/53**. ESLogin 1.0 initialization, pairing button and server expiry countdown, duplicate handling, cancellation, missing transport, Loader and Rejoiner guards, Restricted Mode, session loss, and Arcsen account panel and chat regressions. The Roblox services are mocked. |
+| Account and Gateway | **47/47**. Isolated workerd, D1, Passkeys and browser flows with disposable accounts. These cover session revocation, sign-out-all, recovery code rotation, account recovery, Trusted Devices, deletion scheduling/cancellation and the permanent purge, profile review, sharing, and reporting. |
+| Browser profiles | Mobile and desktop Chromium exercised the actual website with virtual Passkeys. Cloudflare Access, physical Android and PC behavior, and Google Password Manager sync require separate owner acceptance. |
+
+The local runtime suites used the same Edge and Gateway bundles as the [v17 CI artifact](https://github.com/White-rbx/HealthBar-Remake/actions/runs/46247032396/artifacts/15304541833). See [consolidated v17 CI](https://github.com/White-rbx/HealthBar-Remake/actions/runs/46247032396) and [offline v17 CI](https://github.com/White-rbx/HealthBar-Remake/actions/runs/46247032342).
+
+## Live STAGING verification
+
+| Resource | Verified result |
+| --- | --- |
+| ESLogin Edge | v17 at 100%, version `16e50e50-965c-4e77-a75e-0d4a4e49adae`. |
+| Pairing Gateway | v7 at 100%, version `682e232e-dcd4-402b-ba6e-9605aa7be73c`. Only `pair/start`, `pair/poll`, `session`, `heartbeat`, and `logout`. |
+| HTTP boundaries | 18/18 existing anonymous boundary checks. The two Trusted Devices routes challenge anonymous Edge requests through Access and return 404 on the Gateway. |
+| Pairing without approval | The [Node.js helper](../sandbox/asc-account/gateway-owner-uat.mjs) verifies that a pairing has a live server expiry and stays pending without issuing a session. The `--expect-expiry` check leaves the code unapproved and expects HTTP 410 after the server deadline. |
+| Isolated D1 | `quick_check=ok`, zero foreign-key violations, and six Trusted Devices triggers present. The acceptance checks required no new migration. |
+
+Both activity recording flags are absent. Owner progress can be read from the existing authenticated Gateway heartbeat. Usage Time Collection stays disabled until the authorized experience can establish trustworthy activity provenance. The v16 Edge rollback and existing Access, Turnstile, and D1 safeguards remain in place. No Production resources were changed.
 
 ## Existing entrypoints
 
-| Entry | Requirements | Result |
-| --- | --- | --- |
-| `ESLogin.lua` | Install as a Roblox `LocalScript` in `StarterPlayer > StarterPlayerScripts` in an owner-authorized QA experience. Join as tester ID `8728964745`. | Opens ExperienceSettingsLogin 1.0 with the **TESTER PREVIEW** label. Get Pairing Code gives local feedback only. X closes the GUI without starting Loader or Rejoiner. |
-| `ASCAccountTesterPreview.lua` | Existing preview host or a local sibling `ModuleScript` named `ESLogin`. | Compatibility entry for the same UI-only preview. The single-script setup above requires neither dependency. |
-| `ASCAccountLoaderPreview.lua` | An authorized host supplying `loadReviewedModule(filename)` and a supported `requestHTTPS(options)` | Uses the normal Cloudflare Passkey approval and pairing. Only a Gateway-verified profile can start the original account-mode Loader. Without HTTPS, the host can display ESLogin with sign-in unavailable. |
-| `ASCAccountStudioQA.client.lua` | The existing optional Studio QA adapter | Independent path for an owner-controlled experience. |
+| Entry | Supported QA setup |
+| --- | --- |
+| `ESLogin.lua` | Standalone LocalScript for tester ID `8728964745` in an owner-authorized Roblox QA experience. Get Pairing Code gives UI-only feedback. This uses PlayerGui and requires no bridge or HTTP. |
+| `ASCAccountLoaderPreview.lua` | The Client Sandbox runs the original UI using an authorized host that provides reviewed modules, a supported `requestHTTPS` adapter, and the capabilities expected by Loader, Rejoiner and Arcsen. It fails closed without the transport and needs no mandatory ServerScriptService. |
+| `ASCAccountStudioQA.client.lua` | Optional [Studio adapter](asc-native-account-qa.md) for an owner-controlled experience with compatible Loader/Arcsen entry points. |
+| `gateway-owner-uat.mjs` | Supported Node.js HTTPS test. Uses no Roblox runtime or Access credential transfer. |
 
-The reviewed module loader returns the callable UI or entry module for each Sandbox filename. For `ASCAccountClientPreview.lua` it returns the result of loading the factory module. The optional `guiParent` defaults to the local PlayerGui. The optional `openWebsite(url)` returns true after an authorized host opens the protected site. Provide it only where browser handoff and the destination are permitted. Without it, ESLogin keeps the destination in the QA runbook. The transport must use normal TLS validation with redirect rejection. It receives only fixed HTTPS Gateway requests and must not add Access cookies, record credentials or expose the transport across untrusted code. Tokens never persist between client runs. Use only a runtime whose documented capabilities already support the existing Loader dependencies.
+The Sandbox host must supply a reviewed local module loader and an HTTPS transport with TLS validation and redirect rejection. Loader secrets stay in memory. An optional permitted website opener can hand off to the protected site. Standard Roblox LocalScript testing has been verified only for the UI-only preview. The remaining live Sandbox run requires an authorized runtime that supports this transport and the existing downstream UI APIs. The Studio adapter can be tested independently when an authorized experience and its compatible integrations are available.
 
-The legacy Loader's downstream UI still uses its existing shared UI helpers and runtime APIs. No supported standalone Roblox LocalScript HTTPS integration was verified. The [standalone tester setup](asc-eslogin-tester-id-preview.md) uses the same ESLogin source and needs only the local player's `PlayerGui`.
+## Final owner UAT checklist
 
-## Verification and owner UAT
+Use disposable STAGING accounts for destructive actions. Record each result under its own environment. Keep the 23 accepted cases complete unless the relevant feature changes.
 
-Automated Luau tests cover the owner-designed layout, resize behavior, Get Pairing Code, polling, X, cancellation, loss of authorization and the tester lock. Isolated workerd shared-D1 tests exercise the authenticated network flow. To exercise the actual STAGING Gateway using supported Node HTTPS, run `node sandbox/asc-account/gateway-owner-uat.mjs` in an authorized terminal. Approve the printed one-time code on the protected MyAccount page using a disposable account. The tool reads only that account's authorized profile and progress, then revokes its temporary session. It prints no bearer. This test does not exercise Roblox UI.
+1. **Live HTTPS independent of Roblox.** Run `node sandbox/asc-account/gateway-owner-uat.mjs`. Open the protected MyAccount page in the Access-approved browser, sign in with a Passkey, and explicitly approve only the code printed by your own terminal before its expiry. The helper verifies the scoped session and owner progress, signs it out, and checks the revoked session is rejected. The owner has already accepted the fresh-Passkey requirement for remembered browsers.
+2. **Mobile Roblox account flow.** When the supported host is available, check a fresh pairing code, countdown, X cancellation, expiration and a fresh retry. Verify Loader opens only after approval and verification, Rejoiner stays in the existing flow, and Restricted Mode still applies. Verify Arcsen shows Avatar, Nickname, Banner, Account Status, Usage Time, Daily Streak and Achievements. Check MyAccount, AI Chat, HereChat, chat tabs and settings. From MyAccount revoke the Loader session, sign out of all devices, or schedule deletion on a disposable account. Confirm Loader locks, private Arcsen data clears, and cancellation of deletion requires fresh pairing.
+3. **PC Roblox account flow.** On a supported host, run the account flow using mouse input. Check window resize and reopening, Rejoiner, status changes, session loss and Arcsen. If the host is unavailable, the standalone tester still supports PC readability and mouse checks.
+4. **Live Android and desktop account lifecycle.** Confirm Google Password Manager where available, phone-assisted desktop sign-in and a separate backup Passkey. Verify recovery code regeneration, recovery with a disposable account, individual session revocation and sign-out-all. Schedule and cancel deletion on a disposable account, then confirm previous sessions and trust stay revoked. Automated isolated D1 and workerd tests cover permanent deletion without shortening a live account deadline.
+5. **Live Profile Review and Account Leaderboard.** An Access-approved QA moderator and a second account are required. Submit a revision, review it with fresh Passkey verification, explicitly share it and check View Profile. Verify Show Achievements and Join Leaderboard independently, then report or withdraw the share and verify removal. Private and unapproved revisions stay inaccessible. Native shared profiles and reporting remain on the protected website until supported privacy checks and text filtering are available.
 
-1. Run the [standalone mobile and PC UAT](asc-eslogin-tester-id-preview.md) with the configured tester ID.
-2. In the authorized Sandbox host, open the account Loader entry. Use Get Pairing Code and the protected sign-in page. Verify that the countdown updates and the Loader opens only after approval and session verification. Close with X while waiting or let a code expire, then confirm a fresh pairing is required.
-3. Confirm the existing Loader and Rejoiner appear after verification. Check Arcsen tabs, chat, HereChat, settings, animations and the private Avatar, Nickname, Banner, Status, Usage Time, Daily Streak and Achievements. Open MyAccount to see the protected profile features.
-4. Verify Restricted Mode with a restricted QA account. With a disposable account, revoke the session in MyAccount, sign out of all devices and test pending deletion. Check that the profile and progress clear, the previous UI stays locked and fresh pairing is required after authorization returns.
-5. With a second approved tester on the protected site, verify Join Leaderboard, Show Achievements, View Profile and Report Profile. Confirm a private or unapproved revision remains absent and visibility changes do not change earned awards.
-
-Physical-device testing and authenticated approval on the real STAGING site must be recorded separately. The automated fixtures do not authenticate a real owner or establish an approved client runtime.
+Historical account linking, account-based timed sanctions, and Public Release are separate from this STAGING account acceptance.

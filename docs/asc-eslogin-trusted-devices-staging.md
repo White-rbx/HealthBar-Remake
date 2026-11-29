@@ -14,10 +14,22 @@ Apply the [additive migration](../migrations/asc_trusted_devices_ISOLATED_QA_ONL
 
 To roll back, return arcscriptcenter-eslogin-edge-qa to Edge v16 (4984ad7a-8223-4c2a-9ee0-21dabfc92c91) at 100%. Keep the additive migration, Access and Gateway v7. Edge v16 has no restore endpoint. Previously restored website sessions may remain usable until revoked or expired, with the D1 pairing restriction still active.
 
-## Owner UAT on Android and desktop
+## Owner UAT
 
-1. Confirm **Remember this browser** starts unchecked. Sign in with a Passkey with and without opting in. Re-sign in with opt-in in the same profile and verify there is still one registration.
-2. Check the masked ID, browser name, current-browser indicator and expiry. Rename using a fresh Passkey. Check a separate profile and a private window.
-3. Once the short website session expires, use **Continue with a remembered browser**. Confirm MyAccount opens and Loader pairing still asks for fresh Passkey sign-in. Sign in and explicitly approve a one-time code.
-4. With disposable accounts, test Forget This Browser, Revoke Device, Revoke All Trusted Devices, individual session revocation, sign out everywhere, recovery, and deletion cancellation. Confirm old trust stays revoked and an unrelated account is unaffected.
-5. Verify Google Password Manager and existing Loader, Rejoiner and Arcsen flow. The earlier ESLogin 1.0 mobile UI preview passed 10/10. Record the new website UAT separately.
+Owner-reported **13/13 PASS** on 29 November 2026 for Edge v17 in protected STAGING.
+
+1. Remember this browser defaulted to off.
+2. Opting in registered the browser.
+3. Re-registering did not create a duplicate.
+4. Masked Device ID displayed correctly.
+5. Current Browser displayed correctly.
+6. Trust expiry displayed.
+7. Rename Device required and accepted a Passkey.
+8. Continue with a remembered browser worked.
+9. Loader pairing still required a fresh Passkey.
+10. Forget This Browser worked.
+11. Revoke Device worked.
+12. Revoke All Trusted Devices worked.
+13. The previous session could not return after revocation.
+
+See the [final acceptance checklist](asc-client-sandbox-qa.md#final-owner-uat-checklist) for remaining live HTTPS, physical Roblox, and account lifecycle checks.
