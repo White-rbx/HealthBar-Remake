@@ -1,6 +1,7 @@
 // Offline reconciliation only. Reads a reviewed snapshot manifest, prints aggregate counts.
 import {readFileSync} from 'node:fs';
 import {planLegacy} from './legacy-account.mjs';
+import {reconcileAggregate} from './legacy-aggregate-review.mjs';
 
 function reconcile({cutoff,asOf,snapshots,excluded=[]}){
  if(!Number.isSafeInteger(cutoff)||cutoff<=0||!Number.isSafeInteger(asOf)||asOf<cutoff||
@@ -40,12 +41,21 @@ function synthetic(){
  }));
  return {cutoff,asOf:cutoff+100,snapshots,excluded:[snapshots[63].subject]};
 }
-const arg=process.argv[2];
-if(!arg||process.argv.length!==3){
- process.stderr.write('Pass --synthetic or the path to an offline reviewed manifest.\n');
+const [, , arg, aggregateFile]=process.argv;
+const readJSON=path=>JSON.parse(readFileSync(path,'utf8'));
+try{
+ if(arg==='--aggregate'&&aggregateFile&&process.argv.length===4){
+  process.stdout.write(JSON.stringify(reconcileAggregate(readJSON(aggregateFile)),null,2)+'\n');
+ }else if(arg&&arg!=='--aggregate'&&process.argv.length===3){
+  const report=reconcile(arg==='--synthetic'?synthetic():readJSON(arg));
+  process.stdout.write(JSON.stringify({...report,synthetic:arg==='--synthetic'},null,2)+'\n');
+  if(report.duplicate||report.caseConflicts)process.exitCode=2;
+ }else{
+  process.stderr.write('Pass --synthetic, --aggregate <report.json>, or the path to a reviewed private manifest.\n');
+  process.exitCode=1;
+ }
+}catch{
+ // A malformed private input must never be echoed or included in exception output.
+ process.stderr.write('Legacy dry-run input could not be validated.\n');
  process.exitCode=1;
-}else{
- const report=reconcile(arg==='--synthetic'?synthetic():JSON.parse(readFileSync(arg,'utf8')));
- process.stdout.write(JSON.stringify({...report,synthetic:arg==='--synthetic'},null,2)+'\n');
- if(report.duplicate||report.caseConflicts)process.exitCode=2;
 }

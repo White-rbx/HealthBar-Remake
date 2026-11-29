@@ -2,6 +2,8 @@
 
 **Status** — Synthetic STAGING candidate. Edge v17 and Gateway v7 remain at 100% on existing deployments. The protected site has no approved Roblox OAuth provider binding, approved cutoff, or audited full legacy Leaderboard export. Live linking and migration remain disabled. Public Release remains blocked on historical reconciliation and supported live QA.
 
+The [real-data reconciliation](asc-legacy-real-data-reconciliation.md) records the Production aggregate audit and approval steps. It found 935 provisional candidates while the final eligible population remains undetermined.
+
 ## Legacy schema and trust audit
 
 | Data | Evidence in the repository | Disposition |

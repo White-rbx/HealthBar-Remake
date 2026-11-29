@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "worker": "arcscriptcenter-api",
+    "database": "arcscriptcenter-db",
+    "auditDate": "2026-11-29",
+    "legacyDayZone": "Asia/Bangkok"
+  },
+  "approval": {
+    "cutoffUtc": null,
+    "exclusionSetRef": null,
+    "historyRef": null,
+    "ownershipReviewRef": null
+  },
+  "checks": {
+    "population": {
+      "result": {
+        "subjects": 972,
+        "opted_in": 933,
+        "opted_out": 39,
+        "current_visible": 933,
+        "former_candidates": 2,
+        "history_unknown": 37,
+        "current_zero": 136,
+        "candidate_zero": 136,
+        "current_seconds": 595541,
+        "candidate_seconds": 596258,
+        "orphan_masks": 0
+      },
+      "rows_written": 0,
+      "changed_db": false
+    },
+    "totals": {
+      "result": {
+        "n": 972,
+        "lifetime_seconds": 694737,
+        "daily_seconds": 694496,
+        "yearly_seconds": 694496,
+        "lifetime_gt_day": 8,
+        "lifetime_lt_day": 0,
+        "lifetime_gt_year": 8,
+        "lifetime_lt_year": 0,
+        "day_gt_year": 0,
+        "day_lt_year": 0,
+        "missing_daily_seconds": 241,
+        "excess_daily_seconds": 0,
+        "min_gap_seconds": 29,
+        "max_gap_seconds": 32,
+        "current_with_daily_gap": 7,
+        "gaps_year_matches_lifetime": 0,
+        "gaps_year_matches_daily": 8
+      },
+      "rows_written": 0,
+      "changed_db": false
+    },
+    "dates": {
+      "result": {
+        "daily_rows": 1106,
+        "daily_subjects": 972,
+        "first_day": "2026-11-09",
+        "last_day": "2026-11-29",
+        "zero_day_rows": 146,
+        "negative_day_rows": 0,
+        "credited_daily_subjects": 835,
+        "orphan_daily": 0,
+        "orphan_yearly": 0
+      },
+      "rows_written": 0,
+      "changed_db": false
+    },
+    "history": {
+      "result": {
+        "invalid_subjects": 0,
+        "avatar_without_mask": 0,
+        "orphan_live": 0,
+        "participants_missing_names": 0,
+        "opted_out_with_names": 0,
+        "missing_daily": 0,
+        "invalid_usage_type": 0
+      },
+      "rows_written": 0,
+      "changed_db": false
+    }
+  }
+}
