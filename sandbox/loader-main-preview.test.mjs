@@ -63,13 +63,11 @@ test('Tester ID 8728964745 enables ESLogin UI preview only, not a verified Accou
   assert.match(testerUi,/localPlayer\.UserId ~= 8728964745/);
   assert.match(testerUi,/if not localPlayer or/);
   assert.match(testerUi,/ESLogin\.lua/);
-  assert.match(testerUi,/tester_preview_only/);
-  assert.match(testerUi,/function testerClient\.canRemember\(\) return false end/);
-  assert.match(testerUi,/function testerClient\.hasSession\(\) return false end/);
-  assert.match(testerUi,/function testerClient\.profile\(\) return nil end/);
-  assert.match(testerUi,/function testerClient\.begin\(\) return nil, "tester_preview_only" end/);
+  assert.match(testerUi,/login\(\{ testerPreview = true \}, parent\)/);
   assert.match(testerUi,/return false\s*$/);
   assert.doesNotMatch(testerUi,/ASCAccountClientPreview\.lua|Authorization|writefile\(|session =|poll\(pair/);
+  assert.match(accountLogin,/script:IsA\("LocalScript"\) then return openLogin\(\{ testerPreview = true \}\)/);
+  assert.match(accountLogin,/player\.UserId ~= 8728964745/);
   assert.match(accountLogin,/tester_preview_only = "Tester UI only/);
   assert.doesNotMatch(testerRoute,/__ASC_ACCOUNT_QA\s*=\s*account|__ES_READY\s*=\s*true/);
 });

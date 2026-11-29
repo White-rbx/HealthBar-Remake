@@ -8,21 +8,6 @@ if not localPlayer or localPlayer.UserId ~= 8728964745 then
     return false
 end
 
-local testerClient = {
-    website = "https://arcscriptcenter-eslogin-edge-qa.kogpasan14.workers.dev/signin",
-    isolatedQA = true,
-    accountMode = false,
-    testerPreview = true,
-}
-function testerClient.canRemember() return false end
-function testerClient.hasSession() return false end
-function testerClient.refresh() return nil, "tester_preview_only" end
-function testerClient.profile() return nil end
-function testerClient.begin() return nil, "tester_preview_only" end
-function testerClient.poll()
-    error("Tester UI preview must never initiate an account pairing")
-end
-
 local ok, result = pcall(function()
     local login, parent
     if type(host) == "table" and type(host.loadReviewedModule) == "function" then
@@ -32,12 +17,14 @@ local ok, result = pcall(function()
         local sibling = script.Parent:FindFirstChild("ESLogin")
         if sibling and sibling:IsA("ModuleScript") then login = require(sibling) end
     end
-    if type(login) ~= "function" then error("Mount the reviewed ESLogin UI module in this preview host.") end
-    return login(testerClient, parent, "tester_preview_only")
+    if type(login) ~= "function" then
+        warn("[ESLogin Tester] For a standalone preview, install sandbox/ESLogin.lua as a LocalScript in StarterPlayerScripts.")
+        return
+    end
+    login({ testerPreview = true }, parent)
 end)
 if not ok then
     warn("[ESLogin Tester] UI preview failed: " .. tostring(result))
 end
--- The tester can inspect the UI, website handoff, and X button, but cannot
--- advance the ExperienceSettings main loader without a verified account session.
+-- The tester entry always stops here, even if a host-provided UI returns true.
 return false

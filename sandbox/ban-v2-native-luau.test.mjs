@@ -795,8 +795,7 @@ assert(warning.description:find("Reference: ••••AB",1,true))
 `);
 });
 
-test('Luau VM: ESLogin keeps its layout and automatically completes website pairing', () => {
- luau(String.raw`
+const fakeESLoginGui = String.raw`
 local objects = {}
 local function instance(class)
     local item = {ClassName=class,Activated=signal()}
@@ -817,17 +816,26 @@ local function instance(class)
 end
 local tuple=function(...) return {...} end
 local root=instance('PlayerGui')
+local player={UserId=8728964745,WaitForChild=function(_,name) assert(name=='PlayerGui');return root end}
+local enum=setmetatable({},{__index=function() return setmetatable({},{__index=function(_,k) return k end}) end})
+local guiEnv={
+ game={GetService=function(_,name)
+    if name=='Players' then return {LocalPlayer=player} end
+    assert(name=='TweenService','unexpected service: '..name)
+    return {}
+ end},
+ Instance={new=instance},Enum=enum,UDim={new=tuple},UDim2={new=tuple},Vector2={new=tuple},
+ Color3={new=tuple,fromRGB=tuple},ColorSequence={new=tuple},ColorSequenceKeypoint={new=tuple},
+ NumberSequence={new=tuple},NumberSequenceKeypoint={new=tuple},
+ typeof=function(v) return type(v)=='table' and (v.IsA and 'Instance' or 'Color3') or type(v) end,
+}
+`;
+
+test('Luau VM: ESLogin keeps its layout and automatically completes website pairing', () => {
+ luau(fakeESLoginGui + String.raw`
 local copied,polls,done
 local client={website='https://synthetic.test',openWebsite=function(url) copied=url;return true end,begin=function() return {code='ABCDEF123456',expiresAt=10} end,
  poll=function(pair,remember) assert(pair.code=='ABCDEF123456' and remember); polls=(polls or 0)+1; if polls>1 then return {state='ready'} end return {state='pending'} end}
-local enum=setmetatable({},{__index=function() return setmetatable({},{__index=function(_,k) return k end}) end})
-local guiEnv={
- game={GetService=function(_,name) assert(name=='TweenService'); return {} end},
- Instance={new=instance},Enum=enum,UDim={new=tuple},UDim2={new=tuple},Vector2={new=tuple},
- Color3={new=tuple,fromRGB=tuple},ColorSequence={new=tuple},ColorSequenceKeypoint={new=tuple},
- NumberSequence={new=tuple},NumberSequenceKeypoint={new=tuple},typeof=function(v) return type(v)=='table' and 'Color3' or type(v) end,
-
-}
 runtime.task.spawn(function() done=run('accountUi',guiEnv,client,root,'session_expired') end)
 advance(0)
 local screen=assert(root:FindFirstChild('ESLoginGui'))
@@ -907,9 +915,9 @@ assert(manualResult==false and root:FindFirstChild('ESLoginGui')==nil)
 -- A tester-only UI cannot activate Remember even if a misleading client
 -- method were to report persistence capability.
 local testerResult
-local testerClient={website=client.website,testerPreview=true,
- canRemember=function() return true end,
- begin=function() return nil,'tester_preview_only' end}
+local function mustNotCall() error('tester used a live account callback') end
+local testerClient={testerPreview=true,canRemember=mustNotCall,hasSession=mustNotCall,
+ openWebsite=mustNotCall,begin=mustNotCall,poll=mustNotCall,refresh=mustNotCall}
 runtime.task.spawn(function()
  testerResult=run('accountUi',guiEnv,testerClient,root,'tester_preview_only')
 end)
@@ -920,9 +928,45 @@ assert(testerInside:FindFirstChild('SignInStatus').Text:find('TESTER PREVIEW',1,
 local testerRemember=testerInside:FindFirstChild('Buttons'):FindFirstChild('Remember')
 assert(testerRemember.Interactable==false)
 assert(testerRemember.Text=='Remember unavailable on this client')
+testerInside:FindFirstChild('Buttons'):FindFirstChild('Login').Activated:Fire()
+testerInside:FindFirstChild('Buttons'):FindFirstChild('Linl').Activated:Fire()
+advance(13)
+assert(testerInside:FindFirstChild('PairingInput').Text=='')
 tester:FindFirstChild('Close').Activated:Fire()
 advance(14)
 assert(testerResult==false and root:FindFirstChild('ESLoginGui')==nil)
+`);
+});
+
+test('Luau VM: standalone LocalScript mounts the original tester UI with no host, sibling or backend', () => {
+ luau(fakeESLoginGui + String.raw`
+guiEnv.script={IsA=function(_,class) return class=='LocalScript' end}
+guiEnv.require=function() error('standalone preview must not require any modules') end
+guiEnv.warn=function(message) error(message) end
+local result
+runtime.task.spawn(function() result=run('accountUi',guiEnv) end)
+advance(0)
+local main=assert(root:FindFirstChild('ESLoginGui')):FindFirstChild('Main')
+assert(main.Position[1]==0.5 and main.Size[1]==0.84)
+local inside=main:FindFirstChild('Inside')
+local status=inside:FindFirstChild('SignInStatus')
+assert(status.Text:find('TESTER PREVIEW',1,true))
+local login=inside:FindFirstChild('Buttons'):FindFirstChild('Login')
+assert(login.Text=='Login')
+login.Activated:Fire()
+advance(5)
+assert(status.Text:find('Pairing and sign-in are disabled.',1,true))
+assert(inside:FindFirstChild('PairingInput').Text=='' and root:FindFirstChild('ESLoginGui'))
+local close=main:FindFirstChild('Close')
+assert(close.Text=='X')
+close.Activated:Fire()
+advance(6)
+assert(result==false and root:FindFirstChild('ESLoginGui')==nil)
+player.UserId=0
+local warning
+guiEnv.warn=function(message) warning=message end
+assert(run('accountUi',guiEnv)==false and root:FindFirstChild('ESLoginGui')==nil)
+assert(warning:find('configured tester',1,true))
 `);
 });
 
@@ -1269,14 +1313,8 @@ local host={loadReviewedModule=function(name)
  loads+=1
  return function(client,parent,reason)
   uiOpened+=1
-  assert(parent==nil and reason=='tester_preview_only')
-  assert(client.testerPreview==true and client.accountMode==false)
-  assert(client.website:match('/signin$'))
-  assert(client.canRemember()==false and client.hasSession()==false)
-  assert(client.refresh()==nil and client.profile()==nil)
-  local pair,why=client.begin()
-  assert(pair==nil and why=='tester_preview_only')
-  assert(not pcall(client.poll),'tester must not poll a pairing')
+  assert(parent==nil and reason==nil)
+  assert(client.testerPreview==true and client.begin==nil and client.poll==nil and client.refresh==nil)
   return true
  end
 end}
@@ -1286,6 +1324,42 @@ player.UserId=8728964745
 assert(run('testerUi',env,host)==false)
 assert(loads==1 and uiOpened==1,'tester sees one mock GUI and no account auth')
 assert(run('testerEntry',env,host)==false and uiOpened==2)
+`);
+});
+
+test('Luau VM: tester entrypoints accept a local ESLogin module without a host and guide incomplete setups', () => {
+ luau(fakeESLoginGui + String.raw`
+local module={IsA=function(_,class) return class=='ModuleScript' end}
+local sibling
+guiEnv.script={IsA=function(_,class) return class=='LocalScript' end,Parent={FindFirstChild=function(_,name)
+    assert(name=='ESLogin')
+    return sibling
+end}}
+local warning
+guiEnv.warn=function(message) warning=message end
+guiEnv.require=function(candidate)
+    assert(candidate==module)
+    local moduleEnv=table.clone(guiEnv)
+    moduleEnv.script=module
+    return run('accountUi',moduleEnv)
+end
+for _,entry in ipairs({'testerEntry','testerUi'}) do
+    warning=nil
+    assert(run(entry,guiEnv,{})==false)
+    assert(warning:find('sandbox/ESLogin.lua as a LocalScript',1,true))
+    assert(root:FindFirstChild('ESLoginGui')==nil)
+end
+sibling=module
+for _,entry in ipairs({'testerEntry','testerUi'}) do
+    local result
+    runtime.task.spawn(function() result=run(entry,guiEnv,{}) end)
+    advance(now)
+    local main=assert(root:FindFirstChild('ESLoginGui')):FindFirstChild('Main')
+    assert(main:FindFirstChild('Inside'):FindFirstChild('SignInStatus').Text:find('TESTER PREVIEW',1,true))
+    main:FindFirstChild('Close').Activated:Fire()
+    advance(now+1)
+    assert(result==false and root:FindFirstChild('ESLoginGui')==nil)
+end
 `);
 });
 

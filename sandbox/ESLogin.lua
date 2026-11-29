@@ -240,6 +240,15 @@ local TouchInputService = game:GetService("TouchInputService")
 
 local function openLogin(client, parent, initialStatus)
 if type(client) ~= "table" then return false end
+local testerPreview = client.testerPreview == true
+if testerPreview then
+    local player = game:GetService("Players").LocalPlayer
+    if not player or player.UserId ~= 8728964745 then
+        warn("[ESLogin Tester] This UI preview is reserved for the configured tester.")
+        return false
+    end
+    initialStatus = "tester_preview_only"
+end
 
 local tweenService = game:GetService("TweenService")
 local loc = {}
@@ -512,7 +521,7 @@ remember.Text = "Remember on this device [OFF]"
 remember.LayoutOrder = 2
 remember.Parent = Buttons
 local polling = false
-local canRemember = not client.testerPreview and (type(client.canRemember) ~= "function" or client.canRemember())
+local canRemember = not testerPreview and (type(client.canRemember) ~= "function" or client.canRemember())
 if not canRemember then
     remember.Text = "Remember unavailable on this client"
     remember.Interactable = false
@@ -531,27 +540,30 @@ local messages = {
     pairing_gateway_locked = "STAGING pairing is currently locked.",
     pairing_unavailable = "Pairing service unavailable. Try Login again.",
     account_qa_provisioning = "STAGING sign-in is locked. The website shows the current status.",
-    tester_preview_only = "Tester UI only. Login is locked; no account or password will be sent.",
+    tester_preview_only = "Tester UI only. Pairing and sign-in are disabled.",
     unavailable = "Account service unavailable. Try Login again.",
     transport_unavailable = "Sign-in unavailable. This Sandbox needs an authorized HTTPS transport.",
     rate_limited = "Too many requests. Wait and try again.",
     verification_required = "Complete verification on the account website.",
 }
 local function status(message)
-    if client.testerPreview then
+    if testerPreview then
         SignInStatus.Text = "TESTER PREVIEW · " .. tostring(message or "")
     else
         SignInStatus.Text = tostring(message or "")
     end
 end
 local function navigate()
-    if client.testerPreview then return nil end
     if type(client.openWebsite) == "function" then
         local ok, opened = pcall(client.openWebsite, client.website)
         if ok and opened == true then return "Passkey page opened in your browser." end
     end
 end
 Linl.Activated:Connect(function()
+    if testerPreview then
+        status(messages.tester_preview_only)
+        return
+    end
     local navigation = navigate()
     if navigation then status(navigation)
     else
@@ -569,6 +581,10 @@ end
 status(messages[initialStatus] or messages.no_session)
 Login.Activated:Connect(function()
     if busy or not canContinue() then return end
+    if testerPreview then
+        status(messages.tester_preview_only)
+        return
+    end
     busy,Login.Interactable = true,false
     local navigation
     local hasSavedSession = type(client.hasSession) == "function" and client.hasSession()
@@ -651,7 +667,9 @@ while ESLoginGui.Parent and not ready and not cancelled do task.wait(0.2) end
 return ready and not cancelled
 end
 
-if typeof(script) == "Instance" and script:IsA("ModuleScript") then
-    return openLogin
+if typeof(script) == "Instance" then
+    if script:IsA("ModuleScript") then return openLogin end
+    -- Install this same source as a LocalScript for standalone UI-only QA.
+    if script:IsA("LocalScript") then return openLogin({ testerPreview = true }) end
 end
 return openLogin(...)

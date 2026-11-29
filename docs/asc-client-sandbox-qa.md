@@ -6,13 +6,14 @@ ArcScriptCenter on Cloudflare owns sign-in, pairing, status and revocation. The 
 
 | Entry | Requirements | Result |
 | --- | --- | --- |
-| `ASCAccountTesterPreview.lua` | A local preview host with the reviewed ESLogin modules, and tester ID `8728964745` | Opens the original ESLogin UI with the **TESTER PREVIEW** label. Login cannot create or poll a pairing or start Loader. The ID is checked locally and is never sent as proof of identity. |
+| `ESLogin.lua` | Install as a Roblox `LocalScript` in `StarterPlayer > StarterPlayerScripts` in an owner-authorized QA experience. Join as tester ID `8728964745`. | Opens the original ESLogin UI with the **TESTER PREVIEW** label. Login gives local feedback only. X closes the GUI without starting Loader or Rejoiner. |
+| `ASCAccountTesterPreview.lua` | Existing preview host or a local sibling `ModuleScript` named `ESLogin`. | Compatibility entry for the same UI-only preview. The single-script setup above requires neither dependency. |
 | `ASCAccountLoaderPreview.lua` | An authorized host supplying `loadReviewedModule(filename)` and a supported `requestHTTPS(options)` | Uses the normal Cloudflare Passkey approval and pairing. Only a Gateway-verified profile can start the original account-mode Loader. Without HTTPS, the host can display ESLogin with sign-in unavailable. |
 | `ASCAccountStudioQA.client.lua` | The existing optional Studio QA adapter | Independent path for an owner-controlled experience. |
 
 The reviewed module loader returns the callable UI or entry module for each Sandbox filename. For `ASCAccountClientPreview.lua` it returns the result of loading the factory module. The optional `guiParent` defaults to the local PlayerGui. The optional `openWebsite(url)` returns true after the host opens the protected site. Without it, ESLogin and Arcsen display the URL. The transport must use normal TLS validation with redirect rejection. It receives only fixed HTTPS Gateway requests and must not add Access cookies, record credentials or expose the transport across untrusted code. Tokens never persist between client runs. Use only a runtime whose documented capabilities already support the existing Loader dependencies.
 
-The legacy Loader's downstream UI still uses its existing shared UI helpers and runtime APIs. Supplying a function of the right name cannot make those dependencies available in a normal Roblox client. No supported standalone Roblox LocalScript HTTPS integration was verified. The original Sandbox GUI can be mounted from the local reviewed modules without a Studio bridge or HTTPS. The tester also supports loading a sibling ESLogin ModuleScript.
+The legacy Loader's downstream UI still uses its existing shared UI helpers and runtime APIs. No supported standalone Roblox LocalScript HTTPS integration was verified. The [standalone tester setup](asc-eslogin-tester-id-preview.md) uses the same ESLogin source and needs only the local player's `PlayerGui`.
 
 ## Verification and mobile UAT
 
