@@ -33,6 +33,7 @@ test('workerd: real website approval, independent D1 gateway, replay, expiry and
    ACCOUNT_TURNSTILE_SITE_KEY:'fixture_site',ACCOUNT_TURNSTILE_SECRET:'fixture',
   },{ACCOUNT_DB:isolatedId},{ACCOUNT_RATE:{namespace_id:'20261125',simple:{limit:40,period:60}}}),
   worker('gateway',bundle,{...enabled,ASC_PAIR_ACHIEVEMENT_ACTIVITY:'isolated-qa-enabled',PAIR_ACTIVITY_PROOF:fixtureProof,
+   ASC_PAIR_LEGACY_AWARD:'isolated-qa-enabled',
    ASC_PAIR_OWNER_PROGRESS:'isolated-qa-enabled'},{PAIR_DB:isolatedId},rate),
   worker('locked',bundle,{...enabled,ASC_PAIR_GATEWAY_LAUNCH_STATE:'locked'},{PAIR_DB:isolatedId},rate),
 
@@ -44,6 +45,9 @@ test('workerd: real website approval, independent D1 gateway, replay, expiry and
   const sql=readFileSync(join(root,'migrations',name+'_ISOLATED_QA_ONLY.sql'),'utf8');
   await db.batch(sql.replace(/^--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean).map(s=>db.prepare(s)));
  }
+ const legacySQL=readFileSync(join(root,'migrations','asc_legacy_account_ISOLATED_QA_ONLY.sql'),'utf8');
+ const legacyTables=legacySQL.split('-- asc-statement')[0].replace(/^--.*$/gm,'');
+ await db.batch(legacyTables.split(';').map(s=>s.trim()).filter(Boolean).map(s=>db.prepare(s)));
  const entry=await mf.getWorker('gateway');
  const locked=await mf.getWorker('locked');
  const web={fetch:(url,init)=>mf.dispatchFetch(url,init)};
@@ -95,6 +99,16 @@ test('workerd: real website approval, independent D1 gateway, replay, expiry and
  assert.deepEqual((await ownerSnapshot.json()).account.progress,{
   usageSeconds:3670,streakDays:1,achievements:[{category:'Daily Streak',label:'Beginner'}],
  });
+ await db.batch([
+  db.prepare("INSERT INTO asc_account_legacy_snapshots VALUES('12345','fixture',?,?,'fixture',1,'{}')").bind(clock,clock-1),
+  db.prepare(`INSERT INTO asc_account_legacy_migrations
+   (account_id,subject,revision,cutoff,source_ref,imported_at,days_json,usage_floor,previous_usage,usage_after,usage_merge,streak_after,claim)
+   VALUES('synthetic','12345','fixture',?,'fixture',?,'[]',0,3670,3670,'overlap_floor',1,'fixture')`).bind(clock,clock),
+ ]);
+ const withLegacy=await post(entry,gateway,'heartbeat',{},progressHeaders);
+ assert.ok((await withLegacy.json()).account.progress.achievements.some(a=>a.label==='Legacy Account'&&a.category==='Special'));
+ const noBearer=await post(entry,gateway,'heartbeat',{}, {'X-ASC-Owner-Progress':'1'});
+ assert.equal(noBearer.status,401);
  assert.equal((await post(entry,gateway,'heartbeat',{}, {'X-ASC-Owner-Progress':'1',Authorization:'Bearer '+webToken})).status,401);
  assert.equal((await observed()).n,1,'reading owner progress must not submit a new observation');
  assert.equal((await post(entry,gateway,'heartbeat',{usageSeconds:999999},progressHeaders)).status,400);

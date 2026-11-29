@@ -14,6 +14,7 @@
   session_expired:'Session expired. Sign in again.',
   pairing_unavailable:'The pairing code is invalid or expired.',
   pairing_passkey_required:'Select Sign in and verify with your passkey before approving a Loader pairing.',
+  migration_unavailable:'Migration unavailable. Check your account link and try again.',
   recovery_failed:'That account or recovery code could not be verified.',
   verification_unavailable:'Verification is temporarily unavailable.',
   account_qa_provisioning:'This Account QA service is not ready yet.',
@@ -93,6 +94,7 @@
  let accountId=null, editId=null, achievementGeneration=0;
  let cancellationOptions=null;
  let openAccountLeaderboard=window.location.hash==='#account-leaderboard';
+ const legacyReturn=window.location.hash;
  const paths={home:'/login',login:'/signin',register:'/signin#register',
   recover:'/signin#recover',account:'/myaccount',deletion:'/signin'};
  function show(which,replace=false){
@@ -187,7 +189,11 @@
   busy=true;status('Working…');
   for(const b of document.querySelectorAll('button'))b.disabled=true;
   try{await fn()}catch(error){status(error.message||'Request failed')}
-  finally{for(const b of document.querySelectorAll('button'))b.disabled=false;busy=false}
+  finally{
+   for(const b of document.querySelectorAll('button'))b.disabled=false;
+   busy=false;
+   syncLegacyButtons();
+  }
  }
  const field=(form,name)=>String(form.get(name)||'').trim();
  const append=(parent,tag,text)=>{
@@ -230,6 +236,7 @@
   if(!entries.length)append(feedback,'p','No Feedback history.');
   for(const item of entries){
    const card=caseCard(feedback,item,item.topic||'Feedback');
+   if(item.importedLegacy){append(card,'p','Imported legacy record');continue;}
    if(item.status!=='reviewing'||!item.topic||byId('feedback-form').hidden)continue;
    button(card,'Edit',()=>{
     editId=item.id;
@@ -249,6 +256,10 @@
   byId('violation-history').hidden=data.notices.length===0;
   for(const item of [...data.notices].sort((a,b)=>stateOrder[a.status]-stateOrder[b.status])){
    const card=caseCard(violations,item,item.kind==='ban'?'Ban in-game':'Violation');
+   if(item.importedLegacy){
+    append(card,'p','Imported legacy record');
+    if(item.legacyAppeal)append(card,'p',item.legacyAppeal);
+   }
    if(!item.canAppealAgain)continue;
    const form=append(card,'form','');
    const label=append(form,'label','Appeal');
@@ -276,6 +287,59 @@
   return post(route+'/verify',{response:credentialJSON(credential)});
  }
  const securityAction=request=>stepUp(request,'passkey/security');
+ const legacyLink=byId('legacy-link'),legacyRefresh=byId('legacy-refresh'),legacyConsent=byId('legacy-consent');
+ const legacyConfirm=byId('legacy-confirm'),legacySection=byId('legacy-migration');
+ let legacyRevision=null,legacyCanLink=false;
+ function syncLegacyButtons(){
+  if(!legacySection)return;
+  legacyLink.disabled=busy||!legacyCanLink||!legacyConsent.checked;
+  legacyConfirm.disabled=busy||!legacyRevision;
+ }
+ function clearLegacy(){
+  if(!legacySection)return;
+  legacyRevision=null;legacyCanLink=false;
+  legacyLink.disabled=true;legacyConsent.checked=false;legacyConfirm.disabled=true;
+  byId('legacy-preview').textContent='';
+  byId('legacy-status').textContent='Verification required';
+ }
+ async function loadLegacy(){
+  clearLegacy();
+  const owner=accountId;
+  const result=await post('legacy/preview');
+  if(!authenticated||owner!==accountId)return;
+  const labels={not_linked:'Not linked',unavailable:'Migration unavailable',no_records:'No eligible legacy records',
+   ready:'Legacy records found. Ready to migrate.',already_migrated:'Already migrated'};
+  byId('legacy-status').textContent=labels[result.state]||labels.unavailable;
+  legacyCanLink=result.linkAvailable===true&&!result.linked;
+  if(legacyCanLink)byId('legacy-status').textContent='Not linked. Verification required.';
+  if(result.state==='ready'&&result.preview){
+   const p=result.preview;
+   byId('legacy-preview').textContent=
+    'Usage Time after migration: '+p.usageAfter+' seconds. Current streak: '+p.currentStreak+' days. '+
+    'Verified activity dates: '+p.activityDays+'. Prior awards: '+p.earnedAwards+'. Eligible cases: '+p.cases+'.';
+   legacyRevision=result.revision;
+   legacyConfirm.disabled=false;
+  }
+ }
+ if(legacySection){
+  legacyRefresh.onclick=()=>action(loadLegacy);
+  legacyConsent.onchange=syncLegacyButtons;
+  legacyLink.onclick=()=>action(async()=>{
+   if(!legacyCanLink||!legacyConsent.checked)return;
+   const result=await securityAction({action:'link_roblox',consent:true});
+   const url=new URL(result.authorizationUrl);
+   if(url.origin!=='https://apis.roblox.com'||url.pathname!=='/oauth/v1/authorize')throw new Error('Migration unavailable.');
+   window.location.assign(url.href);
+  });
+  legacyConfirm.onclick=()=>action(async()=>{
+   if(!legacyRevision)return;
+   const result=await securityAction({action:'migrate_legacy',confirm:true,revision:legacyRevision});
+   if(result.signedOut){leaveAccount('Migration completed. Sign in again to continue.');return;}
+   await loadLegacy();
+   byId('legacy-status').textContent='Migration completed';
+  });
+  legacySection.ontoggle=()=>{if(legacySection.open&&authenticated&&!busy)action(loadLegacy);};
+ }
  const trustedList=byId('trusted-devices'),forgetBrowser=byId('forget-browser'),revokeTrusted=byId('revoke-all-trusted-devices');
  async function loadTrustedDevices(){
   const {devices}=await post('security/trusted-devices');
@@ -498,7 +562,7 @@
   if(Array.isArray(p.achievements)&&p.achievements.length){
    const badges=append(card,'details','');badges.className='compact-badges';
    append(badges,'summary','Achievements');
-   for(const award of p.achievements.slice(0,14)){
+   for(const award of p.achievements.slice(0,15)){
     if(typeof award.label==='string'&&typeof award.category==='string')append(badges,'p',award.category+' · '+award.label);
    }
   }
@@ -659,16 +723,18 @@
   const toggle=byId('achievement-activity-opt-in');
   const activity=toggle?await post('achievements/activity'):null;
   if(!authenticated||owner!==accountId||generation!==achievementGeneration)return;
-  if(!Array.isArray(data.achievements)||!Array.isArray(data.catalog)||data.catalog.length!==14)
+  if(!Array.isArray(data.achievements)||!Array.isArray(data.catalog)||data.catalog.length<14||data.catalog.length>15)
    throw new Error('Achievement data is unavailable.');
   list.replaceChildren();
   const earned=new Set(data.achievements.map(a=>a.id));
   for(const award of data.catalog){
-   if(typeof award.label!=='string'||typeof award.category!=='string'||!Number.isSafeInteger(award.threshold))continue;
+   if(typeof award.label!=='string'||typeof award.category!=='string'||
+    (award.id==='special_legacy_account'?typeof award.description!=='string':!Number.isSafeInteger(award.threshold)))continue;
    const row=append(list,'details','');
    const state=earned.has(award.id)?'Earned':award.available?'Not earned':'Unavailable in this QA';
    append(row,'summary',award.category+' · '+award.label+' · '+state);
-   const threshold=award.category==='Daily Streak'?award.threshold+' consecutive day'+(award.threshold===1?'':'s'):
+   const threshold=award.id==='special_legacy_account'?award.description:
+    award.category==='Daily Streak'?award.threshold+' consecutive day'+(award.threshold===1?'':'s'):
     award.category==='Usage Time'?award.threshold/3600+' accumulated hour'+(award.threshold===3600?'':'s'):
     award.id==='feedback_first_sent'?'Submit your first Feedback':'Have 5 Feedback entries approved';
    append(row,'p',threshold);
@@ -847,6 +913,7 @@
   for(const id of ['active-sessions','feedback-history','violations','review-queue'])byId(id).replaceChildren();
   byId('registered-passkeys')?.replaceChildren();
   trustedList?.replaceChildren();
+  clearLegacy();
   if(forgetBrowser)forgetBrowser.disabled=true;
   if(revokeTrusted)revokeTrusted.disabled=true;
   for(const id of ['moderator','violation-history'])byId(id).hidden=true;
@@ -858,7 +925,13 @@
  });
  // MyAccount displays only account data from a successful, scoped server session.
  // A direct /myaccount link without a session redirects to /signin (no client trust).
- post('session').then(({account:profile,canModerate})=>account(profile,canModerate)).catch(()=>{
+ post('session').then(({account:profile,canModerate})=>{
+  account(profile,canModerate);
+  if(legacySection&&['#legacy-migration','#roblox-link-unavailable'].includes(legacyReturn)){
+   legacySection.open=true;
+   if(legacyReturn==='#roblox-link-unavailable')status('Roblox verification was not completed. Check your account link.');
+  }
+ }).catch(()=>{
   const pathname=window.location.pathname,hash=window.location.hash;
   if(pathname==='/signin')
    show(hash==='#register'?'register':hash==='#recover'?'recover':'login',true);

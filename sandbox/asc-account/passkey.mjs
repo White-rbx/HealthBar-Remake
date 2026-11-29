@@ -12,6 +12,8 @@ import {applyProfileReviewDecision,parseReviewDecision,profileModerationEnabled}
 import {accountProfile} from './moderation.mjs';
 import {accountSecurityEnabled,cancelDeletion,deletionStatus,executeSecurityAction,moderationDigest,newRecoveryCodes,parseSecurityAction} from './account-security.mjs';
 import {changeTrustedDevices,deviceCookie,readDeviceAction,rememberBrowser,trustedDevicesEnabled} from './trusted-devices.mjs';
+import {migrateLegacy,readLegacyAction} from './legacy-account.mjs';
+import {legacyRobloxLink,robloxLinkAvailable} from './legacy-roblox-link.mjs';
 
 const usernameRE=/^[A-Za-z0-9_]{3,24}$/;
 const credentialRE=/^[A-Za-z0-9_-]{8,2048}$/;
@@ -29,13 +31,14 @@ function readFlowCookie(request){
  const tokens=(request.headers.get('Cookie')||'').split(';').map(x=>x.trim()).filter(x=>x.startsWith(FLOW_COOKIE+'='));
  return tokens.length===1?tokens[0].slice(FLOW_COOKIE.length+1):null;
 }
-function send(status,body,{issuedSession,clearSession=false,clearFlow=false,setFlow,trustCookie}={}){
+function send(status,body,{issuedSession,clearSession=false,clearFlow=false,setFlow,trustCookie,legacyFlowCookie}={}){
  const h=new Headers({...headers,'Content-Type':'application/json; charset=utf-8'});
  if(issuedSession)h.append('Set-Cookie','__Host-ascqa='+issuedSession+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=28800');
  if(clearSession)h.append('Set-Cookie','__Host-ascqa=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0');
  if(clearFlow)h.append('Set-Cookie',flowCookie('',0));
  if(setFlow)h.append('Set-Cookie',flowCookie(setFlow,ttl));
  if(trustCookie)h.append('Set-Cookie',trustCookie);
+ if(legacyFlowCookie)h.append('Set-Cookie',legacyFlowCookie);
  return new Response(JSON.stringify(body),{status,headers:h});
 }
 const reject=(status,code,options={})=>send(status,{ok:false,code},options);
@@ -63,6 +66,7 @@ export function createPasskeyCeremonies({
  issueSession,
  rate,
  loadWebSession,
+ fetcher=fetch,
 }={}){
  if(typeof siteverify!=='function'||typeof issueSession!=='function'||typeof rate!=='function')
   throw new Error('Passkey QA requires its trusted account gateway');
@@ -119,8 +123,9 @@ export function createPasskeyCeremonies({
     if(!cancellation&&!account)return reject(401,'session_expired');
     if(account&&!await rate(env,'passkey:security:account:'+account.id))return reject(429,'rate_limited');
     if(op==='passkey/security/options'){
-     const action=parseSecurityAction(body)||(trustedDevices?readDeviceAction(body):null);
+     const action=parseSecurityAction(body)||(trustedDevices?readDeviceAction(body):null)||readLegacyAction(body,env);
      if(!action)return reject(400,'invalid_input');
+     if(action.action==='link_roblox'&&!robloxLinkAvailable(env))return reject(503,'migration_unavailable');
      const next=await securityChallenge(db,account,action,now);
      return next?approve({options:next.options},{setFlow:next.cookie}):reject(409,'passkey_required');
     }
@@ -153,8 +158,17 @@ export function createPasskeyCeremonies({
      return cancelled?approve({cancelled:true},{clearSession:true,clearFlow:true}):reject(409,'no_status_change',{clearFlow:true});
     }
     const payload=JSON.parse(flow.payload);
+    const legacy=readLegacyAction(payload,env);
+    if(legacy?.action==='link_roblox'){
+     if(!robloxLinkAvailable(env))return reject(503,'migration_unavailable',{clearFlow:true});
+     try{
+      const start=await legacyRobloxLink({env,origin,clock,fetcher}).start(account,flow.epoch,key.credential_id);
+      return approve({authorizationUrl:start.authorizationUrl},{clearFlow:true,legacyFlowCookie:start.flowCookie});
+     }catch{return reject(409,'migration_unavailable',{clearFlow:true});}
+    }
     const devices=trustedDevices&&readDeviceAction(payload);
-    const result=devices?await changeTrustedDevices(db,account,flow,key.credential_id,checkedAt,request)
+    const result=legacy?.action==='migrate_legacy'?await migrateLegacy(db,account,flow,key.credential_id,checkedAt,env,legacy.revision)
+     :devices?await changeTrustedDevices(db,account,flow,key.credential_id,checkedAt,request)
      :await executeSecurityAction(db,account,flow,key.credential_id,checkedAt);
     if(!result)return reject(409,'no_status_change',{clearFlow:true});
     const {clearDevice,...safe}=result;

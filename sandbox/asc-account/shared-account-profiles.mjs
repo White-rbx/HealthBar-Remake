@@ -53,7 +53,7 @@ export async function ownProfileSharing(db,account,now,operation){
  return {eligible:row.eligible===1,shared:row.shared===1};
 }
 
-export async function readSharedProfiles(db,account,now,profileKey=null){
+export async function readSharedProfiles(db,account,now,profileKey=null,includeLegacy=false){
  const session=sessionArgs(account,now);
  const [viewer,list]=await db.batch([
   db.prepare("SELECT 1 AS active WHERE "+activeViewer).bind(...session),
@@ -63,7 +63,8 @@ export async function readSharedProfiles(db,account,now,profileKey=null){
     r.account_id<>? AS canReport,
     (SELECT json_group_array(award.achievement_id) FROM asc_account_achievements award
      WHERE award.account_id=r.account_id AND v.badges=1
-     AND award.achievement_id IN ('feedback_first_sent','feedback_approved_five')) AS awardIds
+     AND award.achievement_id IN ('feedback_first_sent','feedback_approved_five')) AS awardIds,
+    ${includeLegacy?"(v.badges=1 AND EXISTS(SELECT 1 FROM asc_account_legacy_migrations m WHERE m.account_id=r.account_id))":"0"} AS legacyAward
    FROM ${reviewedSource} JOIN asc_account_profile_shares share ON share.request_id=r.request_id
    WHERE ${eligible} AND ${activeViewer}
    AND NOT EXISTS (SELECT 1 FROM asc_account_profile_reports report
@@ -77,6 +78,7 @@ export async function readSharedProfiles(db,account,now,profileKey=null){
  for(const row of list.results||[]){
   if(!safeText(row.nickname)||!safeText(row.bio))continue;
   const awards=JSON.parse(row.awardIds).map(achievement_id=>({achievement_id}));
+  if(row.legacyAward===1)awards.push({achievement_id:'special_legacy_account'});
   const card=projectCompactCard(row,awards);
   if(!card)continue;
   profiles.push({

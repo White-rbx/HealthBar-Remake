@@ -3,7 +3,7 @@ import {achievements} from './achievements-candidate.mjs';
 const maxGap = 35;
 const minGap = 5;
 const utcDay = now => Math.floor(now / 86400);
-const activityAwards = achievements.filter(award => award.category !== 'Feedback');
+const activityAwards = achievements.filter(award => award.metric==='streakDays'||award.metric==='usageSeconds');
 
 export function verifiedHeartbeatSequence(request, env) {
  if (env.ASC_PAIR_ACHIEVEMENT_ACTIVITY !== 'isolated-qa-enabled') return null;

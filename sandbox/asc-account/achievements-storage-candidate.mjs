@@ -1,6 +1,6 @@
 // Isolated QA only: no public endpoint and no client-provided counters.
 // The caller must obtain accountId from a verified account context.
-import {achievements} from './achievements-candidate.mjs';
+import {achievements,legacyAward} from './achievements-candidate.mjs';
 const feedbackAwards=achievements.filter(a=>a.category==='Feedback');
 export const feedbackAchievementsEnabled=env=>env.ASC_ACCOUNT_MODE==='isolated-qa'&&
  env.ASC_ACCOUNT_AUTH_MODE==='passkey'&&env.ASC_ACCOUNT_ACHIEVEMENTS==='isolated-qa-enabled';
@@ -51,7 +51,7 @@ export async function readAccountAchievements(db,accountId){
 
 // Private, feature-gated MyAccount refresh. D1 batch serializes the session
 // recheck, awards and read. No caller-provided account target or counters.
-export async function refreshOwnAchievements(db,account,now){
+export async function refreshOwnAchievements(db,account,now,includeLegacy=false){
  if(!account||account.scope!=='web'||typeof account.id!=='string'||!account.id||
     typeof account.session_id!=='string'||!account.session_id||
     !Number.isSafeInteger(now)||now<0)throw new TypeError('invalid verified web context');
@@ -76,12 +76,17 @@ export async function refreshOwnAchievements(db,account,now){
    AND s.revoked_at IS NULL AND s.expires_at>?
   ORDER BY a.earned_at,a.achievement_id
  `).bind(account.session_id,account.id,now);
- const result=await db.batch([...grants,read]);
- const rows=result.at(-1)?.results||[];
+ const legacy=includeLegacy?[db.prepare(`SELECT imported_at FROM asc_account_legacy_migrations WHERE account_id=? AND ${active}`)
+  .bind(account.id,account.session_id,account.id,now)]:[];
+ const result=await db.batch([...grants,read,...legacy]);
+ const rows=result[grants.length]?.results||[];
  if(!rows.length)return null;
  const catalog=new Map(achievements.map(a=>[a.id,a]));
- return rows.filter(r=>catalog.has(r.achievement_id)).map(r=>({
+ const earned=rows.filter(r=>catalog.has(r.achievement_id)).map(r=>({
   id:r.achievement_id,label:catalog.get(r.achievement_id).label,
   category:catalog.get(r.achievement_id).category,earnedAt:r.earned_at,
  }));
+ const migrated=includeLegacy&&result.at(-1)?.results?.[0];
+ if(migrated)earned.push({id:legacyAward.id,label:legacyAward.label,category:legacyAward.category,earnedAt:migrated.imported_at});
+ return earned;
 }

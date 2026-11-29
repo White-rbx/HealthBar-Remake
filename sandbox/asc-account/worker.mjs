@@ -13,6 +13,8 @@ import {website} from './website.mjs';
 import provisioning from './provisioning-worker.mjs';
 import {accountSecurityEnabled,listPasskeys} from './account-security.mjs';
 import {deviceCookie,listTrustedDevices,requireFreshPairing,restoreBrowser,touchTrustedDevice,trustedDevicesEnabled} from './trusted-devices.mjs';
+import {legacyEnabled,legacyPreview} from './legacy-account.mjs';
+import {callbackPath,legacyRobloxLink,robloxLinkAvailable} from './legacy-roblox-link.mjs';
 
 const defaultOrigin='https://arcscriptcenter-account-qa.kogpasan14.workers.dev';
 const prefix='/api/v1/accounts/';
@@ -114,6 +116,7 @@ function accountQAReady(env){
 }
 
 const webOps=new Set(['passkey/backup/options','passkey/backup/verify-current','passkey/backup/verify',
+ 'legacy/preview',
  'security/trusted-devices','trusted-browser/restore',
  'passkey/security/options','passkey/security/verify','passkey/security/cancel','security/passkeys',
  'passkey/action/options','passkey/action/verify','passkey/profile-review/options','passkey/profile-review/verify','feedback/manage','moderation/queue','moderation/profile-queue',
@@ -129,6 +132,17 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
  return {async fetch(request,env){
   const url=new URL(request.url);
   if(url.origin!==origin||env.ASC_ACCOUNT_MODE!=='isolated-qa')return fail(404,'not_found');
+  if(url.pathname===callbackPath){
+   if(request.method!=='GET'||!accountQAReady(env)||!robloxLinkAvailable(env))return fail(404,'not_found');
+   const headers=new Headers({...securityHeaders,Location:origin+'/myaccount#roblox-link-unavailable'});
+   try{
+    if(await rate(env,'roblox-link:ip:'+(request.headers.get('CF-Connecting-IP')||'unknown'))){
+     const clear=await legacyRobloxLink({env,origin,clock,fetcher}).callback(request);
+     if(clear){headers.set('Location',origin+'/myaccount#legacy-migration');headers.append('Set-Cookie',clear);}
+    }
+   }catch{/* Never reflect OAuth input, response claims, or errors. */}
+   return new Response(null,{status:303,headers});
+  }
   // Cloudflare Access may return a verified browser to a page with opaque
   // query parameters. Strip those parameters by redirecting only HTML page
   // navigation to its canonical path; never reflect them or accept them on APIs.
@@ -159,7 +173,7 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
     registrationEnabled:true,loginEnabled:true});
   if(passkeyMode&&request.method==='GET'){
    const {servePasskeyPage}=await import('./passkey-static.mjs');
-   const page=servePasskeyPage(url.pathname,siteKey(env),{achievementsEnabled,activityEnabled,leaderboardPreviewEnabled,bioEnabled,reviewEnabled,profileModeratorEnabled,accountLeaderboardEnabled,securityEnabled,trustedDevices});
+   const page=servePasskeyPage(url.pathname,siteKey(env),{achievementsEnabled,activityEnabled,leaderboardPreviewEnabled,bioEnabled,reviewEnabled,profileModeratorEnabled,accountLeaderboardEnabled,securityEnabled,trustedDevices,legacyAccount:legacyEnabled(env)});
    if(page)return page;
   }
   if(request.method==='GET'&&url.pathname==='/'){
@@ -179,6 +193,7 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
   if(op==='profile/review'&&!reviewEnabled)return fail(404,'not_found');
   if(op.startsWith('leaderboard/account/')&&!accountLeaderboardEnabled)return fail(404,'not_found');
   if((op==='trusted-browser/restore'||op==='security/trusted-devices')&&!trustedDevices)return fail(404,'not_found');
+  if(op==='legacy/preview'&&!legacyEnabled(env))return fail(404,'not_found');
   if((op==='moderation/profile-queue'||op.startsWith('passkey/profile-review/'))&&!profileModeratorEnabled)return fail(404,'not_found');
   if(!web&&(request.headers.has('Origin')||request.headers.has('Cookie')))return fail(403,'forbidden');
   if(web&&request.headers.has('Sec-Fetch-Site')&&request.headers.get('Sec-Fetch-Site')!=='same-origin')return fail(403,'forbidden');
@@ -204,7 +219,7 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
     if(!passkeyMode||!web)return fail(404,'not_found');
     const {createPasskeyCeremonies}=await import('./passkey.mjs');
     const service=createPasskeyCeremonies({
-     origin,clock,rate,issueSession,
+     origin,clock,rate,issueSession,fetcher,
      loadWebSession:async(request,db,now)=>{
       const raw=browserToken(request);
       if(!credentialPattern.test(raw))return null;
@@ -212,7 +227,7 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
      },
      siteverify:(r,b,e,o,_unused,action)=>siteverify(r,b,e,o,fetcher,action),
     });
-    return service.handle(op,body,request,env);
+    return await service.handle(op,body,request,env);
    }
    if(op==='register'||op==='login'){
     const {username,password}=body;
@@ -290,6 +305,11 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
    const account=await loadSession(db,await sha(raw),scope,now);
    if(!account)return fail(401,'session_expired');
    if(!await rate(env,op+':account:'+account.id))return fail(429,'rate_limited');
+   if(op==='legacy/preview'){
+    if(Object.keys(body).length)return fail(400,'invalid_input');
+    const state=await legacyPreview(db,account,now,env,robloxLinkAvailable(env));
+    return state?ok(state):fail(401,'session_expired');
+   }
    if(op==='security/trusted-devices'){
     if(Object.keys(body).length)return fail(400,'invalid_input');
     return ok({devices:await listTrustedDevices(db,account,request,now)});
@@ -313,7 +333,7 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
     }
     const isList=op==='leaderboard/account/list';
     if(isList?keys!==0:keys!==1||!profileKeyValid(body.profileKey))return fail(400,'invalid_input');
-    const profiles=await readSharedProfiles(db,account,now,isList?null:body.profileKey);
+    const profiles=await readSharedProfiles(db,account,now,isList?null:body.profileKey,legacyEnabled(env));
     if(profiles===null)return fail(401,'session_expired');
     if(isList)return ok({profiles});
     return profiles.length?ok({profile:profiles[0]}):fail(404,'not_found');
@@ -336,15 +356,16 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
     if(!web||!leaderboardPreviewEnabled)return fail(404,'not_found');
     const change=parseVisibility(body);
     if(change===undefined)return fail(400,'invalid_input');
-    const data=await ownLeaderboardDraft(db,account,now,change);
+    const data=await ownLeaderboardDraft(db,account,now,change,legacyEnabled(env));
     return data===null?fail(401,'session_expired'):data.denied?fail(403,'forbidden'):ok(data);
    }
    if(op==='achievements'){
     if(!web||!achievementsEnabled)return fail(404,'not_found');
     if(Object.keys(body).length!==0)return fail(400,'invalid_input');
-    const earned=await refreshOwnAchievements(db,account,now);
+    const earned=await refreshOwnAchievements(db,account,now,legacyEnabled(env));
     return earned===null?fail(401,'session_expired'):ok({achievements:earned,catalog:achievements.map(
-     ({id,label,category,threshold})=>({id,label,category,threshold,available:category==='Feedback'||activityEnabled}))});
+     ({id,label,category,threshold,description})=>({id,label,category,threshold,description,
+      available:category==='Feedback'||(category==='Special'?legacyEnabled(env):activityEnabled)}))});
    }
    if(op==='achievements/activity'){
     if(!web||!activityEnabled)return fail(404,'not_found');
@@ -373,7 +394,8 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
    }
    if(op==='history'){
     const result=await (passkeyMode&&web?db.prepare(`
-     SELECT c.id,c.kind,c.status,c.reason,c.moderator_message AS moderatorMessage,c.created_at AS createdAt,f.topic
+     SELECT c.id,c.kind,c.status,c.reason,c.moderator_message AS moderatorMessage,c.created_at AS createdAt,f.topic,
+      c.legacy_source='reviewed_legacy' AS importedLegacy,CASE WHEN c.legacy_source='reviewed_legacy' THEN c.appeal END AS legacyAppeal
      FROM asc_account_cases c LEFT JOIN asc_account_feedback_details f ON f.case_id=c.id
      WHERE c.account_id=? ORDER BY c.created_at DESC,c.id DESC LIMIT 100
     `):db.prepare(`
@@ -382,7 +404,7 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
     `)).bind(account.id).all();
     const cases=result.results||[];
     return ok({cases,notices:cases.filter(x=>x.kind==='violation'||x.kind==='ban').map(x=>({...x,
-     appealStatus:x.status==='open'?'not_appealed':x.status,canAppealAgain:x.status==='open',
+     appealStatus:x.status==='open'?'not_appealed':x.status,canAppealAgain:x.status==='open'&&!x.importedLegacy,
     })).filter(x=>x.appealStatus!=='closed')});
    }
    if(op==='appeal'){
@@ -391,6 +413,7 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
     const changed=await db.prepare(`
      UPDATE asc_account_cases SET appeal=?1,status='reviewing'
      WHERE id=?2 AND account_id=?3 AND kind IN ('ban','violation') AND status='open'
+      AND (legacy_source IS NULL OR legacy_source<>'reviewed_legacy')
       AND EXISTS(SELECT 1 FROM asc_account_sessions WHERE id=?4 AND revoked_at IS NULL AND expires_at>?5)
      RETURNING id
     `).bind(body.description.trim(),body.id,account.id,account.session_id,now).first();

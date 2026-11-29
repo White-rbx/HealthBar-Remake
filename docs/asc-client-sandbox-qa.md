@@ -14,6 +14,10 @@ The owner also ran `node sandbox/asc-account/gateway-owner-uat.mjs` on Android i
 
 The helper prints the first line after checking the scoped session and authenticated heartbeat, including owner progress. It prints the second after logout and confirmation that the revoked session is rejected with HTTP 401. This completes live backend pairing acceptance independent of Roblox.
 
+### Offline Account Fixture
+
+Owner reported **8/8 PASS** on 29 November 2026 for the simulated fixture. The mock verified event displayed sample data, appearance updated, and Restricted Mode showed correctly. Expiry cleared private fields, revocation locked Loader and Rejoiner, pending deletion hid account data, and cancellation kept the old session locked. A fresh mock event displayed sample data again. This is isolated UI fixture evidence. The separate Android Termux results cover live HTTPS.
+
 ## Automated QA
 
 | Suite | Result and scope |
@@ -73,4 +77,4 @@ Use disposable STAGING accounts for destructive actions. Keep the completed mobi
 4. **Live Android and desktop account lifecycle.** Confirm Google Password Manager where available, phone-assisted desktop sign-in and a separate backup Passkey. Verify recovery code regeneration, recovery with a disposable account, individual session revocation and sign-out-all. Schedule and cancel deletion on a disposable account, then confirm previous sessions and trust stay revoked. Automated isolated D1 and workerd tests cover permanent deletion without shortening a live account deadline.
 5. **Live Profile Review and Account Leaderboard.** An Access-approved QA moderator and a second account are required. The current STAGING moderator allowlist is unset. Submit a revision, review it with fresh Passkey verification, explicitly share it and check View Profile. Verify Show Achievements and Join Leaderboard independently, then report or withdraw the share and verify removal. Private and unapproved revisions stay inaccessible. Native shared profiles and reporting remain on the protected website until supported privacy checks and text filtering are available.
 
-Historical account linking, account-based timed sanctions, and Public Release are separate from this STAGING account acceptance.
+[Legacy migration](asc-legacy-migration-staging.md) is a Public Release blocker pending the approved identity provider, historical Leaderboard reconciliation and cutoff. Account-based timed sanctions still require separate reconciliation.

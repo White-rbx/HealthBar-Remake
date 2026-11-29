@@ -96,7 +96,7 @@ local function newClient(requestFn)
         local p = account.progress
         if type(p) ~= "table" or type(p.usageSeconds) ~= "number" or p.usageSeconds % 1 ~= 0 or p.usageSeconds < 0
             or type(p.streakDays) ~= "number" or p.streakDays % 1 ~= 0 or p.streakDays < 0
-            or type(p.achievements) ~= "table" or #p.achievements > 14 then
+            or type(p.achievements) ~= "table" or #p.achievements > 15 then
             account.progress = nil
         else
             for _, award in ipairs(p.achievements) do

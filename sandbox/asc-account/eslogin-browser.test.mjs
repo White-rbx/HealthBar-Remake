@@ -72,6 +72,7 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
    ASC_ACCOUNT_ACHIEVEMENT_ACTIVITY:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_MODERATION:'isolated-qa-enabled',
    ASC_ACCOUNT_SHARED_PROFILES:'isolated-qa-enabled',ASC_ACCOUNT_SECURITY:'isolated-qa-enabled',
    ASC_ACCOUNT_TRUSTED_DEVICES:'isolated-qa-enabled',
+   ASC_ACCOUNT_LEGACY:'isolated-qa-enabled',ASC_LEGACY_CUTOFF_UTC:'1795000000',
    ASC_ACCOUNT_DELETION_CRON:'isolated-qa-enabled',ACCOUNT_TOTP_KEY:'ab'.repeat(32),
    ACCOUNT_TURNSTILE_SECRET:'fixture',ACCOUNT_TURNSTILE_SITE_KEY:'fixture_site'},
   outboundService:async request=>{
@@ -102,6 +103,9 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  const trustSQL=readFileSync(join(root,'migrations','asc_trusted_devices_ISOLATED_QA_ONLY.sql'),'utf8');
  const [trustTables,...trustTriggers]=trustSQL.split('-- asc-statement');
  await db.batch([...trustTables.split(';'),...trustTriggers].map(s=>s.trim()).filter(Boolean).map(s=>db.prepare(s)));
+ const legacySQL=readFileSync(join(root,'migrations','asc_legacy_account_ISOLATED_QA_ONLY.sql'),'utf8');
+ const [legacyTables,...legacyTriggers]=legacySQL.split('-- asc-statement');
+ await db.batch([...legacyTables.split(';'),...legacyTriggers].map(s=>s.trim()).filter(Boolean).map(s=>db.prepare(s)));
  const browser=await chromium.launch({executablePath:process.env.ASC_CHROMIUM_BIN});
  t.after(()=>browser.close());
  const context=await browser.newContext({viewport:profile.viewport,isMobile:profile.isMobile,hasTouch:profile.hasTouch,serviceWorkers:'block'});
@@ -270,7 +274,7 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  await status('Achievements refreshed');
  assert.match(await page.locator('#achievement-list').textContent(),/Feedback · First sent/);
  assert.match(await page.locator('#achievement-list').textContent(),/Bug Hunter \/ Supporter · Not earned/);
- assert.equal(await page.locator('#achievement-list details').count(),14);
+ assert.equal(await page.locator('#achievement-list details').count(),15);
  const trackActivity=page.locator('#achievement-activity-opt-in');
  assert.equal(await trackActivity.isChecked(),false);
  await trackActivity.check();
@@ -395,6 +399,25 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  await status('Feedback removed');
  assert.equal(await page.locator('#feedback-history').getByRole('button',{name:'Edit'}).count(),0);
  const accountId=(await db.prepare('SELECT id FROM asc_accounts WHERE username=?').bind('syntheticbrowser').first()).id;
+ await page.locator('#legacy-migration summary').click();
+ await page.locator('#legacy-status').filter({hasText:'Migration unavailable'}).waitFor();
+ assert.equal(await page.locator('#legacy-link').isDisabled(),true);
+ // Establish a synthetic verified link through the isolated fixture only.
+ await db.prepare("INSERT INTO asc_account_verified_links VALUES('roblox_oidc','12345',?,1794999900)").bind(accountId).run();
+ await db.prepare('INSERT INTO asc_account_legacy_snapshots VALUES(?,?,?,?,?,?,?)')
+  .bind('12345','1'.repeat(64),1795000000,1794999800,'browser-fixture',1,
+   JSON.stringify({participation:'historical_leaderboard',status:'normal',usageSeconds:90,days:[],awards:[],cases:[]})).run();
+ await page.locator('#legacy-refresh').click();
+ await page.locator('#legacy-status').filter({hasText:'Ready to migrate'}).waitFor();
+ await page.locator('#legacy-confirm').click();
+ await page.locator('#legacy-status').filter({hasText:'Migration completed'}).waitFor();
+ assert.equal((await db.prepare('SELECT usage_after FROM asc_account_legacy_migrations WHERE account_id=?').bind(accountId).first()).usage_after,90);
+ await page.locator('#load-achievements').click();
+ await status('Achievements refreshed');
+ assert.match(await page.locator('#achievement-list').innerText(),/Special · Legacy Account · Earned/);
+ await page.locator('#legacy-refresh').click();
+ await page.locator('#legacy-status').filter({hasText:'Already migrated'}).waitFor();
+ assert.equal(await page.locator('#legacy-confirm').isDisabled(),true);
  await db.prepare("INSERT INTO asc_account_cases(id,account_id,kind,reason,created_at) VALUES(?,?,'violation',?,?)")
   .bind(crypto.randomUUID(),accountId,'Synthetic moderation case',1800000000).run();
  await page.locator('#load-cases').click();

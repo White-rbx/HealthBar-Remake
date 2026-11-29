@@ -1,6 +1,6 @@
 // arcscriptcenter-login: three-page STAGING shell. Password method stays intentionally disabled.
 // Live identity requires the existing validated Passkey Session; no local credential storage.
-export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=false,leaderboardPreviewEnabled=false,bioEnabled=false,reviewEnabled=false,profileModeratorEnabled=false,accountLeaderboardEnabled=false,securityEnabled=false,trustedDevices=false}={}){
+export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=false,leaderboardPreviewEnabled=false,bioEnabled=false,reviewEnabled=false,profileModeratorEnabled=false,accountLeaderboardEnabled=false,securityEnabled=false,trustedDevices=false,legacyAccount=false}={}){
  if(!/^[A-Za-z0-9_-]{8,100}$/.test(siteKey))throw new Error('Missing QA Turnstile public key');
  return [
   '<!doctype html><html lang="en"><meta charset="utf-8">',
@@ -50,6 +50,16 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
   '<div class="cf-turnstile" data-sitekey="'+siteKey+'" data-action="asc_recover"></div>',
   '<button type="submit">Recover with a new passkey</button></form></section>',
   ...(securityEnabled?[
+   ...(legacyAccount?[
+    '<details id="legacy-migration"><summary>Legacy Account Migration</summary>',
+    '<h3>Link Roblox Account</h3><p>Verify Roblox ownership through Roblox. ArcScriptCenter asks only for your account identifier.</p>',
+    '<label><input type="checkbox" id="legacy-consent"> I agree to link my Roblox account.</label>',
+    '<button type="button" id="legacy-link" disabled>Verify with Roblox</button>',
+    '<h3>Migration Preview</h3><p id="legacy-preview"></p>',
+    '<button type="button" id="legacy-refresh">Check legacy records</button>',
+    '<button type="button" id="legacy-confirm" disabled>Confirm Migration</button>',
+    '<h3>Migration Status</h3><p id="legacy-status" role="status">Verification required</p></details>',
+   ]:[]),
    '<section id="pending-deletion" hidden><h2>Account scheduled for deletion</h2>',
    '<p id="deletion-date"></p><p id="deletion-days"></p>',
    '<p>To keep your ArcScriptCenter account, verify your passkey before the deletion deadline.</p>',

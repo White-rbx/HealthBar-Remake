@@ -21,10 +21,11 @@ const stamp=()=>Math.floor(Date.now()/1000);
 const loaderProfile=({id,nickname,status,profile_image,banner_image,banner_color})=>({
  id,nickname,status,image:profile_image??null,banner:banner_image??null,bannerColor:banner_color??'#102757',
 });
-async function ownProgress(db,digest,now){
+async function ownProgress(db,digest,now,includeLegacy){
  const row=await db.prepare(`
   SELECT t.usage_seconds,t.last_day,t.streak_days,
-   (SELECT json_group_array(achievement_id) FROM asc_account_achievements WHERE account_id=s.account_id) AS earned
+   (SELECT json_group_array(achievement_id) FROM asc_account_achievements WHERE account_id=s.account_id) AS earned,
+   ${includeLegacy?"EXISTS(SELECT 1 FROM asc_account_legacy_migrations m WHERE m.account_id=s.account_id)":"0"} AS legacyAward
   FROM asc_account_sessions s
   JOIN asc_accounts a ON a.id=s.account_id AND a.status<>'banned'
   LEFT JOIN asc_account_achievement_activity t ON t.account_id=s.account_id
@@ -32,6 +33,7 @@ async function ownProgress(db,digest,now){
  `).bind(digest,now).first();
  if(!row)return null;
  const earned=new Set(JSON.parse(row.earned));
+ if(row.legacyAward===1)earned.add('special_legacy_account');
  return {usageSeconds:row.usage_seconds??0,streakDays:row.last_day>=Math.floor(now/86400)-1?row.streak_days??0:0,
   achievements:achievements.filter(a=>earned.has(a.id)).map(({category,label})=>({category,label}))};
 }
@@ -115,7 +117,7 @@ export function createLoaderGatewayCandidate({
       catch{console.warn('Isolated achievement activity write failed');}
      }
      if(env.ASC_PAIR_OWNER_PROGRESS==='isolated-qa-enabled'&&request.headers.get('X-ASC-Owner-Progress')==='1'){
-      const progress=await ownProgress(db,digest,now);
+      const progress=await ownProgress(db,digest,now,env.ASC_PAIR_LEGACY_AWARD==='isolated-qa-enabled');
       if(!progress)return fail(401,'session_expired');
       return ok({account:{...loaderProfile(current),progress}});
      }

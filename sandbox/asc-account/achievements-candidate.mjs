@@ -16,8 +16,10 @@ const rows = [
  ['feedback_first_sent','Feedback','First sent','feedbackSent',1],
  ['feedback_approved_five','Feedback','Bug Hunter / Supporter','feedbackApproved',5],
 ];
-export const achievements = Object.freeze(rows.map(([id,category,label,metric,threshold]) =>
- Object.freeze({id,category,label,metric,threshold})));
+export const legacyAward=Object.freeze({id:'special_legacy_account',category:'Special',label:'Legacy Account',
+ description:'Accounts that previously used the old system are now being upgraded to the new system.'});
+export const achievements = Object.freeze([...rows.map(([id,category,label,metric,threshold]) =>
+ Object.freeze({id,category,label,metric,threshold})),legacyAward]);
 export function evaluateAchievements(counters, existingIds = []) {
  if (!counters || typeof counters !== 'object' || !Array.isArray(existingIds)) throw new TypeError('invalid server snapshot');
  for (const key of ['streakDays','usageSeconds','feedbackSent','feedbackApproved']) {
@@ -25,5 +27,5 @@ export function evaluateAchievements(counters, existingIds = []) {
  }
  if (counters.feedbackApproved > counters.feedbackSent) throw new TypeError('inconsistent feedback snapshot');
  const existing = new Set(existingIds);
- return achievements.filter(a=>existing.has(a.id)||counters[a.metric]>=a.threshold).map(a=>a.id);
+ return achievements.filter(a=>existing.has(a.id)||(a.metric&&counters[a.metric]>=a.threshold)).map(a=>a.id);
 }

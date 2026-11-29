@@ -35,7 +35,7 @@ export function projectCompactCard(row,earned=[]){
   achievements:row.badges===1?achievements.filter(a=>ids.has(a.id)).map(a=>({id:a.id,label:a.label,category:a.category})):[],
  };
 }
-export async function ownLeaderboardDraft(db,account,now,change=null){
+export async function ownLeaderboardDraft(db,account,now,change=null,includeLegacy=false){
  if(!account||account.scope!=='web'||typeof account.id!=='string'||!account.id||
  typeof account.session_id!=='string'||!account.session_id||!Number.isSafeInteger(now)||now<0)throw new TypeError('invalid verified session');
  if(change!==null&&(parseVisibility(change)===undefined||parseVisibility(change)===null))throw new TypeError('invalid visibility');
@@ -55,7 +55,8 @@ export async function ownLeaderboardDraft(db,account,now,change=null){
  }
  stmts.push(db.prepare(`
   SELECT a.nickname,a.status,a.profile_image,a.banner_image,a.banner_color,a.profile_thumbnail,a.banner_thumbnail,
-   COALESCE(v.listed,0) AS listed,COALESCE(v.appearance,0) AS appearance,COALESCE(v.badges,0) AS badges
+   COALESCE(v.listed,0) AS listed,COALESCE(v.appearance,0) AS appearance,COALESCE(v.badges,0) AS badges,
+   ${includeLegacy?"EXISTS(SELECT 1 FROM asc_account_legacy_migrations m WHERE m.account_id=a.id)":"0"} AS legacyAward
   FROM asc_accounts a LEFT JOIN asc_account_leaderboard_visibility v ON v.account_id=a.id
   WHERE a.id=? AND ${active}
  `).bind(account.id,...args));
@@ -67,7 +68,9 @@ export async function ownLeaderboardDraft(db,account,now,change=null){
  if(!row)return null;
  if(change!==null&&!result[0]?.results?.length)return {denied:true};
  const listed=row.status==='normal'&&row.listed===1;
- const card=projectCompactCard(row,result.at(-1)?.results||[]);
+ const awards=result.at(-1)?.results||[];
+ if(row.legacyAward===1)awards.push({achievement_id:'special_legacy_account'});
+ const card=projectCompactCard(row,awards);
  // Thumbnails belong only to the private owner preview response. The shared
  // projection remains a minimal, transport-independent allowlist.
  return {visibility:{listed,appearance:listed&&row.appearance===1,badges:listed&&row.badges===1},
