@@ -1,6 +1,6 @@
 # ArcScriptCenter × ExperienceSettings public release tracker
 
-**Decision on 30 November 2026 (Bangkok) — Verified Account remains accepted in protected STAGING. Public release remains NO-GO.** Account Edge v18 serves Verified Account behind the existing Access policy. Pairing Gateway v7 serves the existing five-operation protocol.
+**Decision on 30 November 2026 (Bangkok) — Verified Account remains accepted in protected STAGING. Public release remains NO-GO.** Account Edge v19 serves MyAccount and Verified Account behind the existing Access policy. Owner acceptance of Verified Account was recorded on v18. Pairing Gateway v7 serves the existing five-operation protocol.
 
 ## Roadmap
 
@@ -43,13 +43,13 @@ Verified Account on protected Edge v18 passed **17/17**, with **0 FAIL and 0 SKI
 
 | Resource | Observed deployment and isolation |
 |---|---|
-| `arcscriptcenter-eslogin-edge-qa` | v18 at 100%, version `a72ec8d0-0113-468d-a5a8-3d865b60f926`, deployment `f9d94dd4-cfed-419b-a484-6a1f4272cde5`. Rollback v17 is `16e50e50-965c-4e77-a75e-0d4a4e49adae`. Access uses the existing single-email rule and no OPTIONS bypass. Turnstile remains bound. |
+| `arcscriptcenter-eslogin-edge-qa` | v19 at 100%, version `e8a396d3-dcbf-4373-bc3c-3a91a5887b49`, deployment `b5b63021-c947-4d52-bd99-2c7f585a1388`. Rollback v18 is `a72ec8d0-0113-468d-a5a8-3d865b60f926`. Access keeps its single-email rule and no OPTIONS bypass. Turnstile remains bound. |
 | `arcscriptcenter-eslogin-pairing-qa` | v7 at 100%, version `682e232e-dcd4-402b-ba6e-9605aa7be73c`. The existing public protocol contains `pair/start`, `pair/poll`, `session`, `heartbeat`, `logout`. Account and administrative website operations are outside that protocol. |
 | Account QA D1 | Both Workers bind `asc-eslogin-passkey-isolated-qa-20261125`. The additive schema created four tables, four indexes and two audit triggers. Readback returned `quick_check=ok` and zero foreign-key violations. Request, audit and legacy-evidence tables started empty. Its database ID differs from both API STAGING and Production. |
 | `arcscriptcenter-api-staging` | v47 at 100%, version `78d736e3-4bde-4031-8a0b-38c4bd4e6888`, bound to `arcscriptcenter-staging`. |
 | `arcscriptcenter-dashboard-staging` | Latest Pages Preview deployment `b98bf3f2-b2f2-4a6b-a0c2-2cb866f8aefb`. |
 
-ESLogin Worker Version URLs are disabled on both hosts. After deployment, all five anonymous Account Edge checks returned the existing Access challenge, and all five verification or migration requests to the public Gateway returned 404. The production and Gateway deployments, Access policy, Turnstile and tracking flags were preserved.
+ESLogin Worker version URLs remain disabled. At the v18 deployment, five anonymous Account Edge checks returned the Access challenge and five verification and migration requests to the public Gateway returned 404. After the v19 deployment, all four anonymous probes for MyAccount, Sign In, JS and CSS redirected to Access. The v19 readback also confirmed identical bindings and runtime settings to v18, no Profile Moderator assignment, unchanged Gateway v7 and Production, and ten existing D1 databases.
 
 ## Rollout evidence
 
@@ -102,7 +102,7 @@ Read-only inspection of the last candidate returned 34 tables including the Clou
 
 Retirement would require a separate owner-approved change to retire or replace the protected Sandbox deployment and cron, reconcile its rollback dependencies and external clients, and decide the disposition of retained data. A reused database cannot free a slot for an independent restore and must satisfy equivalent isolation and retention gates. Until those dependencies are resolved and the owner approves a specific retirement, keep all 10 databases. The archived Production clone is a recovery resource.
 
-## MyAccount mobile navigation candidate (30 November 2026)
+## MyAccount mobile navigation and protected v19 rollout (30 November 2026)
 
 Owner-reported Android Edge v18 evidence: regular QA account displays a saved profile and a pending private review; Founder QA displays Admin Panel but only Verified Account controls. This is partial browser UAT, not moderator approval or publication acceptance. Owner reports a single device; physical cross-device acceptance remains deferred. The owner requested easier mobile navigation.
 
@@ -111,6 +111,8 @@ The [first consolidated run](https://github.com/White-rbx/HealthBar-Remake/actio
 MyAccount opens on Overview. Profile & Bio, Review & sharing, ESLogin, Awards, Security, Support and permission-controlled Administration show only related content. All sections remains available. Profile Review shows the action allowed by the saved state. Saving Join Leaderboard establishes eligibility. Request review submits a private snapshot, approval leaves it private, and sharing requires another explicit action. The browser suite exercises 320, 360, 390 and 430 CSS pixels, 740 × 360 landscape, and desktop.
 
 The active Edge v18 had the profile review and moderation flags, with neither an account moderator binding nor a profile moderator assignment. Verified Account Founder derives from a separate protected binding. The new `ACCOUNT_PROFILE_MODERATOR_IDS` grants only profile review. Queue and Passkey decision routes require that role, a normal account, and an active web session. A decision also requires a fresh Passkey bound to the request and the pending content. Self-approval remains blocked. Verified Account Requests retains its existing Review History. Profile Moderation uses the existing queue and decision records. There is no profile history page. No role assignment is included. [Profile moderation details](asc-private-profile-moderation.md)
+
+[Consolidated QA](https://github.com/White-rbx/HealthBar-Remake/actions/runs/46405265771) and [Verified History QA](https://github.com/White-rbx/HealthBar-Remake/actions/runs/46405265672) passed for [`ae5eca5`](https://github.com/White-rbx/HealthBar-Remake/commit/ae5eca5d6458a67caa6739e250c811815b86f222). Protected Edge v19 was deployed from the exact [CI artifact](https://github.com/White-rbx/HealthBar-Remake/actions/runs/46405265771/artifacts/15371399151) after comparing its manifest and PR merge tree. The verified Edge bundle SHA-256 is `ce4f820b18bac1c65f79f81d6ffa38bead8d0338ae66e2b367ab11e2acc94af1`. Browser fixtures demonstrated Founder-only versus Profile Moderator-only access, Passkey approval, private approved profiles, and queue and recovery-code clearing on sign-out. Protected Android UAT for the new UX is open.
 
 Public release remains NO-GO. The 16-category classifications and the owner's accepted Verified Account Android 17/17 carry forward.
 
