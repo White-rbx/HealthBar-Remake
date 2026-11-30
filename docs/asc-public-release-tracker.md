@@ -175,3 +175,25 @@ Owner-reported protected STAGING mobile acceptance: **10/10 PASS, 0 FAIL, 0 unte
 Part B remains pending: authorized Profile Moderator notification counts and fresh-Passkey deny/approve; approval remaining private; explicit sharing, report handling, Show Achievements, Stop sharing, sign-out clearing and the five-distinct-approved-Feedback achievement under the separate Account Moderator permission. No live moderator assignment is authorized by this UAT report. Use separate disposable QA applicant and moderator accounts; the owner may switch accounts on the same Android device. Restore Join Leaderboard eligibility on the disposable applicant before the next review if necessary.
 
 The owner accepted Part A only. Profile Moderation and Achievement System functional owner acceptance remains partial. Keep Edge v23 as the reported test baseline, v22 as rollback, Gateway v7 unchanged, PR #16 Draft, and keep live activity collection, Legacy Account Migration and public release disabled. Do not begin the next phase before the remaining owner acceptance decision. This is a documentation-only update; no live resource changes.
+
+
+## Edge v23 Android Owner UAT — Part B initial results
+
+Owner-reported first run: **3 PASS, 1 FAIL, 8 PENDING** of 12 expanded checks. Preserve the reported outcomes; the failed notification check is currently configuration-blocked, not a confirmed UI regression.
+
+| Check | Owner result |
+|---|---|
+| Applicant enables Join Leaderboard, saves draft and requests review | PASS |
+| Moderator sees red Administration notification and count | FAIL |
+| Deny with fresh Passkey | PENDING |
+| Applicant withdraws and resubmits | PASS |
+| Approve with Passkey and verify count decreases | PENDING |
+| Approved profile remains private | PENDING |
+| Explicit sharing | PENDING |
+| Other account reads and reports shared profile | PENDING |
+| Applicant toggles Show Achievements | PASS (owner-reported control check; shared reader verification still pending) |
+| Stop sharing and confirm reader projection disappears | PENDING |
+| Five distinct approved Feedback entries award Bug Hunter / Supporter | PENDING |
+| Moderator sign-out clears private details and badge | PENDING |
+
+Read-only deployment check confirmed protected Edge v23 at 100%, neither moderator allowlist binding configured, and zero pending profile-review rows belonging to an account other than the proposed QA moderator in the isolated QA database at inspection time. No database writes were reported. These observations do not independently verify the owner's earlier submission or prove a notification UI bug. The earlier attempted role configuration was blocked; no permissions were changed. Recheck owner-authorized configuration and a separate eligible applicant's pending review before retesting. Part A 10/10 remains accepted. No Legacy Account Migration, activity activation, deployment or public release authorized by this report.
