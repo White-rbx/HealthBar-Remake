@@ -129,3 +129,10 @@ textarea{min-height:78px;resize:vertical}
  #account details:not(.achievement-row):not(.compact-badges)>summary{padding-left:34px}
  #account .lucide-section-icon{left:9px;width:18px;height:18px}
 }
+
+/* Actionable moderation counts; zero/unknown stays hidden. */
+#account .queue-badge{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;min-width:20px;height:20px;padding:0 4px;border-radius:999px;background:#b91c1c;color:#fff;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1;box-sizing:border-box;white-space:nowrap}
+#account .queue-badge[hidden]{display:none!important}
+#account-sections button[data-account-view="admin"]{position:relative}
+#account-sections #administration-indicator{position:absolute;top:4px;right:5px;max-width:none;overflow-wrap:normal}
+#account details>summary .queue-badge{margin-left:4px}
