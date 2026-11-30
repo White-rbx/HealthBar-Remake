@@ -142,6 +142,11 @@ test('dry-run separates missing records and imports only reviewed fixtures, once
  assert.deepEqual(prev.preview,{usageAfter:6000,currentStreak:4,activityDays:3,earnedAwards:1,cases:1,status:'normal'});
  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM asc_account_legacy_migrations').get().n,0);
  const apply=(a,proof=a.id+'-passkey',rev=revision)=>migrateLegacy(db,a,{epoch:a.epoch},proof,now,env,rev);
+ // A disabled migration cannot mutate data even when invoked directly by an internal caller.
+ assert.equal(await migrateLegacy(db,owner,{epoch:owner.epoch},'owner-passkey',now,{...env,ASC_ACCOUNT_LEGACY:''},revision),null);
+ assert.equal(await migrateLegacy(db,owner,{epoch:owner.epoch},null,now,env,revision),null);
+ assert.equal(await migrateLegacy(db,owner,{epoch:owner.epoch+1},'owner-passkey',now,env,revision),null);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM asc_account_legacy_migrations').get().n,0);
  assert.equal(await apply(other),null);
  assert.equal(await apply(owner,'other-passkey'),null);
  assert.equal(await apply(owner,'owner-passkey','e'.repeat(64)),null);
