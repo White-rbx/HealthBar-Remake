@@ -943,4 +943,44 @@ test('protected Verified Account and Profile Moderation stay separate at 320 px'
  assert.equal(await profileBadge.textContent(),'');
  assert.equal(await reviewer.locator('#moderator-profile-queue').textContent(),'');
  assert.equal(await reviewer.locator('#recovery-code-list').textContent(),'');
+
+ // Reuse the disposable browser as feedback-only moderator, without Profile or Account Moderator permissions.
+ await worker.setOptions({...options,bindings:{...options.bindings,
+  ASC_VERIFIED_ACCOUNT:'protected-isolated-qa-enabled',ASC_VERIFIED_FOUNDER_ID:founder,
+  ACCOUNT_FEEDBACK_MODERATOR_IDS:reviewerId}});
+ db=await worker.getD1Database('ACCOUNT_DB');
+ const feedbackId=randomUUID(),ownFeedbackId=randomUUID(),appealId=randomUUID();
+ await db.batch([
+  ...[[feedbackId,second,'Other QA feedback'],[ownFeedbackId,reviewerId,'Own QA feedback']].flatMap(([id,owner,topic])=>[
+   db.prepare("INSERT INTO asc_account_cases(id,account_id,kind,status,reason,created_at) VALUES(?,?,'feedback','reviewing','Synthetic QA feedback',?)").bind(id,owner,now),
+   db.prepare("INSERT INTO asc_account_feedback_details(case_id,topic) VALUES(?,?)").bind(id,topic),
+  ]),
+  db.prepare("INSERT INTO asc_account_cases(id,account_id,kind,status,reason,created_at) VALUES(?,?,'violation','reviewing','Unrelated appeal',?)").bind(appealId,second,now),
+ ]);
+ await reviewer.goto(origin+'/signin');
+ await reviewer.locator('#passkey-login').tap();
+ await status(reviewer,'Signed in using a passkey');
+ await adminBadge.filter({hasText:/^1$/}).waitFor();
+ await reviewer.locator('[data-account-view="admin"]').tap();
+ assert.equal(await reviewer.locator('#moderator-profile-review').isVisible(),false);
+ assert.equal(await reviewer.locator('#verification-admin').isVisible(),false);
+ assert.equal(await reviewer.locator('#moderator-heading').innerText(),'Feedback Moderation');
+ assert.equal(await reviewer.locator('#moderation-form').isVisible(),false);
+ await reviewer.locator('#moderator-controls > summary').tap();
+ await reviewer.locator('#load-moderation').tap();
+ await status(reviewer,'Review queue refreshed.');
+ const feedbackQueue=reviewer.locator('#review-queue');
+ await feedbackQueue.getByText('Other QA feedback',{exact:true}).waitFor();
+ assert.doesNotMatch(await feedbackQueue.innerText(),/Own QA feedback|Unrelated appeal|ArcID/);
+ assert.equal(await reviewer.locator('#active-users').textContent(),'');
+ await feedbackQueue.getByRole('button',{name:'Approve',exact:true}).tap();
+ await status(reviewer,'Review saved.');
+ assert.equal(await adminBadge.isVisible(),false);
+ assert.equal((await db.prepare('SELECT status FROM asc_account_cases WHERE id=?').bind(feedbackId).first()).status,'approved');
+ assert.equal((await db.prepare('SELECT status FROM asc_account_cases WHERE id=?').bind(ownFeedbackId).first()).status,'reviewing');
+ assert.equal((await db.prepare('SELECT status FROM asc_account_cases WHERE id=?').bind(appealId).first()).status,'reviewing');
+ await reviewer.locator('#sign-out').tap();
+ await status(reviewer,'Signed out');
+ assert.equal(await adminBadge.textContent(),'');
+ assert.equal(await feedbackQueue.textContent(),'');
 });
