@@ -103,3 +103,29 @@ textarea{min-height:78px;resize:vertical}
 .achievement-sr-only{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #account #achievement-list .achievement-row p{font-size:.84rem;margin:0 0 9px 53px;overflow-wrap:anywhere}
 #account #achievement-list .achievement-status-text{color:#bdcbee}
+
+/* MyAccount hierarchy: filled surfaces, separate open headers and nested content.
+   Native details/summary keyboard behavior and all permission gates stay intact. */
+#account{--section-surface:#192740;--section-header:#223550;--section-open:#304b70;--nested-surface:#1e304b;--nested-header:#2b405e;--nested-open:#385374}
+#account details:not(.achievement-row):not(.compact-badges){background:var(--section-surface);border-color:#405574;padding:0 10px;margin:10px 0;border-radius:10px;min-width:0}
+#account details:not(.achievement-row):not(.compact-badges)[open]{padding-bottom:10px}
+#account details:not(.achievement-row):not(.compact-badges)>summary{position:relative;display:block;list-style:none;background:var(--section-header);padding:12px 30px 12px 38px;margin:0 -10px;min-height:46px;border-radius:9px;line-height:1.35;overflow-wrap:anywhere}
+#account details:not(.achievement-row):not(.compact-badges)>summary::-webkit-details-marker{display:none}
+#account details:not(.achievement-row):not(.compact-badges)[open]>summary{background:var(--section-open);border-radius:9px 9px 4px 4px;margin-bottom:12px}
+#account details:not(.achievement-row):not(.compact-badges) details:not(.achievement-row):not(.compact-badges){background:var(--nested-surface);margin:8px 0 8px 5px}
+#account details:not(.achievement-row):not(.compact-badges) details:not(.achievement-row):not(.compact-badges)>summary{background:var(--nested-header)}
+#account details:not(.achievement-row):not(.compact-badges) details:not(.achievement-row):not(.compact-badges)[open]>summary{background:var(--nested-open)}
+#account .lucide-section-icon{position:absolute;left:11px;top:50%;transform:translateY(-50%);width:19px;height:19px;color:#b9d9ff;pointer-events:none}
+#account details:not(.compact-badges)>summary::after{content:"";position:absolute;right:13px;top:50%;width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-65%) rotate(45deg);pointer-events:none}
+#account details[open]:not(.compact-badges)>summary::after{transform:translateY(-30%) rotate(225deg)}
+#account details:not(.compact-badges)>summary:focus-visible{outline:2px solid #9ad3ff;outline-offset:2px}
+#account #achievement-list details.achievement-row{background:#1a2a43;border-color:#35496d}
+#account #achievement-list details.achievement-row[open]{background:#243955}
+#account #achievement-list .achievement-summary{position:relative;padding-right:24px}
+#account #achievement-list .achievement-summary::after{right:2px}
+#account [data-account-group="admin"]>details{margin-top:12px}
+@media(max-width:360px){
+ #account details:not(.achievement-row):not(.compact-badges) details:not(.achievement-row):not(.compact-badges){margin-left:3px}
+ #account details:not(.achievement-row):not(.compact-badges)>summary{padding-left:34px}
+ #account .lucide-section-icon{left:9px;width:18px;height:18px}
+}
