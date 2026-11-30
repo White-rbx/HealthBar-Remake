@@ -85,7 +85,7 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
   ...(achievementsEnabled?['<button type="button" class="secondary" data-account-view="achievements" aria-pressed="false">'+navIcon('achievements')+'<span>Awards</span></button>']:[]),
   '<button type="button" class="secondary" data-account-view="security" aria-pressed="false">'+navIcon('security')+'<span>Security</span></button>',
   '<button type="button" class="secondary" data-account-view="support" aria-pressed="false">'+navIcon('support')+'<span>Support</span></button>',
-  '<button type="button" class="secondary" data-account-view="admin" aria-pressed="false" hidden>'+navIcon('admin')+'<span>Administration</span></button>',
+  '<button type="button" class="secondary" data-account-view="admin" aria-pressed="false" hidden>'+navIcon('admin')+'<span>Administration</span><span id="administration-indicator" class="queue-badge" hidden></span></button>',
   '<button type="button" class="secondary" data-account-view="all" aria-pressed="false">'+navIcon('all')+'<span>All sections</span></button></nav>',
   '<h3 id="account-section-label" aria-live="polite">Account overview</h3>',
   ...(securityEnabled?[
@@ -236,7 +236,7 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
   '<label>Moderator message<textarea name="message" maxlength="2000"></textarea></label>',
   '<button type="submit">Verify passkey and apply status</button></form></details>',
   ...(verifiedAccount?[
-   '<details id="verification-admin" hidden><summary>'+sectionIcon('security')+'Verified Account Requests <span id="verification-indicator"></span></summary>',
+   '<details id="verification-admin" hidden><summary>'+sectionIcon('security')+'Verified Account Requests <span id="verification-indicator" class="queue-badge" hidden></span></summary>',
    '<p id="verification-counts" role="status"></p>',
    '<form id="verification-filters"><label>Search ArcID<input name="arcId" type="text" maxlength="36"></label>',
    '<label>Status<select name="status"><option value="">All statuses</option><option value="pending">Pending</option>',
@@ -248,7 +248,7 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
    '<details><summary>'+sectionIcon('history')+'Review History</summary><div id="verification-audit"></div></details></details>',
   ]:[]),
   ...(profileModeratorEnabled?[
-   '<details id="moderator-profile-review" hidden><summary>'+sectionIcon('sharing')+'Profile Moderation</summary>',
+   '<details id="moderator-profile-review" hidden><summary>'+sectionIcon('sharing')+'Profile Moderation <span id="profile-review-indicator" class="queue-badge" hidden></span></summary>',
    '<p class="small">Private QA review only. Check nickname, both images and Bio before approving. Reject unsafe or unreviewable content. Approval does not publish the profile.</p>',
    '<button id="load-profile-review-queue" type="button" class="secondary">Refresh profile queue</button>',
    '<div id="moderator-profile-queue"></div></details>',
