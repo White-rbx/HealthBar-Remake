@@ -5,7 +5,7 @@ import {achievements} from './achievements-candidate.mjs';
 import {ownAchievementActivity} from './achievement-activity.mjs';
 import {ownLeaderboardDraft,parseVisibility} from './leaderboard-visibility-candidate.mjs';
 import {ownBioDraft,parseBioDraft} from './profile-bio-draft-candidate.mjs';
-import {ownProfileReview,parseProfileReview,profileReviewEnabled,profileModerationEnabled,moderatorProfileQueue,sharedProfilesEnabled} from './profile-review-candidate.mjs';
+import {ownProfileReview,parseProfileReview,profileReviewEnabled,profileModerationEnabled,mayReviewProfiles,moderatorProfileQueue,sharedProfilesEnabled} from './profile-review-candidate.mjs';
 import {ownProfileSharing,profileKeyValid,readSharedProfiles,reportReasonValid,reportSharedProfile} from './shared-account-profiles.mjs';
 import {feedbackInput,manageAccountFeedback,mayModerate,submitAccountFeedback} from './account-actions.mjs';
 import {displayTotp,loginPassword,matchingTotpStep,newTotpSecret,passwordHash,passwordMatches,randomHex,readTotp,sealTotp,sha,strongPassword} from './security.mjs';
@@ -419,7 +419,7 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
    if(op==='session'){
     if(trustedDevices&&web)await touchTrustedDevice(db,account,now);
     return ok({account:accountProfile(account),expiresAt:account.expires_at,
-     ...(passkeyMode&&web?{canModerate:mayModerate(account,env)}:{})});
+     ...(passkeyMode&&web?{canModerate:mayModerate(account,env),canReviewProfiles:mayReviewProfiles(account,env)}:{})});
    }
    if(op==='logout'){
     await db.prepare('UPDATE asc_account_sessions SET revoked_at=? WHERE id=?').bind(now,account.session_id).run();

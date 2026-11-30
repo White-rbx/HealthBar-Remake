@@ -98,30 +98,34 @@
  // Register and Recovery are subviews of Sign In, not new top-level pages.
  // Presentation-only section navigation. Never modifies permission-controlled hidden attributes.
  const sectionNav=byId('account-sections');
- let accountView='all';
- const sectionLabels={all:'All account sections',overview:'Account overview',profile:'Profile and sharing',pairing:'ESLogin pairing',achievements:'Your achievements',security:'Security and privacy',support:'Feedback and support',admin:'Administration'};
+ let accountView='overview';
+ const sectionLabels={overview:'Account overview',profile:'Profile & Bio',sharing:'Review & sharing',pairing:'ESLogin pairing',achievements:'Your achievements',security:'Security & privacy',support:'Feedback & support',admin:'Administration',all:'All account sections'};
+ const profileModeration=byId('moderator-profile-review');
  function selectAccountView(view,openFirst=false){
   const buttons=[...sectionNav.querySelectorAll('button[data-account-view]')];
-  if(!buttons.some(b=>b.dataset.accountView===view&&!b.hidden))view='all';
+  if(!buttons.some(b=>b.dataset.accountView===view&&!b.hidden))view='overview';
   accountView=view;
   for(const b of buttons)b.setAttribute('aria-pressed',String(b.dataset.accountView===view));
   const groups=[...byId('account').querySelectorAll('[data-account-group]')];
-  for(const node of groups)node.toggleAttribute('data-account-inactive',view!=='all'&&node.dataset.accountGroup!==view);
+  for(const node of groups)node.toggleAttribute('data-account-inactive',view!=='all'&&!node.dataset.accountGroup.split(' ').includes(view));
   byId('account-section-label').textContent=sectionLabels[view];
   if(openFirst&&view!=='all'){
-   const first=groups.find(node=>node.dataset.accountGroup===view&&node.tagName==='DETAILS'&&!node.hidden);
+   const first=groups.find(node=>!node.hasAttribute('data-account-inactive')&&node.tagName==='DETAILS'&&!node.hidden);
    if(first)first.open=true;
   }
  }
  function syncAccountNavigation(){
   const admin=sectionNav.querySelector('[data-account-view="admin"]');
-  admin.hidden=byId('moderator').hidden;
-  if(admin.hidden&&accountView==='admin')selectAccountView('all');
+  const visible=[byId('moderator-controls'),profileModeration,byId('verification-admin')].some(node=>node&&!node.hidden);
+  byId('moderator').hidden=admin.hidden=!visible;
+  if(admin.hidden&&accountView==='admin')selectAccountView('overview');
  }
- sectionNav.addEventListener('click',event=>{
+ sectionNav.onclick=event=>{
   const button=event.target.closest('button[data-account-view]');
-  if(button&&!button.hidden)selectAccountView(button.dataset.accountView,true);
- });
+  if(!button||button.hidden)return;
+  selectAccountView(button.dataset.accountView,true);
+  if(accountView==='sharing')void refreshProfileWorkflow();
+ };
  let authenticated=false;
  let accountId=null, editId=null, achievementGeneration=0;
  let cancellationOptions=null;
@@ -153,7 +157,7 @@
   image.hidden=typeof url!=='string'||!/^https:\/\/[a-z0-9-]+\.rbxcdn\.com\//i.test(url);
   if(!image.hidden)image.src=url;
  }
- function account(info,canModerate=false){
+ function account(info,{canModerate=false,canReviewProfiles=false}={},keepView=false){
   if(!info||typeof info.username!=='string'||typeof info.nickname!=='string')
    throw new Error('Account session was not verified.');
   authenticated=true;
@@ -174,9 +178,8 @@
   if(byId('profile-banner').style)byId('profile-banner').style.backgroundColor=color;
   previewImage('avatar-image',info.imageThumbnail);
   previewImage('banner-image',info.bannerThumbnail);
-  byId('moderator').hidden=!canModerate;
-  const moderationControls=byId('moderator-controls');
-  if(moderationControls)moderationControls.hidden=!canModerate;
+  byId('moderator-controls').hidden=canModerate!==true;
+  if(profileModeration)profileModeration.hidden=canReviewProfiles!==true;
   clearVerification();
   if(verificationChannel){
    verificationChannel.hidden=info.status!=='normal';
@@ -185,8 +188,8 @@
   const profileQueue=byId('moderator-profile-queue');if(profileQueue)profileQueue.textContent='';
   byId('profile-form').hidden=info.status==='banned';
   byId('feedback-form').hidden=info.status==='banned';
-  selectAccountView('all');
   syncAccountNavigation();
+  if(!keepView)selectAccountView(openAccountLeaderboard?'sharing':'overview');
   show('account');
   if(openLegacyNotice){
    openLegacyNotice=false;
@@ -381,8 +384,6 @@
   });
   if(!current()||!result)return;
   verificationAdmin.hidden=!result.canReview;
-  const moderationControls=byId('moderator-controls');
-  if(moderationControls)byId('moderator').hidden=moderationControls.hidden&&!result.canReview;
   syncAccountNavigation();
   const latest=result.requests[0];
   label.textContent=result.verified?'Verified Account':latest?verificationStatuses[latest.status]:'No verification request yet.';
@@ -724,7 +725,7 @@
    await post('profile',{nickname:field(form,'nickname'),image:field(form,'image')||null,
     banner:field(form,'banner')||null,color:field(form,'color')});
    const data=await post('session');
-   account(data.account,data.canModerate);
+   account(data.account,data,true);
    status('Profile saved.');
   });
  };
@@ -744,7 +745,7 @@
   if(!authenticated||owner!==accountId||generation!==achievementGeneration)return;
   const preview=byId('leaderboard-card-preview');
   if(!preview)return;
-  clearLeaderboardDraft();
+  preview.textContent='';
   const v=data.visibility;
   if(!v||typeof v.listed!=='boolean'||typeof v.appearance!=='boolean'||typeof v.badges!=='boolean')throw new Error('Visibility draft unavailable.');
   byId('leaderboard-listed').checked=v.listed;
@@ -813,6 +814,7 @@
    await loadLeaderboardDraft({listed:byId('leaderboard-listed').checked,
     badges:byId('leaderboard-badges').checked});
    clearAccountLeaderboard();
+   await refreshProfileWorkflow();
    status('Visibility draft saved.');
   });
  };
@@ -823,8 +825,33 @@
  function clearAccountLeaderboard(){
   const list=byId('account-leaderboard-list'),label=byId('account-sharing-status'),consent=byId('account-sharing-consent');
   if(list)list.textContent='';
-  if(label)label.textContent='';
-  if(consent)consent.checked=false;
+  if(label)label.textContent='Refresh Account Leaderboard to check sharing.';
+  if(consent){
+   consent.checked=false;
+   byId('account-sharing-form').hidden=true;
+   byId('account-unshare').hidden=true;
+  }
+ }
+ function renderSharingStatus(sharing){
+  byId('account-sharing-status').textContent=sharing.shared?'Your approved profile is shared with STAGING testers.':
+   sharing.eligible?'Your approved profile is private. You can share it now.':'Only an approved profile can be shared.';
+  byId('account-sharing-form').hidden=!sharing.eligible||sharing.shared;
+  byId('account-unshare').hidden=!sharing.shared;
+ }
+ async function refreshProfileWorkflow(){
+  const owner=accountId,generation=achievementGeneration;
+  const current=()=>authenticated&&owner===accountId&&generation===achievementGeneration;
+  if(byId('profile-review-status'))await loadProfileReview().catch(error=>{
+   if(current())byId('profile-review-status').textContent=error.message;
+  });
+  const status=byId('account-sharing-status');
+  if(!status||!current()||byId('account-leaderboard').hidden)return;
+  try{
+   const sharing=await post('leaderboard/account/sharing');
+   if(current())renderSharingStatus(sharing);
+  }catch(error){
+   if(current())status.textContent=error.message;
+  }
  }
  const reportLabels={personal_information:'Personal information',inappropriate_content:'Inappropriate content',other:'Other'};
  async function loadAccountLeaderboard(change={}){
@@ -836,8 +863,7 @@
   ]:await Promise.all([post('leaderboard/account/sharing'),post('leaderboard/account/list')]);
   if(!authenticated||owner!==accountId||generation!==achievementGeneration)return;
   clearAccountLeaderboard();
-  byId('account-sharing-status').textContent=sharing.shared?'Your approved profile is shared with STAGING testers.':
-   sharing.eligible?'Your approved profile is private.':'Request profile review before sharing.';
+  renderSharingStatus(sharing);
   if(!Array.isArray(response.profiles)||response.profiles.length>30)throw new Error('Account Leaderboard unavailable.');
   if(!response.profiles.length)append(list,'p','No shared profiles.');
   for(const p of response.profiles)renderProfileCard(list,p,async full=>{
@@ -890,19 +916,26 @@
  const refreshBio=byId('refresh-profile-bio');
  if(refreshBio)refreshBio.onclick=()=>action(async()=>{await loadBioDraft();status('Bio draft refreshed.');});
  function clearProfileReview(){
-  const queue=byId('moderator-profile-queue');if(queue)queue.textContent='';
   const label=byId('profile-review-status'),consent=byId('profile-review-consent');
   if(label)label.textContent='Refresh to check status.';
-  if(consent)consent.checked=false;
+  if(consent){
+   consent.checked=false;
+   byId('profile-review-form').hidden=true;
+   byId('profile-review-withdraw').hidden=true;
+  }
  }
  async function loadProfileReview(body={}){
   if(!authenticated||!accountId||!byId('profile-review-status'))return;
   const owner=accountId,generation=achievementGeneration;
   const result=await post('profile/review',body);
   if(!authenticated||owner!==accountId||generation!==achievementGeneration)return;
-  const labels={not_submitted:'Not submitted',pending:'Pending review',approved:'Approved for QA review',denied:'Review denied'};
+  const labels={not_submitted:'Not submitted. Save your draft before requesting review.',pending:'Pending review. You can withdraw this request.',approved:'Approved. Open Account Leaderboard to share your profile.',denied:'Review denied. Withdraw this result before submitting a new request.'};
   if(!Object.hasOwn(labels,result.state)||typeof result.eligible!=='boolean')throw new Error('Profile review unavailable.');
-  byId('profile-review-status').textContent=labels[result.state]+(result.eligible?'':' · Save Join Leaderboard first.');
+  byId('profile-review-status').textContent=result.eligible?labels[result.state]:'Save Join Leaderboard in Leaderboard visibility draft to request review.';
+  byId('profile-review-form').hidden=!result.eligible||result.state!=='not_submitted';
+  const withdraw=byId('profile-review-withdraw');
+  withdraw.hidden=!result.eligible||result.state==='not_submitted';
+  withdraw.textContent=result.state==='pending'?'Withdraw request':'Withdraw review';
   byId('profile-review-consent').checked=false;
  }
  const reviewForm=byId('profile-review-form');
@@ -916,10 +949,10 @@
  if(reviewWithdraw)reviewWithdraw.onclick=()=>action(async()=>{await loadProfileReview({action:'withdraw'});clearAccountLeaderboard();status('Profile review withdrawn.');});
  async function loadProfileModeration(){
   const queue=byId('moderator-profile-queue');
-  if(!queue||!authenticated||byId('moderator').hidden)return;
+  if(!queue||!authenticated||profileModeration.hidden)return;
   const owner=accountId,generation=achievementGeneration;
   const result=await post('moderation/profile-queue');
-  if(!authenticated||owner!==accountId||generation!==achievementGeneration||byId('moderator').hidden)return;
+  if(!authenticated||owner!==accountId||generation!==achievementGeneration||profileModeration.hidden)return;
   queue.replaceChildren();
   if(!Array.isArray(result.profiles)||result.profiles.length>30)throw new Error('Profile queue unavailable.');
   if(!result.profiles.length)append(queue,'p','No pending profile reviews.');
@@ -1043,7 +1076,7 @@
  if(restoreBrowser)restoreBrowser.onclick=()=>action(async()=>{
   await post('trusted-browser/restore');
   const data=await post('session');
-  account(data.account,data.canModerate);
+  account(data.account,data);
   status('Website session restored. Loader pairing still requires passkey sign-in.');
  });
  byId('passkey-login').onclick=()=>action(async()=>{
@@ -1065,7 +1098,7 @@
    byId('deletion-days').textContent=days+' day'+(days===1?'':'s')+' remaining';
    show('deletion');return;
   }
-  account(data.account,data.canModerate);
+  account(data.account,data);
   status(remember?(data.browserRemembered?'Signed in. This browser is remembered.':'Signed in. This browser could not be remembered.'):
    'Signed in using a passkey.');
  });
@@ -1105,7 +1138,7 @@
    const restored=await post('passkey/recovery/verify',{response:credentialJSON(credential)});
    form.reset();
    globalThis.turnstile?.reset();
-   account(restored.account,restored.canModerate);
+   account(restored.account,restored);
    displayRecoveryCodes(restored.recoveryCodes);
    status('Account recovered. Previous passkeys and sessions were revoked. Save the new recovery codes.');
   });
@@ -1157,9 +1190,21 @@
   clearVerification();
   if(forgetBrowser)forgetBrowser.disabled=true;
   if(revokeTrusted)revokeTrusted.disabled=true;
-  for(const id of ['moderator','violation-history'])byId(id).hidden=true;
+  for(const id of ['moderator-controls','violation-history'])byId(id).hidden=true;
+  if(profileModeration){
+   profileModeration.hidden=true;
+   byId('moderator-profile-queue').replaceChildren();
+  }
+  for(const id of ['identity','arc-id'])byId(id).textContent='';
+  byId('profile-form').reset();
+  byId('pair-form').reset();
+  for(const id of ['avatar-image','banner-image']){
+   const image=byId(id);
+   image.hidden=true;
+   image.removeAttribute('src');
+  }
   syncAccountNavigation();
-  selectAccountView('all');
+  selectAccountView('overview');
   show('home');
  }
  byId('sign-out').onclick=()=>action(async()=>{
@@ -1168,8 +1213,8 @@
  });
  // MyAccount displays only account data from a successful, scoped server session.
  // A direct /myaccount link without a session redirects to /signin (no client trust).
- post('session').then(({account:profile,canModerate})=>{
-  account(profile,canModerate);
+ post('session').then(data=>{
+  account(data.account,data);
   if(legacySection&&legacyReturn==='#roblox-link-unavailable')status('Roblox verification was not completed. Check your account link.');
  }).catch(()=>{
   const pathname=window.location.pathname,hash=window.location.hash;

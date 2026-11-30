@@ -68,10 +68,12 @@ const moderatorActive="EXISTS (SELECT 1 FROM asc_account_sessions s JOIN asc_acc
 export const reviewedFieldsMatch="a.status='normal' AND v.listed=1 AND v.appearance=1 AND r.nickname IS a.nickname AND r.profile_image IS a.profile_image AND r.banner_image IS a.banner_image AND r.banner_color IS a.banner_color AND r.bio IS COALESCE(b.bio,'')";
 const pendingMatch="r.decision='pending' AND "+reviewedFieldsMatch;
 const lastReport="(SELECT MAX(id) FROM asc_account_profile_reports WHERE request_id=r.request_id AND reviewed_at IS NULL)";
+export function mayReviewProfiles(account,env){
+ return profileModerationEnabled(env)&&account?.status==='normal'&&typeof account.id==='string'&&account.id.length>0&&
+  typeof env.ACCOUNT_PROFILE_MODERATOR_IDS==='string'&&env.ACCOUNT_PROFILE_MODERATOR_IDS.split(',').includes(account.id);
+}
 function moderatorAllowed(account,env,now){
- return profileModerationEnabled(env)&&account?.status==='normal'&&typeof account.id==='string'&&
- typeof account.session_id==='string'&&Number.isSafeInteger(now)&&now>=0&&
- typeof env.ACCOUNT_MODERATOR_IDS==='string'&&env.ACCOUNT_MODERATOR_IDS.split(',').includes(account.id);
+ return mayReviewProfiles(account,env)&&typeof account.session_id==='string'&&Number.isSafeInteger(now)&&now>=0;
 }
 export async function moderatorProfileQueue(db,account,now,env){
  if(!moderatorAllowed(account,env,now))return null;

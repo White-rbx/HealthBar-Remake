@@ -325,7 +325,7 @@ test('private moderator queue and decisions require allowlist, active web sessio
   sqlite.prepare("INSERT INTO asc_account_leaderboard_visibility VALUES(?,1,1,0,2)").run(id);
   await ownProfileReview(db,{id,session_id:'session-'+id,scope:'web'},3,'submit');
  }
- const env={ASC_ACCOUNT_MODE:'isolated-qa',ASC_ACCOUNT_AUTH_MODE:'passkey',ASC_ACCOUNT_ACHIEVEMENTS:'isolated-qa-enabled',ASC_ACCOUNT_LEADERBOARD_PREVIEW:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_BIO:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_REVIEW:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_MODERATION:'isolated-qa-enabled',ACCOUNT_MODERATOR_IDS:'mod'};
+ const env={ASC_ACCOUNT_MODE:'isolated-qa',ASC_ACCOUNT_AUTH_MODE:'passkey',ASC_ACCOUNT_ACHIEVEMENTS:'isolated-qa-enabled',ASC_ACCOUNT_LEADERBOARD_PREVIEW:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_BIO:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_REVIEW:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_MODERATION:'isolated-qa-enabled',ACCOUNT_PROFILE_MODERATOR_IDS:'mod'};
  const mod={id:'mod',session_id:'session-mod',scope:'web',status:'normal'};
  const member={id:'member',session_id:'session-member',scope:'web',status:'normal'};
  sqlite.prepare("UPDATE asc_accounts SET profile_image='123',banner_image='456',profile_thumbnail='https://t0.rbxcdn.com/avatar',banner_thumbnail='https://example.invalid/banner' WHERE id='member'").run();
@@ -378,7 +378,7 @@ test('approved profile consent, badge choice, reporting, withdrawal and activity
  const original=metrics();
  for(const badge of ['feedback_first_sent','streak_beginner'])sqlite.prepare("INSERT INTO asc_account_achievements VALUES('owner',?,2)").run(badge);
  await ownProfileReview(db,owner,3,'submit');
- const env={ASC_ACCOUNT_MODE:'isolated-qa',ASC_ACCOUNT_AUTH_MODE:'passkey',ASC_ACCOUNT_ACHIEVEMENTS:'isolated-qa-enabled',ASC_ACCOUNT_LEADERBOARD_PREVIEW:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_BIO:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_REVIEW:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_MODERATION:'isolated-qa-enabled',ASC_ACCOUNT_SHARED_PROFILES:'isolated-qa-enabled',ACCOUNT_MODERATOR_IDS:'mod'};
+ const env={ASC_ACCOUNT_MODE:'isolated-qa',ASC_ACCOUNT_AUTH_MODE:'passkey',ASC_ACCOUNT_ACHIEVEMENTS:'isolated-qa-enabled',ASC_ACCOUNT_LEADERBOARD_PREVIEW:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_BIO:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_REVIEW:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_MODERATION:'isolated-qa-enabled',ASC_ACCOUNT_SHARED_PROFILES:'isolated-qa-enabled',ACCOUNT_PROFILE_MODERATOR_IDS:'mod'};
  const [review]=await moderatorProfileQueue(db,mod,4,env);
  assert.deepEqual(await ownProfileSharing(db,owner,4,'share'),{denied:true});
  const approve={action:'review_profile',requestId:review.requestId,decision:'approved'};

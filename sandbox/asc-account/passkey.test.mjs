@@ -282,9 +282,10 @@ test('synthetic P-256 passkey registers, signs in and rejects replayed assertion
  const profileDecision={action:'review_profile',requestId,decision:'approved'};
  assert.equal((await profileAction('options',profileDecision)).status,404);
  Object.assign(f.env,{ASC_ACCOUNT_MODE:'isolated-qa',ASC_ACCOUNT_AUTH_MODE:'passkey',ASC_ACCOUNT_ACHIEVEMENTS:'isolated-qa-enabled',ASC_ACCOUNT_LEADERBOARD_PREVIEW:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_BIO:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_REVIEW:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_MODERATION:'isolated-qa-enabled'});
- const savedModerator=f.env.ACCOUNT_MODERATOR_IDS;delete f.env.ACCOUNT_MODERATOR_IDS;
- assert.equal((await profileAction('options',profileDecision)).status,403);
- f.env.ACCOUNT_MODERATOR_IDS=savedModerator;
+ assert.equal((await profileAction('options',profileDecision)).status,403,'account moderation does not grant profile review');
+ delete f.env.ACCOUNT_MODERATOR_IDS;
+ f.env.ACCOUNT_PROFILE_MODERATOR_IDS=account.id;
+ assert.equal((await action('options',review)).status,403,'profile moderation does not grant account review');
  assert.equal((await action('options',profileDecision)).status,400);
  const profileStart=await profileAction('options',profileDecision);
  assert.equal(profileStart.status,200,await profileStart.clone().text());

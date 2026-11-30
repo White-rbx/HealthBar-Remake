@@ -43,13 +43,22 @@ test('notice-only MyAccount includes information and exposes no migration or OAu
  assert.doesNotMatch(html,/id="legacy-(?:link|confirm|refresh)"|oauth\/roblox\/callback/);
 });
 
-async function visit(pathname,validSession,hash=''){
+function mockAccountDOM(){
  const dom=new Map();
+ const buttons=['overview','profile','admin','all'].map(view=>({
+  dataset:{accountView:view},hidden:view==='admin',setAttribute(){},
+ }));
  function element(id){
-  if(id.startsWith('verification-'))return null;
-  if(!dom.has(id))dom.set(id,{id,hidden:false,textContent:'',disabled:false,onclick:null});
+  if(id.startsWith('verification-')||id==='moderator-profile-review')return null;
+  if(!dom.has(id))dom.set(id,{id,hidden:false,textContent:'',disabled:false,onclick:null,
+   querySelector:()=>buttons[2],querySelectorAll:()=>id==='account-sections'?buttons:[]});
   return dom.get(id);
  }
+ return {dom,element};
+}
+
+async function visit(pathname,validSession,hash=''){
+ const {dom,element}=mockAccountDOM();
  const location={pathname,hash};
  const writes=[];
  const history={
@@ -117,12 +126,7 @@ test('the first page is a landing page when there is no authenticated session',a
 });
 
 test('duplicate backup credential has a clear message and never submits a duplicate',async()=>{
- const dom=new Map();
- const get=id=>{
-  if(id.startsWith('verification-'))return null;
-  if(!dom.has(id))dom.set(id,{id,hidden:false,textContent:'',disabled:false,onclick:null});
-  return dom.get(id);
- };
+ const {element:get}=mockAccountDOM();
  const history={pushState(){},replaceState(){}};
  const window={location:{pathname:'/myaccount',hash:''},history,addEventListener(){},
   isSecureContext:true,PublicKeyCredential:function(){}};

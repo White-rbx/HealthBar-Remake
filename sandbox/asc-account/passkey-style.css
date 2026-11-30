@@ -72,5 +72,12 @@ textarea{min-height:78px;resize:vertical}
 #account-sections button[aria-pressed="true"]{background:#9ad3ff;color:#0b1831;font-weight:700}
 #account-sections button:focus-visible{outline:2px solid #ecf3ff;outline-offset:2px}
 #account [data-account-inactive]{display:none!important}
-#account-section-label{margin:6px 0 12px}
+#account-section-label{margin:16px 0 12px;font-size:1.05rem}
+#account summary{padding:8px 0;min-height:40px;align-content:center}
+#account button{max-width:100%;min-height:44px}
+#account #profile-nickname,#account textarea{min-width:0}
+#account [data-account-group] img{max-width:100%}
+#account #profile-review-status,#account #account-sharing-status{color:#a6d5ff}
+#account #sign-out{margin-top:16px}
+@media(max-width:430px){#account{padding:14px}#account details{padding:10px}}
 @media(max-width:360px){#account-sections{grid-template-columns:repeat(2,minmax(0,1fr))}}

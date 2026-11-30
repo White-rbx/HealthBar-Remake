@@ -153,12 +153,14 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
   await form.locator('[type=submit]').click();
  }
  const status=fragment=>page.locator('#status').filter({hasText:fragment}).waitFor();
+ const select=async view=>page.locator('#account-sections [data-account-view="'+view+'"]').click();
  const expand=title=>page.getByText(title,{exact:true}).evaluate(node=>{node.parentElement.open=true;});
  const loader=(op,body={},session)=>worker.dispatchFetch(origin+api+op,{
   method:'POST',headers:{'Content-Type':'application/json',...(session?{Authorization:'Bearer '+session}:{})},
   body:JSON.stringify(body),
  });
  async function pair(){
+  await select('all');
   const begin=await loader('pair/start');assert.equal(begin.status,200);
   const {code,secret}=await begin.json();
   const form=page.locator('#pair-form');
@@ -192,6 +194,21 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  // Section navigation keeps the existing forms and authorization state.
  const views=page.locator('#account-sections');
  assert.equal(await views.locator('[data-account-view="admin"]').isVisible(),false);
+ assert.equal(await views.locator('[data-account-view="overview"]').getAttribute('aria-pressed'),'true');
+ assert.equal(await page.locator('#recovery-codes').isVisible(),false);
+ if(profile.isMobile){
+  for(const [width,height] of [[320,720],[360,780],[390,844],[430,932],[740,360],[1280,900]]){
+   await page.setViewportSize({width,height});
+   for(const view of ['profile','sharing','pairing','security','all','overview']){
+    await select(view);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,width+' '+view);
+   }
+   if(process.env.ASC_QA_SCREENSHOTS&&[320,390,430,740].includes(width)){
+    await page.screenshot({path:join(process.env.ASC_QA_SCREENSHOTS,'MyAccount-Overview-'+width+'.png'),animations:'disabled'});
+   }
+  }
+  await page.setViewportSize(profile.viewport);
+ }
  await views.locator('[data-account-view="profile"]').click();
  assert.equal(await views.locator('[data-account-view="profile"]').getAttribute('aria-pressed'),'true');
  assert.equal(await page.locator('#profile-form').isVisible(),true);
@@ -213,6 +230,7 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
   await page.locator('#remember-browser').check();
   await page.locator('#passkey-login').click();
   await status('This browser is remembered.');
+  await select('all');
   const cookie=(await context.cookies()).find(c=>c.name==='__Host-ascqa-device');
   assert.equal(cookie.httpOnly,true);
   assert.equal(cookie.secure,true);
@@ -236,6 +254,7 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  await page.goto(origin+'/signin');
  await page.locator('#restore-browser').click();
  await status('Website session restored.');
+ await select('all');
  const rotated=(await context.cookies()).find(c=>c.name==='__Host-ascqa-device');
  assert.notEqual(rotated.value,original.value);
  assert.equal(rotated.value.split('.')[0],row.id);
@@ -261,7 +280,7 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  await page.locator('#forget-browser').click();
  await status('Browser trust revoked.');
  assert.equal((await context.cookies()).some(c=>c.name==='__Host-ascqa-device'),false);
- await page.getByText('Profile',{exact:true}).click();
+ await select('profile');
  await page.locator('#profile-nickname').fill('Browser QA');
  await page.locator('#profile-image').fill('123');
  await page.locator('#profile-banner-id').fill('123');
@@ -277,6 +296,7 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  assert.equal(await page.locator('#avatar-image').getAttribute('src'),'https://t0.rbxcdn.com/qa-fixture');
  assert.equal(await page.locator('#violation-history').isVisible(),false);
  assert.equal(await page.locator('#moderator').isVisible(),false);
+ await select('all');
  await page.getByText('Feedback and case history',{exact:true}).click();
  await page.locator('#feedback-topic').fill('Synthetic feedback');
  await page.locator('#feedback-description').fill('Synthetic account feedback long enough for the approved submission form.');
@@ -299,7 +319,7 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  await page.locator('#save-achievement-activity').click();
  await status('Activity setting saved');
  assert.equal(await trackActivity.isChecked(),false);
- await page.locator('#leaderboard-visibility summary').click();
+ await expand('Leaderboard visibility draft');
  await page.locator('#load-leaderboard-visibility').click();
  await status('Visibility draft refreshed');
  assert.match(await page.locator('#leaderboard-card-preview').textContent(),/Private profile/);
@@ -362,6 +382,16 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  await db.prepare("UPDATE asc_account_profile_review SET decision='approved' WHERE decision='pending'").run();
  assert.deepEqual(await roster(),[]);
  await page.locator('#account-leaderboard summary').click();
+ await page.locator('#account-leaderboard-refresh').click();
+ await page.locator('#account-sharing-status').filter({hasText:'You can share it now'}).waitFor();
+ if(profile.isMobile&&process.env.ASC_QA_SCREENSHOTS){
+  await select('sharing');
+  await page.locator('#profile-review-refresh').click();
+  await page.locator('#profile-review-status').filter({hasText:'Approved. Open Account Leaderboard'}).waitFor();
+  await page.locator('#profile-review-section').scrollIntoViewIfNeeded();
+  await page.screenshot({path:join(process.env.ASC_QA_SCREENSHOTS,'MyAccount-Profile-Review-390.png'),animations:'disabled'});
+  await select('all');
+ }
  await page.locator('#account-sharing-consent').check();
  await page.getByRole('button',{name:'Share approved profile',exact:true}).click();
  await page.locator('#account-sharing-status').filter({hasText:'Your approved profile is shared'}).waitFor();
@@ -390,7 +420,7 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  assert.equal(await page.locator('#leaderboard-badges').isChecked(),false);
  await page.locator('#profile-review-refresh').click();
  await status('Profile review refreshed');
- assert.match(await page.locator('#profile-review-status').textContent(),/Not submitted/);
+ assert.match(await page.locator('#profile-review-status').textContent(),/Save Join Leaderboard/);
  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM asc_account_profile_shares').first()).n,0);
  await db.batch([
   db.prepare('DELETE FROM asc_account_sessions WHERE account_id=?').bind(readerId),
@@ -470,6 +500,7 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  await replaceDevice();
  await submit(recover,'asc_recover');
  await status('Account recovered');
+ await select('all');
  assert.equal((await loader('session',{},third)).status,401);
  assert.equal((await db.prepare('SELECT count(*) AS n FROM asc_account_passkeys').first()).n,1);
  const challenge=await worker.dispatchFetch(origin+api+'passkey/login/options',{
@@ -589,7 +620,7 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
 });
 }
 
-test('protected Verified Account works at 320 px with separate applicant and Founder Passkeys', {
+test('protected Verified Account and Profile Moderation stay separate at 320 px', {
  skip: !runtime && 'requires Miniflare, playwright-core and Chromium', timeout: 90000,
 }, async t=>{
  const require=createRequire(join(runtime,'package.json'));
@@ -604,6 +635,9 @@ test('protected Verified Account works at 320 px with separate applicant and Fou
   ratelimits:{ACCOUNT_RATE:{namespace_id:'32119',simple:{limit:40,period:60}}},
   bindings:{ASC_ACCOUNT_MODE:'isolated-qa',ASC_ACCOUNT_AUTH_MODE:'passkey',
    ASC_ACCOUNT_LAUNCH_STATE:'isolated-test-enabled',ASC_ACCOUNT_SECURITY:'isolated-qa-enabled',
+   ASC_ACCOUNT_ACHIEVEMENTS:'isolated-qa-enabled',ASC_ACCOUNT_LEADERBOARD_PREVIEW:'isolated-qa-enabled',
+   ASC_ACCOUNT_PROFILE_BIO:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_REVIEW:'isolated-qa-enabled',
+   ASC_ACCOUNT_PROFILE_MODERATION:'isolated-qa-enabled',ASC_ACCOUNT_SHARED_PROFILES:'isolated-qa-enabled',
    ACCOUNT_TOTP_KEY:'bc'.repeat(32),ACCOUNT_TURNSTILE_SECRET:'synthetic',ACCOUNT_TURNSTILE_SITE_KEY:'fixture_site'},
   outboundService:async request=>{
    if(request.url==='https://users.roblox.com/v1/users'){
@@ -691,14 +725,16 @@ test('protected Verified Account works at 320 px with separate applicant and Fou
  await owner.goto(origin+'/signin');
  await owner.locator('#passkey-login').tap();
  await status(owner,'Signed in using a passkey');
- await owner.locator('#moderator > summary').tap();
+ await owner.locator('[data-account-view="admin"]').tap();
+ assert.equal(await owner.locator('#moderator-controls').isVisible(),false);
+ assert.equal(await owner.locator('#moderator-profile-review').isVisible(),false);
  await owner.locator('#verification-admin > summary').tap();
  const panel=owner.locator('#verification-admin');
  const counters=panel.locator('#verification-counts'),list=panel.locator('#verification-requests');
  await counters.filter({hasText:'Pending 0'}).waitFor();
 
  async function applyRequest(page, robloxUserId, username){
-  await page.getByText('Feedback and case history',{exact:true}).tap();
+  await page.locator('[data-account-view="support"]').tap();
   await page.locator('#verification-channel > summary').tap();
   const form=page.locator('#verification-form');
   await form.locator('[name=robloxUserId]').fill(robloxUserId);
@@ -764,7 +800,7 @@ test('protected Verified Account works at 320 px with separate applicant and Fou
  await review('revoke','QA badge revoked');
  await applicant.locator('#verification-refresh').tap();
  await applicant.locator('#verification-status').filter({hasText:'Revoked'}).waitFor();
- await panel.getByText('Audit history',{exact:true}).tap();
+ await panel.getByText('Review History',{exact:true}).tap();
  await panel.locator('#verification-audit').getByText('Reviewed the QA evidence',{exact:true}).waitFor();
 
  await applicant.locator('#sign-out').tap();
@@ -780,4 +816,46 @@ test('protected Verified Account works at 320 px with separate applicant and Fou
  await applicant.locator('#verification-status').filter({hasText:'Denied'}).waitFor();
  const states=await db.prepare('SELECT status FROM asc_verification_requests ORDER BY status').all();
  assert.deepEqual(states.results.map(r=>r.status),['denied','revoked']);
+
+ const reviewer=await makeMobile();
+ const reviewerId=await register(reviewer,'SyntheticProfileReviewer');
+ await reviewer.locator('#sign-out').tap();
+ await status(reviewer,'Signed out');
+ await worker.setOptions({...options,bindings:{...options.bindings,
+  ASC_VERIFIED_ACCOUNT:'protected-isolated-qa-enabled',ASC_VERIFIED_FOUNDER_ID:founder,
+  ACCOUNT_PROFILE_MODERATOR_IDS:reviewerId}});
+ db=await worker.getD1Database('ACCOUNT_DB');
+ await applicant.locator('[data-account-view="sharing"]').tap();
+ await applicant.locator('#leaderboard-listed').check();
+ await applicant.locator('#save-leaderboard-visibility').tap();
+ await status(applicant,'Visibility draft saved');
+ await applicant.locator('#profile-review-section > summary').tap();
+ await applicant.locator('#profile-review-consent').check();
+ await applicant.locator('#profile-review-submit').tap();
+ await status(applicant,'Profile review requested');
+
+ await reviewer.goto(origin+'/signin');
+ await reviewer.locator('#passkey-login').tap();
+ await status(reviewer,'Signed in using a passkey');
+ await reviewer.locator('[data-account-view="admin"]').tap();
+ assert.equal(await reviewer.locator('#verification-admin').isVisible(),false);
+ assert.equal(await reviewer.locator('#moderator-controls').isVisible(),false);
+ await reviewer.locator('#moderator-profile-review > summary').tap();
+ await reviewer.locator('#load-profile-review-queue').tap();
+ const profileQueue=reviewer.locator('#moderator-profile-queue');
+ await status(reviewer,'Profile queue refreshed.');
+ const requested=await db.prepare('SELECT nickname,decision FROM asc_account_profile_review WHERE account_id=?').bind(second).first();
+ assert.equal(requested.decision,'pending');
+ await profileQueue.getByText(requested.nickname,{exact:true}).waitFor();
+ if(process.env.ASC_QA_SCREENSHOTS){
+  await reviewer.screenshot({path:join(process.env.ASC_QA_SCREENSHOTS,'MyAccount-Profile-Moderation-320.png'),animations:'disabled'});
+ }
+ await profileQueue.getByRole('button',{name:'Approve profile'}).tap();
+ await status(reviewer,'Profile review saved.');
+ assert.equal((await db.prepare('SELECT decision FROM asc_account_profile_review WHERE account_id=?').bind(second).first()).decision,'approved');
+ assert.equal((await db.prepare('SELECT count(*) AS n FROM asc_account_profile_shares').first()).n,0);
+ await reviewer.locator('#sign-out').tap();
+ await status(reviewer,'Signed out');
+ assert.equal(await reviewer.locator('#moderator-profile-queue').textContent(),'');
+ assert.equal(await reviewer.locator('#recovery-code-list').textContent(),'');
 });
