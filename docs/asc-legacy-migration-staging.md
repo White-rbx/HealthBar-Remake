@@ -42,3 +42,23 @@ Run `node sandbox/asc-account/legacy-dry-run.mjs --synthetic`. The 65-row synthe
 ## Acceptance after ownership policy approval
 
 The future migration-specific acceptance is gated on an approved source and ownership procedure. With disposable fixtures, verify consent and fresh Passkey, a one-time receipt, reject duplicate or mismatched claims, and verify eligible zero-time and outside-Top-50 claims. Check independent visibility, restrictions and deletion behavior. The current physical tests are consolidated in the [release checklist](asc-public-release-tracker.md#one-mobile-acceptance-checklist).
+
+
+## Non-OAuth ownership review proposal (30 November 2026)
+
+Preserve the existing protected Founder review workflow and require an authenticated ArcID. Public Roblox profile matching and historical Leaderboard membership are distinct from proof of control. Verified Account approval is not a migration authorization. Discord participation is optional; no webhook, bot, private personal contact, password, cookie, recovery code or OAuth is required. Keep the current approval template unapproved and migration and trusted activity disabled.
+
+| Review result | Migration disposition |
+|---|---|
+| Public profile matches, historical membership exists, but independent ownership evidence is absent | Hold; no transfer or award |
+| Profile or historical source mismatch | Reject or reconcile privately |
+| Fresh ArcID authentication or consent absent | Hold; no private lookup |
+| Verified Account badge alone | Hold; no transfer |
+| Excluded subject, existing receipt, conflicting one-to-one mapping, or evidence after cutoff | Reject or reconcile |
+| Independent platform-supported ownership evidence, dated source, consent, cutoff and exclusion review all approved | Eligible for a separate authorized private dry run, not automatic live activation |
+
+The existing runtime reads links of provider `roblox_oidc`; its archived fixture is not an implemented non-OAuth ownership method. Do not relabel a manual badge as such a link or write directly into the link table to bypass proof. A future approved provider needs its own evidence format, private reviewer workflow, expiry, single-use and one-to-one binding, revocation, audit, deletion policy and synthetic regression before enabling migration. Do not expose an eligibility-enumeration endpoint or request personal data unrelated to ownership.
+
+Defense in depth: [c7fe9c8](https://github.com/White-rbx/HealthBar-Remake/commit/c7fe9c86028569f190e60be98462e200a1d95707) adds a fail-closed check at the existing migration entrypoint for the feature flag, nonempty credential context, matching account epoch and valid revision. [b69ba9d](https://github.com/White-rbx/HealthBar-Remake/commit/b69ba9d66ca98685d55c77f6db823488e0d12b9d) adds synthetic disabled-feature, missing-credential and mismatched-epoch assertions to the existing migration suite. CI and full integration results must be verified separately; the change does not by itself validate a fresh Passkey assertion, which remains the caller's responsibility. No deployment or real migration was performed.
+
+The independent ownership method, cutoff, exclusion set and dated source remain unapproved. No new roadmap category or public API is introduced.
