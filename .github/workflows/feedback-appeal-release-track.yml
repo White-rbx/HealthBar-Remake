@@ -58,6 +58,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Offline synthetic SQL restore rehearsal (no network or real data)
+        run: node --test sandbox/asc-account/restore-rehearsal.test.mjs
       - name: All-in-one Feedback review candidate builder and legacy route checks
         run: node --test sandbox/feedback-release-candidate-builder.test.mjs
       - name: All-in-one Feedback release QA — D1 limiter and additive schema
