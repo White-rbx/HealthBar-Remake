@@ -102,6 +102,16 @@ Read-only inspection of the last candidate returned 34 tables including the Clou
 
 Retirement would require a separate owner-approved change to retire or replace the protected Sandbox deployment and cron, reconcile its rollback dependencies and external clients, and decide the disposition of retained data. A reused database cannot free a slot for an independent restore and must satisfy equivalent isolation and retention gates. Until those dependencies are resolved and the owner approves a specific retirement, keep all 10 databases. The archived Production clone is a recovery resource.
 
+## MyAccount mobile navigation candidate (30 November 2026)
+
+Owner-reported Android Edge v18 evidence: regular QA account displays a saved profile and a pending private review; Founder QA displays Admin Panel but only Verified Account controls. This is partial browser UAT, not moderator approval or publication acceptance. Owner reports a single device; physical cross-device acceptance remains deferred. The owner requested easier mobile navigation.
+
+Candidate changes at [2f0da4c](https://github.com/White-rbx/HealthBar-Remake/commit/2f0da4c1f0af2f92bf74054a9fdb7b134ee8769a) add a responsive section selector, explicit All sections fallback (initial compatibility default), profile/sharing, pairing, awards, security, support, overview and permission-controlled administration views. Existing forms and handlers are retained. Navigation uses separate presentation attributes; it does not override existing hidden permission gates. Recovery-code display remains outside filtering. Both JS/TXT and CSS/TXT mirrors were read back and matched. The existing isolated Chromium suite now asserts group switching and ordinary-account admin invisibility; final CI is pending.
+
+Code review found that Verified Account Founder access and general account/profile moderation use different gates. Profile review queue requires a normal account in ACCOUNT_MODERATOR_IDS plus the existing profile-moderation feature flags and active web session. Adding the Founder to the existing allowlist would also grant broader account moderation powers; do not change that allowlist or weaken the server gate merely to show a menu. Review the authorized QA role and separately approve any permission change before moderator UAT. No live settings or binding was changed.
+
+No deployment was performed. Edge v18 remains the accepted prior STAGING version according to previous evidence; this candidate needs successful CI, protected deployment review and owner mobile UAT before acceptance. Public release remains NO-GO; the 16-category totals are unchanged.
+
 ## One mobile acceptance checklist
 
 Keep the physical Roblox items deferred on the current official-client setup. These items record remaining acceptance and do not require switching clients. The protected-browser items can be accepted independently when the approved credentials and devices are available.
