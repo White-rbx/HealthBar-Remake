@@ -60,3 +60,26 @@ A future reviewed manifest should contain the cutoff, source revision/checksum, 
 5. Keep the legacy collection and records intact until a separately approved cutover. Grant the award only after a successful migration receipt for an eligible verified owner. Edge v18, Gateway v7, Access, Turnstile, and the five Gateway operations remain in place.
 
 **Remaining blocker:** Full historical participation and one-to-one attribution have not been recovered. Public Release remains gated. No live rows were imported, changed or deleted.
+
+
+## 30 November analytics follow-up (read-only, not a cutover snapshot)
+
+A separate aggregate-only Production D1 readback on 30 November 2026 (Asia/Bangkok) observed the following. All six query responses reported zero rows written and `changed_db=false`. No individual account, identifier, credential, or private record was returned. The prior 29 November reconciliation and its manifest are unchanged.
+
+| Bangkok day | Distinct usage subjects | Zero-second daily rows | Recorded daily seconds |
+|---|---:|---:|---:|
+| 24 Nov | 35 | 4 | 32,935 |
+| 25 Nov | 38 | 6 | 42,771 |
+| 26 Nov | 42 | 2 | 34,372 |
+| 27 Nov | 48 | 7 | 43,164 |
+| 28 Nov | 44 | 6 | 26,068 |
+| 29 Nov | 54 | 8 | 44,354 |
+| 30 Nov (partial day) | 266 | 44 | 95,377 |
+
+- Daily rows and distinct subjects for 30 November: 266 each; missing joined subject rows: 0.
+- Yearly rows and distinct subjects for 2026: 1,248 each.
+- Of the daily cohort, 261 had first-seen timestamps dated 30 November in Bangkok and 5 had earlier dates. The first-seen date is a stored observation, not proof of a new person or account ownership.
+- All usage subjects: 1,248; current Leaderboard consent: 1,192; recorded lifetime seconds: 795,133. These are separate measures, not a confirmed eligible migration cohort.
+- The results corroborate the dashboard's earlier increase from 263 daily and 1,245 yearly, but not the cause of the increase. Duplicate rows were not observed in the inspected day/year; uniqueness of client-asserted identifiers is not proof of authentic users, correct activity or ownership. The queries were not pinned to one immutable source snapshot.
+
+Keep legacy records intact, preserve consent, do not revise the historical migration manifest based on this follow-up, and keep new trusted Usage Time collection and live migration disabled. Before release, independently inspect request/error volumes and D1 resource usage against account limits; validate any spike against bounded, authorized aggregate evidence without collecting additional personal data. Actual Worker request and quota metrics were not obtained in this audit. No deploy, schema change, or historical import was performed.
