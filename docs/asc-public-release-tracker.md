@@ -153,3 +153,25 @@ Open [protected MyAccount](https://arcscriptcenter-eslogin-edge-qa.kogpasan14.wo
 2. **Moderator and badges** — Once the owner separately approves a QA Profile Moderator assignment, use that account. Check the red count on Administration and Profile Moderation before opening the queue. Deny the first request using a fresh Passkey and check that the count drops or hides at zero. On the applicant account withdraw the denied request and resubmit. Approve the new request from the moderator account. Check the count again in portrait and landscape. The Verified Account Founder role on its own should not see Profile Moderation.
 3. **Sharing and reports** — Check that an approved profile is private. Explicitly share it and inspect it from a different QA account. Use Show Achievements to hide or show eligible awards while keeping the profile visible. Report the shared QA profile from the reader, then check that the moderator sees the report. Use Stop sharing and confirm that the profile disappears from another QA account’s list.
 4. **Awards and sign-out** — In Awards, refresh and expand a row in each category. Check icons and text for Earned, Not earned and Unavailable. Submit one genuine synthetic Feedback entry to check First sent. Reopen Awards after turning off Join Leaderboard and verify the award remains. Five approved Feedback entries require the existing separate Account Moderator permission. Check that Activity and Legacy Account remain gated. Sign out and verify account badges and private review details clear.
+
+
+## Edge v23 Android Owner UAT — Part A (30 November 2026)
+
+Owner-reported protected STAGING mobile acceptance: **10/10 PASS, 0 FAIL, 0 untested within Part A**. This is physical owner-reported UAT, separate from the previously reported 75/75 automated checks.
+
+| Check | Owner result |
+|---|---|
+| Save synthetic Bio | PASS |
+| Enable Join Leaderboard and save draft | PASS |
+| Request Review and see Pending | PASS |
+| Withdraw and resubmit request | PASS |
+| Open and refresh Awards | PASS |
+| Inspect all 15 achievement definitions and state icons | PASS |
+| Expand achievements and read criteria | PASS |
+| Submit first QA Feedback and see First sent | PASS |
+| Disable Join Leaderboard and retain earned achievement | PASS |
+| Activity and Legacy Account remain disabled | PASS |
+
+Part B remains pending: authorized Profile Moderator notification counts and fresh-Passkey deny/approve; approval remaining private; explicit sharing, report handling, Show Achievements, Stop sharing, sign-out clearing and the five-distinct-approved-Feedback achievement under the separate Account Moderator permission. No live moderator assignment is authorized by this UAT report. Use separate disposable QA applicant and moderator accounts; the owner may switch accounts on the same Android device. Restore Join Leaderboard eligibility on the disposable applicant before the next review if necessary.
+
+The owner accepted Part A only. Profile Moderation and Achievement System functional owner acceptance remains partial. Keep Edge v23 as the reported test baseline, v22 as rollback, Gateway v7 unchanged, PR #16 Draft, and keep live activity collection, Legacy Account Migration and public release disabled. Do not begin the next phase before the remaining owner acceptance decision. This is a documentation-only update; no live resource changes.
