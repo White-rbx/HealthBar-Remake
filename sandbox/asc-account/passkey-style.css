@@ -1,0 +1,138 @@
+:root{color-scheme:dark;font-family:system-ui,Arial,sans-serif;background:#080f20;color:#ecf3ff}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0}
+main{max-width:710px;margin:0 auto;padding:clamp(18px,5vw,42px)}
+h1{font-size:clamp(1.7rem,6vw,2.2rem);margin:6px 0}h2{font-size:1.3rem}
+nav{display:flex;gap:10px;margin:18px 0;flex-wrap:wrap}
+section{padding:22px;margin:14px 0;background:#111b32;border:1px solid #35496d;border-radius:14px}
+button,input{font:inherit}button{padding:12px 15px;background:#9ad3ff;border:0;border-radius:9px;cursor:pointer;color:#0b1831}
+button:disabled{cursor:wait;opacity:.55}
+input[type=text]{display:block;width:100%;background:#090e1e;border:1px solid #7485a8;color:#fff;border-radius:8px;padding:12px;margin-top:7px}
+input[type=checkbox]{width:auto}
+label{display:block;margin:12px 0}.choice{display:flex;gap:10px;align-items:flex-start}
+#status{color:#a6d5ff;min-height:1.5rem;white-space:pre-wrap}
+.subtitle{color:#a7b7db}.warning{background:#312723;border-left:3px solid #c6a56c;padding:12px;border-radius:8px}
+.small{font-size:.83rem;color:#bdcbee}button.secondary{background:#243859;color:#c3d5f2}
+#recovery-code-list{background:#070c18;border:1px solid #7182a8;border-radius:8px;padding:14px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;line-height:1.8;font-size:.93rem}
+footer{margin-top:20px;color:#95a6c8;font-size:.85rem}
+
+/* arcscriptcenter-login staging shell: responsive three-page navigation. */
+.action-link{display:inline-flex;align-items:center;justify-content:center;margin:6px 0;padding:12px 18px;
+ background:#9ad3ff;color:#0b1831;text-decoration:none;border-radius:9px;font-weight:700}
+input[type=password]{display:block;width:100%;background:#090e1e;border:1px solid #7485a8;color:#fff;border-radius:8px;padding:12px;margin-top:7px}
+.legacy-preview{border:1px dashed #536583;border-radius:10px;padding:0 14px;margin:12px 0}
+.legacy-preview input:disabled{cursor:not-allowed;opacity:.65}
+nav button{flex:1 1 auto;min-width:90px}
+#account details{margin:14px 0;padding:12px;border:1px solid #35496d;border-radius:9px}
+#account summary{cursor:pointer;font-weight:650}
+#account details[open] summary{margin-bottom:12px}
+.profile-banner{height:84px;position:relative;background:#102757;border-radius:9px;overflow:hidden}
+#banner-image{width:100%;height:100%;object-fit:cover}
+#avatar-image{position:absolute;left:10px;bottom:10px;width:54px;height:54px;border-radius:50%;object-fit:cover}
+#arc-id,#account article{overflow-wrap:anywhere}
+#account article{padding:10px 0;border-top:1px solid #35496d}
+#account article p{white-space:pre-wrap;margin:6px 0}
+textarea,select{width:100%;margin-top:7px;font:inherit;background:#090e1e;color:#ecf3ff;border:1px solid #7485a8;border-radius:8px;padding:9px}
+textarea{min-height:78px;resize:vertical}
+#account article button,#cancel-feedback-edit{margin:5px 6px 5px 0}
+[data-case-status="open"]{color:#9ad3ff}
+[data-case-status="reviewing"]{color:#f4b56b}
+[data-case-status="approved"]{color:#97ddb2}
+[data-case-status="denied"]{color:#ff9e9e}
+@media(max-width:420px){main{padding:14px}section{padding:16px}nav{gap:7px}nav button{padding:10px}}
+
+/* Owner-only Compact Profile Card preview, matching Arcsen's 104/45/40 layout. */
+#account article.compact-profile-card{position:relative;min-height:104px;border:0;border-radius:8px;padding:0 0 12px;overflow:hidden;margin:12px 0 6px}
+.compact-banner{height:45px;background:#23587d;border-radius:8px;overflow:hidden}
+.compact-banner img{width:100%;height:100%;object-fit:cover}
+.compact-avatar{position:absolute;top:25px;left:12px;width:46px;height:46px;border:3px solid;border-radius:50%;background:#374658;color:#fff;display:grid;place-items:center;overflow:hidden;font-weight:700}
+.compact-avatar img{width:100%;height:100%;object-fit:cover;position:absolute;inset:0}
+.compact-name{display:block;margin:4px 10px 0 66px;min-height:42px;overflow-wrap:anywhere;font-size:14px}
+#account details.compact-badges{margin:0 10px 0 66px;padding:6px;border:1px solid currentColor;font-size:.8rem}
+#account details.compact-badges[open] summary{margin-bottom:4px}
+
+#account article.compact-profile-card.expanded-profile{min-height:150px}
+.expanded-profile .compact-banner{height:80px}
+.expanded-profile .compact-avatar{width:71px;height:71px;top:50px;border-width:3px}
+.expanded-profile .compact-name{margin:10px 12px 0 95px;min-height:45px}
+#account article .compact-view{margin:0 10px 6px 66px;padding:7px 10px;font-size:.8rem}
+#account article.expanded-profile .compact-view{margin-left:95px}
+.full-profile-details{margin:6px 12px;padding:10px;border:1px solid currentColor;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere}
+
+#verification-channel,#verification-admin{overflow-wrap:anywhere}
+#verification-channel button,#verification-admin button,#verification-admin select{min-height:44px;max-width:100%}
+#verification-challenge{min-width:0;overflow-x:auto}
+#verification-counts,#verification-status{color:#a6d5ff}
+@media(max-width:420px){
+ #account details#verification-channel,#account details#verification-admin{padding:8px}
+}
+
+/* MyAccount section navigation: the server/client authorization state still owns [hidden]. */
+#account-sections{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0 6px}
+#account-sections button{min-width:0;min-height:44px;padding:9px 5px;white-space:normal;overflow-wrap:anywhere;font-size:.88rem}
+#account-sections button[aria-pressed="true"]{background:#9ad3ff;color:#0b1831;font-weight:700}
+#account-sections button:focus-visible{outline:2px solid #ecf3ff;outline-offset:2px}
+#account [data-account-inactive]{display:none!important}
+#account-section-label{margin:16px 0 12px;font-size:1.05rem}
+#account summary{padding:8px 0;min-height:40px;align-content:center}
+#account button{max-width:100%;min-height:44px}
+#account #profile-nickname,#account textarea{min-width:0}
+#account [data-account-group] img{max-width:100%}
+#account #profile-review-status,#account #account-sharing-status{color:#a6d5ff}
+#account #sign-out{margin-top:16px}
+@media(max-width:430px){#account{padding:14px}#account details{padding:10px}}
+@media(max-width:360px){#account-sections{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Decorative Lucide navigation icons; text and existing authorization remain intact. */
+#account-sections button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:60px;line-height:1.2}
+#account-sections .lucide-nav-icon{width:19px;height:19px;flex:none;pointer-events:none}
+#account-sections button span{max-width:100%;overflow-wrap:anywhere;pointer-events:none}
+
+/* Compact owner-only achievement rows. Icons never substitute for accessible state text. */
+#account #achievement-list details.achievement-row{margin:6px 0;padding:0 9px}
+#account #achievement-list .achievement-summary{display:grid;grid-template-columns:20px 24px minmax(0,1fr);align-items:center;gap:9px;list-style:none;min-height:48px;padding:8px 0;margin:0}
+#account #achievement-list .achievement-summary::-webkit-details-marker{display:none}
+#account #achievement-list .achievement-summary:focus-visible{outline:2px solid #9ad3ff;outline-offset:2px;border-radius:4px}
+.achievement-indicator{display:flex;align-items:center;position:relative;color:#a7b7db}
+.achievement-state-icon{width:18px;height:18px;flex:none}
+.achievement-category-icon{width:22px;height:22px;color:#c3d5f2;flex:none}
+.achievement-title{display:flex;flex-direction:column;min-width:0;gap:2px;overflow-wrap:anywhere}
+.achievement-title strong{font-size:.93rem;line-height:1.25}
+.achievement-title small{font-size:.74rem;color:#bdcbee;font-weight:400}
+.achievement-row[data-achievement-state="earned"] .achievement-indicator{color:#97ddb2}
+.achievement-row[data-achievement-state="unavailable"] .achievement-indicator{color:#f4b56b}
+.achievement-sr-only{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#account #achievement-list .achievement-row p{font-size:.84rem;margin:0 0 9px 53px;overflow-wrap:anywhere}
+#account #achievement-list .achievement-status-text{color:#bdcbee}
+
+/* MyAccount hierarchy: filled surfaces, separate open headers and nested content.
+   Native details/summary keyboard behavior and all permission gates stay intact. */
+#account{--section-surface:#192740;--section-header:#223550;--section-open:#304b70;--nested-surface:#1e304b;--nested-header:#2b405e;--nested-open:#385374}
+#account details:not(.achievement-row):not(.compact-badges){background:var(--section-surface);border-color:#405574;padding:0 10px;margin:10px 0;border-radius:10px;min-width:0}
+#account details:not(.achievement-row):not(.compact-badges)[open]{padding-bottom:10px}
+#account details:not(.achievement-row):not(.compact-badges)>summary{position:relative;display:block;list-style:none;background:var(--section-header);padding:12px 30px 12px 38px;margin:0 -10px;min-height:46px;border-radius:9px;line-height:1.35;overflow-wrap:anywhere}
+#account details:not(.achievement-row):not(.compact-badges)>summary::-webkit-details-marker{display:none}
+#account details:not(.achievement-row):not(.compact-badges)[open]>summary{background:var(--section-open);border-radius:9px 9px 4px 4px;margin-bottom:12px}
+#account details:not(.achievement-row):not(.compact-badges) details:not(.achievement-row):not(.compact-badges){background:var(--nested-surface);margin:8px 0 8px 5px}
+#account details:not(.achievement-row):not(.compact-badges) details:not(.achievement-row):not(.compact-badges)>summary{background:var(--nested-header)}
+#account details:not(.achievement-row):not(.compact-badges) details:not(.achievement-row):not(.compact-badges)[open]>summary{background:var(--nested-open)}
+#account .lucide-section-icon{position:absolute;left:11px;top:50%;transform:translateY(-50%);width:19px;height:19px;color:#b9d9ff;pointer-events:none}
+#account details:not(.compact-badges)>summary::after{content:"";position:absolute;right:13px;top:50%;width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-65%) rotate(45deg);pointer-events:none}
+#account details[open]:not(.compact-badges)>summary::after{transform:translateY(-30%) rotate(225deg)}
+#account details:not(.compact-badges)>summary:focus-visible{outline:2px solid #9ad3ff;outline-offset:2px}
+#account #achievement-list details.achievement-row{background:#1a2a43;border-color:#35496d}
+#account #achievement-list details.achievement-row[open]{background:#243955}
+#account #achievement-list .achievement-summary{position:relative;padding-right:24px}
+#account #achievement-list .achievement-summary::after{right:2px}
+#account [data-account-group="admin"]>details{margin-top:12px}
+@media(max-width:360px){
+ #account details:not(.achievement-row):not(.compact-badges) details:not(.achievement-row):not(.compact-badges){margin-left:3px}
+ #account details:not(.achievement-row):not(.compact-badges)>summary{padding-left:34px}
+ #account .lucide-section-icon{left:9px;width:18px;height:18px}
+}
+
+/* Actionable moderation counts; zero/unknown stays hidden. */
+#account .queue-badge{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;min-width:20px;height:20px;padding:0 4px;border-radius:999px;background:#b91c1c;color:#fff;font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1;box-sizing:border-box;white-space:nowrap}
+#account .queue-badge[hidden]{display:none!important}
+#account-sections button[data-account-view="admin"]{position:relative}
+#account-sections #administration-indicator{position:absolute;top:4px;right:5px;max-width:none;overflow-wrap:normal}
+#account details>summary .queue-badge{margin-left:4px}

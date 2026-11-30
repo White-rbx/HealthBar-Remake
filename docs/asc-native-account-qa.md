@@ -1,0 +1,13 @@
+# ExperienceSettings and Arcsen account acceptance in isolated STAGING
+
+The Studio QA bridge uses Roblox server HttpService for the existing five Gateway operations. Loader and Arcsen read a short-lived owner-only profile from that bridge. Only the server keeps a pairing secret or bearer. Reopening the UI in the same Roblox server restores a still-verified session. Rejoining the experience, signing out, revocation, expiry and account deletion require fresh pairing. The original ESLogin GUI is reused, including its close and cancel behavior. The QA adapter supplies status and profile on the existing VerifiedLoaderSession event, and clears its local presentation on session loss. The first event argument remains normal, restricted_mode or false for existing Loader consumers.
+
+The server drives heartbeats at 25-second intervals and reads the activity proof from the domain-scoped Roblox secret when provisioned. Roblox client requests read the last verified profile and cannot control heartbeat timing, timestamp or sequence. Owner progress uses the existing authenticated heartbeat and only returns Usage Time, Daily Streak and catalog labels for earned badges. The Gateway owner-progress switch is independent of recording. Recording stays disabled until an actual authorized Roblox server has been verified with both secret bindings. The D1 account preference and leaderboard visibility are independent. Under the existing accounting policy, overlapping observations can conservatively undercount but cannot inflate time. Days change at midnight UTC.
+
+The shared Account Leaderboard, approved Profile Viewer and Report Profile stay on the protected MyAccount website. Arcsen's existing account action links there. No shared text or Bio is delivered to Roblox, and the original private Arcsen Compact Card remains a personal preview. The legacy LoaderMainPreview is a separate entry with runtime dependencies outside supported Studio. Do not install it as the Studio-compatible Loader. This integration supplies the supported QA adapter and owner profile presentation. The actual authorized experience and its Studio-compatible Loader/Arcsen entry points are needed for end-to-end UI acceptance.
+
+## Physical acceptance
+
+For optional Studio QA, use the existing [Studio paths](asc-eslogin-stage7-pairing-gateway-candidate-20261128.md#authorized-roblox-studio-place). Keep the adapter separate from the Client Sandbox. Wire VerifiedLoaderSession and SignOut to the owner-controlled experience's compatible Loader.
+
+Use the [final acceptance checklist](asc-client-sandbox-qa.md#final-owner-uat-checklist) for remaining mobile and PC tests.

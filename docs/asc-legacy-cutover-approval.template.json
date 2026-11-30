@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "state": "awaiting_owner_approval",
+  "effectiveCutoffUtc": null,
+  "participationRule": "confirmed_legacy_leaderboard_participation_strictly_before_cutoff",
+  "minimumUsageSeconds": null,
+  "rankingLimit": null,
+  "testAccountExclusionSetRef": null,
+  "historicalParticipationEvidenceRef": null,
+  "ownershipReconciliationRef": null,
+  "usageReconciliationRef": null,
+  "recordedUsagePolicy": "preserve_lifetime_total_pending_evidence_of_correction",
+  "legacyActivityDateZone": "Asia/Bangkok",
+  "migrationEnabled": false,
+  "newUsageTimeCollectionEnabled": false,
+  "ownershipVerification": {
+    "state": "unapproved",
+    "approvedMethodRef": null,
+    "approvedReviewerRef": null,
+    "freshArcIdPasskeyRequired": true,
+    "robloxOAuthAllowed": false,
+    "privateOneToOneAttributionRequired": true
+  }
+}
