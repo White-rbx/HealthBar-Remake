@@ -1,5 +1,18 @@
 // arcscriptcenter-login: three-page STAGING shell. Password method stays intentionally disabled.
 // Live identity requires the existing validated Passkey Session; no local credential storage.
+ // Navigation icons: Lucide 0.468.0 (ISC). See LICENSE-LUCIDE.txt.
+const navIcons=Object.freeze({
+ "overview": "<svg class=\"lucide-nav-icon\" aria-hidden=\"true\" focusable=\"false\" data-lucide=\"house\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\" /><path d=\"M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\" /></svg>",
+ "profile": "<svg class=\"lucide-nav-icon\" aria-hidden=\"true\" focusable=\"false\" data-lucide=\"user-round\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><circle cx=\"12\" cy=\"8\" r=\"5\" /><path d=\"M20 21a8 8 0 0 0-16 0\" /></svg>",
+ "sharing": "<svg class=\"lucide-nav-icon\" aria-hidden=\"true\" focusable=\"false\" data-lucide=\"clipboard-check\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><rect width=\"8\" height=\"4\" x=\"8\" y=\"2\" rx=\"1\" ry=\"1\" /><path d=\"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2\" /><path d=\"m9 14 2 2 4-4\" /></svg>",
+ "pairing": "<svg class=\"lucide-nav-icon\" aria-hidden=\"true\" focusable=\"false\" data-lucide=\"link\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71\" /><path d=\"M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71\" /></svg>",
+ "achievements": "<svg class=\"lucide-nav-icon\" aria-hidden=\"true\" focusable=\"false\" data-lucide=\"trophy\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M6 9H4.5a2.5 2.5 0 0 1 0-5H6\" /><path d=\"M18 9h1.5a2.5 2.5 0 0 0 0-5H18\" /><path d=\"M4 22h16\" /><path d=\"M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22\" /><path d=\"M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22\" /><path d=\"M18 2H6v7a6 6 0 0 0 12 0V2Z\" /></svg>",
+ "security": "<svg class=\"lucide-nav-icon\" aria-hidden=\"true\" focusable=\"false\" data-lucide=\"shield-check\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\" /><path d=\"m9 12 2 2 4-4\" /></svg>",
+ "support": "<svg class=\"lucide-nav-icon\" aria-hidden=\"true\" focusable=\"false\" data-lucide=\"message-square\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z\" /></svg>",
+ "admin": "<svg class=\"lucide-nav-icon\" aria-hidden=\"true\" focusable=\"false\" data-lucide=\"shield\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\" /></svg>",
+ "all": "<svg class=\"lucide-nav-icon\" aria-hidden=\"true\" focusable=\"false\" data-lucide=\"layout-grid\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><rect width=\"7\" height=\"7\" x=\"3\" y=\"3\" rx=\"1\" /><rect width=\"7\" height=\"7\" x=\"14\" y=\"3\" rx=\"1\" /><rect width=\"7\" height=\"7\" x=\"14\" y=\"14\" rx=\"1\" /><rect width=\"7\" height=\"7\" x=\"3\" y=\"14\" rx=\"1\" /></svg>"
+});
+const navIcon=view=>navIcons[view];
 export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=false,leaderboardPreviewEnabled=false,bioEnabled=false,reviewEnabled=false,profileModeratorEnabled=false,accountLeaderboardEnabled=false,securityEnabled=false,trustedDevices=false,legacyAccount=false,verifiedAccount=false}={}){
  if(!/^[A-Za-z0-9_-]{8,100}$/.test(siteKey))throw new Error('Missing QA Turnstile public key');
  return [
@@ -57,15 +70,15 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
   ]:[]),
   '<section id="account" hidden><h2>MyAccount</h2><p id="identity"></p><p id="arc-id" class="small"></p>',
   '<nav id="account-sections" aria-label="MyAccount sections">',
-  '<button type="button" class="secondary" data-account-view="overview" aria-pressed="true">Overview</button>',
-  '<button type="button" class="secondary" data-account-view="profile" aria-pressed="false">Profile &amp; Bio</button>',
-  ...(leaderboardPreviewEnabled||reviewEnabled||accountLeaderboardEnabled?['<button type="button" class="secondary" data-account-view="sharing" aria-pressed="false">Review &amp; sharing</button>']:[]),
-  '<button type="button" class="secondary" data-account-view="pairing" aria-pressed="false">ESLogin</button>',
-  ...(achievementsEnabled?['<button type="button" class="secondary" data-account-view="achievements" aria-pressed="false">Awards</button>']:[]),
-  '<button type="button" class="secondary" data-account-view="security" aria-pressed="false">Security</button>',
-  '<button type="button" class="secondary" data-account-view="support" aria-pressed="false">Support</button>',
-  '<button type="button" class="secondary" data-account-view="admin" aria-pressed="false" hidden>Administration</button>',
-  '<button type="button" class="secondary" data-account-view="all" aria-pressed="false">All sections</button></nav>',
+  '<button type="button" class="secondary" data-account-view="overview" aria-pressed="true">'+navIcon('overview')+'<span>Overview</span></button>',
+  '<button type="button" class="secondary" data-account-view="profile" aria-pressed="false">'+navIcon('profile')+'<span>Profile &amp; Bio</span></button>',
+  ...(leaderboardPreviewEnabled||reviewEnabled||accountLeaderboardEnabled?['<button type="button" class="secondary" data-account-view="sharing" aria-pressed="false">'+navIcon('sharing')+'<span>Review &amp; sharing</span></button>']:[]),
+  '<button type="button" class="secondary" data-account-view="pairing" aria-pressed="false">'+navIcon('pairing')+'<span>ESLogin</span></button>',
+  ...(achievementsEnabled?['<button type="button" class="secondary" data-account-view="achievements" aria-pressed="false">'+navIcon('achievements')+'<span>Awards</span></button>']:[]),
+  '<button type="button" class="secondary" data-account-view="security" aria-pressed="false">'+navIcon('security')+'<span>Security</span></button>',
+  '<button type="button" class="secondary" data-account-view="support" aria-pressed="false">'+navIcon('support')+'<span>Support</span></button>',
+  '<button type="button" class="secondary" data-account-view="admin" aria-pressed="false" hidden>'+navIcon('admin')+'<span>Administration</span></button>',
+  '<button type="button" class="secondary" data-account-view="all" aria-pressed="false">'+navIcon('all')+'<span>All sections</span></button></nav>',
   '<h3 id="account-section-label" aria-live="polite">Account overview</h3>',
   ...(securityEnabled?[
    '<details data-account-group="overview" id="legacy-migration"><summary>Legacy Account Migration</summary>',
