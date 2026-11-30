@@ -247,14 +247,26 @@ test('synthetic P-256 passkey registers, signs in and rejects replayed assertion
  assert.equal(backupReplay.status,410);
 
  const action=(suffix,body,flow)=>f.service.handle('passkey/action/'+suffix,body,requestWithCookies(flow),f.env);
- const target=crypto.randomUUID(),caseId=crypto.randomUUID();
+ const target=crypto.randomUUID(),caseId=crypto.randomUUID(),ownCase=crypto.randomUUID(),appealCase=crypto.randomUUID();
  const review={action:'review_case',caseId,decision:'approved',message:'Synthetic review'};
  assert.equal((await action('options',review)).status,403);
- f.env.ACCOUNT_MODERATOR_IDS=account.id;
  f.sqlite.prepare(`INSERT INTO asc_accounts(id,username,password_hash,nickname,created_at)
  VALUES(?,?,'passkey-only','Other separate QA account',?)`).run(target,'other_qa',1795440001);
+ for(const [id,owner] of [[caseId,target],[ownCase,account.id]]){
+  f.sqlite.prepare(`INSERT INTO asc_account_cases(id,account_id,kind,status,reason,created_at)
+  VALUES(?,?,'feedback','reviewing','Synthetic feedback',1795440001)`).run(id,owner);
+  f.sqlite.prepare("INSERT INTO asc_account_feedback_details(case_id,topic) VALUES(?,'QA topic')").run(id);
+ }
  f.sqlite.prepare(`INSERT INTO asc_account_cases(id,account_id,kind,status,reason,appeal,created_at)
- VALUES(?,?,'violation','reviewing','Reviewed case','Synthetic appeal',1795440001)`).run(caseId,target);
+ VALUES(?,?,'violation','reviewing','Reviewed case','Synthetic appeal',1795440001)`).run(appealCase,target);
+ f.env.ACCOUNT_MODERATOR_IDS=account.id;
+ assert.equal((await action('options',{...review,caseId:ownCase})).status,409);
+ assert.equal((await action('options',{...review,caseId:appealCase})).status,200);
+ delete f.env.ACCOUNT_MODERATOR_IDS;
+ Object.assign(f.env,{ASC_ACCOUNT_MODE:'isolated-qa',ASC_ACCOUNT_AUTH_MODE:'passkey',ACCOUNT_FEEDBACK_MODERATOR_IDS:account.id});
+ assert.equal((await action('options',{action:'set_status',target,status:'banned',reason:'Synthetic',message:''})).status,403);
+ assert.equal((await action('options',{...review,caseId:ownCase})).status,409);
+ assert.equal((await action('options',{...review,caseId:appealCase})).status,409);
  const startedReview=await action('options',review);
  assert.equal(startedReview.status,200);
  const reviewFlow=flowFrom(startedReview);
@@ -284,6 +296,7 @@ test('synthetic P-256 passkey registers, signs in and rejects replayed assertion
  Object.assign(f.env,{ASC_ACCOUNT_MODE:'isolated-qa',ASC_ACCOUNT_AUTH_MODE:'passkey',ASC_ACCOUNT_ACHIEVEMENTS:'isolated-qa-enabled',ASC_ACCOUNT_LEADERBOARD_PREVIEW:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_BIO:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_REVIEW:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_MODERATION:'isolated-qa-enabled'});
  assert.equal((await profileAction('options',profileDecision)).status,403,'account moderation does not grant profile review');
  delete f.env.ACCOUNT_MODERATOR_IDS;
+ delete f.env.ACCOUNT_FEEDBACK_MODERATOR_IDS;
  f.env.ACCOUNT_PROFILE_MODERATOR_IDS=account.id;
  assert.equal((await action('options',review)).status,403,'profile moderation does not grant account review');
  assert.equal((await action('options',profileDecision)).status,400);
