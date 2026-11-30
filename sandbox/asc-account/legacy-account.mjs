@@ -96,6 +96,8 @@ export async function legacyPreview(db,account,now,env,linkAvailable){
 }
 
 export async function migrateLegacy(db,account,flow,credential,now,env,requestRevision){
+ // Defensive entrypoint check: a direct internal call must not bypass the disabled feature or fresh credential context.
+ if(!legacyEnabled(env)||typeof credential!=='string'||credential.length===0||!Number.isSafeInteger(flow?.epoch)||flow.epoch!==account?.epoch||!revision(requestRevision))return null;
  const cutoff=cutoffValue(env),row=await readState(db,account,now,cutoff);
  if(!cutoff||!row?.revision||row.revision!==requestRevision||row.imported_at!==null)return null;
  const p=planLegacy(row,row,cutoff,now);
