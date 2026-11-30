@@ -182,7 +182,7 @@
   image.hidden=typeof url!=='string'||!/^https:\/\/[a-z0-9-]+\.rbxcdn\.com\//i.test(url);
   if(!image.hidden)image.src=url;
  }
- function account(info,{canModerate=false,canReviewProfiles=false}={},keepView=false){
+ function account(info,{canModerate=false,canReviewFeedback=false,canReviewProfiles=false}={},keepView=false){
   if(!info||typeof info.username!=='string'||typeof info.nickname!=='string')
    throw new Error('Account session was not verified.');
   authenticated=true;
@@ -203,7 +203,10 @@
   if(byId('profile-banner').style)byId('profile-banner').style.backgroundColor=color;
   previewImage('avatar-image',info.imageThumbnail);
   previewImage('banner-image',info.bannerThumbnail);
-  accountModeration.hidden=canModerate!==true;
+  accountModeration.hidden=canModerate!==true&&canReviewFeedback!==true;
+  byId('moderation-form').hidden=canModerate!==true;
+  const moderationHeading=byId('moderator-heading');
+  if(moderationHeading)moderationHeading.textContent=canModerate===true?'Account Moderation':'Feedback Moderation';
   moderationRead++;
   moderationPending=0;
   byId('review-queue').textContent='';
@@ -745,11 +748,11 @@
   const {cases,activeUsers}=data;
   const queue=byId('review-queue');
   queue.replaceChildren();
-  byId('active-users').textContent='Active Users '+activeUsers;
+  byId('active-users').textContent=Number.isSafeInteger(activeUsers)?'Active Users '+activeUsers:'';
   if(!cases.length)append(queue,'p','No cases under review.');
   for(const item of cases){
    const card=caseCard(queue,{...item,status:'reviewing'},item.topic||(item.appeal?'Appeal':'Feedback'));
-   append(card,'p','ArcID '+item.arcId);
+   if(item.arcId)append(card,'p','ArcID '+item.arcId);
    if(item.appeal)append(card,'p',item.appeal);
    const label=append(card,'label','Moderator message');
    const message=append(label,'textarea','');
@@ -1294,7 +1297,7 @@
   clearVerification();
   if(forgetBrowser)forgetBrowser.disabled=true;
   if(revokeTrusted)revokeTrusted.disabled=true;
-  for(const id of ['moderator-controls','violation-history'])byId(id).hidden=true;
+  for(const id of ['moderator-controls','moderation-form','violation-history'])byId(id).hidden=true;
   if(profileModeration){
    profileModeration.hidden=true;
    byId('moderator-profile-queue').replaceChildren();
