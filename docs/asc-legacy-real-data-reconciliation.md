@@ -83,3 +83,28 @@ A separate aggregate-only Production D1 readback on 30 November 2026 (Asia/Bangk
 - The results corroborate the dashboard's earlier increase from 263 daily and 1,245 yearly, but not the cause of the increase. Duplicate rows were not observed in the inspected day/year; uniqueness of client-asserted identifiers is not proof of authentic users, correct activity or ownership. The queries were not pinned to one immutable source snapshot.
 
 Keep legacy records intact, preserve consent, do not revise the historical migration manifest based on this follow-up, and keep new trusted Usage Time collection and live migration disabled. Before release, independently inspect request/error volumes and D1 resource usage against account limits; validate any spike against bounded, authorized aggregate evidence without collecting additional personal data. Actual Worker request and quota metrics were not obtained in this audit. No deploy, schema change, or historical import was performed.
+
+
+## 30 November capacity readback (read-only)
+
+Cloudflare GraphQL Analytics returned aggregate account-wide D1 metrics for 29 and 30 November UTC, and Worker invocations for 29 November UTC and 30 November 00:00–08:25 UTC (07:00–15:25 Bangkok). The 30 November D1 date bucket is partial at retrieval time and not necessarily aligned with the explicit Worker cutoff. Analytics may lag, be sampled, or exclude failed requests before execution; these are not billing-ledger measurements.
+
+| Metric | 29 Nov UTC | 30 Nov UTC (partial) | Published Workers Free daily benchmark |
+|---|---:|---:|---:|
+| Worker invocations (account aggregate) | 14,452 | 15,859 | 100,000 requests |
+| Worker invocation errors | 0 | 0 | Not a quota |
+| D1 rows read (account aggregate) | 831,579 | 373,617 | 5,000,000 |
+| D1 rows written (account aggregate) | 27,080 | 40,727 | 100,000 |
+
+The partial UTC day corresponds to approximately 15.9% of the published Free request limit, 7.5% of the row-read limit and 40.7% of the row-write limit. Actual account plan and billing counters were not verified; the comparison is a planning benchmark only. Free quotas reset at midnight UTC, not Bangkok midnight.
+
+The Production API accounted for 15,716 of the 15,859 observed Worker invocations on 30 November. Its D1 accounted for 372,162 read rows and 40,515 written rows in the partial daily bucket. Account-wide D1 query counts were 36,261 read queries and 20,108 write queries; query count is not equivalent to billable row count. The six observed D1 databases were compared only by aggregate metrics; no user or request-level data was retrieved.
+
+### Capacity decision and next review
+
+- Prioritize row-write efficiency before changing polling rates or adding services. Review existing write-heavy paths using aggregate metrics and offline/synthetic fixtures. Do not reduce security checks, consent handling, revocation, or the accuracy of accepted progress to save quota.
+- Proposed internal observation thresholds: 60%, 80% and 95% of published daily limits; these are advisory only, not deployed alarms or automatic service restrictions. Obtain an end-of-UTC-day observation before estimating sustained headroom. Zero invocation errors in the selected window does not establish zero HTTP errors or zero denied requests.
+- Keep new trusted activity and live migration disabled. Do not infer trusted gameplay from request volume or first-seen counts. Do not change a billing plan, buy resources, deploy, or alter Production on this evidence alone.
+- The previous follow-up's missing Worker/D1 aggregate metrics are now available within these windows. Sustained load, actual billing quota, SQL restore, and ownership remain release gates.
+
+References: [Workers limits](https://developers.cloudflare.com/workers/platform/limits/), [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/), [D1 analytics](https://developers.cloudflare.com/d1/observability/metrics-analytics/), [Workers GraphQL metrics](https://developers.cloudflare.com/analytics/graphql-api/tutorials/querying-workers-metrics/).
