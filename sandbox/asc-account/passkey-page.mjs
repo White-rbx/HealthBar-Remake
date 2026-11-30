@@ -13,6 +13,14 @@ const navIcons=Object.freeze({
  "all": "<svg class=\"lucide-nav-icon\" aria-hidden=\"true\" focusable=\"false\" data-lucide=\"layout-grid\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><rect width=\"7\" height=\"7\" x=\"3\" y=\"3\" rx=\"1\" /><rect width=\"7\" height=\"7\" x=\"14\" y=\"3\" rx=\"1\" /><rect width=\"7\" height=\"7\" x=\"14\" y=\"14\" rx=\"1\" /><rect width=\"7\" height=\"7\" x=\"3\" y=\"14\" rx=\"1\" /></svg>"
 });
 const navIcon=view=>navIcons[view];
+// Decorative section icons: Lucide 0.468.0; see LICENSE-LUCIDE.txt.
+const sectionIcons=Object.freeze({
+ "history": "<svg class=\"lucide-section-icon\" aria-hidden=\"true\" focusable=\"false\" data-lucide=\"history\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\" /><path d=\"M3 3v5h5\" /><path d=\"M12 7v5l4 2\" /></svg>",
+ "key-round": "<svg class=\"lucide-section-icon\" aria-hidden=\"true\" focusable=\"false\" data-lucide=\"key-round\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z\" /><circle cx=\"16.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\" /></svg>",
+ "lock-keyhole": "<svg class=\"lucide-section-icon\" aria-hidden=\"true\" focusable=\"false\" data-lucide=\"lock-keyhole\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><circle cx=\"12\" cy=\"16\" r=\"1\" /><rect x=\"3\" y=\"10\" width=\"18\" height=\"12\" rx=\"2\" /><path d=\"M7 10V7a5 5 0 0 1 10 0v3\" /></svg>",
+ "triangle-alert": "<svg class=\"lucide-section-icon\" aria-hidden=\"true\" focusable=\"false\" data-lucide=\"triangle-alert\" xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" ><path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\" /><path d=\"M12 9v4\" /><path d=\"M12 17h.01\" /></svg>"
+});
+const sectionIcon=name=>Object.hasOwn(sectionIcons,name)?sectionIcons[name]:navIcon(name).replace('lucide-nav-icon','lucide-section-icon');
 export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=false,leaderboardPreviewEnabled=false,bioEnabled=false,reviewEnabled=false,profileModeratorEnabled=false,accountLeaderboardEnabled=false,securityEnabled=false,trustedDevices=false,legacyAccount=false,verifiedAccount=false}={}){
  if(!/^[A-Za-z0-9_-]{8,100}$/.test(siteKey))throw new Error('Missing QA Turnstile public key');
  return [
@@ -81,7 +89,7 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
   '<button type="button" class="secondary" data-account-view="all" aria-pressed="false">'+navIcon('all')+'<span>All sections</span></button></nav>',
   '<h3 id="account-section-label" aria-live="polite">Account overview</h3>',
   ...(securityEnabled?[
-   '<details data-account-group="overview" id="legacy-migration"><summary>Legacy Account Migration</summary>',
+   '<details data-account-group="overview" id="legacy-migration"><summary>'+sectionIcon('history')+'Legacy Account Migration</summary>',
    '<p>Eligible legacy Leaderboard participants can preserve their recorded Usage Time and unlock the Legacy Account achievement after ownership is verified and migration is approved.</p>',
    ...(legacyAccount?[
     '<h3>Link Roblox Account</h3><p>Verify Roblox ownership through Roblox. ArcScriptCenter asks only for your account identifier.</p>',
@@ -95,7 +103,7 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
    '</details>',
   ]:[]),
   '<div id="profile-banner" class="profile-banner" data-account-group="overview profile"><img id="banner-image" alt="" hidden><img id="avatar-image" alt="Profile image" hidden></div>',
-  '<details data-account-group="profile"><summary>Profile</summary><form id="profile-form">',
+  '<details data-account-group="profile"><summary>'+sectionIcon('profile')+'Profile</summary><form id="profile-form">',
   '<label>Nickname<input id="profile-nickname" name="nickname" type="text" maxlength="24" required></label>',
   '<label>Roblox profile image asset ID<input id="profile-image" name="image" type="text" inputmode="numeric" pattern="[1-9][0-9]{0,15}"></label>',
   '<label>Roblox banner asset ID<input id="profile-banner-id" name="banner" type="text" inputmode="numeric" pattern="[1-9][0-9]{0,15}"></label>',
@@ -122,7 +130,7 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
   '<span>I requested this pairing on my own Roblox device.</span></label>',
   '<button type="submit">Approve pairing</button></form>',
   ...(achievementsEnabled?[
-   '<details data-account-group="achievements" id="account-achievements"><summary>Achievements</summary>',
+   '<details data-account-group="achievements" id="account-achievements"><summary>'+sectionIcon('achievements')+'Achievements</summary>',
    '<p class="small">Your account badges are private.</p>',
    '<button id="load-achievements" type="button" class="secondary">Refresh achievements</button>',
    '<div id="achievement-list" aria-live="polite"></div>',
@@ -135,7 +143,7 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
    '</details>',
   ]:[]),
   ...(leaderboardPreviewEnabled?[
-   '<details data-account-group="sharing" id="leaderboard-visibility"><summary>Leaderboard visibility draft</summary>',
+   '<details data-account-group="sharing" id="leaderboard-visibility"><summary>'+sectionIcon('sharing')+'Leaderboard visibility draft</summary>',
    '<p class="small">Save Join Leaderboard to make your profile eligible for review. Show Achievements controls badge visibility. Saving this draft does not share your profile.</p>',
    '<form id="leaderboard-visibility-form"><label class="choice"><input id="leaderboard-listed" type="checkbox" >Join Leaderboard</label>',
    '<label class="choice"><input id="leaderboard-badges" type="checkbox">Show Achievements</label>',
@@ -144,7 +152,7 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
    '<div id="leaderboard-card-preview" aria-live="polite"></div></details>',
   ]:[]),
   ...(bioEnabled?[
-   '<details data-account-group="profile" id="profile-bio-section"><summary>Bio (private draft)</summary>',
+   '<details data-account-group="profile" id="profile-bio-section"><summary>'+sectionIcon('profile')+'Bio (private draft)</summary>',
    '<p class="small">Up to 200 characters. Do not include contact details, links, real names, school or location. Only you can see this draft.</p>',
    '<form id="profile-bio-form"><label>Bio<textarea id="profile-bio" rows="4" maxlength="200"></textarea></label>',
    '<p id="profile-bio-count" class="small">0/200</p>',
@@ -152,7 +160,7 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
    '<button type="button" id="refresh-profile-bio" class="secondary">Refresh Bio</button></details>',
   ]:[]),
   ...(reviewEnabled?[
-   '<details data-account-group="sharing" id="profile-review-section"><summary>Profile Review</summary>',
+   '<details data-account-group="sharing" id="profile-review-section"><summary>'+sectionIcon('sharing')+'Profile Review</summary>',
    '<p class="small">Request private review of your saved profile and Bio. After approval, use Account Leaderboard to share the approved version. Editing profile fields or leaving the leaderboard cancels the review.</p>',
    '<p id="profile-review-status" aria-live="polite">Refresh to check status.</p>',
    '<form id="profile-review-form" hidden><label class="choice"><input type="checkbox" id="profile-review-consent" required>I consent to private review of these saved profile fields.</label>',
@@ -161,7 +169,7 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
    '<button type="button" id="profile-review-withdraw" class="secondary" hidden>Withdraw review</button></details>',
   ]:[]),
   ...(accountLeaderboardEnabled?[
-   '<details data-account-group="sharing" id="account-leaderboard"><summary>Account Leaderboard (private QA)</summary>',
+   '<details data-account-group="sharing" id="account-leaderboard"><summary>'+sectionIcon('all')+'Account Leaderboard (private QA)</summary>',
    '<p class="small">Only signed-in STAGING testers with Access can view shared profiles. Keep personal information out of your profile. Usage Time and Daily Streak stay private.</p>',
    '<p id="account-sharing-status" aria-live="polite">Refresh Account Leaderboard to check sharing.</p>',
    '<form id="account-sharing-form" hidden><label class="choice"><input id="account-sharing-consent" type="checkbox" required>Share my approved profile with STAGING testers</label>',
@@ -171,33 +179,33 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
    '<div id="account-leaderboard-list" aria-live="polite"></div></details>',
   ]:[]),
   ...(securityEnabled?[
-   '<details data-account-group="security" id="security-privacy"><summary>Security &amp; Privacy</summary>',
-   '<details><summary>Manage Passkeys</summary><p class="small">Keep at least one working passkey. Renaming changes the label shown here.</p>',
+   '<details data-account-group="security" id="security-privacy"><summary>'+sectionIcon('security')+'Security &amp; Privacy</summary>',
+   '<details><summary>'+sectionIcon('key-round')+'Manage Passkeys</summary><p class="small">Keep at least one working passkey. Renaming changes the label shown here.</p>',
    '<button id="load-passkeys" type="button" class="secondary">Refresh passkeys</button>',
    '<button id="add-backup-passkey" type="button" class="secondary">Add a backup passkey</button>',
    '<div id="registered-passkeys"></div></details>',
-   '<details><summary>Recovery Codes</summary><p class="small">Generating a new set invalidates all previous codes.</p>',
+   '<details><summary>'+sectionIcon('lock-keyhole')+'Recovery Codes</summary><p class="small">Generating a new set invalidates all previous codes.</p>',
    '<button id="rotate-recovery" type="button" class="secondary">Generate new recovery codes</button></details>',
-   '<details><summary>Active Sessions</summary>',
+   '<details><summary>'+sectionIcon('pairing')+'Active Sessions</summary>',
    '<button id="load-sessions" type="button" class="secondary">Refresh sessions</button><div id="active-sessions"></div>',
    '<button id="sign-out-all" type="button" class="secondary">Sign out of all devices</button></details>',
    ...(trustedDevices?[
-    '<details><summary>Trusted Devices</summary>',
+    '<details><summary>'+sectionIcon('pairing')+'Trusted Devices</summary>',
     '<p class="small">Each entry is a browser registration. It does not identify your hardware or authorize ExperienceSettings Loader. Separate profiles, private browsing and clearing cookies can change which registration this browser uses.</p>',
     '<button id="load-trusted-devices" type="button" class="secondary">Refresh trusted browsers</button>',
     '<button id="forget-browser" type="button" class="secondary" disabled>Forget This Browser</button>',
     '<button id="revoke-all-trusted-devices" type="button" class="secondary" disabled>Revoke All Trusted Devices</button>',
     '<div id="trusted-devices"></div></details>',
    ]:[]),
-   '<details><summary>Danger Zone</summary>',
+   '<details><summary>'+sectionIcon('triangle-alert')+'Danger Zone</summary>',
    '<p>Your profile will be hidden and every session will end immediately. After 30 days your ArcScriptCenter passkeys, profile, account history and achievements will be deleted. Limited sanctions may be retained briefly. Your Roblox account is separate.</p>',
    '<form id="delete-account-form"><label>Type DELETE to confirm<input name="confirmation" autocomplete="off" pattern="DELETE" maxlength="6" required></label>',
    '<button type="submit">Delete Account</button></form></details></details>',
   ]:[
-   '<details data-account-group="security"><summary>Security and active sessions</summary>',
+   '<details data-account-group="security"><summary>'+sectionIcon('security')+'Security and active sessions</summary>',
    '<button id="load-sessions" class="secondary">Refresh sessions</button><div id="active-sessions"></div></details>',
   ]),
-  '<details data-account-group="support"><summary>Feedback and case history</summary>',
+  '<details data-account-group="support"><summary>'+sectionIcon('support')+'Feedback and case history</summary>',
   '<button id="load-cases" class="secondary">Refresh and Check Server\'s case</button>',
   '<form id="feedback-form"><label>Topic<input id="feedback-topic" name="topic" type="text" minlength="3" maxlength="50" required></label>',
   '<label>Description<textarea id="feedback-description" name="description" minlength="50" maxlength="1500" required></textarea></label>',
@@ -205,7 +213,7 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
   '<button id="cancel-feedback-edit" type="button" class="secondary" hidden>Cancel edit</button></form>',
   '<div id="feedback-history"></div>',
   ...(verifiedAccount?[
-   '<details id="verification-channel" hidden><summary>Verified Account</summary>',
+   '<details id="verification-channel" hidden><summary>'+sectionIcon('security')+'Verified Account</summary>',
    '<p class="small">Request the ArcScriptCenter badge through Feedback &amp; Appeal. If you came from the official moderated Discord ticket channel, submit this form while signed in. Discord participation is optional.</p>',
    '<p id="verification-status" role="status"></p>',
    '<form id="verification-form"><label>Roblox UserId<input name="robloxUserId" type="text" inputmode="numeric" pattern="[1-9][0-9]{0,15}" maxlength="16" required></label>',
@@ -217,9 +225,9 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
    '<div id="verification-history"></div></details>',
   ]:[]),
   '</details>',
-  '<details data-account-group="support" id="violation-history" hidden><summary>Violation</summary><div id="violations"></div></details>',
+  '<details data-account-group="support" id="violation-history" hidden><summary>'+sectionIcon('admin')+'Violation</summary><div id="violations"></div></details>',
   '<div data-account-group="admin" id="moderator" hidden>',
-  '<details id="moderator-controls" hidden><summary>Account Moderation</summary>',
+  '<details id="moderator-controls" hidden><summary>'+sectionIcon('admin')+'Account Moderation</summary>',
   '<button id="load-moderation" class="secondary">Refresh review queue</button><p id="active-users"></p><div id="review-queue"></div>',
   '<form id="moderation-form"><label>ArcID<input name="target" type="text" minlength="36" maxlength="36" required></label>',
   '<label>Account status<select name="status"><option value="normal">Normal</option>',
@@ -228,7 +236,7 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
   '<label>Moderator message<textarea name="message" maxlength="2000"></textarea></label>',
   '<button type="submit">Verify passkey and apply status</button></form></details>',
   ...(verifiedAccount?[
-   '<details id="verification-admin" hidden><summary>Verified Account Requests <span id="verification-indicator"></span></summary>',
+   '<details id="verification-admin" hidden><summary>'+sectionIcon('security')+'Verified Account Requests <span id="verification-indicator"></span></summary>',
    '<p id="verification-counts" role="status"></p>',
    '<form id="verification-filters"><label>Search ArcID<input name="arcId" type="text" maxlength="36"></label>',
    '<label>Status<select name="status"><option value="">All statuses</option><option value="pending">Pending</option>',
@@ -237,10 +245,10 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
    '<button type="submit">Search and refresh</button></form>',
    '<div id="verification-requests"></div>',
    '<button id="verification-next" type="button" class="secondary" hidden>Next page</button>',
-   '<details><summary>Review History</summary><div id="verification-audit"></div></details></details>',
+   '<details><summary>'+sectionIcon('history')+'Review History</summary><div id="verification-audit"></div></details></details>',
   ]:[]),
   ...(profileModeratorEnabled?[
-   '<details id="moderator-profile-review" hidden><summary>Profile Moderation</summary>',
+   '<details id="moderator-profile-review" hidden><summary>'+sectionIcon('sharing')+'Profile Moderation</summary>',
    '<p class="small">Private QA review only. Check nickname, both images and Bio before approving. Reject unsafe or unreviewable content. Approval does not publish the profile.</p>',
    '<button id="load-profile-review-queue" type="button" class="secondary">Refresh profile queue</button>',
    '<div id="moderator-profile-queue"></div></details>',
