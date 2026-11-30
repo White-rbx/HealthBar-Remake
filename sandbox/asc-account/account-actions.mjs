@@ -13,6 +13,44 @@ export function mayModerate(account, env) {
   && env.ACCOUNT_MODERATOR_IDS.split(',').includes(account.id);
 }
 
+// A feedback-only role never grants account sanctions or appeal access.
+export function mayReviewFeedback(account, env) {
+ return account.status === 'normal' && env.ASC_ACCOUNT_MODE === 'isolated-qa'
+  && env.ASC_ACCOUNT_AUTH_MODE === 'passkey' && typeof env.ACCOUNT_FEEDBACK_MODERATOR_IDS === 'string'
+  && env.ACCOUNT_FEEDBACK_MODERATOR_IDS.split(',').includes(account.id);
+}
+export const mayReviewCases = (account,env) => mayModerate(account,env)||mayReviewFeedback(account,env);
+export function mayExecuteAction(account,action,env) {
+ return action==='revoke_session'||(action==='review_case'&&mayReviewCases(account,env))
+  ||(action==='set_status'&&mayModerate(account,env));
+}
+const reviewableCase = `c.status='reviewing' AND c.account_id<>?
+ AND (?=1 OR (c.kind='feedback' AND c.legacy_source IS NULL AND c.legacy_id IS NULL
+ AND EXISTS (SELECT 1 FROM asc_account_feedback_details f WHERE f.case_id=c.id)))
+ AND ${moderatorSession}`;
+const reviewArgs = (account,now,env) => [account.id,Number(mayModerate(account,env)),account.session_id,account.id,now];
+const reviewTopic = '(SELECT f.topic FROM asc_account_feedback_details f WHERE f.case_id=c.id)';
+export async function reviewCaseSnapshot(db,account,caseId,now,env) {
+ if(!mayReviewCases(account,env))return null;
+ return await db.prepare(`SELECT c.account_id AS owner,c.kind,c.reason,c.appeal,${reviewTopic} AS topic
+  FROM asc_account_cases c WHERE c.id=? AND ${reviewableCase}`)
+  .bind(caseId,...reviewArgs(account,now,env)).first();
+}
+export async function moderatorCaseQueue(db,account,now,env,countOnly=false) {
+ if(!mayReviewCases(account,env))return null;
+ const args=reviewArgs(account,now,env);
+ if(countOnly){
+  const {total}=await db.prepare(`SELECT COUNT(*) AS total FROM asc_account_cases c WHERE ${reviewableCase}`).bind(...args).first();
+  return {total};
+ }
+ const rows=(await db.prepare(`SELECT c.id,c.account_id AS arcId,c.kind,c.reason,c.appeal,
+  c.created_at AS createdAt,${reviewTopic} AS topic,COUNT(*) OVER () AS total
+  FROM asc_account_cases c WHERE ${reviewableCase} ORDER BY c.created_at DESC,c.id DESC LIMIT 100`)
+  .bind(...args).all()).results||[];
+ const full=mayModerate(account,env);
+ return {total:rows[0]?.total??0,cases:rows.map(({total,arcId,...row})=>full?{...row,arcId}:row)};
+}
+
 export function readAction(body) {
  if (body.action === 'revoke_session' && typeof body.id === 'string' && uuid.test(body.id)) {
   return {action:body.action, id:body.id};
@@ -42,13 +80,18 @@ export async function executeAction(db, account, action, now, env) {
    RETURNING id
   `).bind(now, action.id, account.id, now, ...actor).first());
  }
- if (!mayModerate(account, env)) return false;
+ if (!mayExecuteAction(account,action.action,env)) return false;
  if (action.action === 'review_case') {
+  // The server stores this snapshot in the single-use Passkey challenge.
+  const snapshot=action.snapshot;
+  if(!snapshot||typeof snapshot.owner!=='string'||!['approved','denied'].includes(action.decision))return false;
   const statement = db.prepare(`
-   UPDATE asc_account_cases SET status=?,moderator_message=?
-   WHERE id=? AND status='reviewing' AND ${moderatorSession}
+   UPDATE asc_account_cases AS c SET status=?,moderator_message=?
+   WHERE c.id=? AND ${reviewableCase}
+    AND c.account_id IS ? AND c.kind IS ? AND c.reason IS ? AND c.appeal IS ? AND ${reviewTopic} IS ?
    RETURNING id
-  `).bind(action.decision, action.message, action.caseId, ...actor);
+  `).bind(action.decision,action.message,action.caseId,...reviewArgs(account,now,env),
+   snapshot.owner,snapshot.kind,snapshot.reason,snapshot.appeal,snapshot.topic);
   if (action.decision !== 'approved' || !feedbackAchievementsEnabled(env)) return Boolean(await statement.first());
   const [reviewed] = await db.batch([statement,awardFeedbackEvent(db,action.caseId,now,true)]);
   return Boolean(reviewed.results?.length);
