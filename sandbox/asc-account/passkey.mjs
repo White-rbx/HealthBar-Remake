@@ -7,7 +7,7 @@ import {
 } from '@simplewebauthn/server';
 import {Buffer} from 'node:buffer';
 import {randomHex,sha} from './security.mjs';
-import {executeAction,mayModerate,readAction} from './account-actions.mjs';
+import {executeAction,mayModerate,mayReviewFeedback,mayExecuteAction,reviewCaseSnapshot,readAction} from './account-actions.mjs';
 import {applyProfileReviewDecision,parseReviewDecision,profileModerationEnabled,mayReviewProfiles} from './profile-review-candidate.mjs';
 import {accountProfile} from './moderation.mjs';
 import {accountSecurityEnabled,cancelDeletion,deletionStatus,executeSecurityAction,moderationDigest,newRecoveryCodes,parseSecurityAction} from './account-security.mjs';
@@ -195,7 +195,11 @@ export function createPasskeyCeremonies({
     if(op.endsWith('/options')){
      const action=profileAction?parseReviewDecision(body):readAction(body);
      if(!action)return reject(400,'invalid_input');
-     if(profileAction?!mayReviewProfiles(account,env):action.action!=='revoke_session'&&!mayModerate(account,env))return reject(403,'forbidden');
+     if(profileAction?!mayReviewProfiles(account,env):!mayExecuteAction(account,action.action,env))return reject(403,'forbidden');
+     if(!profileAction&&action.action==='review_case'){
+      action.snapshot=await reviewCaseSnapshot(db,account,action.caseId,now,env);
+      if(!action.snapshot)return reject(409,'no_status_change');
+     }
      const keys=await db.prepare('SELECT credential_id,transports_json FROM asc_account_passkeys WHERE account_id=?')
       .bind(account.id).all();
      if(!keys.results?.length)return reject(403,'reauth_required');
@@ -220,7 +224,7 @@ export function createPasskeyCeremonies({
      WHERE flow_hash=? AND account_id=? AND session_id=? AND expires_at>? RETURNING *
     `).bind(digest,account.id,account.session_id,now).first();
     if(!flow)return reject(410,'challenge_expired',{clearFlow:true});
-    if(profileAction?!mayReviewProfiles(account,env):flow.action!=='revoke_session'&&!mayModerate(account,env))return reject(403,'forbidden',{clearFlow:true});
+    if(profileAction?!mayReviewProfiles(account,env):!mayExecuteAction(account,flow.action,env))return reject(403,'forbidden',{clearFlow:true});
     const key=await db.prepare('SELECT * FROM asc_account_passkeys WHERE credential_id=? AND account_id=?')
      .bind(body.response.id,account.id).first();
     const handle=body.response.response.userHandle;
@@ -484,7 +488,7 @@ export function createPasskeyCeremonies({
     const session=await issueSession(db,row,'web',now,28800);
     if(!session)return reject(503,'session_unavailable',{clearFlow:true});
     const trust=trustedDevices?await rememberBrowser(db,request,row,session,clock(),body.rememberBrowser===true):null;
-    return approve({account:accountProfile(row),canModerate:mayModerate(row,env),canReviewProfiles:mayReviewProfiles(row,env),
+    return approve({account:accountProfile(row),canModerate:mayModerate(row,env),canReviewFeedback:mayReviewFeedback(row,env),canReviewProfiles:mayReviewProfiles(row,env),
      ...(trust?{browserRemembered:trust.remembered}:{})},
      {issuedSession:session,clearFlow:true,trustCookie:trust?.cookie});
    }
@@ -550,7 +554,7 @@ export function createPasskeyCeremonies({
      .bind(flow.account_id).first();
     const session=account&&await issueSession(db,account,'web',now,28800);
     if(!session)return reject(503,'session_unavailable',{clearFlow:true});
-    return approve({account:accountProfile(account),canModerate:mayModerate(account,env),canReviewProfiles:mayReviewProfiles(account,env),
+    return approve({account:accountProfile(account),canModerate:mayModerate(account,env),canReviewFeedback:mayReviewFeedback(account,env),canReviewProfiles:mayReviewProfiles(account,env),
      recoveryCodes:codes},{issuedSession:session,clearFlow:true,trustCookie:trustedDevices?deviceCookie():undefined});
    }
    return reject(404,'not_found');
