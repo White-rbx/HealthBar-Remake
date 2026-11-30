@@ -69,6 +69,18 @@ An independent full-file SQL export + import test is still needed via an authori
 - Cloudflare returned a current Production Time Travel bookmark. The audit found zero clone bindings across 14 Worker script settings. Production API still serves version `298de84d-418c-489c-b133-c549c785f66e` at 100%. Production Pages still reports deployment `b3bb02db-229c-46ec-a69b-3322359778f2`.
 - The remaining readiness gate is an independently readable private SQL archive from the approved source and a tested import into a fresh isolated D1. Verify archive integrity, restored schema and scoped aggregate or content checks inside the controlled environment. Preserve a recovery bookmark and choose the data rollback point separately from Worker or Pages rollback. This recheck performed no export, import, restore, binding change, or write.
 
+## Synthetic offline rehearsal on 30 November 2026
+
+Added [restore-rehearsal.test.mjs](../sandbox/asc-account/restore-rehearsal.test.mjs) at [commit 8485584](https://github.com/White-rbx/HealthBar-Remake/commit/8485584c6a6f81134745c1b944962873812dba44). The committed blob was independently read back and matched the locally tested file. Run with Node.js 22:
+
+```sh
+node --test sandbox/asc-account/restore-rehearsal.test.mjs
+```
+
+Local Node.js 22.16.0: **6 PASS, 0 FAIL, 0 SKIPPED**. The offline test writes a synthetic SQL file into a temporary directory, verifies its SHA-256 against the expected fixture checksum, imports into a separate in-memory SQLite database, checks schema, exact fixture contents, quick_check and foreign keys, and cleans up. It rejects altered archives, same-count content changes, missing indexes, orphaned rows and malformed SQL. No network, live database, credentials or real account records are used.
+
+This is a rehearsal of verification checks, not a Cloudflare D1 compatibility test, a real export, or evidence of a successful official Production archive import. The private archive and fresh isolated D1 import gate remains open; do not repeat the historical connector download failure merely to obtain another identical result. The future real rehearsal must compare against independently recorded evidence from the same source snapshot, retain the archive privately, and verify the restore target is isolated and unbound before import. Do not upload SQL archives or participant data to GitHub, CI artifacts or chat. No Production or STAGING resource was changed in this rehearsal.
+
 ## Production deployment gate — not satisfied yet
 
 1. Independently obtain a **durable SQL export file**, verify its integrity and confidentiality, then rehearse **actual import** into a fresh isolated D1. Never upload Production SQL to a public repository.
