@@ -165,3 +165,18 @@ test('duplicate backup credential has a clear message and never submits a duplic
  assert.equal(get('add-backup-passkey').disabled,false);
  assert.deepEqual(requests,['session','passkey/backup/options','passkey/backup/verify-current']);
 });
+
+
+test('MyAccount navigation uses labeled decorative Lucide SVGs without remote assets',()=>{
+ const html=passkeyPage('synthetic_turnstile_public_key',{achievementsEnabled:true,leaderboardPreviewEnabled:true,reviewEnabled:true});
+ const nav=html.match(/<nav id="account-sections"[^>]*>([\s\S]*?)<\/nav>/)?.[1];
+ assert.ok(nav);
+ const buttons=[...nav.matchAll(/<button[^>]*data-account-view="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g)];
+ assert.equal(buttons.length,9);
+ for(const [,view,body] of buttons){
+  assert.match(body,/<svg class="lucide-nav-icon" aria-hidden="true" focusable="false" data-lucide="[^"]+"/,view);
+  assert.match(body,/<span>[^<]+<\/span>/,view);
+  assert.doesNotMatch(body,/<script|<image|\bhref=|\bon\w+=/i);
+ }
+ assert.match(nav,/data-account-view="admin" aria-pressed="false" hidden>/);
+});
