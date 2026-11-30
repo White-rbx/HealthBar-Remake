@@ -1,6 +1,6 @@
 # ArcScriptCenter — recovered original Achievements criteria
 
-Recovered from the owner discussion dated 2026-11-12. This records the existing Phase 3 scope, not a new phase or an authorization to deploy.
+Recovered from the owner discussion dated 2026-11-12. This records the original Achievement catalog and its later separately specified Special award.
 
 | Category | Name | Threshold |
 | --- | --- | --- |
@@ -19,7 +19,7 @@ Recovered from the owner discussion dated 2026-11-12. This records the existing 
 | Feedback | First sent | First submitted Feedback |
 | Feedback | Bug Hunter / Supporter | 5 approved Feedback entries |
 
-Total: 14. The final feedback label is retained as recovered; do not create a fifteenth award or invent rewards.
+These 14 progress awards retain their original names and thresholds. The later Special entry brings the current catalog to 15. **Legacy Account** has no numeric threshold and requires an authorized successful migration. Its existing description is “Accounts that previously used the old system are now being upgraded to the new system.”
 
 - A missed day resets the current streak; earned badges remain.
 - Usage time is accumulated, not a continuous session.

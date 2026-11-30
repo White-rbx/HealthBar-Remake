@@ -227,7 +227,7 @@ export function passkeyPage(siteKey,{achievementsEnabled=false,activityEnabled=f
   '</details>',
   '<details data-account-group="support" id="violation-history" hidden><summary>'+sectionIcon('admin')+'Violation</summary><div id="violations"></div></details>',
   '<div data-account-group="admin" id="moderator" hidden>',
-  '<details id="moderator-controls" hidden><summary>'+sectionIcon('admin')+'Account Moderation</summary>',
+  '<details id="moderator-controls" hidden><summary>'+sectionIcon('admin')+'Account Moderation <span id="account-moderation-indicator" class="queue-badge" hidden></span></summary>',
   '<button id="load-moderation" class="secondary">Refresh review queue</button><p id="active-users"></p><div id="review-queue"></div>',
   '<form id="moderation-form"><label>ArcID<input name="target" type="text" minlength="36" maxlength="36" required></label>',
   '<label>Account status<select name="status"><option value="normal">Normal</option>',

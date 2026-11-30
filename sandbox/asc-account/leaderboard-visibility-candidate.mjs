@@ -1,6 +1,6 @@
 // Isolated QA: draft visibility settings and minimal Compact Card projection.
 // No public endpoint, rank, time, daily streak, identity link or private case data.
-import {achievements} from './achievements-candidate.mjs';
+import {achievements,legacyAward} from './achievements-candidate.mjs';
 const asset=v=>typeof v==='string'&&/^[1-9][0-9]{0,15}$/.test(v)?v:null;
 const color=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)?v:'#003264';
 // Only the already validated, persisted Roblox CDN thumbnail is allowed.
@@ -68,8 +68,8 @@ export async function ownLeaderboardDraft(db,account,now,change=null,includeLega
  if(!row)return null;
  if(change!==null&&!result[0]?.results?.length)return {denied:true};
  const listed=row.status==='normal'&&row.listed===1;
- const awards=result.at(-1)?.results||[];
- if(row.legacyAward===1)awards.push({achievement_id:'special_legacy_account'});
+ const awards=(result.at(-1)?.results||[]).filter(row=>row.achievement_id!==legacyAward.id);
+ if(row.legacyAward===1)awards.push({achievement_id:legacyAward.id});
  const card=projectCompactCard(row,awards);
  // Thumbnails belong only to the private owner preview response. The shared
  // projection remains a minimal, transport-independent allowlist.

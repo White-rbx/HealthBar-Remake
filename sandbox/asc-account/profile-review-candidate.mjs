@@ -75,30 +75,37 @@ export function mayReviewProfiles(account,env){
 function moderatorAllowed(account,env,now){
  return mayReviewProfiles(account,env)&&typeof account.session_id==='string'&&Number.isSafeInteger(now)&&now>=0;
 }
-export async function moderatorProfileQueue(db,account,now,env){
+export async function moderatorProfileQueue(db,account,now,env,countOnly=false){
  if(!moderatorAllowed(account,env,now))return null;
  const reports=sharedProfilesEnabled(env);
- const result=await db.batch([
-  db.prepare("SELECT 1 AS active WHERE "+moderatorActive).bind(account.session_id,account.id,now),
-  db.prepare(`
-   SELECT r.request_id AS requestId,r.nickname,r.bio,r.profile_image AS image,r.banner_image AS banner,
-    r.banner_color AS bannerColor,a.profile_thumbnail AS imageThumbnail,a.banner_thumbnail AS bannerThumbnail
-    ${reports?`,${lastReport} AS reportFence,
-      (SELECT json_group_array(DISTINCT reason) FROM asc_account_profile_reports
-       WHERE request_id=r.request_id AND reviewed_at IS NULL) AS reportReasons`:''}
-   FROM asc_account_profile_review r JOIN asc_accounts a ON a.id=r.account_id
+ const source=`FROM asc_account_profile_review r JOIN asc_accounts a ON a.id=r.account_id
    JOIN asc_account_leaderboard_visibility v ON v.account_id=a.id
    LEFT JOIN asc_account_profile_bio_draft b ON b.account_id=a.id
    WHERE r.account_id<>? AND ${reviewedFieldsMatch} AND ${moderatorActive}
-   AND (r.decision='pending' ${reports?`OR (r.decision='approved' AND ${lastReport} IS NOT NULL)`:''})
-   ORDER BY ${reports?'reportFence IS NULL,':''}r.submitted_at,r.request_id LIMIT 30
-  `).bind(account.id,account.session_id,account.id,now)
+   AND (r.decision='pending' ${reports?`OR (r.decision='approved' AND ${lastReport} IS NOT NULL)`:''})`;
+ const args=[account.id,account.session_id,account.id,now];
+ const result=await db.batch([
+  db.prepare("SELECT 1 AS active WHERE "+moderatorActive).bind(account.session_id,account.id,now),
+  countOnly?db.prepare(`SELECT COUNT(*) AS total ${source}`).bind(...args):
+   db.prepare(`
+    SELECT r.request_id AS requestId,r.nickname,r.bio,r.profile_image AS image,r.banner_image AS banner,
+     r.banner_color AS bannerColor,a.profile_thumbnail AS imageThumbnail,a.banner_thumbnail AS bannerThumbnail,
+     COUNT(*) OVER () AS total
+     ${reports?`,${lastReport} AS reportFence,
+       (SELECT json_group_array(DISTINCT reason) FROM asc_account_profile_reports
+        WHERE request_id=r.request_id AND reviewed_at IS NULL) AS reportReasons`:''}
+    ${source}
+    ORDER BY ${reports?'reportFence IS NULL,':''}r.submitted_at,r.request_id LIMIT 30
+   `).bind(...args),
  ]);
  if(!result[0]?.results?.length)return null;
- return (result[1]?.results||[]).map(({reportFence,reportReasons,...row})=>({
+ const rows=result[1]?.results||[];
+ const total=rows[0]?.total??0;
+ if(countOnly)return {total};
+ return {total,profiles:rows.map(({total,reportFence,reportReasons,...row})=>({
   ...row,imageThumbnail:thumbnail(row.imageThumbnail),bannerThumbnail:thumbnail(row.bannerThumbnail),
   ...(reportFence?{reportFence,reportReasons:JSON.parse(reportReasons)}:{}),
- }));
+ }))};
 }
 // Called only after the dedicated, single-use user-verified Passkey challenge.
 export async function applyProfileReviewDecision(db,account,action,now,env){

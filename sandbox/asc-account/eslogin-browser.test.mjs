@@ -861,32 +861,86 @@ test('protected Verified Account and Profile Moderation stay separate at 320 px'
  await applicant.locator('#profile-review-submit').tap();
  await status(applicant,'Profile review requested');
 
+ // Grow the disposable queue past both the page limit and the display cap.
+ const extra=Array.from({length:100},()=>randomUUID());
+ const now=Math.floor(Date.now()/1000);
+ await db.batch(extra.flatMap((id,index)=>[
+  db.prepare('INSERT INTO asc_accounts(id,username,password_hash,nickname,created_at) VALUES(?,?,?,?,?)')
+   .bind(id,'bulk_'+index,'unused','QA queue '+index,now),
+  db.prepare('INSERT INTO asc_account_leaderboard_visibility VALUES(?,1,1,0,?)').bind(id,now),
+  db.prepare('INSERT INTO asc_account_profile_review(account_id,request_id,nickname,banner_color,bio,submitted_at) VALUES(?,?,?,?,?,?)')
+   .bind(id,randomUUID(),'QA queue '+index,'#102757','',now),
+ ]));
  await reviewer.goto(origin+'/signin');
  await reviewer.locator('#passkey-login').tap();
  await status(reviewer,'Signed in using a passkey');
+ const adminBadge=reviewer.locator('#administration-indicator');
+ const profileBadge=reviewer.locator('#profile-review-indicator');
+ await adminBadge.filter({hasText:/^99\+$/}).waitFor();
+ assert.equal(await adminBadge.getAttribute('aria-label'),'Administration queue items: 101');
+ assert.equal(await reviewer.locator('#moderator-profile-queue article').count(),0);
  await reviewer.locator('[data-account-view="admin"]').tap();
  assert.equal(await reviewer.locator('#verification-admin').isVisible(),false);
  assert.equal(await reviewer.locator('#moderator-controls').isVisible(),false);
+ assert.equal(await owner.locator('#moderator-profile-review').isVisible(),false);
+ assert.equal(await applicant.locator('[data-account-view="admin"]').isVisible(),false);
  await reviewer.locator('#moderator-profile-review > summary').tap();
- await reviewer.locator('#load-profile-review-queue').tap();
  const profileQueue=reviewer.locator('#moderator-profile-queue');
- await status(reviewer,'Profile queue refreshed.');
+ const refreshQueue=async()=>{
+  await reviewer.locator('#load-profile-review-queue').tap();
+  await status(reviewer,'Profile queue refreshed.');
+ };
+ await refreshQueue();
+ assert.equal(await profileQueue.locator('article').count(),30);
+ assert.equal(await profileBadge.getAttribute('aria-label'),'Profile review queue items: 101');
+ for(const [width,height] of [[320,720],[740,360],[1280,900]]){
+  await reviewer.setViewportSize({width,height});
+  assert.equal(await reviewer.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  assert.equal(await profileBadge.isVisible(),true);
+ }
+ await reviewer.setViewportSize({width:320,height:720});
+ await db.batch(extra.map(id=>db.prepare('DELETE FROM asc_account_profile_review WHERE account_id=?').bind(id)));
+ await refreshQueue();
  const requested=await db.prepare('SELECT nickname,decision FROM asc_account_profile_review WHERE account_id=?').bind(second).first();
  assert.equal(requested.decision,'pending');
  await profileQueue.getByText(requested.nickname,{exact:true}).waitFor();
- await reviewer.locator('#profile-review-indicator').filter({hasText:/^1$/}).waitFor();
- await reviewer.locator('#administration-indicator').filter({hasText:/^1$/}).waitFor();
- if(process.env.ASC_QA_SCREENSHOTS){
-  await reviewer.screenshot({path:join(process.env.ASC_QA_SCREENSHOTS,'MyAccount-Profile-Moderation-320.png'),animations:'disabled'});
- }
+ await profileBadge.filter({hasText:/^1$/}).waitFor();
+ await adminBadge.filter({hasText:/^1$/}).waitFor();
+ await profileQueue.getByRole('button',{name:'Deny profile'}).tap();
+ await status(reviewer,'Profile review saved.');
+ assert.equal(await profileBadge.isVisible(),false);
+ assert.equal(await adminBadge.isVisible(),false);
+ await applicant.locator('#profile-review-refresh').tap();
+ await status(applicant,'Profile review refreshed.');
+ assert.match(await applicant.locator('#profile-review-status').textContent(),/Review denied/);
+ await applicant.locator('#profile-review-withdraw').tap();
+ await status(applicant,'Profile review withdrawn.');
+ await applicant.locator('#profile-review-consent').check();
+ await applicant.locator('#profile-review-submit').tap();
+ await status(applicant,'Profile review requested');
+ await refreshQueue();
+ await adminBadge.filter({hasText:/^1$/}).waitFor();
+ await reviewer.locator('#sign-out').tap();
+ await status(reviewer,'Signed out');
+ assert.equal(await adminBadge.textContent(),'');
+ assert.equal(await profileBadge.textContent(),'');
+ await reviewer.goto(origin+'/signin');
+ await reviewer.locator('#passkey-login').tap();
+ await status(reviewer,'Signed in using a passkey');
+ await adminBadge.filter({hasText:/^1$/}).waitFor();
+ await reviewer.locator('[data-account-view="admin"]').tap();
+ await reviewer.locator('#moderator-profile-review > summary').tap();
+ await refreshQueue();
  await profileQueue.getByRole('button',{name:'Approve profile'}).tap();
  await status(reviewer,'Profile review saved.');
- assert.equal(await reviewer.locator('#profile-review-indicator').isVisible(),false);
- assert.equal(await reviewer.locator('#administration-indicator').isVisible(),false);
+ assert.equal(await profileBadge.isVisible(),false);
+ assert.equal(await adminBadge.isVisible(),false);
  assert.equal((await db.prepare('SELECT decision FROM asc_account_profile_review WHERE account_id=?').bind(second).first()).decision,'approved');
  assert.equal((await db.prepare('SELECT count(*) AS n FROM asc_account_profile_shares').first()).n,0);
  await reviewer.locator('#sign-out').tap();
  await status(reviewer,'Signed out');
+ assert.equal(await adminBadge.textContent(),'');
+ assert.equal(await profileBadge.textContent(),'');
  assert.equal(await reviewer.locator('#moderator-profile-queue').textContent(),'');
  assert.equal(await reviewer.locator('#recovery-code-list').textContent(),'');
 });

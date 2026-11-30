@@ -82,7 +82,7 @@ export async function refreshOwnAchievements(db,account,now,includeLegacy=false)
  const rows=result[grants.length]?.results||[];
  if(!rows.length)return null;
  const catalog=new Map(achievements.map(a=>[a.id,a]));
- const earned=rows.filter(r=>catalog.has(r.achievement_id)).map(r=>({
+ const earned=rows.filter(r=>r.achievement_id!==legacyAward.id&&catalog.has(r.achievement_id)).map(r=>({
   id:r.achievement_id,label:catalog.get(r.achievement_id).label,
   category:catalog.get(r.achievement_id).category,earnedAt:r.earned_at,
  }));

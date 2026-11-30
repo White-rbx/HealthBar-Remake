@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { achievements, evaluateAchievements } from './achievements-candidate.mjs';
 const zero={streakDays:0,usageSeconds:0,feedbackSent:0,feedbackApproved:0};
-test('original catalog has 14 distinct IDs and all threshold boundaries',()=>{
+test('catalog has 15 distinct IDs and all original threshold boundaries',()=>{
  assert.equal(achievements.length,15);
  assert.equal(new Set(achievements.map(a=>a.id)).size,15);
  assert.deepEqual(evaluateAchievements(zero),[]);
@@ -82,6 +82,12 @@ test('server observations count bounded, distinct intervals and preserve awards 
  const badges=sqlite.prepare("SELECT achievement_id FROM asc_account_achievements WHERE account_id='a' ORDER BY earned_at").all();
  assert.deepEqual(badges.map(badge=>badge.achievement_id),['streak_beginner','streak_user']);
  assert.equal(await ownAchievementActivity(db,account,end),null);
+ // The fixture places the server-owned cumulative counter just below its first award.
+ sqlite.prepare("UPDATE asc_account_achievement_activity SET usage_seconds=3590 WHERE account_id='a'").run();
+ await recordVerifiedHeartbeat(db,'two',8,start+day*6+10);
+ await recordVerifiedHeartbeat(db,'two',8,start+day*6+10);
+ assert.equal((await ownAchievementActivity(db,account,start+day*6+10)).observedSeconds,3600);
+ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM asc_account_achievements WHERE account_id='a' AND achievement_id='usage_first_hour'").get().n,1);
  sqlite.close();
 });
 
@@ -330,7 +336,10 @@ test('private moderator queue and decisions require allowlist, active web sessio
  const member={id:'member',session_id:'session-member',scope:'web',status:'normal'};
  sqlite.prepare("UPDATE asc_accounts SET profile_image='123',banner_image='456',profile_thumbnail='https://t0.rbxcdn.com/avatar',banner_thumbnail='https://example.invalid/banner' WHERE id='member'").run();
  await ownProfileReview(db,member,4,'submit');
- const queue=await moderatorProfileQueue(db,mod,4,env);
+ const {profiles:queue,total}=await moderatorProfileQueue(db,mod,4,env);
+ assert.equal(total,1);
+ assert.deepEqual(await moderatorProfileQueue(db,mod,4,env,true),{total:1});
+ assert.equal(await moderatorProfileQueue(db,member,4,env,true),null);
  assert.equal(queue[0].imageThumbnail,'https://t0.rbxcdn.com/avatar');
  assert.equal(queue[0].bannerThumbnail,null);
  assert.equal(queue.length,1);assert.equal(queue[0].nickname,'QA member');assert.equal(queue[0].account_id,undefined);
@@ -344,11 +353,18 @@ test('private moderator queue and decisions require allowlist, active web sessio
  sqlite.prepare("UPDATE asc_accounts SET nickname='Changed' WHERE id='member'").run();
  assert.equal(await applyProfileReviewDecision(db,mod,action,5,env),false);
  await ownProfileReview(db,member,6,'submit');
- const fresh={...action,requestId:(await moderatorProfileQueue(db,mod,6,env))[0].requestId,decision:'denied'};
+ const fresh={...action,requestId:(await moderatorProfileQueue(db,mod,6,env)).profiles[0].requestId,decision:'denied'};
  assert.equal(await applyProfileReviewDecision(db,mod,fresh,7,env),true);
  assert.equal(await applyProfileReviewDecision(db,mod,fresh,8,env),false);
  assert.equal((await ownProfileReview(db,member,8)).state,'denied');
- assert.equal((await moderatorProfileQueue(db,mod,8,env)).length,0);
+ assert.deepEqual(await moderatorProfileQueue(db,mod,8,env),{total:0,profiles:[]});
+ await ownProfileReview(db,member,9,'withdraw');
+ await ownProfileReview(db,member,10,'submit');
+ const resubmitted=await moderatorProfileQueue(db,mod,10,env);
+ assert.equal(resubmitted.total,1);
+ assert.notEqual(resubmitted.profiles[0].requestId,fresh.requestId);
+ assert.equal(await applyProfileReviewDecision(db,mod,{...fresh,decision:'approved'},10,env),false);
+ assert.equal((await ownProfileReview(db,member,10)).state,'pending');
  sqlite.close();
 });
 
@@ -379,7 +395,7 @@ test('approved profile consent, badge choice, reporting, withdrawal and activity
  for(const badge of ['feedback_first_sent','streak_beginner'])sqlite.prepare("INSERT INTO asc_account_achievements VALUES('owner',?,2)").run(badge);
  await ownProfileReview(db,owner,3,'submit');
  const env={ASC_ACCOUNT_MODE:'isolated-qa',ASC_ACCOUNT_AUTH_MODE:'passkey',ASC_ACCOUNT_ACHIEVEMENTS:'isolated-qa-enabled',ASC_ACCOUNT_LEADERBOARD_PREVIEW:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_BIO:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_REVIEW:'isolated-qa-enabled',ASC_ACCOUNT_PROFILE_MODERATION:'isolated-qa-enabled',ASC_ACCOUNT_SHARED_PROFILES:'isolated-qa-enabled',ACCOUNT_PROFILE_MODERATOR_IDS:'mod'};
- const [review]=await moderatorProfileQueue(db,mod,4,env);
+ const {profiles:[review]}=await moderatorProfileQueue(db,mod,4,env);
  assert.deepEqual(await ownProfileSharing(db,owner,4,'share'),{denied:true});
  const approve={action:'review_profile',requestId:review.requestId,decision:'approved'};
  assert.equal(await applyProfileReviewDecision(db,mod,approve,5,env),true);
@@ -390,14 +406,16 @@ test('approved profile consent, badge choice, reporting, withdrawal and activity
  assert.doesNotMatch(JSON.stringify(card),/secret_|hidden-hash|digest|streak/);
  assert.equal(await reportSharedProfile(db,owner,7,card.profileKey,'other'),false);
  assert.equal(await reportSharedProfile(db,reader,7,card.profileKey,'personal_information'),true);
- const [first]=await moderatorProfileQueue(db,mod,7,env);
+ const {profiles:[first],total:firstTotal}=await moderatorProfileQueue(db,mod,7,env);
+ assert.equal(firstTotal,1);
  assert.deepEqual(first.reportReasons,['personal_information']);
  assert.equal(await reportSharedProfile(db,reader,7,card.profileKey,'other'),false);
  assert.equal(await reportSharedProfile(db,second,8,card.profileKey,'other'),true);
  assert.equal(await applyProfileReviewDecision(db,mod,{...approve,reportFence:first.reportFence},8,env),false);
- const [latest]=await moderatorProfileQueue(db,mod,8,env);
+ const {profiles:[latest],total:latestTotal}=await moderatorProfileQueue(db,mod,8,env);
+ assert.equal(latestTotal,1,'multiple reports for one reviewed profile count once');
  assert.equal(await applyProfileReviewDecision(db,mod,{...approve,reportFence:latest.reportFence},9,env),true);
- assert.deepEqual(await moderatorProfileQueue(db,mod,9,env),[]);
+ assert.deepEqual(await moderatorProfileQueue(db,mod,9,env),{total:0,profiles:[]});
  assert.deepEqual(await readSharedProfiles(db,reader,9),[]);
  assert.equal((await readSharedProfiles(db,mod,9)).length,1);
  sqlite.prepare("UPDATE asc_account_leaderboard_visibility SET badges=0 WHERE account_id='owner'").run();

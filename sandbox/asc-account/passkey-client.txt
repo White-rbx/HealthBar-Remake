@@ -101,22 +101,25 @@
  let accountView='overview';
  const sectionLabels={overview:'Account overview',profile:'Profile & Bio',sharing:'Review & sharing',pairing:'ESLogin pairing',achievements:'Your achievements',security:'Security & privacy',support:'Feedback & support',admin:'Administration',all:'All account sections'};
  const profileModeration=byId('moderator-profile-review');
- let verificationPending=0,profilePending=0,profileQueueRead=0;
+ const accountModeration=byId('moderator-controls');
+ let verificationPending=0,profilePending=0,profileQueueRead=0,moderationPending=0,moderationRead=0;
  // Scoped actionable queue snapshots, not unread messages.
- function renderQueueBadge(id,count,label,capped=false){
+ function renderQueueBadge(id,count,label){
   const el=byId(id);
   if(!el)return;
   const valid=Number.isSafeInteger(count)&&count>0;
-  el.textContent=valid?(count>99?'99+':String(count)+(capped?'+':'')):'';
+  el.textContent=valid?(count>99?'99+':String(count)):'';
   el.hidden=!valid;
-  el.setAttribute?.('aria-label',valid?label+': '+(capped?'at least ':'')+count:'');
+  el.setAttribute?.('aria-label',valid?label+': '+count:'');
  }
  function syncQueueBadges(){
   const v=byId('verification-admin')?.hidden===false?verificationPending:0;
   const p=profileModeration?.hidden===false?profilePending:0;
+  const m=accountModeration?.hidden===false?moderationPending:0;
   renderQueueBadge('verification-indicator',v,'Pending verification requests');
-  renderQueueBadge('profile-review-indicator',p,'Profile review queue items',p===30);
-  renderQueueBadge('administration-indicator',v+p,'Administration queue items',p===30);
+  renderQueueBadge('profile-review-indicator',p,'Profile review queue items');
+  renderQueueBadge('account-moderation-indicator',m,'Account moderation queue items');
+  renderQueueBadge('administration-indicator',v+p+m,'Administration queue items');
  }
  function selectAccountView(view,openFirst=false){
   const buttons=[...sectionNav.querySelectorAll('button[data-account-view]')];
@@ -143,7 +146,10 @@
   if(!button||button.hidden)return;
   selectAccountView(button.dataset.accountView,true);
   if(accountView==='sharing')void refreshProfileWorkflow();
-  if(accountView==='admin'&&profileModeration&&!profileModeration.hidden)void loadProfileModeration().catch(()=>{});
+  if(accountView==='admin'){
+   void loadProfileModeration().catch(()=>{});
+   void loadModeration().catch(()=>{});
+  }
  };
  let authenticated=false;
  let accountId=null, editId=null, achievementGeneration=0;
@@ -197,7 +203,11 @@
   if(byId('profile-banner').style)byId('profile-banner').style.backgroundColor=color;
   previewImage('avatar-image',info.imageThumbnail);
   previewImage('banner-image',info.bannerThumbnail);
-  byId('moderator-controls').hidden=canModerate!==true;
+  accountModeration.hidden=canModerate!==true;
+  moderationRead++;
+  moderationPending=0;
+  byId('review-queue').textContent='';
+  byId('active-users').textContent='';
   profileQueueRead++;
   profilePending=0;
   if(profileModeration)profileModeration.hidden=canReviewProfiles!==true;
@@ -212,6 +222,8 @@
   syncAccountNavigation();
   if(!keepView)selectAccountView(openAccountLeaderboard?'sharing':'overview');
   show('account');
+  void loadProfileModeration(true).catch(()=>{});
+  void loadModeration(true).catch(()=>{});
   if(openLegacyNotice){
    openLegacyNotice=false;
    const upgrade=byId('legacy-migration');
@@ -230,7 +242,6 @@
   }
   openAccountLeaderboard=false;
   if(accountId)void loadCases().catch(()=>{});
-  if(accountId&&profileModeration&&!profileModeration.hidden)void loadProfileModeration().catch(()=>{});
  }
  function displayRecoveryCodes(codes){
   const valid=Array.isArray(codes)&&codes.length===8&&codes.every(x=>/^[0-9a-f]{32}$/.test(x));
@@ -710,8 +721,28 @@
    }));
   }
  }
- async function loadModeration(){
-  const {cases,activeUsers}=await post('moderation/queue');
+ async function loadModeration(countOnly=false){
+  if(!authenticated||accountModeration.hidden)return;
+  const read=++moderationRead;
+  const current=()=>authenticated&&read===moderationRead&&!accountModeration.hidden;
+  let data;
+  try{
+   data=await post('moderation/queue',countOnly?{countOnly:true}:{});
+   if(!Number.isSafeInteger(data.total)||data.total<0||(!countOnly&&!Array.isArray(data.cases)))throw new Error('Review queue unavailable.');
+  }catch(error){
+   if(current()){
+    moderationPending=0;
+    syncQueueBadges();
+    byId('review-queue').replaceChildren();
+    byId('active-users').textContent='';
+   }
+   throw error;
+  }
+  if(!current())return;
+  moderationPending=data.total;
+  syncQueueBadges();
+  if(countOnly)return;
+  const {cases,activeUsers}=data;
   const queue=byId('review-queue');
   queue.replaceChildren();
   byId('active-users').textContent='Active Users '+activeUsers;
@@ -973,22 +1004,24 @@
  if(reviewRefresh)reviewRefresh.onclick=()=>action(async()=>{await loadProfileReview();status('Profile review refreshed.');});
  const reviewWithdraw=byId('profile-review-withdraw');
  if(reviewWithdraw)reviewWithdraw.onclick=()=>action(async()=>{await loadProfileReview({action:'withdraw'});clearAccountLeaderboard();status('Profile review withdrawn.');});
- async function loadProfileModeration(){
+ async function loadProfileModeration(countOnly=false){
   const queue=byId('moderator-profile-queue');
   if(!queue||!authenticated||profileModeration.hidden)return;
   const owner=accountId,generation=achievementGeneration,read=++profileQueueRead;
   const current=()=>authenticated&&owner===accountId&&generation===achievementGeneration&&read===profileQueueRead&&!profileModeration.hidden;
   let result;
   try{
-   result=await post('moderation/profile-queue');
-   if(!Array.isArray(result.profiles)||result.profiles.length>30)throw new Error('Profile queue unavailable.');
+   result=await post('moderation/profile-queue',countOnly?{countOnly:true}:{});
+   if(!Number.isSafeInteger(result.total)||result.total<0||
+    (!countOnly&&(!Array.isArray(result.profiles)||result.profiles.length>30||result.profiles.length>result.total)))throw new Error('Profile queue unavailable.');
   }catch(error){
    if(current()){profilePending=0;syncQueueBadges();queue.replaceChildren();}
    throw error;
   }
   if(!current())return;
-  profilePending=result.profiles.length;
+  profilePending=result.total;
   syncQueueBadges();
+  if(countOnly)return;
   queue.replaceChildren();
   if(!result.profiles.length)append(queue,'p','No pending profile reviews.');
   for(const item of result.profiles){
@@ -1255,6 +1288,9 @@
   clearLegacy();
   profileQueueRead++;
   profilePending=0;
+  moderationRead++;
+  moderationPending=0;
+  byId('active-users').textContent='';
   clearVerification();
   if(forgetBrowser)forgetBrowser.disabled=true;
   if(revokeTrusted)revokeTrusted.disabled=true;

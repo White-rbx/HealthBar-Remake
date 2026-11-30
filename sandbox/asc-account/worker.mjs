@@ -485,19 +485,27 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
    }
    if(op==='moderation/profile-queue'){
     if(!web||!profileModeratorEnabled)return fail(404,'not_found');
-    if(Object.keys(body).length)return fail(400,'invalid_input');
-    const queue=await moderatorProfileQueue(db,account,now,env);
-    return queue===null?fail(403,'forbidden'):ok({profiles:queue});
+    const countOnly=Object.keys(body).length===1&&body.countOnly===true;
+    if(Object.keys(body).length&&!countOnly)return fail(400,'invalid_input');
+    const queue=await moderatorProfileQueue(db,account,now,env,countOnly);
+    return queue===null?fail(403,'forbidden'):ok(queue);
    }
    if(op==='moderation/queue'){
     if(!passkeyMode||!web)return fail(404,'not_found');
     if(!mayModerate(account,env))return fail(403,'forbidden');
+    const countOnly=Object.keys(body).length===1&&body.countOnly===true;
+    if(Object.keys(body).length&&!countOnly)return fail(400,'invalid_input');
+    if(countOnly){
+     const {total}=await db.prepare("SELECT COUNT(*) AS total FROM asc_account_cases WHERE status='reviewing'").first();
+     return ok({total});
+    }
     const queue=await db.prepare(`
-     SELECT c.id,c.account_id AS arcId,c.kind,c.reason,c.appeal,c.created_at AS createdAt,f.topic
+     SELECT c.id,c.account_id AS arcId,c.kind,c.reason,c.appeal,c.created_at AS createdAt,f.topic,COUNT(*) OVER () AS total
      FROM asc_account_cases c LEFT JOIN asc_account_feedback_details f ON f.case_id=c.id
      WHERE c.status='reviewing' ORDER BY c.created_at DESC,c.id DESC LIMIT 100
     `).all();
-    return ok({cases:queue.results||[],activeUsers:await activeAccounts(db,now)});
+    const rows=queue.results||[];
+    return ok({cases:rows.map(({total,...row})=>row),total:rows[0]?.total??0,activeUsers:await activeAccounts(db,now)});
    }
    if(op==='pair/approve'){
     if(typeof body.code!=='string'||!pairCode.test(body.code)||body.confirm!==true)return fail(400,'invalid_input');
