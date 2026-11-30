@@ -65,3 +65,12 @@ textarea{min-height:78px;resize:vertical}
 @media(max-width:420px){
  #account details#verification-channel,#account details#verification-admin{padding:8px}
 }
+
+/* MyAccount section navigation: the server/client authorization state still owns [hidden]. */
+#account-sections{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0 6px}
+#account-sections button{min-width:0;min-height:44px;padding:9px 5px;white-space:normal;overflow-wrap:anywhere;font-size:.88rem}
+#account-sections button[aria-pressed="true"]{background:#9ad3ff;color:#0b1831;font-weight:700}
+#account-sections button:focus-visible{outline:2px solid #ecf3ff;outline-offset:2px}
+#account [data-account-inactive]{display:none!important}
+#account-section-label{margin:6px 0 12px}
+@media(max-width:360px){#account-sections{grid-template-columns:repeat(2,minmax(0,1fr))}}
