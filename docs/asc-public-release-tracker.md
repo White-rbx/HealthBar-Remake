@@ -70,6 +70,27 @@ The owner is currently using the official Roblox client; physical client UAT rem
 - **Live D1 QA blocked:** creating a fresh isolated synthetic D1 named `asc-metadata-write-qa-20261130` returned HTTP 403, code 7406, account database limit (10). No new database was created; no existing database was deleted, changed or repurposed. No Worker was deployed. The latest fixture is wired into consolidated CI at [4d2cb52](https://github.com/White-rbx/HealthBar-Remake/commit/4d2cb52c25e47d1d1de2de15ca52f56083c0daa7); its final CI status must be checked separately.
 - Next independent priority: define an approved non-OAuth ownership review policy and its synthetic negative cases; keep migration and trusted Usage Time disabled. A live D1 trial or restore requires an appropriately authorized isolated target or a reviewed resource-retention decision; do not remove existing databases or change billing automatically. No new roadmap category is added.
 
+## D1 inventory and retention review (30 November 2026)
+
+Read-only Cloudflare inventory confirmed 10 D1 databases (account limit previously returned as 10), 14 current Worker settings checked successfully, and three Pages projects. No D1 bindings were returned in the inspected Pages project deployment configurations. Eight databases have current Worker bindings:
+
+| Database | Current Worker bindings | Disposition |
+|---|---:|---|
+| arcscriptcenter-db | 1 | Preserve Production |
+| arcscriptcenter-staging | 3 | Preserve STAGING |
+| asc-eslogin-passkey-isolated-qa-20261125 | 2 | Preserve ESLogin protected QA |
+| asc-universal-violation-qa-20261121 | 1 | Preserve currently bound QA |
+| asc-banned-token-isolated-qa-20261121 | 1 | Preserve currently bound QA |
+| asc-banned-center-v2-integration-qa-20261120 | 2 | Preserve currently bound QA |
+| asc-unknown-trash-qa-20261118 | 2 | Preserve currently bound QA |
+| asc-stage1684-identity-sandbox-20261117 | 1 | Preserve currently bound QA |
+| asc-prod-backup-restore-20261117 | 0 | Preserve confidential Production logical clone; not a disposable QA target |
+| asc-stage1658-prodlike-20261115 | 0 | Candidate for further retention review only |
+
+Read-only inspection of the last candidate returned 34 tables including the Cloudflare internal table, 33 application tables, four triggers, 438,272 bytes and quick_check=ok. Application-table COUNT queries (excluding the Cloudflare internal table) found 12 rows total: eight quota rows and four rows across push subscription, push health and two test-control tables. Feedback cases, usage subjects, daily/yearly usage, public leaderboard metadata and webchat message tables were empty at inspection. No record values or credentials were retrieved. All COUNT results reported zero rows written and changed_db=false.
+
+The candidate is not proven empty, disposable, or synthetic-only. A current binding inventory does not exclude old deployment/version bindings, CI configuration, direct API use, retained credentials, rollback dependencies or other external consumers. Review those dependencies and data-retention obligations before any separately approved retirement or reuse. Do not publish or export push subscription records. No deletion, new database, billing change, resource rebinding, deployment, or data mutation was performed. The live D1 efficiency trial and official SQL restore remain blocked on an authorized isolated target. Maintain the existing 16-category status counts and defer physical client UAT until an authorized supported host is available.
+
 ## One mobile acceptance checklist
 
 1. **WarningUI on Android** — Open the [standalone synthetic tester](../sandbox/LegacyMigrationNoticeTester.lua) in the existing authorized preview host. Check portrait and landscape safe area, text wrapping, scrolling, policy priority, expiry, dismissal, duplicate suppression and simulated handoff. [Scenario list](asc-legacy-migration-notice-staging.md#standalone-mobile-tester)
