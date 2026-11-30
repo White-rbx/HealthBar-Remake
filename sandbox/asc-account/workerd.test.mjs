@@ -74,3 +74,94 @@ test('Workers runtime: creates accounts through Siteverify, validates assets, an
   await worker.dispose();
  }
 });
+
+test('local D1 reports write suppression and preserves consent and rollup atomicity', {
+ skip: !runtime && 'Set ASC_ACCOUNT_WORKERD_PREFIX to the directory with the Miniflare installation',
+}, async t => {
+ const {Miniflare}=createRequire(join(runtime,'package.json'))('miniflare');
+ const worker=new Miniflare({
+  modules:true,script:'export default { fetch: () => new Response(null, { status: 204 }) };',
+  compatibilityDate:'2026-08-06',d1Databases:{QA_DB:'asc-local-metadata-rollup-fixture'},
+ });
+ t.after(()=>worker.dispose());
+ const db=await worker.getD1Database('QA_DB');
+ const run=sql=>db.prepare(sql).run();
+ await db.batch([
+  db.prepare('CREATE TABLE asc_public_leaderboard_ids (actor_hash TEXT PRIMARY KEY, masked_user_id TEXT NOT NULL)'),
+  db.prepare('CREATE TABLE asc_public_leaderboard_avatars (actor_hash TEXT PRIMARY KEY, avatar_url TEXT NOT NULL)'),
+  db.prepare('CREATE TABLE fixture_consent (actor_hash TEXT PRIMARY KEY, revision INTEGER NOT NULL, opted_in INTEGER NOT NULL)'),
+ ]);
+ await run("INSERT INTO fixture_consent VALUES ('fixture-a',1,1),('fixture-b',1,1)");
+ const metadata=[
+  ['asc_public_leaderboard_ids','masked_user_id'],
+  ['asc_public_leaderboard_avatars','avatar_url'],
+ ];
+ function writer([table,column], guarded) {
+  const base=`INSERT INTO ${table}(actor_hash,${column})`;
+  const values=guarded?`SELECT ?1,?2 WHERE EXISTS(
+   SELECT 1 FROM fixture_consent WHERE actor_hash=?1 AND revision=?3 AND opted_in=1
+  )`:'VALUES(?,?)';
+  const equalGuard=guarded?` WHERE ${table}.${column} IS NOT excluded.${column}`:'';
+  return db.prepare(`${base} ${values} ON CONFLICT(actor_hash) DO UPDATE SET ${column}=excluded.${column}${equalGuard}`);
+ }
+ function writes(results) {
+  return results.reduce((sum,result)=>{
+   assert.ok(Number.isInteger(result.meta?.rows_written),'D1 rows_written is present');
+   return sum+result.meta.rows_written;
+  },0);
+ }
+ const row=(table,actor)=>db.prepare(`SELECT * FROM ${table} WHERE actor_hash=?`).bind(actor).first();
+
+ await t.test('unchanged metadata writes zero rows including primary-key indexes',async t=>{
+  for(const entry of metadata){
+   const original=writer(entry,false),candidate=writer(entry,true);
+   assert.ok(writes([await candidate.bind('fixture-a','initial',1).run()])>0);
+   const baseline=await db.batch(Array.from({length:10},()=>original.bind('fixture-a','initial')));
+   const optimized=await Promise.all(Array.from({length:10},()=>candidate.bind('fixture-a','initial',1).run()));
+   const before=writes(baseline),after=writes(optimized);
+   assert.ok(before>0);
+   assert.equal(after,0);
+   assert.equal(optimized.every(r=>r.meta.changes===0),true);
+   assert.ok(writes([await candidate.bind('fixture-a','changed',1).run()])>0);
+   assert.equal((await row(entry[0],'fixture-a'))[entry[1]],'changed');
+   t.diagnostic(`${entry[0]}: 10 identical attempts, rows_written ${before} → ${after}`);
+  }
+ });
+
+ await t.test('concurrent revocation and stale consent revisions cannot restore metadata',async()=>{
+  const candidates=metadata.map(entry=>writer(entry,true));
+  await Promise.all(candidates.map(stmt=>stmt.bind('fixture-b','other-actor',1).run()));
+  const racing=()=>db.batch(candidates.map(stmt=>stmt.bind('fixture-a','racing',1)));
+  const revoke=()=>db.batch([
+   db.prepare("UPDATE fixture_consent SET opted_in=0,revision=2 WHERE actor_hash='fixture-a'"),
+   ...metadata.map(([table])=>db.prepare(`DELETE FROM ${table} WHERE actor_hash='fixture-a'`)),
+  ]);
+  await Promise.all([racing(),revoke(),racing()]);
+  assert.equal(writes(await racing()),0);
+  await run("UPDATE fixture_consent SET opted_in=1,revision=3 WHERE actor_hash='fixture-a'");
+  assert.equal(writes(await racing()),0);
+  for(const [table,column] of metadata){
+   assert.equal(await row(table,'fixture-a'),null);
+   assert.equal((await row(table,'fixture-b'))[column],'other-actor');
+  }
+  assert.ok(writes(await db.batch(candidates.map(stmt=>stmt.bind('fixture-a','new-consent',3))))>0);
+  assert.equal(writes(await racing()),0);
+  for(const [table,column] of metadata)assert.equal((await row(table,'fixture-a'))[column],'new-consent');
+ });
+
+ await t.test('a failed yearly credit rolls back lifetime and daily credits in the same batch',async()=>{
+  const totals=['fixture_lifetime','fixture_daily','fixture_yearly'];
+  await db.batch(totals.map(table=>db.prepare(`CREATE TABLE ${table} (seconds INTEGER NOT NULL CHECK(seconds>=0))`)));
+  await db.batch(totals.map(table=>db.prepare(`INSERT INTO ${table} VALUES(100)`)));
+  const credit=yearly=>db.batch([
+   db.prepare('UPDATE fixture_lifetime SET seconds=seconds+30'),
+   db.prepare('UPDATE fixture_daily SET seconds=seconds+30'),
+   db.prepare('UPDATE fixture_yearly SET seconds=?').bind(yearly),
+  ]);
+  const read=()=>Promise.all(totals.map(table=>db.prepare(`SELECT seconds FROM ${table}`).first('seconds')));
+  await assert.rejects(credit(-1),/CHECK constraint failed/i);
+  assert.deepEqual(await read(),[100,100,100]);
+  assert.equal(writes(await credit(130)),3);
+  assert.deepEqual(await read(),[130,130,130]);
+ });
+});

@@ -211,3 +211,36 @@ test('unverifiable or post-cutoff inputs stay separate; permanent deletion remov
   assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM '+table).get().n,0,table);
  assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);
 });
+
+test('approved verification badge and expired or revoked sessions cannot authorize a legacy claim',async t=>{
+ const {db,sql,account,snapshot,link}=fixture(t);
+ sql.exec(readFileSync(new URL('../../migrations/asc_verified_account_ISOLATED_QA_ONLY.sql',import.meta.url),'utf8'));
+ const badgeOnly=account('badge-only'),stale=account('stale-claim');
+ snapshot('51');
+ sql.prepare(`INSERT INTO asc_verification_requests(account_id,id,submission_hash,roblox_user_id,
+  roblox_username,support,status,created_at,updated_at,actor_id,last_action)
+  VALUES(?,'badge-fixture','synthetic','51','Fixture','','approved',?,?,?,'approve')`).run(badgeOnly.id,now,now,'fixture-founder');
+ const claim=a=>migrateLegacy(db,a,{epoch:a.epoch},a.id+'-passkey',now,env,revision);
+ assert.equal(await claim(badgeOnly),null);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM asc_account_verified_links').get().n,0);
+ link(stale,'51');
+ sql.prepare('UPDATE asc_account_sessions SET expires_at=? WHERE id=?').run(now,stale.session_id);
+ assert.equal(await claim(stale),null);
+ sql.prepare('UPDATE asc_account_sessions SET expires_at=?,revoked_at=? WHERE id=?').run(now+300,now,stale.session_id);
+ assert.equal(await claim(stale),null);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM asc_account_legacy_migrations').get().n,0);
+ assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM asc_account_achievements').get().n,0);
+});
+
+test('a reviewed historical participant outside Top 50 can migrate zero recorded seconds',async t=>{
+ const {db,sql,account,snapshot,link}=fixture(t);
+ const owner=account('zero-time-participant');
+ snapshot('62',{...approved,rank:62,usageSeconds:0,days:[],awards:[],cases:[]});
+ link(owner,'62');
+ const result=await migrateLegacy(db,owner,{epoch:owner.epoch},owner.id+'-passkey',now,env,revision);
+ assert.ok(result);
+ const receipt=sql.prepare('SELECT usage_after FROM asc_account_legacy_migrations WHERE account_id=?').get(owner.id);
+ assert.equal(receipt.usage_after,0);
+ const awards=await refreshOwnAchievements(db,{...owner,scope:'web'},now,true);
+ assert.deepEqual(awards.map(a=>a.id),['special_legacy_account']);
+});

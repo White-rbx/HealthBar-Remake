@@ -81,6 +81,12 @@ Local Node.js 22.16.0: **6 PASS, 0 FAIL, 0 SKIPPED**. The offline test writes a 
 
 This is a rehearsal of verification checks, not a Cloudflare D1 compatibility test, a real export, or evidence of a successful official Production archive import. The private archive and fresh isolated D1 import gate remains open; do not repeat the historical connector download failure merely to obtain another identical result. The future real rehearsal must compare against independently recorded evidence from the same source snapshot, retain the archive privately, and verify the restore target is isolated and unbound before import. Do not upload SQL archives or participant data to GitHub, CI artifacts or chat. No Production or STAGING resource was changed in this rehearsal.
 
+## Capacity and next private restore attempt
+
+The synthetic file rehearsal passed all six tests again and passed the baseline [consolidated CI](https://github.com/White-rbx/HealthBar-Remake/actions/runs/46389031426). The authenticated export of a portable Production archive and its import into a fresh D1 remain open. Keep `asc-prod-backup-restore-20261117` as the private logical recovery copy. The account is at 10/10. The other seemingly unbound Sandbox D1 is still used by its active v19 and earlier rollback versions. [D1 retirement and dependency evidence](asc-public-release-tracker.md#d1-inventory-and-retention-review-30-november-2026)
+
+Continue after an approved fresh target is available and an approved private transfer path can read the completed export. For one source snapshot, retain the archive privately, record its SHA-256 and snapshot evidence, and compare the restored schema, scoped row counts, integrity, foreign keys and content fingerprints. The fingerprint and raw records stay in the private review environment. Resolve subscription or other retention decisions separately from recovery verification. The previous signed-download error was documented and this follow-up used synthetic inputs.
+
 ## Production deployment gate — not satisfied yet
 
 1. Independently obtain a **durable SQL export file**, verify its integrity and confidentiality, then rehearse **actual import** into a fresh isolated D1. Never upload Production SQL to a public repository.
