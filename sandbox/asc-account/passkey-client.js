@@ -96,6 +96,32 @@
  }
  // Three explicit UI pages: /login (welcome), /signin (Passkey), /myaccount (session-verified).
  // Register and Recovery are subviews of Sign In, not new top-level pages.
+ // Presentation-only section navigation. Never modifies permission-controlled hidden attributes.
+ const sectionNav=byId('account-sections');
+ let accountView='all';
+ const sectionLabels={all:'All account sections',overview:'Account overview',profile:'Profile and sharing',pairing:'ESLogin pairing',achievements:'Your achievements',security:'Security and privacy',support:'Feedback and support',admin:'Administration'};
+ function selectAccountView(view,openFirst=false){
+  const buttons=[...sectionNav.querySelectorAll('button[data-account-view]')];
+  if(!buttons.some(b=>b.dataset.accountView===view&&!b.hidden))view='all';
+  accountView=view;
+  for(const b of buttons)b.setAttribute('aria-pressed',String(b.dataset.accountView===view));
+  const groups=[...byId('account').querySelectorAll('[data-account-group]')];
+  for(const node of groups)node.toggleAttribute('data-account-inactive',view!=='all'&&node.dataset.accountGroup!==view);
+  byId('account-section-label').textContent=sectionLabels[view];
+  if(openFirst&&view!=='all'){
+   const first=groups.find(node=>node.dataset.accountGroup===view&&node.tagName==='DETAILS'&&!node.hidden);
+   if(first)first.open=true;
+  }
+ }
+ function syncAccountNavigation(){
+  const admin=sectionNav.querySelector('[data-account-view="admin"]');
+  admin.hidden=byId('moderator').hidden;
+  if(admin.hidden&&accountView==='admin')selectAccountView('all');
+ }
+ sectionNav.addEventListener('click',event=>{
+  const button=event.target.closest('button[data-account-view]');
+  if(button&&!button.hidden)selectAccountView(button.dataset.accountView,true);
+ });
  let authenticated=false;
  let accountId=null, editId=null, achievementGeneration=0;
  let cancellationOptions=null;
@@ -159,6 +185,8 @@
   const profileQueue=byId('moderator-profile-queue');if(profileQueue)profileQueue.textContent='';
   byId('profile-form').hidden=info.status==='banned';
   byId('feedback-form').hidden=info.status==='banned';
+  selectAccountView('all');
+  syncAccountNavigation();
   show('account');
   if(openLegacyNotice){
    openLegacyNotice=false;
@@ -355,6 +383,7 @@
   verificationAdmin.hidden=!result.canReview;
   const moderationControls=byId('moderator-controls');
   if(moderationControls)byId('moderator').hidden=moderationControls.hidden&&!result.canReview;
+  syncAccountNavigation();
   const latest=result.requests[0];
   label.textContent=result.verified?'Verified Account':latest?verificationStatuses[latest.status]:'No verification request yet.';
   verificationForm.hidden=result.requests.some(item=>['pending','reviewing','additional_information','approved'].includes(item.status));
@@ -1129,6 +1158,8 @@
   if(forgetBrowser)forgetBrowser.disabled=true;
   if(revokeTrusted)revokeTrusted.disabled=true;
   for(const id of ['moderator','violation-history'])byId(id).hidden=true;
+  syncAccountNavigation();
+  selectAccountView('all');
   show('home');
  }
  byId('sign-out').onclick=()=>action(async()=>{
