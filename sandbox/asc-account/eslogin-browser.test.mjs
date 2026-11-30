@@ -189,6 +189,19 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  await page.locator('#passkey-login').click();
  await status('Signed in using a passkey');
  assert.equal((await context.cookies()).some(c=>c.name==='__Host-ascqa-device'),false);
+ // Section navigation keeps the existing forms and authorization state.
+ const views=page.locator('#account-sections');
+ assert.equal(await views.locator('[data-account-view="admin"]').isVisible(),false);
+ await views.locator('[data-account-view="profile"]').click();
+ assert.equal(await views.locator('[data-account-view="profile"]').getAttribute('aria-pressed'),'true');
+ assert.equal(await page.locator('#profile-form').isVisible(),true);
+ assert.equal(await page.locator('#pair-form').isVisible(),false);
+ await views.locator('[data-account-view="pairing"]').click();
+ assert.equal(await page.locator('#pair-form').isVisible(),true);
+ assert.equal(await page.locator('#profile-form').isVisible(),false);
+ await views.locator('[data-account-view="all"]').click();
+ assert.equal(await page.locator('#pair-form').isVisible(),true);
+ assert.equal(await page.locator('#moderator').isVisible(),false);
  await expand('Security & Privacy');
  await expand('Manage Passkeys');
  await page.locator('#add-backup-passkey').click();
