@@ -754,6 +754,7 @@ test('protected Verified Account and Profile Moderation stay separate at 320 px'
  const panel=owner.locator('#verification-admin');
  const counters=panel.locator('#verification-counts'),list=panel.locator('#verification-requests');
  await counters.filter({hasText:'Pending 0'}).waitFor();
+ assert.equal(await owner.locator('#administration-indicator').isVisible(),false);
 
  async function applyRequest(page, robloxUserId, username){
   await page.locator('[data-account-view="support"]').tap();
@@ -785,7 +786,9 @@ test('protected Verified Account and Profile Moderation stay separate at 320 px'
   release();
  }
  await counters.filter({hasText:'Pending 1'}).waitFor();
- await panel.locator('#verification-indicator').filter({hasText:'1 pending'}).waitFor();
+ await panel.locator('#verification-indicator').filter({hasText:/^1$/}).waitFor();
+ await owner.locator('#administration-indicator').filter({hasText:/^1$/}).waitFor();
+ assert.equal(await applicant.locator('#administration-indicator').isVisible(),false);
  await list.getByText('Reviewed legacy source Synthetic reviewed roster · Participation confirmed').waitFor();
  await list.getByRole('button',{name:'Check Roblox profile'}).tap();
  await list.getByText(/Public profile matches/).waitFor();
@@ -802,6 +805,8 @@ test('protected Verified Account and Profile Moderation stay separate at 320 px'
  }
  await review('review','Reviewing the QA evidence');
  await counters.filter({hasText:'Reviewing 1'}).waitFor();
+ assert.equal(await panel.locator('#verification-indicator').isVisible(),false);
+ assert.equal(await owner.locator('#administration-indicator').isVisible(),false);
  await review('more_info','Please add QA evidence');
  await counters.filter({hasText:'Awaiting information 1'}).waitFor();
  await applicant.locator('#verification-refresh').tap();
@@ -869,11 +874,15 @@ test('protected Verified Account and Profile Moderation stay separate at 320 px'
  const requested=await db.prepare('SELECT nickname,decision FROM asc_account_profile_review WHERE account_id=?').bind(second).first();
  assert.equal(requested.decision,'pending');
  await profileQueue.getByText(requested.nickname,{exact:true}).waitFor();
+ await reviewer.locator('#profile-review-indicator').filter({hasText:/^1$/}).waitFor();
+ await reviewer.locator('#administration-indicator').filter({hasText:/^1$/}).waitFor();
  if(process.env.ASC_QA_SCREENSHOTS){
   await reviewer.screenshot({path:join(process.env.ASC_QA_SCREENSHOTS,'MyAccount-Profile-Moderation-320.png'),animations:'disabled'});
  }
  await profileQueue.getByRole('button',{name:'Approve profile'}).tap();
  await status(reviewer,'Profile review saved.');
+ assert.equal(await reviewer.locator('#profile-review-indicator').isVisible(),false);
+ assert.equal(await reviewer.locator('#administration-indicator').isVisible(),false);
  assert.equal((await db.prepare('SELECT decision FROM asc_account_profile_review WHERE account_id=?').bind(second).first()).decision,'approved');
  assert.equal((await db.prepare('SELECT count(*) AS n FROM asc_account_profile_shares').first()).n,0);
  await reviewer.locator('#sign-out').tap();
