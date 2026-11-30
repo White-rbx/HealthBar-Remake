@@ -29,7 +29,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {awardVerifiedFeedback,readAccountAchievements,refreshOwnAchievements} from './achievements-storage-candidate.mjs';
 import {ownAchievementActivity,recordVerifiedHeartbeat} from './achievement-activity.mjs';
-import {executeAction,submitAccountFeedback} from './account-actions.mjs';
+import {executeAction,submitAccountFeedback,reviewCaseSnapshot,moderatorCaseQueue,mayExecuteAction} from './account-actions.mjs';
 
 test('server observations count bounded, distinct intervals and preserve awards through a missed UTC day',async()=>{
  const sqlite=new DatabaseSync(':memory:');
@@ -96,7 +96,7 @@ test('verified native feedback events award on submission and fifth approval wit
  for(const name of ['asc_unified_account','asc_passkey_account_actions','asc_achievements']){
   sqlite.exec(readFileSync(new URL('../../migrations/'+name+'_ISOLATED_QA_ONLY.sql',import.meta.url),'utf8'));
  }
- const db={prepare(sql){return {bind(...args){return {execute(){
+ const db={prepare(sql){return {bind(...args){return {first:async()=>sqlite.prepare(sql).get(...args)||null,all:async()=>({results:sqlite.prepare(sql).all(...args)}),execute(){
   const p=sqlite.prepare(sql);
   return p.columns().length?{results:p.all(...args)}:{meta:p.run(...args)};
  }};}};},async batch(ops){
@@ -111,16 +111,41 @@ test('verified native feedback events award on submission and fifth approval wit
  const actor={id:'moderator',session_id:'moderator',status:'normal'};
  const author={id:'author',session_id:'author'};
  const env={ASC_ACCOUNT_MODE:'isolated-qa',ASC_ACCOUNT_AUTH_MODE:'passkey',
-  ASC_ACCOUNT_ACHIEVEMENTS:'isolated-qa-enabled',ACCOUNT_MODERATOR_IDS:actor.id};
+  ASC_ACCOUNT_ACHIEVEMENTS:'isolated-qa-enabled',ACCOUNT_FEEDBACK_MODERATOR_IDS:actor.id};
  const awards=()=>sqlite.prepare('SELECT achievement_id,account_id,earned_at FROM asc_account_achievements ORDER BY earned_at').all().map(r=>Object.values(r));
+ assert.equal(mayExecuteAction(actor,'set_status',env),false);
+ assert.equal(await executeAction(db,actor,{action:'set_status',target:author.id,status:'banned',reason:'Synthetic',message:''},2,env),false);
+ const own=await submitAccountFeedback(db,actor,{topic:'Own QA feedback',description:'Synthetic'},1,false);
+ const appeal='other-appeal';
+ sqlite.prepare("INSERT INTO asc_account_cases(id,account_id,kind,status,reason,created_at) VALUES(?,?,'violation','reviewing','Synthetic',1)").run(appeal,author.id);
+ assert.equal(await reviewCaseSnapshot(db,actor,own,2,env),null);
+ assert.equal(await reviewCaseSnapshot(db,actor,appeal,2,env),null);
+ assert.equal((await moderatorCaseQueue(db,actor,2,env,true)).total,0);
+ assert.equal(await moderatorCaseQueue(db,author,2,env),null);
  for(let i=0;i<5;i++){
   const id=await submitAccountFeedback(db,author,{topic:'QA feedback',description:'Synthetic'},2+i,true);
   assert.ok(id);
   assert.deepEqual(awards(),[['feedback_first_sent','author',2]]);
-  assert.equal(await executeAction(db,actor,{action:'review_case',caseId:id,decision:'approved',message:''},10+i,env),true);
-  assert.equal(await executeAction(db,actor,{action:'review_case',caseId:id,decision:'approved',message:''},10+i,env),false);
+  const queue=await moderatorCaseQueue(db,actor,10+i,env);
+  assert.equal(queue.total,1);
+  assert.deepEqual(queue.cases.map(c=>c.id),[id]);
+  assert.equal('arcId' in queue.cases[0],false);
+  assert.equal((await moderatorCaseQueue(db,actor,10+i,env,true)).total,1);
+  const review={action:'review_case',caseId:id,decision:'approved',message:'',snapshot:await reviewCaseSnapshot(db,actor,id,10+i,env)};
+  assert.ok(review.snapshot);
+  if(i===0){
+   sqlite.prepare("UPDATE asc_account_feedback_details SET topic='Changed topic' WHERE case_id=?").run(id);
+   assert.equal(await executeAction(db,actor,review,10+i,env),false);
+   review.snapshot=await reviewCaseSnapshot(db,actor,id,10+i,env);
+   assert.equal(await executeAction(db,actor,review,10+i,{...env,ACCOUNT_FEEDBACK_MODERATOR_IDS:''}),false);
+  }
+  assert.equal(await executeAction(db,actor,review,10+i,env),true);
+  assert.equal(await executeAction(db,actor,review,10+i,env),false);
+  assert.equal((await moderatorCaseQueue(db,actor,10+i,env,true)).total,0);
  }
  assert.deepEqual(awards(),[['feedback_first_sent','author',2],['feedback_approved_five','author',14]]);
+ assert.equal(sqlite.prepare('SELECT status FROM asc_account_cases WHERE id=?').get(own).status,'reviewing');
+ assert.equal(sqlite.prepare('SELECT status FROM asc_account_cases WHERE id=?').get(appeal).status,'reviewing');
  sqlite.close();
 });
 test('isolated achievement storage is additive, account-scoped, idempotent and counts verified native feedback only',async()=>{
