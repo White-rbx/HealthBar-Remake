@@ -221,6 +221,15 @@ test(`isolated ESLogin ${profile.name} registers, signs in, adds a backup, pairs
  assert.equal(await page.locator('#moderator').isVisible(),false);
  await expand('Security & Privacy');
  await expand('Manage Passkeys');
+ const securityHeader=page.locator('#security-privacy > summary');
+ const passkeyHeader=page.locator('#security-privacy details > summary').filter({hasText:'Manage Passkeys'});
+ assert.equal(await securityHeader.locator('svg[data-lucide="shield-check"]').count(),1);
+ assert.equal(await passkeyHeader.locator('svg[data-lucide="key-round"]').count(),1);
+ assert.notEqual(await securityHeader.evaluate(el=>getComputedStyle(el).backgroundColor),await passkeyHeader.evaluate(el=>getComputedStyle(el).backgroundColor));
+ const passkeyOpenColor=await passkeyHeader.evaluate(el=>getComputedStyle(el).backgroundColor);
+ await passkeyHeader.click();
+ assert.notEqual(await passkeyHeader.evaluate(el=>getComputedStyle(el).backgroundColor),passkeyOpenColor);
+ await passkeyHeader.click();
  await page.locator('#add-backup-passkey').click();
  await status('Backup passkey added');
  await page.locator('#sign-out').click();
