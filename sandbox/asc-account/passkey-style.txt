@@ -86,3 +86,20 @@ textarea{min-height:78px;resize:vertical}
 #account-sections button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:60px;line-height:1.2}
 #account-sections .lucide-nav-icon{width:19px;height:19px;flex:none;pointer-events:none}
 #account-sections button span{max-width:100%;overflow-wrap:anywhere;pointer-events:none}
+
+/* Compact owner-only achievement rows. Icons never substitute for accessible state text. */
+#account #achievement-list details.achievement-row{margin:6px 0;padding:0 9px}
+#account #achievement-list .achievement-summary{display:grid;grid-template-columns:20px 24px minmax(0,1fr);align-items:center;gap:9px;list-style:none;min-height:48px;padding:8px 0;margin:0}
+#account #achievement-list .achievement-summary::-webkit-details-marker{display:none}
+#account #achievement-list .achievement-summary:focus-visible{outline:2px solid #9ad3ff;outline-offset:2px;border-radius:4px}
+.achievement-indicator{display:flex;align-items:center;position:relative;color:#a7b7db}
+.achievement-state-icon{width:18px;height:18px;flex:none}
+.achievement-category-icon{width:22px;height:22px;color:#c3d5f2;flex:none}
+.achievement-title{display:flex;flex-direction:column;min-width:0;gap:2px;overflow-wrap:anywhere}
+.achievement-title strong{font-size:.93rem;line-height:1.25}
+.achievement-title small{font-size:.74rem;color:#bdcbee;font-weight:400}
+.achievement-row[data-achievement-state="earned"] .achievement-indicator{color:#97ddb2}
+.achievement-row[data-achievement-state="unavailable"] .achievement-indicator{color:#f4b56b}
+.achievement-sr-only{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#account #achievement-list .achievement-row p{font-size:.84rem;margin:0 0 9px 53px;overflow-wrap:anywhere}
+#account #achievement-list .achievement-status-text{color:#bdcbee}
