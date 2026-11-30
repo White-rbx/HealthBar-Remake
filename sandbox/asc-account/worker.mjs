@@ -7,7 +7,7 @@ import {ownLeaderboardDraft,parseVisibility} from './leaderboard-visibility-cand
 import {ownBioDraft,parseBioDraft} from './profile-bio-draft-candidate.mjs';
 import {ownProfileReview,parseProfileReview,profileReviewEnabled,profileModerationEnabled,mayReviewProfiles,moderatorProfileQueue,sharedProfilesEnabled} from './profile-review-candidate.mjs';
 import {ownProfileSharing,profileKeyValid,readSharedProfiles,reportReasonValid,reportSharedProfile} from './shared-account-profiles.mjs';
-import {feedbackInput,manageAccountFeedback,mayModerate,submitAccountFeedback} from './account-actions.mjs';
+import {feedbackInput,manageAccountFeedback,mayModerate,mayReviewFeedback,moderatorCaseQueue,submitAccountFeedback} from './account-actions.mjs';
 import {displayTotp,loginPassword,matchingTotpStep,newTotpSecret,passwordHash,passwordMatches,randomHex,readTotp,sealTotp,sha,strongPassword} from './security.mjs';
 import {website} from './website.mjs';
 import provisioning from './provisioning-worker.mjs';
@@ -419,7 +419,7 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
    if(op==='session'){
     if(trustedDevices&&web)await touchTrustedDevice(db,account,now);
     return ok({account:accountProfile(account),expiresAt:account.expires_at,
-     ...(passkeyMode&&web?{canModerate:mayModerate(account,env),canReviewProfiles:mayReviewProfiles(account,env)}:{})});
+     ...(passkeyMode&&web?{canModerate:mayModerate(account,env),canReviewFeedback:mayReviewFeedback(account,env),canReviewProfiles:mayReviewProfiles(account,env)}:{})});
    }
    if(op==='logout'){
     await db.prepare('UPDATE asc_account_sessions SET revoked_at=? WHERE id=?').bind(now,account.session_id).run();
@@ -492,20 +492,11 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
    }
    if(op==='moderation/queue'){
     if(!passkeyMode||!web)return fail(404,'not_found');
-    if(!mayModerate(account,env))return fail(403,'forbidden');
     const countOnly=Object.keys(body).length===1&&body.countOnly===true;
     if(Object.keys(body).length&&!countOnly)return fail(400,'invalid_input');
-    if(countOnly){
-     const {total}=await db.prepare("SELECT COUNT(*) AS total FROM asc_account_cases WHERE status='reviewing'").first();
-     return ok({total});
-    }
-    const queue=await db.prepare(`
-     SELECT c.id,c.account_id AS arcId,c.kind,c.reason,c.appeal,c.created_at AS createdAt,f.topic,COUNT(*) OVER () AS total
-     FROM asc_account_cases c LEFT JOIN asc_account_feedback_details f ON f.case_id=c.id
-     WHERE c.status='reviewing' ORDER BY c.created_at DESC,c.id DESC LIMIT 100
-    `).all();
-    const rows=queue.results||[];
-    return ok({cases:rows.map(({total,...row})=>row),total:rows[0]?.total??0,activeUsers:await activeAccounts(db,now)});
+    const queue=await moderatorCaseQueue(db,account,now,env,countOnly);
+    if(queue===null)return fail(403,'forbidden');
+    return ok({...queue,...(!countOnly&&mayModerate(account,env)?{activeUsers:await activeAccounts(db,now)}:{})});
    }
    if(op==='pair/approve'){
     if(typeof body.code!=='string'||!pairCode.test(body.code)||body.confirm!==true)return fail(400,'invalid_input');
@@ -558,8 +549,8 @@ export function createAccountWorker({origin=defaultOrigin,clock=seconds,fetcher=
      if(!loginPassword(body.password)||!await passwordMatches(body.password,account.password_hash)||
         !account.totp||!await checkFactor(db,account,body.code,env.ACCOUNT_TOTP_KEY,now))return fail(401,'reauth_required');
      const reviewed=await db.prepare(`
-      UPDATE asc_account_cases SET status=?,moderator_message=? WHERE id=? AND status='reviewing' RETURNING id
-     `).bind(body.decision,body.message,body.caseId).first();
+      UPDATE asc_account_cases SET status=?,moderator_message=? WHERE id=? AND account_id<>? AND status='reviewing' RETURNING id
+     `).bind(body.decision,body.message,body.caseId,account.id).first();
      return reviewed?ok():fail(409,'no_status_change');
     }
     if(!['normal','restricted_mode','banned'].includes(body.status)||typeof body.target!=='string'||
