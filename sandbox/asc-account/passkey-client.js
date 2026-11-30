@@ -978,6 +978,20 @@
  }
  const loadProfileQueue=byId('load-profile-review-queue');
  if(loadProfileQueue)loadProfileQueue.onclick=()=>action(async()=>{await loadProfileModeration();status('Profile queue refreshed.');});
+ // Lucide 0.468.0 (ISC, see LICENSE-LUCIDE.txt). Static SVG geometry only.
+ const achievementIconPaths=Object.freeze({"circle-check":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"m9 12 2 2 4-4"}]],"circle":[["circle",{"cx":"12","cy":"12","r":"10"}]],"lock-keyhole":[["circle",{"cx":"12","cy":"16","r":"1"}],["rect",{"x":"3","y":"10","width":"18","height":"12","rx":"2"}],["path",{"d":"M7 10V7a5 5 0 0 1 10 0v3"}]],"flame":[["path",{"d":"M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"}]],"clock":[["circle",{"cx":"12","cy":"12","r":"10"}],["polyline",{"points":"12 6 12 12 16 14"}]],"message-square":[["path",{"d":"M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"}]],"award":[["path",{"d":"m15.477 12.89 1.515 8.526a.5.5 0 0 1-.81.47l-3.58-2.687a1 1 0 0 0-1.197 0l-3.586 2.686a.5.5 0 0 1-.81-.469l1.514-8.526"}],["circle",{"cx":"12","cy":"8","r":"6"}]]});
+ function achievementIcon(parent,name,className){
+  const ns='http://www.w3.org/2000/svg';
+  const svg=document.createElementNS(ns,'svg');
+  for(const [key,value] of Object.entries({class:className,'aria-hidden':'true',focusable:'false','data-lucide':name,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'2','stroke-linecap':'round','stroke-linejoin':'round'}))svg.setAttribute(key,value);
+  for(const [tag,attrs] of achievementIconPaths[name]){
+   const node=document.createElementNS(ns,tag);
+   for(const [key,value] of Object.entries(attrs))node.setAttribute(key,value);
+   svg.appendChild(node);
+  }
+  parent.appendChild(svg);
+ }
+ const achievementCategoryIcons=Object.freeze({'Daily Streak':'flame','Usage Time':'clock','Feedback':'message-square','Special':'award'});
  const loadAchievementsButton=byId('load-achievements');
  function clearAchievements(){
   const list=byId('achievement-list'),toggle=byId('achievement-activity-opt-in');
@@ -1004,8 +1018,25 @@
    if(typeof award.label!=='string'||typeof award.category!=='string'||
     (award.id==='special_legacy_account'?typeof award.description!=='string':!Number.isSafeInteger(award.threshold)))continue;
    const row=append(list,'details','');
-   const state=earned.has(award.id)?'Earned':award.available?'Not earned':'Unavailable in this QA';
-   append(row,'summary',award.category+' · '+award.label+' · '+state);
+   row.className='achievement-row';
+   const state=earned.has(award.id)?'earned':award.available?'not-earned':'unavailable';
+   const stateLabel=state==='earned'?'Earned':state==='not-earned'?'Not earned':'Unavailable in this QA';
+   row.dataset.achievementState=state;
+   const summary=append(row,'summary','');
+   summary.className='achievement-summary';
+   const indicator=append(summary,'span','');
+   indicator.className='achievement-indicator';
+   indicator.title=stateLabel;
+   achievementIcon(indicator,state==='earned'?'circle-check':state==='not-earned'?'circle':'lock-keyhole','achievement-state-icon');
+   const spokenState=append(indicator,'span',stateLabel);
+   spokenState.className='achievement-sr-only';
+   achievementIcon(summary,Object.hasOwn(achievementCategoryIcons,award.category)?achievementCategoryIcons[award.category]:'award','achievement-category-icon');
+   const text=append(summary,'span','');
+   text.className='achievement-title';
+   append(text,'strong',award.label);
+   append(text,'small',award.category);
+   const statusLine=append(row,'p',stateLabel);
+   statusLine.className='achievement-status-text';
    const threshold=award.id==='special_legacy_account'?award.description:
     award.category==='Daily Streak'?award.threshold+' consecutive day'+(award.threshold===1?'':'s'):
     award.category==='Usage Time'?award.threshold/3600+' accumulated hour'+(award.threshold===3600?'':'s'):
