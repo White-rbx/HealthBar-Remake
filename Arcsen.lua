@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.51-chat-qa.4 ",
+	sion = " UIs 7.3.51-chat-qa.5 ",
 	logs = [[
+(QA: 01/12/2026) Chat Settings: passive meg-style message preview tree, with live bubble/name/stroke colors and RichText, no message controls or chat side effects.
 (QA: 01/12/2026) Generated UI strict JSON wire examples, conservative local syntax recovery without additional inference; Bouncy combines grapheme reveal with motion.
 (QA: 01/12/2026) Stop generation: per-run cancellation, explicit finishing state, guarded mobile activation and manual Retry; preserve transport lock ownership.
 (QA: 01/12/2026) Response guard: bounded transport/queue, per-turn response and diagnostics, generation watchdog, finite inference and HTTP budgets, cancellation isolation and title fallback.
@@ -13784,25 +13785,111 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     rows.UserColor = color("UserColor", "User message color")
     rows.UserRichText = toggle("UserRichText", "Allow User message use RichText")
     rows.CopyRichText = toggle("CopyRichText", "Allow copy comes with RichText")
-    local function sample(name, alignment)
-        local label = Instance.new("TextLabel")
-        label.Name = name
-        label.Size = UDim2.new(1, 0, 0, 0)
-        label.AutomaticSize = Enum.AutomaticSize.Y
-        label.BackgroundTransparency = 0.85
-        label.TextSize = 14
-        label.TextWrapped = true
-        label.TextXAlignment = alignment
-        label.Parent = frame
-        Corner(0,5,label)
-        return label
+    -- Presentation-only copy of meg()'s non-system message tree.
+    -- Keep it inside Settings: never invoke meg(), attach message actions,
+    -- register chat frames, modify the composer or count/save sample messages.
+    local preview = Instance.new("Frame")
+    preview.Name = "ChatPreview"
+    preview.Size = UDim2.new(1,0,0,0)
+    preview.AutomaticSize = Enum.AutomaticSize.Y
+    preview.BackgroundColor3 = Color3.fromRGB(0,0,0)
+    preview.BackgroundTransparency = 0
+    preview.BorderSizePixel = 0
+    preview.LayoutOrder = 1000
+    preview.Active = false
+    preview.Parent = frame
+    Corner(0,5,preview)
+    ListLayout(preview, 0,5, "HLeft", "VTop", "SLayout", "FillV")
+    local padding = Instance.new("UIPadding")
+    padding.PaddingTop = UDim.new(0,6)
+    padding.PaddingBottom = UDim.new(0,6)
+    padding.PaddingLeft = UDim.new(0,6)
+    padding.PaddingRight = UDim.new(0,6)
+    padding.Parent = preview
+
+    local function sample(speaker, direction, order, rawText, richText)
+        local align = Enum.TextXAlignment[direction] or Enum.TextXAlignment.Left
+        local body = Instance.new("Frame")
+        body.Name = "Body"
+        body.AutomaticSize = Enum.AutomaticSize.Y
+        body.Size = UDim2.new(1,0,0,0)
+        body.BackgroundTransparency = 1
+        body.LayoutOrder = order
+        body.Active = false
+        body.Parent = preview
+        ListLayout(body, 0,0, "H"..direction, "VTop", "SLayout", "FillH")
+
+        local directionFrame = Instance.new("Frame")
+        directionFrame.Name = "Direction"
+        directionFrame.AutomaticSize = Enum.AutomaticSize.Y
+        directionFrame.Size = UDim2.new(0.9,0,0,0)
+        directionFrame.BackgroundTransparency = 1
+        directionFrame.Active = false
+        directionFrame.Parent = body
+        Corner(0,8,directionFrame)
+        ListLayout(directionFrame, 0,0, "H"..direction, "VTop", "SLayout", "FillH")
+
+        local messageOut = Instance.new("Frame")
+        messageOut.Name = "MessageOut"
+        messageOut.AutomaticSize = Enum.AutomaticSize.XY
+        messageOut.BackgroundTransparency = 1
+        messageOut.Active = false
+        messageOut.Parent = directionFrame
+        ListLayout(messageOut, 0,5, "H"..direction, "VTop", "SLayout", "FillV")
+
+        local name = Instance.new("TextLabel")
+        name.Name = "Name"
+        name.AutomaticSize = Enum.AutomaticSize.XY
+        name.BackgroundTransparency = 1
+        name.TextSize = 12
+        name.Text = speaker
+        name.RichText = false
+        name.TextWrapped = true
+        name.TextXAlignment = align
+        name.TextYAlignment = Enum.TextYAlignment.Top
+        name.Active = false
+        name.Parent = messageOut
+
+        local main = Instance.new("TextBox")
+        main.Name = "Message"
+        main.AutomaticSize = Enum.AutomaticSize.XY
+        main.Size = UDim2.new(0,50,0,0)
+        main.BorderMode = Enum.BorderMode.Inset
+        main.BorderSizePixel = 3
+        main.BackgroundTransparency = 0.5
+        main.RichText = richText
+        main.TextWrapped = true
+        main.TextXAlignment = align
+        main.TextYAlignment = Enum.TextYAlignment.Top
+        main.Active = false
+        main.Interactable = false
+        main.Selectable = false
+        main.MultiLine = true
+        main.TextEditable = false
+        main.ClearTextOnFocus = false
+        main.Text = rawText
+        main.TextSize = 12
+        main.LayoutOrder = 1
+        main.Parent = messageOut
+        Corner(0,5,main)
+        local stroke = Stroke(main, ASMBorder, 255,255,255, LJMRound, 1, 0)
+
+        return {Body=body, Direction=directionFrame, Name=name, Message=main, Stroke=stroke}
     end
-    local userPreview = sample("UserRichTextPreview", Enum.TextXAlignment.Right)
-    local aiPreview = sample("AssistantRichTextPreview", Enum.TextXAlignment.Left)
-    local note = sample("PreviewNote", Enum.TextXAlignment.Left)
+    local userPreview = sample("User", "Right", 1, "<b>Hello</b>, Arcsen!", false)
+    local aiPreview = sample("Arcsen", "Left", 2, "<b>Hello!</b> How can I help?", true)
+    local note = Instance.new("TextLabel")
+    note.Name = "PreviewNote"
+    note.Size = UDim2.new(1,0,0,0)
+    note.AutomaticSize = Enum.AutomaticSize.Y
     note.BackgroundTransparency = 1
+    note.TextSize = 12
+    note.TextWrapped = true
+    note.TextXAlignment = Enum.TextXAlignment.Left
     note.TextColor3 = Color3.fromRGB(210,210,210)
     note.Text = "Local preview only. Colors and RichText are not applied to HereChat."
+    note.LayoutOrder = 1001
+    note.Parent = frame
     loc.API.RefreshChatPreferencesUI = function()
         local p = loc.API.ChatPreferences
         rows.Style.Button.Text = p.Style
@@ -13814,12 +13901,19 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
         end
         local userRGB = p.UserColor or {100,180,255}
         local aiRGB = p.AssistantColor or {210,210,255}
-        userPreview.TextColor3 = Color3.fromRGB(userRGB[1],userRGB[2],userRGB[3])
-        aiPreview.TextColor3 = Color3.fromRGB(aiRGB[1],aiRGB[2],aiRGB[3])
-        userPreview.RichText = p.UserRichText
-        userPreview.Text = 'User: <b>Hello</b> <font color="#65B8FF">Arcsen!</font>'
-        aiPreview.RichText = true
-        aiPreview.Text = 'Arcsen: <b>Hello!</b>'
+        local function applyColor(sampleView, rgb)
+            local colorValue = Color3.fromRGB(rgb[1],rgb[2],rgb[3])
+            sampleView.Body.BackgroundColor3 = colorValue
+            sampleView.Direction.BackgroundColor3 = colorValue
+            sampleView.Name.TextColor3 = colorValue
+            sampleView.Message.BackgroundColor3 = colorValue
+            sampleView.Message.TextColor3 = colorValue
+            sampleView.Stroke.Color = colorValue
+        end
+        applyColor(userPreview, userRGB)
+        applyColor(aiPreview, aiRGB)
+        userPreview.Message.RichText = p.UserRichText
+        aiPreview.Message.RichText = true
     end
     loc.API.RefreshChatPreferencesUI()
 end)
