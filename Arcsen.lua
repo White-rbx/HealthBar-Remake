@@ -1,7 +1,7 @@
 local ver = {
 	sion = " UIs 7.3.51-chat-qa.4 ",
 	logs = [[
-(QA: 01/12/2026) Generated UI strict JSON wire examples, conservative syntax recovery, bounded UI-only correction; Bouncy combines grapheme reveal with motion.
+(QA: 01/12/2026) Generated UI strict JSON wire examples, conservative local syntax recovery without additional inference; Bouncy combines grapheme reveal with motion.
 (QA: 01/12/2026) Stop generation: per-run cancellation, explicit finishing state, guarded mobile activation and manual Retry; preserve transport lock ownership.
 (QA: 01/12/2026) Response guard: bounded transport/queue, per-turn response and diagnostics, generation watchdog, finite inference and HTTP budgets, cancellation isolation and title fallback.
 (QA: 01/12/2026) Chat drafts, Chat Settings, reply reveal, RichText preferences and mobile UI design guidance; isolated main-source candidate.
@@ -6445,8 +6445,15 @@ loc.API.RepairChatUIJSONSyntax = function(raw)
             local j = i+1
             while j <= #raw and raw:sub(j,j):match("%s") do j += 1 end
             local nextChar = raw:sub(j,j)
-            if nextChar == "}" or nextChar == "]" then fixes += 1
-            else out[#out+1] = ch end
+            local previous = i-1
+            while previous > 0 and raw:sub(previous,previous):match("%s") do previous -= 1 end
+            local previousChar = raw:sub(previous,previous)
+            if (nextChar == "}" or nextChar == "]") and previousChar ~= "{"
+                and previousChar ~= "[" and previousChar ~= "," and previousChar ~= ":" and previousChar ~= "" then
+                fixes += 1
+            else
+                out[#out+1] = ch
+            end
         else
             out[#out+1] = ch
         end
@@ -6458,6 +6465,7 @@ end
 
 loc.API.DecodeChatUIJSON = function(raw, allowRepair)
     raw = tostring(raw or "")
+    if not raw:match("^%s*{") or not raw:match("}%s*$") then return nil, nil, 0 end
     local ok, data = pcall(function() return s.HttpService:JSONDecode(raw) end)
     if ok and type(data) == "table" then return data, raw, 0 end
     if allowRepair then
@@ -7325,7 +7333,7 @@ loc.API.NormalizeChatUIJSONShape = function(descriptor)
     return descriptor
 end
 
-loc.API.ValidateChatUIComponent = function(rawJSON, responseInfo)
+loc.API.ValidateChatUIComponent = function(rawJSON, responseInfo, freshResponse)
     local decoded, _, syntaxFixes = loc.API.DecodeChatUIJSON(rawJSON, true)
     if not decoded then
         return nil, "Invalid UI descriptor JSON: expected one valid JSON object with quoted keys, escaped strings and balanced delimiters."
@@ -7335,6 +7343,9 @@ loc.API.ValidateChatUIComponent = function(rawJSON, responseInfo)
     loc.API.ChatUIData = loc.API.NormalizeChatUIJSONShape(loc.API.ChatUIData)
     loc.API.ChatUIRootInput = loc.API.ChatUIData.root
     if type(loc.API.ChatUIRootInput) ~= "table" then
+        if freshResponse == true then
+            return nil, "New UI descriptors require a root Frame with visible children. No placeholder panel was created."
+        end
         if type(loc.API.ChatUIData.children) == "table" or loc.API.ChatUIData.class ~= nil then
             return nil, "UI descriptor must contain root:{class:'Frame',children:[...]}. The top-level JSON object is not itself an Instance node."
         end
@@ -11221,7 +11232,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
         if not loc.API.ChatUIMarkerJSON and not loc.API.ChatUIMarkerError
             and requestMeta and requestMeta.ExpectsChatUI == true then
             local detail = (requestMeta.ChatUIMode == "Allow" and loc.API.ChatUIMode == "Allow")
-                and "Arcsen returned text without [[ARCSEN_UI:{...}]]. Use Retry; no Instances were created."
+                and "Arcsen returned text without a complete UI marker. Use Retry; no Instances were created."
                 or "Chat UI Generator must be set to Allow (Interactive UI) in Settings."
             responseText = tostring(responseText or "")
                 .. "\n\n[Chat UI not created: " .. detail .. "]"
@@ -11234,7 +11245,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
         end
         if loc.API.ChatUIMarkerJSON then
             if requestMeta and requestMeta.ChatUIMode == "Allow" and loc.API.ChatUIMode == "Allow" then
-                loc.API.ParsedUIComponent, loc.API.ChatUIValidationError = loc.API.ValidateChatUIComponent(loc.API.ChatUIMarkerJSON, responseInfo)
+                loc.API.ParsedUIComponent, loc.API.ChatUIValidationError = loc.API.ValidateChatUIComponent(loc.API.ChatUIMarkerJSON, responseInfo, true)
                 if not loc.API.ParsedUIComponent then
                     responseText = tostring(responseText)
                         .. "\n\n[Chat UI was not created. Stage: descriptor validation. Reason: "
@@ -11487,6 +11498,10 @@ loc.API.AnimateChatReply = function(label, options)
     local bouncy = style == "Bouncy"
     local animatedText = bouncy and not rich and loc.API.EscapeRichText(original) or original
     local visible = rich and loc.API.StripRichText(original) or original
+    if rich then
+        local contentOK, content = pcall(function() return label.ContentText end)
+        if contentOK and type(content) == "string" and content ~= "" then visible = content end
+    end
     local offsets = {}
     local ok = pcall(function()
         local count = 0
@@ -11530,11 +11545,18 @@ loc.API.AnimateChatReply = function(label, options)
             local lastBounce = -math.huge
             local function pulse()
                 if not scale or not scale.Parent then return end
-                if tween then tween:Cancel() end
-                scale.Scale = 0.96
-                tween = s.TweenService:Create(scale, TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale=1})
-                tween:Play()
+                local pulseOK = pcall(function()
+                    if tween then tween:Cancel() end
+                    scale.Scale = 0.96
+                    tween = s.TweenService:Create(scale, TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale=1})
+                    tween:Play()
+                end)
                 lastBounce = os.clock()
+                if not pulseOK then
+                    if tween then pcall(function() tween:Cancel() end); tween = nil end
+                    pcall(function() scale:Destroy() end)
+                    scale = nil
+                end
             end
             for i = 1, #offsets, step do
                 if not label.Parent or label.Text ~= animatedText then return end
