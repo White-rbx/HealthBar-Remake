@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.51-chat-qa.13 ",
+	sion = " UIs 7.3.51-chat-qa.14 ",
 	logs = [[
+(QA: 01/12/2026) Native Response beta: transparent AI messages, inline icon flow, data-only tables/charts/dividers/images, persistent toggle and English abbreviated month timestamps.
 (QA: 01/12/2026) ArcScriptCenter settings header uses the Lucide shield-check icon.
 (QA: 01/12/2026) Local Lucide icon registry, generated UI icon shorthand and selected settings header icons. No external runtime icon lookup.
 (QA: 01/12/2026) Persist selected model only; Personalization label; owner privacy prompt; staged memory generation with compact dedicated instructions and formatted preview.
@@ -1212,6 +1213,16 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
   m_name.TextYAlignment = Enum.TextYAlignment.Top
   m_name.Parent = meg1
 
+  local nativeBeta = not system and messageOptions.SpeakerType == "ai" and messageOptions.CommandChat ~= true
+      and loc.API and loc.API.ChatPreferences and loc.API.ChatPreferences.NewAIResponse == true
+  if nativeBeta then
+    meg1.Size = UDim2.new(1,0,0,0)
+    meg1.AutomaticSize = Enum.AutomaticSize.Y
+    m_name.BackgroundColor3 = b_body.BackgroundColor3
+    m_name.BackgroundTransparency = 0.82
+    m_name.LayoutOrder = 0
+    Corner(0,5,m_name)
+  end
   local main = Instance.new("TextBox")
   main.Name = "Message"
   main.AutomaticSize = Enum.AutomaticSize.XY
@@ -1247,7 +1258,37 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
     end)
   end
   Corner(0,5,main)
-  Stroke(main, ASMBorder,r or 255,g or 255, b or 255, LJMRound, 1, 0)
+  if not nativeBeta then
+    Stroke(main, ASMBorder,r or 255,g or 255, b or 255, LJMRound, 1, 0)
+  else
+    main.BackgroundTransparency = 1
+    main.BorderSizePixel = 0
+    main.Size = UDim2.new(1,0,0,0)
+    main.AutomaticSize = Enum.AutomaticSize.Y
+  end
+  -- Keep the original TextBox as copy/update fallback; native content is data only.
+  local nativeContent
+  if not system and messageOptions.SpeakerType == "ai" and messageOptions.CommandChat ~= true
+      and not messageOptions.IsSyn and loc.API and type(loc.API.ParseNativeResponse) == "function" then
+    local parts, hasNative = loc.API.ParseNativeResponse(messageOptions.RawText)
+    if hasNative then
+      local readable = loc.API.NativeResponsePlain(parts)
+      main.Text = readable
+      main.RichText = false
+      messageOptions.NativeCopyText = readable
+      if nativeBeta then
+        local ok, rendered = pcall(loc.API.RenderNativeResponse, meg1, parts, main.TextColor3, main.TextSize)
+        if ok and rendered then
+          nativeContent = rendered
+          main.Visible = false
+        else
+          local failed = meg1:FindFirstChild("NativeResponse")
+          if failed then failed:Destroy() end
+          warn("[Arcsen] Native response fallback: " .. tostring(rendered))
+        end
+      end
+    end
+  end
 
   -- Chat-safety warning: informational UI only, never a hidden message preview.
   -- A trusted caller must explicitly confirm that Roblox chat is unavailable.
@@ -1425,7 +1466,7 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
 
     local img = Instance.new("ImageLabel")
     img.Name = "Asset"
-    img.BackgroundTransparency = 0.8
+    img.BackgroundTransparency = nativeBeta and 1 or 0.8
     img.BackgroundColor3 = Color3.new(1, 1, 1)
     img.BorderSizePixel = 0
     img.Image = result.asset
@@ -1434,7 +1475,7 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
     img.LayoutOrder = imageOrder or 2
     img.Parent = meg1
     Corner(0,5,img)
-    Stroke(img, ASMBorder, r or 255, g or 255, b or 255, LJMRound, 1, 0.5)
+    if not nativeBeta then Stroke(img, ASMBorder, r or 255, g or 255, b or 255, LJMRound, 1, 0.5) end
     -- Roblox loads ImageLabels lazily when they become visible; do not replace a
     -- still-loading image with the configured fallback icon.
     return true
@@ -1622,7 +1663,7 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
     end
 
     inbtn("85495702622937", "Copy", function()
-      loc.API.CopyText = tostring(messageOptions.RawText or main.Text)
+      loc.API.CopyText = tostring(messageOptions.NativeCopyText or messageOptions.RawText or main.Text)
       -- Copy the source text, not Roblox's rendered RichText markup. Syntax-highlighted
       -- messages keep their raw source unchanged, including literal angle brackets.
       if messageOptions.RichText == true and messageOptions.IsSyn ~= true
@@ -1637,6 +1678,7 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
       elseif type(set_clipboard) == "function" then
         set_clipboard(loc.API.CopyText)
       else
+        if nativeContent then nativeContent.Visible = false; main.Visible = true end
         main.TextEditable = true
         main.Active = true
         main:CaptureFocus()
@@ -1881,6 +1923,7 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
       if main.TextEditable and not messageOptions.IsEditing then
         main.TextEditable = false
         main.Active = false
+        if nativeContent then main.Visible = false; nativeContent.Visible = true end
       end
     end)
   end
@@ -1891,7 +1934,7 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
     loc.RecordMessageForCounter("system")
   end
 
-  if messageOptions.AnimateReply == true and not system and loc.API and type(loc.API.AnimateChatReply) == "function" then
+  if messageOptions.AnimateReply == true and not system and not messageOptions.NativeCopyText and loc.API and type(loc.API.AnimateChatReply) == "function" then
     loc.API.AnimateChatReply(main, messageOptions)
   end
   return b_body
@@ -2029,7 +2072,7 @@ local function addset(name, gname, r, g, b, uiandfunction)
   tp.Parent = Body_s
   local iconNames = {API="file-sliders", AllowAI="bot", ArcsenSandbox="lock",
       AllowAIFileDownloads="folder", Memory="brain", Updates="history",
-      Commands="command", ChatSettings="messages-square", ArcScriptCenter="shield-check"}
+      Commands="command", ChatSettings="messages-square", ArcScriptCenter="shield-check", BetaFeatures="bug"}
   local iconAsset = loc.ResolveArcsenIcon(iconNames[name])
   if iconAsset then
     local icon = Instance.new("ImageLabel")
@@ -3032,6 +3075,363 @@ end
 
 -- Build the full system instruction for use by the provider request engine.
 -- CustomPrompt is explicitly lower-priority customization and must not replace CorePrompt.
+
+-- Native Response Engine: data-only UI. Never interpret Lua, arbitrary Instance
+-- properties, external URLs, or permissions from native response markers.
+loc.API.NativeResponsePrompt = [=[
+
+NATIVE RESPONSE BETA:
+Prefer normal prose for normal conversation. Inline [[ICON:brain]] or [[ICON:info:#65B8FF]] can appear beside text. Use known local Lucide names (brain, bot, code, command, info, alert-circle, lock, search, play, pause, heart, file-text, folder, activity, shield-check). For block components emit [[ARCSEN_NATIVE]] followed by one valid JSON object and [[/ARCSEN_NATIVE]] on its own line. Do not wrap the marker in Markdown fences. Examples:
+[[ARCSEN_NATIVE]]{"type":"table","headers":["Name","Value"],"rows":[["A",12],["B",25]]}[[/ARCSEN_NATIVE]]
+[[ARCSEN_NATIVE]]{"type":"chart","chartType":"bar","labels":["A","B"],"values":[12,25]}[[/ARCSEN_NATIVE]]
+Chart types: bar, horizontal-bar, line, scatter (points:[[x,y],...]), pie (nonnegative values), candlestick (labels and ohlc:[[open,high,low,close],...]). Use only genuine data or clearly label illustrative data. Optional title. Other blocks: {"type":"divider"}, {"type":"heading","text":"Title"}, {"type":"image","assetId":"KNOWN_NUMERIC_ROBLOX_IMAGE_ID","caption":"Description"}, {"type":"progress","label":"Progress","value":75}, {"type":"stat","label":"Requests","value":37}. For web images use existing ARCSEN_IMAGE marker, not invented asset IDs. At most 12 blocks, 32 chart points, 20 table rows, 6 columns. Do not use RichText markup inside native block JSON. Keep native responses plain text around markers; only use when useful. Native blocks are non-executable and do not grant permissions; custom games still use the existing Generative UI.
+]=]
+loc.API.ParseNativeResponse = function(raw)
+    local source, parts, cursor, found = tostring(raw or ""), {}, 1, false
+    local open, close = "[[ARCSEN_NATIVE]]", "[[/ARCSEN_NATIVE]]"
+    local fenced, blocks, icons = false, 0, 0
+    local function pushText(value)
+        if value ~= "" then
+            if parts[#parts] and parts[#parts].kind == "text" then
+                parts[#parts].text ..= value
+            else parts[#parts+1] = {kind="text",text=value} end
+        end
+    end
+    while cursor <= #source do
+        local fence = source:find("``",cursor,true)
+        if fenced then
+            if not fence then pushText(source:sub(cursor)); break end
+            pushText(source:sub(cursor,fence+2)); cursor=fence+3; fenced=false
+        else
+            local a = source:find(open,cursor,true)
+            local b = source:find("[[ICON:",cursor,true)
+            local nextAt = math.min(a or math.huge,b or math.huge,fence or math.huge)
+            if nextAt == math.huge then pushText(source:sub(cursor)); break end
+            pushText(source:sub(cursor,nextAt-1))
+            if nextAt == fence then
+                pushText(source:sub(fence,fence+2)); cursor=fence+3; fenced=true
+            elseif nextAt == a then
+                local e = source:find(close,a+#open,true)
+                if not e then pushText(source:sub(a)); break end
+                local payload = source:sub(a+#open,e-1)
+                blocks += 1; found=true
+                local ok, value = false, nil
+                if blocks <= 12 and #payload <= 16384 then
+                    ok, value = pcall(function() return s.HttpService:JSONDecode(payload) end)
+                end
+                if ok and type(value)=="table" then
+                    parts[#parts+1]={kind="block",data=value}
+                else
+                    parts[#parts+1]={kind="text",text="\n[Native component unavailable]\n"}
+                end
+                cursor=e+#close
+            else
+                local e = source:find("]]",b+7,true)
+                if not e then pushText(source:sub(b)); break end
+                local payload = source:sub(b+7,e-1)
+                local name, hex = payload:match("^([a-z0-9%-]+):#(%x%x%x%x%x%x)$")
+                name = name or payload:match("^([a-z0-9%-]+)$")
+                if name and #name<=64 and icons<96 then
+                    icons+=1; found=true
+                    parts[#parts+1]={kind="icon",name=name,hex=hex}
+                else pushText(source:sub(b,e+1)) end
+                cursor=e+2
+            end
+        end
+    end
+    return parts, found
+end
+
+loc.API.NativeScalar = function(v)
+    if type(v)=="string" then
+        if #v > 4000 then return "[Text exceeds component limit]" end
+        return v
+    end
+    if type(v)=="number" and v==v and math.abs(v)<math.huge then return tostring(v) end
+    if type(v)=="boolean" then return tostring(v) end
+    return ""
+end
+loc.API.NativeResponsePlain = function(parts)
+    local out={}
+    local scalar=loc.API.NativeScalar
+    local function row(items)
+        local cells={}
+        if type(items)=="table" then
+            for i=1,math.min(#items,32) do cells[#cells+1]=scalar(items[i]) end
+        end
+        return table.concat(cells," | ")
+    end
+    for _,part in ipairs(parts) do
+        if part.kind=="text" then out[#out+1]=part.text
+        elseif part.kind=="icon" then out[#out+1]="["..part.name.."]"
+        else
+            local d=part.data
+            local lines={}
+            if scalar(d.title)~="" then lines[#lines+1]=scalar(d.title) end
+            if d.type=="table" then
+                lines[#lines+1]=row(d.headers)
+                if type(d.rows)=="table" then for i=1,math.min(#d.rows,20) do lines[#lines+1]=row(d.rows[i]) end end
+            elseif d.type=="chart" then
+                local data=d.points or d.ohlc or d.values
+                if type(data)=="table" then
+                    for i=1,math.min(#data,32) do
+                        local label=type(d.labels)=="table" and scalar(d.labels[i]) or tostring(i)
+                        lines[#lines+1]=label..": "..(type(data[i])=="table" and row(data[i]) or scalar(data[i]))
+                    end
+                end
+            elseif d.type=="divider" then lines[#lines+1]="────────"
+            elseif d.type=="image" then lines[#lines+1]="[Image: "..scalar(d.assetId).."] "..scalar(d.caption)
+            elseif d.type=="heading" then lines[#lines+1]=scalar(d.text)
+            elseif d.type=="progress" or d.type=="stat" then lines[#lines+1]=scalar(d.label)..": "..scalar(d.value)..(d.type=="progress" and "%" or "")
+            else lines[#lines+1]="[Unsupported native component]" end
+            if #lines==0 then lines[1]="[Native component unavailable]" end
+            out[#out+1]="\n"..table.concat(lines,"\n").."\n"
+        end
+    end
+    return table.concat(out)
+end
+
+loc.API.RenderNativeResponse = function(parent,parts,color,textSize)
+    local root=Instance.new("Frame")
+    root.Name="NativeResponse"; root.Size=UDim2.new(1,0,0,0)
+    root.AutomaticSize=Enum.AutomaticSize.Y; root.BackgroundTransparency=1
+    root.LayoutOrder=1; root.Parent=parent
+    ListLayout(root,0,5,"HLeft","VTop","SLayout","FillV")
+    local order=0
+    local scalar=loc.API.NativeScalar
+    local palette={Color3.fromRGB(110,170,255),Color3.fromRGB(100,215,165),Color3.fromRGB(250,190,100),Color3.fromRGB(190,145,250),Color3.fromRGB(245,120,145),Color3.fromRGB(95,205,225)}
+    local function frame(p,w,h,col)
+        local o=Instance.new("Frame"); o.Size=UDim2.new(w,0,0,h)
+        o.BackgroundTransparency=col and 0 or 1; o.BorderSizePixel=0
+        if col then o.BackgroundColor3=col end
+        o.Parent=p; return o
+    end
+    local function label(p,t,size,w)
+        local o=Instance.new("TextLabel"); o.BackgroundTransparency=1
+        o.Size=UDim2.new(w or 1,0,0,0); o.AutomaticSize=Enum.AutomaticSize.Y
+        o.TextWrapped=true; o.TextSize=size or textSize; o.TextColor3=color
+        o.TextXAlignment=Enum.TextXAlignment.Left; o.TextYAlignment=Enum.TextYAlignment.Top
+        o.RichText=false; o.Text=t; o.Parent=p; return o
+    end
+    local function block()
+        order+=1
+        local b=frame(root,1,0,nil); b.AutomaticSize=Enum.AutomaticSize.Y; b.LayoutOrder=order
+        ListLayout(b,0,4,"HLeft","VTop","SLayout","FillV")
+        return b
+    end
+    local function finite(n) return type(n)=="number" and n==n and math.abs(n)<1e100 end
+    local function nums(t,min,max)
+        if type(t)~="table" or #t<min or #t>max then return false end
+        for _,v in ipairs(t) do if not finite(v) then return false end end
+        return true
+    end
+    local function rect(p,x,y,w,h,col)
+        local o=frame(p,0,0,col)
+        o.Position=UDim2.fromScale(x,y); o.Size=UDim2.fromScale(math.max(0,w),math.max(0,h))
+        return o
+    end
+    local function line(p,x1,y1,x2,y2,col)
+        -- Recalculate using absolute dimensions after layout to keep angles correct.
+        local l=frame(p,0,2,col); l.AnchorPoint=Vector2.new(0.5,0.5)
+        local function update()
+            local w,h=p.AbsoluteSize.X,p.AbsoluteSize.Y
+            local dx,dy=(x2-x1)*w,(y2-y1)*h
+            l.Size=UDim2.fromOffset(math.sqrt(dx*dx+dy*dy),2)
+            l.Position=UDim2.fromScale((x1+x2)/2,(y1+y2)/2)
+            l.Rotation=math.deg(math.atan2(dy,dx))
+        end
+        local conn=p:GetPropertyChangedSignal("AbsoluteSize"):Connect(update)
+        l.Destroying:Connect(function() conn:Disconnect() end); update()
+    end
+    local function chart(p,d)
+        local typ=d.chartType
+        local values,labels=d.values,d.labels
+        if typ=="horizontal-bar" then
+            if not nums(values,1,32) then return false end
+            local max=0; for _,v in ipairs(values) do if v<0 then return false end; max=math.max(max,v) end
+            for i,v in ipairs(values) do
+                label(p,(type(labels)=="table" and scalar(labels[i]) or tostring(i))..": "..scalar(v))
+                local track=frame(p,1,8,Color3.fromRGB(45,45,55)); rect(track,0,0,max>0 and v/max or 0,1,palette[1])
+            end
+            return true
+        elseif typ=="pie" then
+            if not nums(values,1,12) then return false end
+            local sum=0; for _,v in ipairs(values) do if v<0 then return false end; sum+=v end
+            if sum<=0 or not finite(sum) then return false end
+            local bounds,acc={},0
+            for i,v in ipairs(values) do acc+=v/sum; bounds[i]=acc end
+            bounds[#bounds]=1
+            local holder=frame(p,0,112,nil); holder.Size=UDim2.fromOffset(112,112)
+            local resolution=40
+            for y=0,resolution-1 do
+                local run,start=nil,0
+                local function finish(x)
+                    if run and run>0 then rect(holder,start/resolution,y/resolution,(x-start)/resolution,1/resolution,palette[(run-1)%#palette+1]) end
+                end
+                for x=0,resolution do
+                    local k=0
+                    if x<resolution then
+                        local dx,dy=(x+0.5)/resolution-0.5,(y+0.5)/resolution-0.5
+                        if dx*dx+dy*dy<=0.25 then
+                            local angle=(math.atan2(dy,dx)+math.pi)/(2*math.pi)
+                            for i,b in ipairs(bounds) do if angle<=b then k=i; break end end
+                        end
+                    end
+                    if k~=run then finish(x); run,start=k,x end
+                end
+            end
+            for i,v in ipairs(values) do
+                local legend=label(p,(type(labels)=="table" and scalar(labels[i]) or tostring(i))..": "..scalar(v).." ("..string.format("%.1f%%",v/sum*100)..")")
+                legend.TextColor3=palette[(i-1)%#palette+1]
+            end
+            return true
+        end
+        local pts,low,high,xmin,xmax={},math.huge,-math.huge,math.huge,-math.huge
+        if typ=="scatter" or typ=="candlestick" then
+            local src=typ=="scatter" and d.points or d.ohlc
+            if type(src)~="table" or #src<1 or #src>32 then return false end
+            for i,v in ipairs(src) do
+                if not nums(v,typ=="scatter" and 2 or 4,typ=="scatter" and 2 or 4) then return false end
+                if typ=="scatter" then
+                    pts[i]={x=v[1],y=v[2]}; xmin=math.min(xmin,v[1]); xmax=math.max(xmax,v[1]); low=math.min(low,v[2]); high=math.max(high,v[2])
+                else
+                    if v[2]<math.max(v[1],v[4]) or v[3]>math.min(v[1],v[4]) then return false end
+                    pts[i]={x=i,o=v[1],h=v[2],l=v[3],y=v[4]}
+                    low=math.min(low,v[3]); high=math.max(high,v[2])
+                end
+            end
+        elseif typ=="bar" or typ=="line" then
+            if not nums(values,1,32) then return false end
+            for i,v in ipairs(values) do pts[i]={x=i,y=v}; low=math.min(low,v); high=math.max(high,v) end
+            if typ=="bar" then low=math.min(low,0); high=math.max(high,0) end
+        else return false end
+        if typ~="scatter" then xmin,xmax=0.5,#pts+0.5 end
+        if xmin==xmax then xmin-=1; xmax+=1 end
+        if low==high then low-=1; high+=1 end
+        local graph=frame(p,1,130,nil); graph.ClipsDescendants=true
+        for i=0,4 do rect(graph,0,i/4,1,0.004,Color3.fromRGB(60,65,75)) end
+        local function X(v) return (v-xmin)/(xmax-xmin) end
+        local function Y(v) return 1-(v-low)/(high-low) end
+        local prev
+        for _,v in ipairs(pts) do
+            local x,y=X(v.x),Y(v.y)
+            if typ=="bar" then local z=Y(0); rect(graph,x-0.32/#pts,math.min(y,z),0.64/#pts,math.max(0.004,math.abs(y-z)),palette[1])
+            elseif typ=="candlestick" then
+                local col=v.y>=v.o and palette[2] or palette[5]
+                rect(graph,x-0.003,Y(v.h),0.006,math.max(0.004,Y(v.l)-Y(v.h)),col)
+                local open=Y(v.o); rect(graph,x-0.27/#pts,math.min(y,open),0.54/#pts,math.max(0.005,math.abs(y-open)),col)
+            else
+                if typ=="line" and prev then line(graph,prev[1],prev[2],x,y,palette[1]) end
+                local dot=frame(graph,0,5,palette[1]); dot.Size=UDim2.fromOffset(5,5); dot.AnchorPoint=Vector2.new(0.5,0.5); dot.Position=UDim2.fromScale(x,y); Corner(1,0,dot)
+                prev={x,y}
+            end
+        end
+        label(p,"Range: "..scalar(low).." – "..scalar(high),11)
+        if typ=="scatter" then label(p,"X: "..scalar(xmin).." – "..scalar(xmax),11)
+        elseif type(labels)=="table" then
+            local names={}; for i=1,math.min(#labels,32) do names[#names+1]=scalar(labels[i]) end
+            label(p,table.concat(names,"  ·  "),11)
+        end
+        -- Show exact values in text as well; the chart is not the only data source.
+        label(p,loc.API.NativeResponsePlain({{kind="block",data=d}}),11)
+        return true
+    end
+    local inline, inlineCount=nil,0
+    local function flow()
+        if inline then return inline end
+        inline=block()
+        local v=inline:FindFirstChildOfClass("UIListLayout"); v.FillDirection=Enum.FillDirection.Horizontal
+        v.Padding=UDim.new(0,2)
+        local ok=pcall(function() v.Wraps=true end)
+        if not ok then v.FillDirection=Enum.FillDirection.Vertical end
+        inlineCount=0
+        return inline
+    end
+    local function textRun(t)
+        if t=="" then return end
+        -- Plain prose stays a single wrapped TextLabel when no inline icon shares its paragraph.
+        local p=flow()
+        for at,word in t:gmatch("()(%S+)") do
+            inlineCount+=1
+            if inlineCount>160 then
+                inline=nil
+                label(block(),t:sub(at))
+                return
+            end
+            local width=math.ceil(s.TextService:GetTextSize(word,textSize,Enum.Font.SourceSans,Vector2.new(10000,1000)).X)+2
+            local o=label(p,word)
+            o.LayoutOrder=inlineCount
+            local maxWidth=math.max(80,parent.AbsoluteSize.X)
+            o.Size=UDim2.fromOffset(math.min(width,maxWidth),0)
+            o.TextWrapped=true; o.AutomaticSize=Enum.AutomaticSize.Y
+        end
+    end
+    -- Plain text without inline icons uses regular wrapped labels. Only paragraphs
+    -- touching icons use word-level wrapping (bounded for mobile).
+    for index,part in ipairs(parts) do
+        if part.kind=="text" then
+            local prior=parts[index-1]; local after=parts[index+1]
+            if inline or (prior and prior.kind=="icon") or (after and after.kind=="icon") then
+                local first=1
+                while true do
+                    local e=part.text:find("\n",first,true)
+                    local segment=part.text:sub(first,e and e-1 or #part.text)
+                    if #segment>2000 then inline=nil; label(block(),segment)
+                    else textRun(segment) end
+                    if not e then break end
+                    inline=nil; first=e+1
+                end
+            else label(block(),part.text) end
+        elseif part.kind=="icon" then
+            local p=flow(); inlineCount+=1
+            local icon=Instance.new("ImageLabel")
+            icon.Name="InlineIcon"; icon.BackgroundTransparency=1; icon.Size=UDim2.fromOffset(textSize+2,textSize+2)
+            icon.Image=loc.ResolveArcsenIcon(part.name) or loc.ResolveArcsenIcon("info") or ""
+            icon.ImageColor3=part.hex and (loc.API.HexToColor("#"..part.hex) or color) or color
+            icon.ScaleType=Enum.ScaleType.Fit; icon.LayoutOrder=inlineCount; icon.Parent=p
+        else
+            inline=nil
+            local d=part.data; local p=block(); local success=true
+            if scalar(d.title)~="" then label(p,scalar(d.title),textSize+2) end
+            if d.type=="divider" then frame(p,1,1,color)
+            elseif d.type=="heading" then label(p,scalar(d.text),textSize+3)
+            elseif d.type=="stat" then label(p,scalar(d.label)); label(p,scalar(d.value),textSize+7)
+            elseif d.type=="progress" and finite(d.value) and d.value>=0 and d.value<=100 then
+                label(p,scalar(d.label).." "..scalar(d.value).."%")
+                local track=frame(p,1,8,Color3.fromRGB(45,45,55)); rect(track,0,0,d.value/100,1,palette[1])
+            elseif d.type=="image" then
+                local id=scalar(d.assetId)
+                if id:match("^%d+$") and #id<=20 then
+                    local img=Instance.new("ImageLabel"); img.Size=UDim2.new(1,0,0,150)
+                    img.BackgroundTransparency=1; img.ScaleType=Enum.ScaleType.Fit
+                    img.Image="rbxassetid://"..id; img.Parent=p
+                    if scalar(d.caption)~="" then label(p,scalar(d.caption)) end
+                else success=false end
+            elseif d.type=="table" then
+                local headers,rows=d.headers,d.rows
+                if type(headers)~="table" or #headers<1 or #headers>6 or type(rows)~="table" or #rows>20 then success=false
+                else
+                    local function tableRow(values,header)
+                        local r=frame(p,1,0,nil); r.AutomaticSize=Enum.AutomaticSize.Y
+                        ListLayout(r,0,0,"HLeft","VTop","SLayout","FillH")
+                        for i=1,#headers do
+                            local cell=label(r,scalar(type(values)=="table" and values[i] or nil),textSize,1/#headers)
+                            cell.LayoutOrder=i
+                            cell.BackgroundColor3=Color3.fromRGB(header and 65 or 35,header and 70 or 40,header and 85 or 50)
+                            cell.BackgroundTransparency=header and 0.35 or 0.7
+                        end
+                    end
+                    tableRow(headers,true)
+                    for _,row in ipairs(rows) do tableRow(row,false) end
+                end
+            elseif d.type=="chart" then success=chart(p,d)
+            else success=false end
+            if not success then label(p,loc.API.NativeResponsePlain({part})) end
+        end
+    end
+    return root
+end
+
 loc.API.BuildSystemPrompt = function(chatID, userText)
     loc.API.SystemPromptBase = loc.API.CorePrompt
     loc.API.CurrentTask = loc.API.GetTaskSummary(userText)
@@ -3049,6 +3449,9 @@ loc.API.BuildSystemPrompt = function(chatID, userText)
         if type(loc.API.EditorContext) == "string" and loc.API.EditorContext ~= "" then
             loc.API.SystemPromptBase = loc.API.SystemPromptBase .. "\n\n" .. loc.API.EditorContext
         end
+    end
+    if loc.API.ChatPreferences and loc.API.ChatPreferences.NewAIResponse == true then
+        loc.API.SystemPromptBase ..= loc.API.NativeResponsePrompt
     end
     return loc.API.SystemPromptBase
 end
@@ -9530,7 +9933,7 @@ end
 
 -- New messages retain their sent timestamp; keep legacy archived dividers.
 loc.API.FormatChatTimestamp = function(timestamp, editedAt)
-    local format = loc.API.DisplayTimeFormat == "12Hours (AM/PM)" and "%I:%M %p | %d %m %Y" or "%H:%M | %d %m %Y"
+    local format = loc.API.DisplayTimeFormat == "12Hours (AM/PM)" and "%I:%M %p | %d/%b/%Y" or "%H:%M | %d/%b/%Y"
     local original = tonumber(timestamp) and os.date(format, tonumber(timestamp)) or ""
     if tonumber(editedAt) then original = (original ~= "" and original .. " " or "") .. "(EDITED AT " .. os.date(format, tonumber(editedAt)) .. ")" end
     return original
@@ -12246,7 +12649,7 @@ loc.API.RetryFrom = function(chatID, assistantIndex)
 end
 
 -- Chat preferences are UI-only and contain no API credentials.
-loc.API.ChatPreferences = {Style = "Instant", UserRichText = false, CopyRichText = false}
+loc.API.ChatPreferences = {Style = "Instant", UserRichText = false, CopyRichText = false, NewAIResponse = false}
 loc.API.NormalizeChatPreferences = function(value)
     local v = type(value) == "table" and value or {}
     local allowed = {Instant=true, ["Each Text"]=true, ["Each Line"]=true, Bouncy=true}
@@ -12258,7 +12661,7 @@ loc.API.NormalizeChatPreferences = function(value)
         return {math.floor(a[1]), math.floor(a[2]), math.floor(a[3])}
     end
     return {Style=allowed[v.Style] and v.Style or "Instant", UserRichText=v.UserRichText == true,
-        CopyRichText=v.CopyRichText == true, AssistantColor=rgb(v.AssistantColor), UserColor=rgb(v.UserColor)}
+        CopyRichText=v.CopyRichText == true, NewAIResponse=v.NewAIResponse == true, AssistantColor=rgb(v.AssistantColor), UserColor=rgb(v.UserColor)}
 end
 
 -- Accept either HEX or RGB; the stored color remains an RGB triplet.
@@ -12953,6 +13356,7 @@ loc.API.LoadChats = function()
         if loc.API.Rows.Temperature then loc.API.Rows.Temperature.Label.Text = "Temperature (0.1-max " .. tostring(loc.API.GetTemperatureMax(savedModel)) .. ")" end
     end
     loc.API.ChatPreferences = loc.API.NormalizeChatPreferences(loc.API.LoadData.ChatPreferences)
+    if type(loc.API.RefreshNativeResponsePreference) == "function" then loc.API.RefreshNativeResponsePreference() end
     if type(loc.API.RefreshChatPreferencesUI) == "function" then loc.API.RefreshChatPreferencesUI() end
     loc.API.ChatUILimit = loc.API.LoadData.ChatUILimit == "Unlimited" and "Unlimited" or "Limit"
     if loc.API.ChatUILimitRow and loc.API.ChatUILimitRow.Button then loc.API.ChatUILimitRow.Button.Text = loc.API.ChatUILimit end
@@ -14858,6 +15262,28 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     end
     loc.API.RefreshChatPreferencesUI()
 end)
+
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features", 196, 160, 245, function(frame)
+    ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
+    loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
+        function(_, source)
+            if source ~= "button" then return end
+            local active = loc.API.ChatData[tostring(loc.API.ActiveChatID or "")]
+            if active and (active.Busy or loc.API.EditingMessage) then
+                ding("Finish the current response or edit before changing Beta Features.", 3, 255, 190, 80)
+                return
+            end
+            loc.API.ChatPreferences.NewAIResponse = not loc.API.ChatPreferences.NewAIResponse
+            loc.API.RefreshNativeResponsePreference()
+            if type(loc.API.SaveChats) == "function" then loc.API.SaveChats() end
+            if active and not active.IsHereChat then loc.API.RenderChat(active.ID) end
+        end)
+end)
+loc.API.RefreshNativeResponsePreference = function()
+    if loc.API.NewAIResponseRow then
+        loc.API.NewAIResponseRow.Button.Text = loc.API.ChatPreferences.NewAIResponse == true and "ON" or "OFF"
+    end
+end
 
 loc.API.EnsureArcsenStorage()
 loc.API.LoadAttachmentQuota()
