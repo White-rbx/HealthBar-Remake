@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.51-chat-qa.24 ",
+	sion = " UIs 7.3.51-chat-qa.24.1 ",
 	logs = [[
+(QA: 02/12/2026) QA.24.1: recover a missing native closing marker only for strictly validated complete objects at unambiguous boundaries on normal completion; protect remaining display text, preserve native limits and animation engine.
 (QA: 01/12/2026) QA.24: separate Chat Style and Style Type, migrate legacy Bouncy, bounded native/legacy reply animation with fail-open cleanup, local preview, no changes to response content or interactive state.
 (QA: 01/12/2026) QA.23: composable native interactive panel with typed local state, independent controls, bounded rows, state binding, text fallback and isolated rendering. Preserve QA.22.1 numeric demo.
 (QA: 01/12/2026) QA.22.1: use the existing client service table for native slider input and isolate numeric-demo rendering failures from adjacent native components.
@@ -3114,7 +3115,7 @@ Native is data-only and does not grant permissions. Use it for requested static 
 1. Identify the requested components; plan their order and keep the total answer compact enough to finish.
 2. Use one supported JSON object per component. Start with [[ARCSEN_NATIVE]], write the object, then finish with [[/ARCSEN_NATIVE]] BEFORE beginning another component or any prose. No code fences or Markdown around rendered blocks.
 3. Check matching braces, brackets, double quotes, field names, required data types and equal row/label counts before closing every block. No comments, trailing commas, nested markers, Lua, RichText, or arbitrary properties inside the JSON.
-4. Keep every component small. Use short titles and few data points when displaying several components. If the output budget is insufficient, use fewer points or a short plain-text fallback; never begin an object you cannot finish. Preserve requested conclusions as concise prose outside wrappers.
+4. Keep every component small. Use short titles and few data points when displaying several components. For a long answer, reserve space for all requested data blocks and the final conclusion before expanding the prose. Emit each complete object and its closing marker together on one line whenever practical. If the output budget is insufficient, use fewer points or a short plain-text fallback; never begin an object you cannot finish. Preserve requested conclusions as concise prose outside wrappers. Finish each block before continuing; do not end immediately after the JSON closing brace.
 5. Use genuine data or clearly identify sample data. Inline [[ICON:activity:#65B8FF]] belongs in prose only. Unknown icons fall back to info.
 Table example (complete wire):
 [[ARCSEN_NATIVE]]{"type":"table","headers":["Feature","Status"],"rows":[["HealthBar","Active"],["Editor","Maintenance"]]}[[/ARCSEN_NATIVE]]
@@ -3157,9 +3158,72 @@ Image shape (only replace KNOWN_NUMERIC_ROBLOX_IMAGE_ID with a genuine known num
 [[ARCSEN_NATIVE]]{"type":"image","assetId":"KNOWN_NUMERIC_ROBLOX_IMAGE_ID","caption":"Description"}[[/ARCSEN_NATIVE]]
 Rules: 1-6 nonempty string table headers, 0-20 rows, exactly the header count per row; scalar cells only. Chart labels and values have equal counts; scatter points are [x,y]; candlestick rows are [open,high,low,close], with high >= open/close and low <= open/close. Pie has 1-12 nonnegative values with positive sum; horizontal bar values nonnegative. All numbers finite. Maximum 12 native blocks, 32 points per chart, 96 inline icons per response; for mixed reports prefer 2-5 data points per chart and avoid unnecessary dividers. Optional title is a plain string. Progress value is 0-100. Put any analysis after a complete closing marker or before the data blocks as normal prose; never inside JSON. Tool and execution requests must remain separate from Native.
 ]=]
+-- Extra validation applies ONLY to missing-marker recovery. The normal wire
+-- and renderer validators retain their original behavior.
+loc.API.ValidateNativeRecoveryObject = function(d)
+    if type(d)~="table" then return false end
+    if d.type=="numeric-demo" then return loc.API.ValidateNativeNumericDemo(d)==true end
+    if d.type=="interactive-panel" then return loc.API.ValidateNativeInteractivePanel(d)~=nil end
+    local function finite(v) return type(v)=="number" and v==v and math.abs(v)<1e100 end
+    local function str(v,nonempty)
+        return type(v)=="string" and #v<=4000 and (not nonempty or v:find("%S")~=nil)
+    end
+    local function scalar(v) return finite(v) or type(v)=="boolean" or str(v,false) end
+    local function array(t,lo,hi,check)
+        if type(t)~="table" or #t<lo or #t>hi then return false end
+        for k in pairs(t) do
+            if type(k)~="number" or k%1~=0 or k<1 or k>#t then return false end
+        end
+        for i=1,#t do if not check(t[i]) then return false end end
+        return true
+    end
+    local allowed={type=true,title=true}
+    if d.title~=nil and not str(d.title,false) then return false end
+    if d.type=="table" then
+        allowed.headers=true; allowed.rows=true
+        if not array(d.headers,1,6,function(v) return str(v,true) end)
+            or not array(d.rows,0,20,function(row) return array(row,#d.headers,#d.headers,scalar) end) then return false end
+    elseif d.type=="chart" then
+        allowed.chartType=true
+        local typ=d.chartType
+        if typ=="scatter" then
+            allowed.points=true
+            if not array(d.points,1,32,function(p) return array(p,2,2,finite) end) then return false end
+        elseif typ=="candlestick" then
+            allowed.labels=true; allowed.ohlc=true
+            if not array(d.ohlc,1,32,function(row)
+                return array(row,4,4,finite) and row[2]>=math.max(row[1],row[4]) and row[3]<=math.min(row[1],row[4])
+            end) or not array(d.labels,#d.ohlc,#d.ohlc,function(v) return str(v,true) end) then return false end
+        elseif typ=="bar" or typ=="horizontal-bar" or typ=="line" or typ=="pie" then
+            allowed.labels=true; allowed.values=true
+            if not array(d.values,1,typ=="pie" and 12 or 32,finite)
+                or not array(d.labels,#d.values,#d.values,function(v) return str(v,true) end) then return false end
+            if typ=="pie" or typ=="horizontal-bar" then
+                local sum=0
+                for _,v in ipairs(d.values) do
+                    if v<0 then return false end
+                    sum+=v
+                end
+                if typ=="pie" and (sum<=0 or not finite(sum)) then return false end
+            end
+        else return false end
+    elseif d.type=="heading" then
+        allowed.text=true; if not str(d.text,true) then return false end
+    elseif d.type=="stat" or d.type=="progress" then
+        allowed.label=true; allowed.value=true
+        if not str(d.label,true) or not scalar(d.value) then return false end
+        if d.type=="progress" and (not finite(d.value) or d.value<0 or d.value>100) then return false end
+    elseif d.type=="divider" then
+        -- No fields beyond type and optional title.
+    else return false end -- Do not recover image or unknown component types.
+    for key in pairs(d) do if not allowed[key] then return false end end
+    return true
+end
+
 -- Locate only a complete top-level object, respecting quoted strings and escapes.
--- A boundary is trusted only if all brackets match and the wrapper follows it.
--- No repair can introduce a new value, key, string or executable instruction.
+-- A missing close is recoverable only at EOF, a fresh native opener, or a
+-- new prose line. Never invent JSON data, guess an incomplete object, or
+-- interpret recovered tail text as an action.
 loc.API.ScanNativeObject = function(raw,startAt)
     local close="[[/ARCSEN_NATIVE]]"
     local limit=math.min(#raw,startAt+16384+#close)
@@ -3184,9 +3248,26 @@ loc.API.ScanNativeObject = function(raw,startAt)
             if #stack==0 then
                 local e=i+1
                 while e<=limit and raw:sub(e,e):match("%s") do e+=1 end
-                if raw:sub(e,e+#close-1)~=close then return nil,nil,"missing-close" end
+                local closed=raw:sub(e,e+#close-1)==close
                 if i-objectStart+1>16384 then return nil,nil,"size-limit" end
                 local body=raw:sub(objectStart,i)
+                if not closed then
+                    local open="[[ARCSEN_NATIVE]]"
+                    local nextChar=raw:sub(e,e)
+                    local newline=raw:sub(i+1,e-1):find("\n",1,true)~=nil
+                    local nextBlock=raw:sub(e,e+#open-1)==open
+                    local safeLine=newline and nextChar~="" and not nextChar:match("[%[%]{}:,\"]") and nextChar~="<"
+                    local nextClose=raw:find(close,e,true)
+                    local nextOpen=raw:find(open,e,true)
+                    local orphanClose=nextClose and (not nextOpen or nextClose<nextOpen)
+                    if not (e>#raw or nextBlock or (safeLine and not orphanClose)) then return nil,nil,"missing-close" end
+                    if body:find("[[ARCSEN_",1,true) or body:find("[[/ARCSEN_",1,true) or body:find("[[ICON:",1,true) then return nil,nil,"missing-close" end
+                    local ok,value=pcall(function() return s.HttpService:JSONDecode(body) end)
+                    if not ok or type(value)~="table" then return nil,nil,"missing-close-invalid-json" end
+                    local validated,valid=pcall(loc.API.ValidateNativeRecoveryObject,value)
+                    if not validated or not valid then return nil,nil,"missing-close-invalid-schema" end
+                    return i+1,body,"missing-close-recovered"
+                end
                 -- Nested wire markers are not supported in display JSON.
                 if body:find("[[ARCSEN_",1,true) or body:find("[[/ARCSEN_",1,true) or body:find("[[ICON:",1,true) then
                     return e,body,"nested-marker"
@@ -3255,6 +3336,15 @@ loc.API.ProtectNativeResponse = function(raw,info)
         if reason=="valid" or reason=="trailing-comma-repaired" then
             stash(open..body..close)
             cursor=e+#close
+        elseif reason=="missing-close-recovered" then
+            -- Only normal provider completion permits this narrowly scoped repair.
+            if truncated or (finish~="STOP" and finish~="END_TURN" and finish~="STOP_SEQUENCE") then
+                stash(diagnostic("missing-close"))
+                break
+            end
+            stash(open..body..close)
+            recoveredTail=true
+            cursor=e -- e is immediately after the complete JSON, not a marker.
         elseif e then
             stash(diagnostic(reason))
             recoveredTail=true
