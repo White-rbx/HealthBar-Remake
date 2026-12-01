@@ -5427,6 +5427,13 @@ local function addchat(file, gen, nchat)
         end
         loc.API.HereChatTabID = nil
       end
+      if loc.API.DeleteCandidate and loc.API.DeleteCandidate.IsDraft and loc.API.ActiveChatID == tostring(nchat) then
+        loc.API.RestoringDraft = true
+        c_box.Text = ""
+        loc.API.RestoringDraft = false
+        loc.API.PendingInputFiles = {}
+        if type(loc.API.RefreshPendingAttachmentUI) == "function" then loc.API.RefreshPendingAttachmentUI() end
+      end
       loc.API.ChatData[tostring(nchat)] = nil
       if loc.API.ActiveChatID == tostring(nchat) then
         loc.API.ActiveChatID = nil
@@ -8676,11 +8683,15 @@ loc.API.RenderChat = function(chatID, scrollToBottom)
     loc.ChatRenderLayoutIndex = 0
     loc.API.ActiveChatID = chatID and tostring(chatID) or nil
     if activeTabChanged and not loc.API.EditingMessage and (targetChat and targetChat.IsDraft or previousChat and previousChat.IsDraft) then
+        -- Attachments are per-draft in memory only; do not persist local paths in draft metadata.
+        if previousChat and previousChat.IsDraft then
+            previousChat.DraftAttachments = loc.API.PendingInputFiles or {}
+        end
         loc.API.RestoringDraft = true
         c_box.Text = targetChat and targetChat.IsDraft and tostring(targetChat.DraftText or "") or ""
         loc.API.RestoringDraft = false
         if type(loc.API.RefreshPendingAttachmentUI) == "function" then
-            loc.API.PendingInputFiles = {}
+            loc.API.PendingInputFiles = targetChat and targetChat.IsDraft and (targetChat.DraftAttachments or {}) or {}
             loc.API.RefreshPendingAttachmentUI()
         end
     end
@@ -8749,47 +8760,47 @@ end
 loc.API.TitleChat = function(chatID, firstMessage)
     task.spawn(function()
         if not loc.API.ChatData[tostring(chatID)] then return end
-        loc.API.TitleConfig = table.clone(loc.API.Active)
-        loc.API.TitleConfig.Token = 32
-        loc.API.TitleConfig.Temperature = 0.2
+        local titleConfig = table.clone(loc.API.Active)
+        titleConfig.Token = 32
+        titleConfig.Temperature = 0.2
         -- Do not reuse BuildSystemPrompt() here: its executable marker syntax can leak
         -- into short title generations (for example, a tab title that is just "[[").
-        loc.API.TitlePrompt = "You are a chat-tab title generator. Based only on the user's first message, create a useful, concise title of 2 to 6 words. Return one plain-text line only. Do not use square brackets, markers, code fences, quotation marks, Markdown, a 'Title:' prefix, or commentary. Do not answer the message itself."
-        loc.API.TitleOK, loc.API.TitleResult = pcall(function()
-            return loc.API.Request({{role = "user", content = "Create a short tab title for this first message:\n" .. tostring(firstMessage or "")}}, loc.API.TitlePrompt, loc.API.TitleConfig, nil, "Chat title")
+        local titlePrompt = "You are a chat-tab title generator. Based only on the user's first message, create a useful, concise title of 2 to 6 words. Return one plain-text line only. Do not use square brackets, markers, code fences, quotation marks, Markdown, a 'Title:' prefix, or commentary. Do not answer the message itself."
+        local titleOK, titleResult = pcall(function()
+            return loc.API.Request({{role = "user", content = "Create a short tab title for this first message:\n" .. tostring(firstMessage or "")}}, titlePrompt, titleConfig, nil, "Chat title")
         end)
-        if loc.API.TitleOK and loc.API.ChatData[tostring(chatID)] then
-            loc.API.TitleResult = tostring(loc.API.TitleResult or "")
-            loc.API.TitleResult = loc.API.TitleResult:gsub("^%s*```[%w_%-]*%s*", ""):gsub("%s*```%s*$", "")
-            loc.API.TitleResult = loc.API.TitleResult:gsub("[%c]", " "):gsub("%s+", " ")
-            loc.API.TitleResult = loc.API.TitleResult:gsub("^%s*[Tt]itle%s*:%s*", "")
-            loc.API.TitleResult = loc.API.TitleResult:gsub("^%s*[-*#]+%s*", "")
-            loc.API.TitleResult = loc.API.TitleResult:gsub("^%s*['\"`]+", ""):gsub("['\"`]+%s*$", "")
-            loc.API.TitleResult = loc.API.TitleResult:gsub("^%[%[", ""):gsub("%]%]$", "")
-            loc.API.TitleResult = loc.API.TitleResult:gsub("^%s+", ""):gsub("%s+$", "")
+        if titleOK and loc.API.ChatData[tostring(chatID)] then
+            titleResult = tostring(titleResult or "")
+            titleResult = titleResult:gsub("^%s*```[%w_%-]*%s*", ""):gsub("%s*```%s*$", "")
+            titleResult = titleResult:gsub("[%c]", " "):gsub("%s+", " ")
+            titleResult = titleResult:gsub("^%s*[Tt]itle%s*:%s*", "")
+            titleResult = titleResult:gsub("^%s*[-*#]+%s*", "")
+            titleResult = titleResult:gsub("^%s*['\"`]+", ""):gsub("['\"`]+%s*$", "")
+            titleResult = titleResult:gsub("^%[%[", ""):gsub("%]%]$", "")
+            titleResult = titleResult:gsub("^%s+", ""):gsub("%s+$", "")
 
             -- Reject leaked control markers/brackets and use the first message as a fallback.
-            if loc.API.TitleResult:find("%[%[") or loc.API.TitleResult:find("%]%]")
-                or loc.API.TitleResult:find("ARCSEN_", 1, true)
-                or #loc.API.TitleResult < 2 or not loc.API.TitleResult:find("%S") then
-                loc.API.TitleFallback = tostring(firstMessage or "")
-                loc.API.TitleFallback = loc.API.TitleFallback:match("([^\r\n]+)") or ""
-                loc.API.TitleFallback = loc.API.TitleFallback:gsub("%[%[.-%]%]", " "):gsub("[%[%]<>]", " ")
-                loc.API.TitleFallback = loc.API.TitleFallback:gsub("[%c]", " "):gsub("%s+", " ")
-                loc.API.TitleFallback = loc.API.TitleFallback:gsub("^%s+", ""):gsub("%s+$", "")
-                loc.API.TitleFallback = loc.API.DraftChatTitle(loc.API.TitleFallback)
-                if #loc.API.TitleFallback < 2 or not loc.API.TitleFallback:find("%S") then
-                    loc.API.TitleFallback = "New Chat"
+            if titleResult:find("%[%[") or titleResult:find("%]%]")
+                or titleResult:find("ARCSEN_", 1, true)
+                or #titleResult < 2 or not titleResult:find("%S") then
+                local titleFallback = tostring(firstMessage or "")
+                titleFallback = titleFallback:match("([^\r\n]+)") or ""
+                titleFallback = titleFallback:gsub("%[%[.-%]%]", " "):gsub("[%[%]<>]", " ")
+                titleFallback = titleFallback:gsub("[%c]", " "):gsub("%s+", " ")
+                titleFallback = titleFallback:gsub("^%s+", ""):gsub("%s+$", "")
+                titleFallback = loc.API.DraftChatTitle(titleFallback)
+                if #titleFallback < 2 or not titleFallback:find("%S") then
+                    titleFallback = "New Chat"
                 end
-                loc.API.TitleResult = loc.API.TitleFallback
+                titleResult = titleFallback
             end
 
-            loc.API.TitleResult = loc.API.DraftChatTitle(loc.API.TitleResult)
-            if loc.API.TitleResult == "" then loc.API.TitleResult = "New Chat" end
-            loc.API.ChatData[tostring(chatID)].Title = loc.API.TitleResult
+            titleResult = loc.API.DraftChatTitle(titleResult)
+            if titleResult == "" then titleResult = "New Chat" end
+            loc.API.ChatData[tostring(chatID)].Title = titleResult
             loc.API.ChatData[tostring(chatID)].TitleGenerated = true
             if loc.API.ChatData[tostring(chatID)].TitleLabel and not loc.API.ChatData[tostring(chatID)].TitleLabel:IsFocused() then
-                loc.API.ChatData[tostring(chatID)].TitleLabel.Text = loc.API.TitleResult
+                loc.API.ChatData[tostring(chatID)].TitleLabel.Text = titleResult
             end
             if type(loc.API.SaveChats) == "function" then loc.API.SaveChats() end
         elseif loc.API.ChatData[tostring(chatID)] then
@@ -11259,6 +11270,7 @@ loc.API.AnimateChatReply = function(label, options)
         -- Preserve the model's original RichText mode after the temporary reveal.
         if not rich then label.Text = loc.API.EscapeRichText(original) end
         label.RichText = true
+        local animatedText = label.Text
         local scale = Instance.new("UIScale")
         scale.Scale = 0.92
         scale.Parent = label
@@ -11268,7 +11280,10 @@ loc.API.AnimateChatReply = function(label, options)
                 tween:Play()
                 tween.Completed:Wait()
             end)
-            if label.Parent then label.RichText = rich; label.Text = original; scale:Destroy() end
+            if label.Parent then
+                if label.Text == animatedText then label.RichText = rich; label.Text = original end
+                scale:Destroy()
+            end
             if not ok then return end
         end)
         return
@@ -11287,7 +11302,8 @@ loc.API.AnimateChatReply = function(label, options)
     task.spawn(function()
         local step = math.max(1, math.ceil(#offsets / 240))
         for i = 1, #offsets, step do
-            if not label.Parent or label.Text ~= original then return end
+            if not label.Parent then return end
+            if label.Text ~= original then label.MaxVisibleGraphemes = -1; return end
             label.MaxVisibleGraphemes = offsets[i]
             task.wait(style == "Each Line" and 0.12 or 0.016)
         end
@@ -11680,6 +11696,7 @@ loc.API.SendMessage = function(rawText)
         if draft.TitleLabel then draft.TitleLabel.Text = draft.Title end
         draft.IsDraft = false
         draft.DraftText = nil
+        draft.DraftAttachments = nil
         if draft.StateLabel then draft.StateLabel.Text = "State: " .. tostring(draft.State or "Normal") end
     end
     table.insert(loc.API.ChatData[loc.API.NewChatID].Messages, loc.API.NewUserMessage)
@@ -13434,16 +13451,25 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     rows.UserColor = color("UserColor", "User message color")
     rows.UserRichText = toggle("UserRichText", "Allow User message use RichText")
     rows.CopyRichText = toggle("CopyRichText", "Allow copy comes with RichText")
-    local preview = Instance.new("TextLabel")
-    preview.Name = "RichTextPreview"
-    preview.Size = UDim2.new(1, 0, 0, 0)
-    preview.AutomaticSize = Enum.AutomaticSize.Y
-    preview.BackgroundTransparency = 0.75
-    preview.TextColor3 = Color3.fromRGB(210, 225, 255)
-    preview.TextSize = 14
-    preview.TextWrapped = true
-    preview.TextXAlignment = Enum.TextXAlignment.Left
-    preview.Parent = frame
+    local function sample(name, alignment)
+        local label = Instance.new("TextLabel")
+        label.Name = name
+        label.Size = UDim2.new(1, 0, 0, 0)
+        label.AutomaticSize = Enum.AutomaticSize.Y
+        label.BackgroundTransparency = 0.85
+        label.TextSize = 14
+        label.TextWrapped = true
+        label.TextXAlignment = alignment
+        label.Parent = frame
+        Corner(0,5,label)
+        return label
+    end
+    local userPreview = sample("UserRichTextPreview", Enum.TextXAlignment.Right)
+    local aiPreview = sample("AssistantRichTextPreview", Enum.TextXAlignment.Left)
+    local note = sample("PreviewNote", Enum.TextXAlignment.Left)
+    note.BackgroundTransparency = 1
+    note.TextColor3 = Color3.fromRGB(210,210,210)
+    note.Text = "Local preview only. Colors and RichText are not applied to HereChat."
     loc.API.RefreshChatPreferencesUI = function()
         local p = loc.API.ChatPreferences
         rows.Style.Button.Text = p.Style
@@ -13453,8 +13479,14 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
             local v = p[key]
             rows[key].Input.Text = v and string.format("#%02X%02X%02X",v[1],v[2],v[3]) or "Default"
         end
-        preview.RichText = p.UserRichText
-        preview.Text = 'Preview (local only):\nUser: <b>Hello</b> <font color="#65B8FF">Arcsen!</font>\nArcsen: Hello!\nColors and RichText are not applied to HereChat.'
+        local userRGB = p.UserColor or {100,180,255}
+        local aiRGB = p.AssistantColor or {210,210,255}
+        userPreview.TextColor3 = Color3.fromRGB(userRGB[1],userRGB[2],userRGB[3])
+        aiPreview.TextColor3 = Color3.fromRGB(aiRGB[1],aiRGB[2],aiRGB[3])
+        userPreview.RichText = p.UserRichText
+        userPreview.Text = 'User: <b>Hello</b> <font color="#65B8FF">Arcsen!</font>'
+        aiPreview.RichText = true
+        aiPreview.Text = 'Arcsen: <b>Hello!</b>'
     end
     loc.API.RefreshChatPreferencesUI()
 end)
