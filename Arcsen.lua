@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.51-chat-qa.15.1 ",
+	sion = " UIs 7.3.51-chat-qa.16 ",
 	logs = [[
+(QA: 01/12/2026) QA.16: consistent state/UI/text marker ordering, compact native module selection, whole-word routing and context-aware repair hints; retain QA.15.1 native priority.
 (QA: 01/12/2026) QA.15.1: prioritize supported native visuals, distinguish interactive UI from subjects of comparison, tighten response prompt and preserve legacy permissions.
 (QA: 01/12/2026) Adaptive prompt routing: Standard, Native and Generative responses; preserve permission rules, compact native guide, state-marker order and UI-intent diagnostics.
 (QA: 01/12/2026) Native Response beta: transparent AI messages, inline icon flow, data-only tables/charts/dividers/images, persistent toggle and English abbreviated month timestamps.
@@ -2423,11 +2424,11 @@ ARCSEN FILE DOWNLOADS (IMPORTANT CAPABILITY):
 - The client applies its own download setting, host checks, size limits and approval workflow. Never claim the file was saved until the client reports success. Downloads are data only and must never be auto-executed.
 
 ARCSEN MESSAGE OPTIONS:
-- You may begin a response with [[ARCSEN_RICHTEXT_ON]] when you want Roblox RichText formatting. When using it, only use valid Roblox RichText tags such as <b>, <i>, <u>, <s>, <font color="#RRGGBB">, and <br/>.
-- Begin with [[ARCSEN_RICHTEXT_OFF]] for plain text. RichText is OFF by default when neither marker is used.
-- If the entire response is Luau/code and syntax highlighting should be enabled, begin with [[ARCSEN_SYNTAX_ON]]. Use [[ARCSEN_SYNTAX_OFF]] for non-code responses. Syntax highlighting is OFF by default.
+- After the state marker (and any required Generative UI marker), use [[ARCSEN_RICHTEXT_ON]] at the start of a text segment when you want Roblox RichText formatting. When using it, only use valid Roblox RichText tags such as <b>, <i>, <u>, <s>, <font color="#RRGGBB">, and <br/>.
+- Use [[ARCSEN_RICHTEXT_OFF]] at the start of a text segment for plain text. RichText is OFF by default when neither marker is used.
+- If a text segment is Luau/code and syntax highlighting should be enabled, start that segment with [[ARCSEN_SYNTAX_ON]] after the required state/UI markers. Use [[ARCSEN_SYNTAX_OFF]] for non-code responses. Syntax highlighting is OFF by default.
 - MULTI-MESSAGE OUTPUT: When a reply is clearer as separate chat bubbles (for example, short explanation, code, then a note), separate 2 to 5 messages with the exact marker [[ARCSEN_MESSAGE_BREAK]]. Do not show this marker to the user except as a separator. Do not split every sentence; use it only when the parts have distinct purposes. Formatting options are parsed independently for each part, so put [[ARCSEN_SYNTAX_ON]] at the start of a code-only part and [[ARCSEN_SYNTAX_OFF]] at its end. Put RichText markers only inside the part they apply to. Keep [[ARCSEN_STATE:...]] and [[ARCSEN_LIKE_LAST_USER]] in the first part only. If one message is enough, do not use the separator.
-- You may include [[ARCSEN_LIKE_LAST_USER]] or [[ARCSEN_DISLIKE_LAST_USER]] at the start to rate the user's latest message. Use at most ONE marker, and only if you genuinely choose that feedback. This changes the Like/Dislike indicators on the user's own message, not on the AI response. Never claim to have clicked UI controls.
+- You may include [[ARCSEN_LIKE_LAST_USER]] or [[ARCSEN_DISLIKE_LAST_USER]] after the required state/UI markers to rate the user's latest message. Use at most ONE marker, and only if you genuinely choose that feedback. This changes the Like/Dislike indicators on the user's own message, not on the AI response. Never claim to have clicked UI controls.
 - Choose one chat state from: Excellent, Good, Quite good, A little bit good, Normal, Abnormal, Bad, Very bad, Critical, Muted.
 - Prefix each ordinary final response with exactly one state marker (tool-only requests follow their separate exact contract without a state marker): [[ARCSEN_STATE:Good|#2E8B57|#FFFFFF]] where the state name is exact, the second value is a background #RRGGBB color, and the third value is a readable text #RRGGBB color. Choose colors with strong contrast; the application may adjust text color if contrast is too low.
 - These markers are control tokens and must not appear in the displayed answer.
@@ -7181,7 +7182,9 @@ loc.API.GetResponseRoute = function(chatID, requestText)
     local function any(list, value)
         value = value or t
         for _, word in ipairs(list) do
-            if value:find(word, 1, true) then return true end
+            if word:match("^[%a ]+$") then
+                if value:match("%f[%w]" .. word .. "%f[%W]") then return true end
+            elseif value:find(word, 1, true) then return true end
         end
         return false
     end
@@ -7189,15 +7192,15 @@ loc.API.GetResponseRoute = function(chatID, requestText)
         return t:match("%f[%w]" .. word .. "%f[%W]") ~= nil
     end
     local action = token("create") or token("make") or token("build") or token("generate") or token("draw") or token("show") or token("display") or token("render") or token("design") or any({"สร้าง","ทำ","วาด","แสดง","ออกแบบ","เพิ่ม","แก้","ปรับ"})
-    local explanatory = any({"how to ","how do i ","how can i ","what is ","what are ","explain ","tutorial","อธิบาย","คืออะไร","วิธีสร้าง","วิธีทำ","ทำยังไง"})
+    local explanatory = any({"how to","how do i","how can i","how does","what is","what are","why","explain","tutorial","describe","write code","write a script","source code","code example","อธิบาย","คืออะไร","หมายถึง","ทำไม","วิธีสร้าง","วิธีทำ","ทำยังไง","เขียนโค้ด","เขียนสคริปต์","ตัวอย่างโค้ด"})
     local custom = token("ui") or token("game") or token("button") or token("form") or any({"interface","dashboard","panel","widget","minigame","mini game","flappy bird","interactive","calculator","simulation","custom ui","generative ui","เกม","หน้าต่าง","อินเทอร์เฟซ","ปุ่ม","เครื่องคิดเลข","จำลอง","โต้ตอบ"})
     local data = any({"chart","graph","plot","table","scatter","candlestick","pie chart","bar chart","line chart","statistics","progress bar","compare","comparison","icon","divider","กราฟ","ตาราง","แผนภูมิ","สถิติ","เปรียบเทียบ","ไอคอน","เส้นคั่น","แท่งเทียน"})
     local explicitNative = any({"native response","native chart","native table","native component","new ai response"})
     local explicitGenerative = any({"generative ui","custom ui","interactive ui","arcsen_ui"})
-    if explanatory and not explicitNative and not explicitGenerative then
-        return "Standard", false, custom
-    end
     local compare = any({"compare","comparison","เปรียบเทียบ"})
+    if explanatory and not compare then
+        return "Standard", false, false
+    end
     local interactive = any({"interactive","playable","clickable","กดได้","เล่นได้","โต้ตอบ"})
     local gameCreation = any({"create a game","make a game","build a game","create game","make game","create a mini game","make a mini game","make flappy bird","create flappy bird","build flappy bird","สร้างเกม","ทำเกม","สร้างมินิเกม","ทำมินิเกม"})
     if action and explicitGenerative then return "Generative", true, true end
@@ -7218,8 +7221,9 @@ loc.API.GetResponseRoute = function(chatID, requestText)
         for i = #messages, math.max(1,#messages-6), -1 do
             local m=messages[i]
             if m and m.role=="assistant" then
-                if type(m.uiComponent)=="table" then return "Generative", false, true end
-                if nativeOn and tostring(m.text or ""):find("[[ARCSEN_NATIVE]]",1,true) then return "Native", false, false end
+                local previous = tostring(m.text or "")
+                if type(m.uiComponent)=="table" or previous:find("[Chat UI not created:",1,true) or previous:find("[Chat UI was not created.",1,true) then return "Generative", false, true end
+                if nativeOn and (previous:find("[[ARCSEN_NATIVE]]",1,true) or previous:find("[[ICON:",1,true)) then return "Native", false, false end
                 break
             end
         end
