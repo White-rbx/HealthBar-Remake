@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.51-chat-qa.20 ",
+	sion = " UIs 7.3.51-chat-qa.21 ",
 	logs = [[
+(QA: 01/12/2026) QA.21: 12px component spacing, compact paragraph and table spacing, native chart data disclosure, thicker horizontal bars and visible edge markers. Preserve QA.20 prompt, parser and typography.
 (QA: 01/12/2026) QA.20: complete native wire examples and generation protocol, bounded output guidance, native finish-reason diagnostics, explicit native routing and compact typography. All six chart types retained.
 (QA: 01/12/2026) QA.19: readable native typography, responsive statistics and pie legend, nice chart ticks, bounded JSON recovery and redacted diagnostics. Native remains display-only.
 (QA: 01/12/2026) QA.18: responsive native inline flow, chart axes and pie layout, compact spacing, and explicit table JSON contract; keep QA.17 provider registry.
@@ -3383,7 +3384,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
     root.Name="NativeResponse"; root.Size=UDim2.new(1,0,0,0)
     root.AutomaticSize=Enum.AutomaticSize.Y; root.BackgroundTransparency=1
     root.LayoutOrder=1; root.Parent=parent
-    ListLayout(root,0,3,"HLeft","VTop","SLayout","FillV")
+    ListLayout(root,0,12,"HLeft","VTop","SLayout","FillV")
     local order=0
     local scalar=loc.API.NativeScalar
     local palette={Color3.fromRGB(110,170,255),Color3.fromRGB(100,215,165),Color3.fromRGB(250,190,100),Color3.fromRGB(190,145,250),Color3.fromRGB(245,120,145),Color3.fromRGB(95,205,225)}
@@ -3407,7 +3408,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
     local function block()
         order+=1
         local b=frame(root,1,0,nil); b.AutomaticSize=Enum.AutomaticSize.Y; b.LayoutOrder=order
-        ListLayout(b,0,3,"HLeft","VTop","SLayout","FillV")
+        ListLayout(b,0,4,"HLeft","VTop","SLayout","FillV")
         return b
     end
     local function finite(n) return type(n)=="number" and n==n and math.abs(n)<1e100 end
@@ -3434,6 +3435,40 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
         local conn=p:GetPropertyChangedSignal("AbsoluteSize"):Connect(update)
         l.Destroying:Connect(function() conn:Disconnect() end); update()
     end
+    -- Fixed client-side disclosure only; model data cannot define a callback.
+    local function chartDetails(p,d)
+        local display=table.clone(d)
+        display.title=nil
+        local details=loc.API.NativeResponsePlain({{kind="block",data=display}}):gsub("^%s+",""):gsub("%s+$","")
+        if details=="" then return end
+        if d.chartType=="candlestick" then
+            details="Open | High | Low | Close\n"..details
+        elseif d.chartType=="scatter" then
+            details="X | Y\n"..details
+        end
+        serial+=1
+        local button=Instance.new("TextButton")
+        button.Name="NativeChartDataToggle"
+        button.LayoutOrder=serial
+        button.Size=UDim2.new(1,0,0,26)
+        button.BackgroundColor3=Color3.fromRGB(45,45,55)
+        button.BackgroundTransparency=0.5
+        button.BorderSizePixel=0
+        button.Font=font
+        button.TextSize=detailSize
+        button.TextColor3=color
+        button.Text="View Data"
+        button.RichText=false
+        button.Parent=p
+        Corner(0,4,button)
+        local body=label(p,details,detailSize)
+        body.Name="NativeChartData"
+        body.Visible=false
+        button.Activated:Connect(function()
+            body.Visible=not body.Visible
+            button.Text=body.Visible and "Hide Data" or "View Data"
+        end)
+    end
     local function chart(p,d)
         local typ=d.chartType
         local values,labels=d.values,d.labels
@@ -3441,8 +3476,13 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
             if not nums(values,1,32) then return false end
             local max=0; for _,v in ipairs(values) do if v<0 then return false end; max=math.max(max,v) end
             for i,v in ipairs(values) do
-                label(p,(type(labels)=="table" and scalar(labels[i]) or tostring(i))..": "..scalar(v))
-                local track=frame(p,1,8,Color3.fromRGB(45,45,55)); rect(track,0,0,max>0 and v/max or 0,1,palette[1])
+                local entry=frame(p,1,0,nil)
+                entry.AutomaticSize=Enum.AutomaticSize.Y
+                ListLayout(entry,0,4,"HLeft","VTop","SLayout","FillV")
+                label(entry,(type(labels)=="table" and scalar(labels[i]) or tostring(i))..": "..scalar(v))
+                local track=frame(entry,1,18,nil)
+                local bar=rect(track,0,0,max>0 and v/max or 0,1,palette[1])
+                Corner(0,2,bar)
             end
             return true
         elseif typ=="pie" then
@@ -3546,12 +3586,14 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
         local tickCount
         low,high,tickCount=niceRange(low,high)
         local chartHeight=154
-        local axisLeft,axisRight=54,12
+        local axisLeft,axisRight=54,typ=="scatter" and 24 or 12
         local axes=frame(p,1,chartHeight+36,nil)
         local graph=frame(axes,1,chartHeight,nil)
         graph.Position=UDim2.fromOffset(axisLeft,8)
         graph.Size=UDim2.new(1,-axisLeft-axisRight,0,chartHeight)
-        graph.ClipsDescendants=true
+        -- Line/scatter points are centered on true coordinates, including min/max.
+        -- Allow their small radius outside the plot instead of clipping boundary points.
+        graph.ClipsDescendants=typ~="scatter" and typ~="line"
         local function tick(v)
             if math.abs(v)>=1000000 or (v~=0 and math.abs(v)<0.01) then return string.format("%.2g",v) end
             return string.format("%.2f",v):gsub("0+$",""):gsub("%.$","")
@@ -3608,19 +3650,31 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
                 local open=Y(v.o); rect(graph,x-0.27/#pts,math.min(y,open),0.54/#pts,math.max(0.005,math.abs(y-open)),col)
             else
                 if typ=="line" and prev then line(graph,prev[1],prev[2],x,y,palette[1]) end
-                local dot=frame(graph,0,5,palette[1]); dot.Size=UDim2.fromOffset(5,5); dot.AnchorPoint=Vector2.new(0.5,0.5); dot.Position=UDim2.fromScale(x,y); Corner(1,0,dot)
+                local diameter=typ=="scatter" and 7 or 5
+                local dot=frame(graph,0,diameter,palette[1]); dot.Size=UDim2.fromOffset(diameter,diameter); dot.AnchorPoint=Vector2.new(0.5,0.5); dot.Position=UDim2.fromScale(x,y); Corner(1,0,dot)
                 prev={x,y}
             end
         end
-        -- Keep exact values readable, without duplicating the axis range or adding blank lines.
-        local details=loc.API.NativeResponsePlain({{kind="block",data=d}}):gsub("^%s+",""):gsub("%s+$","")
-        if details~="" then label(p,details,detailSize) end
+        -- Exact values remain in copy/plain fallback and can be expanded locally.
+        chartDetails(p,d)
         return true
     end
     -- Group complete paragraphs first. Only icon-bearing paragraphs use manual
     -- wrapping; ordinary prose stays in one native TextLabel. Never size a word
     -- against a parent that has not completed its first layout pass.
     local paragraph={}
+    local proseGroup=nil
+    local function paragraphBlock()
+        if not proseGroup then
+            proseGroup=block()
+            local layout=proseGroup:FindFirstChildOfClass("UIListLayout")
+            layout.Padding=UDim.new(0,2)
+        end
+        local p=frame(proseGroup,1,0,nil)
+        p.AutomaticSize=Enum.AutomaticSize.Y
+        ListLayout(p,0,2,"HLeft","VTop","SLayout","FillV")
+        return p
+    end
     local function renderParagraph(items)
         local hasIcon=false
         local plain={}
@@ -3630,7 +3684,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
         end
         local joined=table.concat(plain)
         if not joined:find("%S") then return end
-        if not hasIcon then label(block(),joined); return end
+        if not hasIcon then label(paragraphBlock(),joined); return end
         local tokens={}
         local gap=false
         for _,item in ipairs(items) do
@@ -3648,11 +3702,11 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
                 if cursor<=#item.text and item.text:sub(cursor):find("%s") then gap=true end
             end
             if #tokens>160 then
-                label(block(),joined)
+                label(paragraphBlock(),joined)
                 return
             end
         end
-        local host=block()
+        local host=paragraphBlock()
         local oldLayout=host:FindFirstChildOfClass("UIListLayout")
         if oldLayout then oldLayout:Destroy() end
         host.AutomaticSize=Enum.AutomaticSize.None
@@ -3759,6 +3813,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
     for _,part in ipairs(parts) do
         if part.kind=="block" and part.data.type=="stat" and scalar(part.data.title)=="" then
             flushParagraph()
+            proseGroup=nil
             pendingStats[#pendingStats+1]=part.data
         elseif part.kind=="text" then
             if part.text:find("%S") then flushStats() end
@@ -3776,6 +3831,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
         else
             flushStats()
             flushParagraph()
+            proseGroup=nil
             local d=part.data; local p=block(); local success=true
             if scalar(d.title)~="" then label(p,scalar(d.title),textSize+2) end
             if d.type=="divider" then frame(p,1,1,color)
@@ -3823,15 +3879,18 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
                     label(p,"[Table unavailable: expected scalar rows matching headers]",detailSize)
                     success=false
                 else
+                    local rowsBox=frame(p,1,0,nil)
+                    rowsBox.AutomaticSize=Enum.AutomaticSize.Y
+                    ListLayout(rowsBox,0,2,"HLeft","VTop","SLayout","FillV")
                     local function tableRow(values,header)
-                        local r=frame(p,1,0,Color3.fromRGB(header and 65 or 35,header and 70 or 40,header and 85 or 50))
+                        local r=frame(rowsBox,1,0,Color3.fromRGB(header and 65 or 35,header and 70 or 40,header and 85 or 50))
                         r.BackgroundTransparency=header and 0.35 or 0.7
                         local cells={}
                         for i=1,#headers do
                             local cell=label(r,scalar(values[i]),textSize)
                             cell.AutomaticSize=Enum.AutomaticSize.None
-                            cell.Size=UDim2.new(1/#headers,-8,0,20)
-                            cell.Position=UDim2.new((i-1)/#headers,4,0,4)
+                            cell.Size=UDim2.new(1/#headers,-12,0,20)
+                            cell.Position=UDim2.new((i-1)/#headers,6,0,6)
                             cells[i]=cell
                         end
                         local previous=-1
@@ -3839,14 +3898,14 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
                             local w=math.floor(r.AbsoluteSize.X)
                             if w<=0 or w==previous then return end
                             previous=w
-                            local cellWidth=math.max(1,math.floor(w/#headers)-8)
+                            local cellWidth=math.max(1,math.floor(w/#headers)-12)
                             local h=textSize+6
                             for _,cell in ipairs(cells) do
                                 local bounds=s.TextService:GetTextSize(cell.Text,textSize,cell.Font,Vector2.new(cellWidth,100000))
                                 h=math.max(h,math.ceil(bounds.Y)+4)
                             end
-                            for _,cell in ipairs(cells) do cell.Size=UDim2.new(1/#headers,-8,0,h) end
-                            r.Size=UDim2.new(1,0,0,h+8)
+                            for _,cell in ipairs(cells) do cell.Size=UDim2.new(1/#headers,-12,0,h) end
+                            r.Size=UDim2.new(1,0,0,h+12)
                         end
                         local conn=r:GetPropertyChangedSignal("AbsoluteSize"):Connect(sizeRow)
                         r.Destroying:Connect(function() conn:Disconnect() end)
