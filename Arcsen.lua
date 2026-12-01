@@ -1270,7 +1270,9 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
   local nativeContent
   if not system and messageOptions.SpeakerType == "ai" and messageOptions.CommandChat ~= true
       and not messageOptions.IsSyn and loc.API and type(loc.API.ParseNativeResponse) == "function" then
-    local parts, hasNative = loc.API.ParseNativeResponse(messageOptions.RawText)
+    local nativeSource = messageOptions.RawText
+    if messageOptions.RichText and type(loc.API.StripRichText) == "function" then nativeSource = loc.API.StripRichText(nativeSource) end
+    local parts, hasNative = loc.API.ParseNativeResponse(nativeSource)
     if hasNative then
       local readable = loc.API.NativeResponsePlain(parts)
       main.Text = readable
@@ -3098,7 +3100,7 @@ loc.API.ParseNativeResponse = function(raw)
         end
     end
     while cursor <= #source do
-        local fence = source:find("``",cursor,true)
+        local fence = source:find(string.rep("`",3),cursor,true)
         if fenced then
             if not fence then pushText(source:sub(cursor)); break end
             pushText(source:sub(cursor,fence+2)); cursor=fence+3; fenced=false
@@ -3200,14 +3202,17 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize)
     local order=0
     local scalar=loc.API.NativeScalar
     local palette={Color3.fromRGB(110,170,255),Color3.fromRGB(100,215,165),Color3.fromRGB(250,190,100),Color3.fromRGB(190,145,250),Color3.fromRGB(245,120,145),Color3.fromRGB(95,205,225)}
+    local serial=0
     local function frame(p,w,h,col)
-        local o=Instance.new("Frame"); o.Size=UDim2.new(w,0,0,h)
+        serial+=1
+        local o=Instance.new("Frame"); o.LayoutOrder=serial; o.Size=UDim2.new(w,0,0,h)
         o.BackgroundTransparency=col and 0 or 1; o.BorderSizePixel=0
         if col then o.BackgroundColor3=col end
         o.Parent=p; return o
     end
     local function label(p,t,size,w)
-        local o=Instance.new("TextLabel"); o.BackgroundTransparency=1
+        serial+=1
+        local o=Instance.new("TextLabel"); o.LayoutOrder=serial; o.BackgroundTransparency=1
         o.Size=UDim2.new(w or 1,0,0,0); o.AutomaticSize=Enum.AutomaticSize.Y
         o.TextWrapped=true; o.TextSize=size or textSize; o.TextColor3=color
         o.TextXAlignment=Enum.TextXAlignment.Left; o.TextYAlignment=Enum.TextYAlignment.Top
@@ -3404,6 +3409,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize)
                 if id:match("^%d+$") and #id<=20 then
                     local img=Instance.new("ImageLabel"); img.Size=UDim2.new(1,0,0,150)
                     img.BackgroundTransparency=1; img.ScaleType=Enum.ScaleType.Fit
+                    serial+=1; img.LayoutOrder=serial
                     img.Image="rbxassetid://"..id; img.Parent=p
                     if scalar(d.caption)~="" then label(p,scalar(d.caption)) end
                 else success=false end
@@ -15269,7 +15275,7 @@ loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features", 196, 160, 24
         function(_, source)
             if source ~= "button" then return end
             local active = loc.API.ChatData[tostring(loc.API.ActiveChatID or "")]
-            if active and (active.Busy or loc.API.EditingMessage) then
+            if (active and active.Busy) or loc.API.EditingMessage then
                 ding("Finish the current response or edit before changing Beta Features.", 3, 255, 190, 80)
                 return
             end
