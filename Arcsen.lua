@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.51-chat-qa.11 ",
+	sion = " UIs 7.3.51-chat-qa.12 ",
 	logs = [[
+(QA: 01/12/2026) Local Lucide icon registry, generated UI icon shorthand and selected settings header icons. No external runtime icon lookup.
 (QA: 01/12/2026) Persist selected model only; Personalization label; owner privacy prompt; staged memory generation with compact dedicated instructions and formatted preview.
 (QA: 01/12/2026) UI Limit, playable UI guidance, persistent timestamps, HereChat restore and command controls.
 (QA: 01/12/2026) Hybrid UI V2 preview: descriptor local aliases and LocalScriptLua bounded Luau subset; existing permissions, explicit per-mount review, no dynamic native execution.
@@ -1916,6 +1917,87 @@ settings.AutomaticCanvasSize = Enum.AutomaticSize.Y
 settings.Parent = inf2
 ListLayout(settings, 0,5, "HLeft", "VTop", "SLayout", "FillV")
 
+-- Static Roblox asset references from https://www.icons.rest/ (Lucide icon artwork: https://lucide.dev/).
+-- Starter snapshot, not the complete catalog. No HTTP requests or executable third-party module.
+loc.ArcsenLucideIcons = {
+    ["activity"] = "137527339160230",
+    ["alert-circle"] = "74115333842618",
+    ["alert-triangle"] = "112102474509324",
+    ["alarm-clock"] = "118636480109240",
+    ["badge-check"] = "76305757263548",
+    ["bell"] = "84691420588185",
+    ["book-open"] = "84762150530577",
+    ["bot"] = "70979486241131",
+    ["brain"] = "116902501990569",
+    ["brush"] = "113475652218451",
+    ["bug"] = "75649814233484",
+    ["calculator"] = "107281102048400",
+    ["calendar"] = "126460151885084",
+    ["camera"] = "114084146151777",
+    ["code"] = "75851496262862",
+    ["command"] = "90385430770591",
+    ["compass"] = "73836660434977",
+    ["copy"] = "116378866141355",
+    ["cpu"] = "105237370909681",
+    ["database"] = "99154172590159",
+    ["file-text"] = "92774566080911",
+    ["file-sliders"] = "133181135528313",
+    ["filter"] = "100930784445785",
+    ["fingerprint"] = "109514257830136",
+    ["folder"] = "77937190465422",
+    ["gamepad"] = "81482768981191",
+    ["gamepad-2"] = "99293705721130",
+    ["globe"] = "125685532120024",
+    ["heart"] = "88525382655929",
+    ["history"] = "70375455140492",
+    ["home"] = "109841253338329",
+    ["image"] = "114022611279795",
+    ["info"] = "120620848266512",
+    ["joystick"] = "75024649968329",
+    ["key"] = "83474888140571",
+    ["layout-dashboard"] = "70433574792490",
+    ["layout-grid"] = "89644754139307",
+    ["lightbulb"] = "98419938500979",
+    ["line-chart"] = "115214641333880",
+    ["link"] = "86131768436965",
+    ["list"] = "101699539545687",
+    ["list-checks"] = "133109875194066",
+    ["loader"] = "132295854994374",
+    ["lock"] = "119765975153029",
+    ["log-in"] = "82241120685313",
+    ["log-out"] = "140299936053191",
+    ["message-square-text"] = "128095657789286",
+    ["messages-square"] = "112345482432498",
+    ["minus"] = "95070996149109",
+    ["monitor"] = "70520152532392",
+    ["moon"] = "98353636264918",
+    ["music"] = "132132095360900",
+    ["palette"] = "127369887384101",
+    ["paperclip"] = "101144735754292",
+    ["pause"] = "79610666871575",
+    ["pencil"] = "113132794872298",
+    ["play"] = "76386816441302",
+    ["plus"] = "101123124881873",
+    ["power"] = "89331085993646",
+    ["refresh-cw"] = "106497040962250",
+    ["save"] = "122894934359450",
+    ["search"] = "72296609649861",
+    ["timer"] = "120164083411828",
+    ["toggle-left"] = "105639191695402",
+    ["toggle-right"] = "129483325318573",
+    ["trash-2"] = "126010725826757",
+    ["trophy"] = "113055182645565",
+    ["upload"] = "118488857289315",
+    ["user"] = "114567720540659",
+    ["users"] = "85332511060401",
+}
+loc.ResolveArcsenIcon = function(name)
+    if type(name) ~= "string" or #name > 64 then return nil end
+    local normalized = name:lower()
+    if not normalized:match("^[a-z0-9][a-z0-9%-]*$") then return nil end
+    local id = loc.ArcsenLucideIcons[normalized]
+    return id and ("rbxassetid://" .. id) or nil
+end
 local function addset(name, gname, r, g, b, uiandfunction)
   local More_s = false
   
@@ -1943,6 +2025,22 @@ local function addset(name, gname, r, g, b, uiandfunction)
   tp.TextColor3 = Color3.fromRGB(r or 255, g or 255, b or 255)
   tp.Text = tostring(gname or "Unknown Group")
   tp.Parent = Body_s
+  local iconNames = {API="file-sliders", AllowAI="bot", ArcsenSandbox="lock",
+      AllowAIFileDownloads="folder", Memory="brain", Updates="history",
+      Commands="command", ChatSettings="messages-square"}
+  local iconAsset = loc.ResolveArcsenIcon(iconNames[name])
+  if iconAsset then
+    local icon = Instance.new("ImageLabel")
+    icon.Name = "CategoryIcon"
+    icon.Size = UDim2.new(0,16,0,16)
+    icon.Position = UDim2.new(0,2,0,2)
+    icon.BackgroundTransparency = 1
+    icon.Image = iconAsset
+    icon.ImageColor3 = tp.TextColor3
+    icon.Parent = Body_s
+    tp.Position = UDim2.new(0,22,0,0)
+    tp.Size = UDim2.new(1,-47,0,20)
+  end
 
   local btn_s = Instance.new("ImageButton")
   btn_s.Name = "more"
@@ -2383,6 +2481,7 @@ UI CONSTRUCTION WORKFLOW — follow these 8 steps for every requested UI within 
   }
 }]]
 - Serialize valid JSON with double-quoted keys and strings, escaped newlines/quotes/backslashes, correct commas and matching braces/brackets. No ellipses, comments, trailing commas, NaN, Infinity, formulas, percentages or Luau constructors. Compute numeric values first. Include required content; omit optional empty fields and redundant nodes. Use short unique IDs, known classes/properties/events, valid targets and existing state keys. Complete the marker before any short explanation. Never say UI rendered until the client confirms. If a complete marker will not fit, explain briefly instead of emitting partial JSON.
+- LUCIDE ICONS: For ImageLabel or ImageButton, use optional node-level "icon":"brain" instead of inventing an Image asset ID. Example {"id":"memoryIcon","class":"ImageLabel","icon":"brain","properties":{"Size":[0,24,0,24],"BackgroundTransparency":1,"ImageColor3":[180,160,255]}}. The client resolves names locally; this does not need Web Search, File Downloads or Lua. Supported examples: brain, bot, code, command, calculator, gamepad, joystick, heart, info, search, play, pause, refresh-cw, plus, minus, save, lock, user, folder, file-text, palette, line-chart, messages-square, loader, trash-2. Unknown names use the info icon with a validation note. Use icons alongside readable labels for important controls.
 - UI DECORATION RECIPE: Put each decoration inside the children array of the GuiObject it styles. Examples: {"id":"round","class":"UICorner","properties":{"CornerRadius":[0,10]}}, {"id":"border","class":"UIStroke","properties":{"Color":[85,110,145],"Thickness":1,"Transparency":0.25}}, {"id":"padding","class":"UIPadding","properties":{"PaddingTop":[0,8],"PaddingLeft":[0,12]}}, {"id":"stack","class":"UIListLayout","properties":{"Padding":[0,8],"FillDirection":"Vertical","SortOrder":"LayoutOrder"}}. UIGradient uses ColorSequence points and Rotation; UIAspectRatioConstraint maintains proportions; UITextSizeConstraint keeps text readable. Decorators are leaves, not containers. Do not add every modifier to every node. Use a plain Frame for moving objects and a separate layout-managed HUD.
 - PLAYABLE GAME CHECKLIST: Include start/restart and touch input; initialize score, phase, positions and velocities; connect Activated; advance state on Heartbeat with deltaTime; update object positions, detect bounds and obstacle overlaps with comparisons and If; count score once; stop motion on loss and show Game Over; reset on restart. For Flappy Bird-style games, use normalized coordinates, bird, pipe pair, gravity, jump velocity, pipe recycling, gap collision and top/bottom bounds. Use declarative Heartbeat/actions because Hybrid LocalScriptLua only supports limited button/mouse callbacks, not Heartbeat or loops. If a capability is unavailable, explain it instead of silently delivering scenery. Prioritize functioning controls over decoration. Declarative and Hybrid logic always remain inside Root. Any outside-root action requires separately enabled live sandbox permissions and explicit approval; never use scripts to bypass the scope.
 - CHAT UI REAL-TIME MOTION: For moving game objects (Flappy pipes/birds, scrolling scenery, graphs), define child-node events.Heartbeat with an array of declarative actions. Heartbeat triggers at approximately 30Hz only while the Arcsen window and this chat are visible; event $event:"deltaTime" gives elapsed seconds and $event:"elapsed" gives total running seconds. Change state with IncrementState using speed * deltaTime, and SetProperty on a child GuiObject's Position using a 4-part UDim2 array. Dynamic expression/state references can appear INSIDE UDim2/Vector/Color arrays (e.g. Position:[{"$state":"pipeX"},0,0,20]); do not put moving nodes under UIListLayout/UIGridLayout/UIPageLayout because those layouts own Position. Make the canvas a plain Frame, put moving objects at explicit Positions, and use If/ClampState/select expressions for boundary/reset behavior. Declarative UI does not provide Roblox physics or collision detection automatically; implement game logic with state/actions or approved sandboxed Lua when available. Keep Heartbeat action sets small for mobile performance.
@@ -7500,6 +7599,24 @@ loc.API.ValidateSingleChatUINode = function(node, isRoot, generatedID)
             end
         end
     end
+    if node.icon ~= nil then
+        if isRoot or (loc.API.ChatUINodeClass ~= "ImageLabel" and loc.API.ChatUINodeClass ~= "ImageButton") then
+            return nil, "The icon field is supported only on child ImageLabel or ImageButton nodes."
+        end
+        if type(node.icon) ~= "string" or #node.icon > 64 or not node.icon:lower():match("^[a-z0-9][a-z0-9%-]*$") then
+            return nil, "Invalid Lucide icon name."
+        end
+        local asset = loc.ResolveArcsenIcon(node.icon)
+        if not asset then
+            asset = loc.ResolveArcsenIcon("info")
+            loc.API.ChatUIAddValidationNote(loc.API.ChatUINodeID .. ": unknown Lucide icon; using info.")
+        end
+        loc.API.ChatUINodeProperties.Image = asset
+        loc.API.ChatUINodeProperties.ImageRectOffset = {0,0}
+        loc.API.ChatUINodeProperties.ImageRectSize = {0,0}
+        if loc.API.ChatUINodeProperties.BackgroundTransparency == nil then loc.API.ChatUINodeProperties.BackgroundTransparency = 1 end
+        if loc.API.ChatUINodeProperties.ScaleType == nil then loc.API.ChatUINodeProperties.ScaleType = "Fit" end
+    end
     if node.children ~= nil and type(node.children) ~= "table" then return nil, "The children field must be an array." end
     if type(node.children) == "table" then
         for childKey in pairs(node.children) do
@@ -7744,6 +7861,7 @@ loc.API.NormalizeChatUIJSONShape = function(descriptor)
         node.id = node.id or node.ID or node.Id
         node.class = node.class or node.Class or node.ClassName
         node.name = node.name or node.Name
+        if node.icon == nil then node.icon = node.Icon end
         node.properties = node.properties or node.Properties or node.props or node.Props
         node.bindings = node.bindings or node.Bindings
         node.events = node.events or node.Events
