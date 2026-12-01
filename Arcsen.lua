@@ -3112,6 +3112,56 @@ Progress: {"type":"progress","label":"Progress","value":75}
 Statistic: {"type":"stat","label":"Requests","value":37}
 Optional title on blocks. Chart labels and values should have equal counts; scatter uses numeric x,y pairs; candlestick uses open,high,low,close with high >= both open/close and low <= both. Pie values nonnegative, positive sum, max 12 slices; horizontal bars nonnegative. Max 12 blocks, 32 chart points, 20 table rows, 6 columns, 96 inline icons per message. Finite numbers only. Don't invent facts; label illustrative values. No RichText inside native JSON. Complete each wrapper before continuing. For complex custom controls/games, use Generative UI if allowed, not a static native chart or fabricated logic.
 ]=]
+loc.API.ProtectNativeResponse = function(raw)
+    if type(raw) ~= "string" then return raw, nil end
+    local open, close = "[[ARCSEN_NATIVE]]", "[[/ARCSEN_NATIVE]]"
+    if not raw:find(open,1,true) then return raw,nil end
+    local prefix = "ARCSEN_NATIVE_DATA_PLACEHOLDER_"
+    while raw:find(prefix,1,true) do prefix ..= "X" end
+    local chunks, replacements, cursor = {}, {}, 1
+    while cursor <= #raw do
+        local a = raw:find(open,cursor,true)
+        if not a then chunks[#chunks+1]=raw:sub(cursor); break end
+        chunks[#chunks+1]=raw:sub(cursor,a-1)
+        local payloadStart=a+#open
+        local e=raw:find(close,payloadStart,true)
+        local replacement
+        if not e then
+            replacement="[Native component unavailable: incomplete response]"
+            cursor=#raw+1
+        else
+            local body=raw:sub(payloadStart,e-1)
+            -- A closing marker inside a JSON string is not a real boundary.
+            -- If the first candidate is not valid JSON, protect the remainder
+            -- rather than letting malformed component data reach action parsers.
+            local ok,decoded=false,nil
+            if #body<=16384 then
+                ok,decoded=pcall(function() return s.HttpService:JSONDecode(body) end)
+            end
+            if not ok or type(decoded)~="table" then
+                replacement="[Native component unavailable: invalid data]"
+                cursor=#raw+1
+            else
+                replacement=raw:sub(a,e+#close-1)
+                cursor=e+#close
+            end
+        end
+        local token=prefix..tostring(#replacements+1).."_END"
+        replacements[#replacements+1]={token=token,text=replacement}
+        chunks[#chunks+1]=token
+    end
+    return table.concat(chunks),replacements
+end
+
+loc.API.RestoreNativeResponse = function(textValue,replacements)
+    if type(replacements)~="table" then return textValue end
+    local result=tostring(textValue or "")
+    for _,entry in ipairs(replacements) do
+        result=result:gsub(entry.token,function() return entry.text end)
+    end
+    return result
+end
+
 loc.API.ParseNativeResponse = function(raw)
     local source, parts, cursor, found = tostring(raw or ""), {}, 1, false
     local open, close = "[[ARCSEN_NATIVE]]", "[[/ARCSEN_NATIVE]]"
@@ -3465,7 +3515,8 @@ end
 loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative)
     loc.API.SystemPromptBase = loc.API.CorePrompt
     if route == nil and type(loc.API.GetResponseRoute) == "function" then
-        route, _, includeGenerative = loc.API.GetResponseRoute(chatID, userText)
+        local inferredRoute, _, inferredGuide = loc.API.GetResponseRoute(chatID, userText)
+        route, includeGenerative = inferredRoute, inferredGuide
     end
     route = route or "Standard"
     local nativeOn = loc.API.ChatPreferences and loc.API.ChatPreferences.NewAIResponse == true
@@ -7137,10 +7188,14 @@ loc.API.GetResponseRoute = function(chatID, requestText)
         return t:match("%f[%w]" .. word .. "%f[%W]") ~= nil
     end
     local action = any({"create","make","build","generate","draw","show","display","render","design","สร้าง","ทำ","วาด","แสดง","ออกแบบ","เพิ่ม","แก้","ปรับ"})
+    local explanatory = any({"how to ","how do i ","how can i ","what is ","what are ","explain ","tutorial","อธิบาย","คืออะไร","วิธีสร้าง","วิธีทำ","ทำยังไง"})
     local custom = token("ui") or any({"interface","dashboard","panel","widget","form","button","minigame","mini game","flappy bird","game","interactive","calculator","simulation","custom ui","generative ui","เกม","หน้าต่าง","อินเทอร์เฟซ","ปุ่ม","เครื่องคิดเลข","จำลอง","โต้ตอบ"})
     local data = any({"chart","graph","plot","table","scatter","candlestick","pie chart","bar chart","line chart","statistics","progress bar","compare","comparison","icon","divider","กราฟ","ตาราง","แผนภูมิ","สถิติ","เปรียบเทียบ","ไอคอน","เส้นคั่น","แท่งเทียน"})
     local explicitNative = any({"native response","native chart","native table","native component","new ai response"})
     local explicitGenerative = any({"generative ui","custom ui","interactive ui","arcsen_ui"})
+    if explanatory and not explicitNative and not explicitGenerative then
+        return "Standard", false, custom
+    end
     if action and (explicitGenerative or (custom and not explicitNative)) then return "Generative", true, true end
     if nativeOn and (explicitNative or (data and (action or any({"compare","comparison","เปรียบเทียบ"})))) then
         return "Native", false, false
@@ -7163,7 +7218,7 @@ loc.API.GetResponseRoute = function(chatID, requestText)
     end
     -- Unclear creation/UI-related phrasing gets the guide without a forced
     -- marker; informational questions remain ordinary text.
-    if action and custom then return "Standard", false, true end
+    if custom and (action or explicitGenerative) then return "Standard", false, true end
     if nativeOn and data and any({"report","summary","usage","รายงาน","สรุป","ข้อมูล"}) then return "Native", false, false end
     return "Standard", false, false
 end
@@ -12319,15 +12374,24 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
             return loc.API.Request(loc.API.ChatData[chatID].MessagesToSend, loc.API.ChatData[chatID].RequestSystemPrompt, loc.API.ChatData[chatID].RequestConfig, requestMeta)
         end)
         if not current() then return end
+        local nativeProtected
+        local function protectCurrentReply()
+            nativeProtected=nil
+            if responseOK then responseText,nativeProtected=loc.API.ProtectNativeResponse(responseText) end
+        end
+        protectCurrentReply()
         local function hasUIWire()
             return type(responseText)=="string" and responseText:find("[[ARCSEN_UI",1,true)~=nil
         end
         local function uiTurn()
             return requestMeta.ExpectsChatUI==true or hasUIWire()
         end
+        local function displayOnlyTurn()
+            return uiTurn() or nativeProtected~=nil
+        end
         -- A UI descriptor and its Lua strings are data, not another tool request.
         -- Allow a separate web search response, never a marker embedded in UI JSON.
-        if responseOK and type(responseText) == "string" and not hasUIWire()
+        if responseOK and type(responseText) == "string" and not hasUIWire() and not nativeProtected
             and responseText:find("[[ARCSEN_WEB_SEARCH:", 1, true) then
             local query = responseText:match("%[%[ARCSEN_WEB_SEARCH:([^%]]+)%]%]")
             if query then
@@ -12353,7 +12417,8 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
                                 loc.API.ChatData[chatID].RequestConfig, requestMeta)
                         end)
                         if not current() then return end
-                        if responseOK and not hasUIWire() and tostring(responseText or ""):find("[[ARCSEN_WEB_SEARCH:", 1, true) then
+                        protectCurrentReply()
+                        if responseOK and not hasUIWire() and not nativeProtected and tostring(responseText or ""):find("[[ARCSEN_WEB_SEARCH:", 1, true) then
                             responseOK = false
                             responseText = "Arcsen requested another web search, but only one search per message is permitted."
                         end
@@ -12374,7 +12439,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
         end
         -- One bounded observation tool round-trip, only if permission and request still valid.
         -- This lets the model *actually receive* the newly observed scene; no API polling loop.
-        if responseOK and type(responseText)=="string" and not uiTurn() then
+        if responseOK and type(responseText)=="string" and not displayOnlyTurn() then
             local observeAction=loc.API.CharacterExtractAction(responseText)
             if observeAction and not observeAction.error and observeAction.action=="observe"
                 and requestMeta.CharacterControlMode~="Don't" and loc.API.CharacterControlEnabled()
@@ -12392,7 +12457,8 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
                         loc.API.ChatData[chatID].RequestConfig,requestMeta)
                 end)
                 if not current() then return end
-                if responseOK and tostring(responseText):find('"action"%s*:%s*"observe"') then
+                protectCurrentReply()
+                if responseOK and not nativeProtected and tostring(responseText):find('"action"%s*:%s*"observe"') then
                     responseOK=false
                     responseText="Arcsen requested a second observation; limited to one per user message."
                 end
@@ -12412,7 +12478,8 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
         loc.API.ChatData[chatID].ThinkingDuration = math.max(0, os.clock() - (tonumber(loc.API.ChatData[chatID].ThinkingStartedAt) or os.clock()))
         loc.API.ChatData[chatID].ThinkingStartedAt = nil
         local isUIResponse=uiTurn()
-        loc.API.CharacterAction = not isUIResponse and loc.API.CharacterExtractAction(responseText) or nil
+        local isDisplayOnlyResponse=displayOnlyTurn()
+        loc.API.CharacterAction = not isDisplayOnlyResponse and loc.API.CharacterExtractAction(responseText) or nil
         if loc.API.CharacterAction then
             loc.API.CharacterProcessResponse(chatID, loc.API.CharacterAction, requestMeta)
             if not current() then return end
@@ -12427,7 +12494,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
             end
             return
         end
-        loc.API.WorkspaceFileAction = not isUIResponse and loc.API.ExtractWorkspaceFileAction(responseText) or nil
+        loc.API.WorkspaceFileAction = not isDisplayOnlyResponse and loc.API.ExtractWorkspaceFileAction(responseText) or nil
         if loc.API.WorkspaceFileAction then
             loc.API.ProcessWorkspaceFileActionResponse(chatID, loc.API.WorkspaceFileAction, requestMeta)
             if not current() then return end
@@ -12442,7 +12509,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
             end
             return
         end
-        loc.API.EditorExtractedEdit = not isUIResponse and loc.API.ExtractEditorFileEdit(responseText) or nil
+        loc.API.EditorExtractedEdit = not isDisplayOnlyResponse and loc.API.ExtractEditorFileEdit(responseText) or nil
         if loc.API.EditorExtractedEdit then
             loc.API.ProcessEditorFileEditResponse(chatID, loc.API.EditorExtractedEdit, requestMeta)
             if not current() then return end
@@ -12458,7 +12525,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
             return
         end
         loc.API.LuaResponseCode, loc.API.LuaResponseExtractError, loc.API.LuaResponseHasMarker, loc.API.LuaResponseDescription = nil,nil,false,nil
-        if not isUIResponse then
+        if not isDisplayOnlyResponse then
             loc.API.LuaResponseCode, loc.API.LuaResponseExtractError, loc.API.LuaResponseHasMarker, loc.API.LuaResponseDescription =
                 loc.API.ExtractLuaScriptResponse(responseText)
         end
@@ -12487,7 +12554,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
             end
             return
         end
-        if not isUIResponse and requestMeta and type(requestMeta.Message) == "table"
+        if not isDisplayOnlyResponse and requestMeta and type(requestMeta.Message) == "table"
             and type(requestMeta.Message.text) == "string"
             and type(loc.API.ShouldCreateLuaScript) == "function"
             and loc.API.ShouldCreateLuaScript(requestMeta.Message.text) then
@@ -12540,6 +12607,12 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
             end
         end
         local parsedMessages = loc.API.ParseAssistantMessages(responseText)
+        if nativeProtected then
+            for _,segment in ipairs(parsedMessages) do
+                segment.text=loc.API.RestoreNativeResponse(segment.text,nativeProtected)
+                segment.downloads={}
+            end
+        end
         if isUIResponse then
             -- No unrelated downloadable or remote image action from a UI-only reply.
             for _,segment in ipairs(parsedMessages) do segment.downloads={}; segment.imageSources={} end
