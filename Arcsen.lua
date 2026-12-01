@@ -8848,8 +8848,9 @@ loc.API.RunHybridUI = function(context, snapshot, status)
     end
     local function child(alias)
         local node=context.instances[aliases[alias]]
-        if not node or node==context.root or not context.staging
-            or not node:IsDescendantOf(context.staging) then error("UI alias is no longer available.",0) end
+        -- The builder reparents descriptor children into content and destroys staging.
+        if not node or node==context.root or not context.content or node==context.content
+            or not node:IsDescendantOf(context.content) then error("UI alias is no longer available.",0) end
         return node
     end
     local function bounded(value)
@@ -8904,7 +8905,7 @@ loc.API.RunHybridUI = function(context, snapshot, status)
     execute=function(list,vars)
         local budget={left=512}
         for _,statement in ipairs(list) do
-            if not active() then return end
+            if not active() then error("UI logic permission or scope changed.",0) end
             budget.left-=1
             if budget.left<0 then error("UI operation budget exceeded.",0) end
             local kind=statement.kind
@@ -8916,6 +8917,8 @@ loc.API.RunHybridUI = function(context, snapshot, status)
                 local node=child(statement.alias)
                 local value=eval(statement.value,vars,budget)
                 if typeof(value)~=loc.API.HybridUIProperties[statement.property] then error("Property value type mismatch.",0) end
+                if statement.property=="TextSize" and (value<1 or value>100) then error("TextSize must be 1-100.",0) end
+                if (statement.property=="TextTransparency" or statement.property=="BackgroundTransparency") and (value<0 or value>1) then error("Transparency must be 0-1.",0) end
                 node[statement.property]=value
             elseif kind=="connect" then
                 if #context.hybridConnections>=16 then error("UI event connection budget exceeded.",0) end
@@ -8980,7 +8983,7 @@ loc.API.AttachHybridUIReview = function(context)
     local stop=button("Stop","Stop UI Logic")
     stop.Visible=false
     local ready,snapshot=loc.API.HybridUIReady(context)
-    if not ready then status.Text="UI logic disabled by current Create Lua Script / Chat Lua / Sandbox permission."; run.Active=false; run.Interactable=false end
+    if not ready then status.Text="UI logic disabled by current Create Lua Script / Chat Lua / Sandbox permission. Reopen the UI after changing permissions."; run.Active=false; run.Interactable=false end
     local decided=false
     local function bind(b,fn)
         table.insert(context.connections,{instance=b,connection=b.Activated:Connect(fn)})
@@ -11677,8 +11680,15 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
             return loc.API.Request(loc.API.ChatData[chatID].MessagesToSend, loc.API.ChatData[chatID].RequestSystemPrompt, loc.API.ChatData[chatID].RequestConfig, requestMeta)
         end)
         if not current() then return end
-        -- The first inference may be a web-tool call; never show its control marker.
-        if responseOK and type(responseText) == "string"
+        local function hasUIWire()
+            return type(responseText)=="string" and responseText:find("[[ARCSEN_UI",1,true)~=nil
+        end
+        local function uiTurn()
+            return requestMeta.ExpectsChatUI==true or hasUIWire()
+        end
+        -- A UI descriptor and its Lua strings are data, not another tool request.
+        -- Allow a separate web search response, never a marker embedded in UI JSON.
+        if responseOK and type(responseText) == "string" and not hasUIWire()
             and responseText:find("[[ARCSEN_WEB_SEARCH:", 1, true) then
             local query = responseText:match("%[%[ARCSEN_WEB_SEARCH:([^%]]+)%]%]")
             if query then
@@ -11704,7 +11714,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
                                 loc.API.ChatData[chatID].RequestConfig, requestMeta)
                         end)
                         if not current() then return end
-                        if responseOK and tostring(responseText or ""):find("[[ARCSEN_WEB_SEARCH:", 1, true) then
+                        if responseOK and not hasUIWire() and tostring(responseText or ""):find("[[ARCSEN_WEB_SEARCH:", 1, true) then
                             responseOK = false
                             responseText = "Arcsen requested another web search, but only one search per message is permitted."
                         end
@@ -11725,7 +11735,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
         end
         -- One bounded observation tool round-trip, only if permission and request still valid.
         -- This lets the model *actually receive* the newly observed scene; no API polling loop.
-        if responseOK and type(responseText)=="string" then
+        if responseOK and type(responseText)=="string" and not uiTurn() then
             local observeAction=loc.API.CharacterExtractAction(responseText)
             if observeAction and not observeAction.error and observeAction.action=="observe"
                 and requestMeta.CharacterControlMode~="Don't" and loc.API.CharacterControlEnabled()
@@ -11762,7 +11772,8 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
         end
         loc.API.ChatData[chatID].ThinkingDuration = math.max(0, os.clock() - (tonumber(loc.API.ChatData[chatID].ThinkingStartedAt) or os.clock()))
         loc.API.ChatData[chatID].ThinkingStartedAt = nil
-        loc.API.CharacterAction = loc.API.CharacterExtractAction(responseText)
+        local isUIResponse=uiTurn()
+        loc.API.CharacterAction = not isUIResponse and loc.API.CharacterExtractAction(responseText) or nil
         if loc.API.CharacterAction then
             loc.API.CharacterProcessResponse(chatID, loc.API.CharacterAction, requestMeta)
             if not current() then return end
@@ -11777,7 +11788,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
             end
             return
         end
-        loc.API.WorkspaceFileAction = loc.API.ExtractWorkspaceFileAction(responseText)
+        loc.API.WorkspaceFileAction = not isUIResponse and loc.API.ExtractWorkspaceFileAction(responseText) or nil
         if loc.API.WorkspaceFileAction then
             loc.API.ProcessWorkspaceFileActionResponse(chatID, loc.API.WorkspaceFileAction, requestMeta)
             if not current() then return end
@@ -11792,7 +11803,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
             end
             return
         end
-        loc.API.EditorExtractedEdit = loc.API.ExtractEditorFileEdit(responseText)
+        loc.API.EditorExtractedEdit = not isUIResponse and loc.API.ExtractEditorFileEdit(responseText) or nil
         if loc.API.EditorExtractedEdit then
             loc.API.ProcessEditorFileEditResponse(chatID, loc.API.EditorExtractedEdit, requestMeta)
             if not current() then return end
@@ -11807,8 +11818,11 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
             end
             return
         end
-        loc.API.LuaResponseCode, loc.API.LuaResponseExtractError, loc.API.LuaResponseHasMarker, loc.API.LuaResponseDescription =
-            loc.API.ExtractLuaScriptResponse(responseText)
+        loc.API.LuaResponseCode, loc.API.LuaResponseExtractError, loc.API.LuaResponseHasMarker, loc.API.LuaResponseDescription = nil,nil,false,nil
+        if not isUIResponse then
+            loc.API.LuaResponseCode, loc.API.LuaResponseExtractError, loc.API.LuaResponseHasMarker, loc.API.LuaResponseDescription =
+                loc.API.ExtractLuaScriptResponse(responseText)
+        end
         if loc.API.LuaResponseHasMarker then
             loc.API.LuaProcessResult = loc.API.ProcessLuaScriptResponse(chatID, loc.API.LuaResponseCode, loc.API.LuaResponseExtractError,
                 requestMeta and requestMeta.AllowAIMode or "Don't", loc.API.LuaResponseDescription,
@@ -11834,7 +11848,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
             end
             return
         end
-        if requestMeta and type(requestMeta.Message) == "table"
+        if not isUIResponse and requestMeta and type(requestMeta.Message) == "table"
             and type(requestMeta.Message.text) == "string"
             and type(loc.API.ShouldCreateLuaScript) == "function"
             and loc.API.ShouldCreateLuaScript(requestMeta.Message.text) then
@@ -11887,6 +11901,10 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
             end
         end
         local parsedMessages = loc.API.ParseAssistantMessages(responseText)
+        if isUIResponse then
+            -- No unrelated downloadable or remote image action from a UI-only reply.
+            for _,segment in ipairs(parsedMessages) do segment.downloads={}; segment.imageSources={} end
+        end
         if loc.API.ParsedUIComponent and parsedMessages[1] then
             parsedMessages[1].uiComponent = loc.API.ParsedUIComponent
         end
@@ -11894,7 +11912,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
         local liked, disliked = loc.API.ParsedLikeLastUser, loc.API.ParsedDislikeLastUser
         -- Ensure an explicitly requested image is rendered even if the model omits
         -- the marker, and credit Commons when the selected image came from these results.
-        if type(requestMeta) == "table" and type(requestMeta.ImageSearchResults) == "table"
+        if not isUIResponse and type(requestMeta) == "table" and type(requestMeta.ImageSearchResults) == "table"
             and #requestMeta.ImageSearchResults > 0 then
             loc.API.ImageSourceMetadataByURL = loc.API.ImageSourceMetadataByURL or {}
             for _, imageResult in ipairs(requestMeta.ImageSearchResults) do
