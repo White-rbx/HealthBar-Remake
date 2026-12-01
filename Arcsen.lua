@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.51-chat-qa.23 ",
+	sion = " UIs 7.3.51-chat-qa.24 ",
 	logs = [[
+(QA: 01/12/2026) QA.24: separate Chat Style and Style Type, migrate legacy Bouncy, bounded native/legacy reply animation with fail-open cleanup, local preview, no changes to response content or interactive state.
 (QA: 01/12/2026) QA.23: composable native interactive panel with typed local state, independent controls, bounded rows, state binding, text fallback and isolated rendering. Preserve QA.22.1 numeric demo.
 (QA: 01/12/2026) QA.22.1: use the existing client service table for native slider input and isolate numeric-demo rendering failures from adjacent native components.
 (QA: 01/12/2026) QA.22: bounded native numeric demo with local slider, step buttons, reset, dynamic color toggle, validated schema and initial-value text fallback. Keep QA.21 rendering and permissions.
@@ -1947,8 +1948,8 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
     loc.RecordMessageForCounter("system")
   end
 
-  if messageOptions.AnimateReply == true and not system and not messageOptions.NativeCopyText and loc.API and type(loc.API.AnimateChatReply) == "function" then
-    loc.API.AnimateChatReply(main, messageOptions)
+  if messageOptions.AnimateReply == true and not system and loc.API and type(loc.API.AnimateChatReply) == "function" then
+    loc.API.AnimateChatReply(nativeContent or main, messageOptions)
   end
   return b_body
 end
@@ -4100,10 +4101,12 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
     local function paragraphBlock()
         if not proseGroup then
             proseGroup=block()
+            proseGroup.Name="NativeProseGroup"
             local layout=proseGroup:FindFirstChildOfClass("UIListLayout")
             layout.Padding=UDim.new(0,2)
         end
         local p=frame(proseGroup,1,0,nil)
+        p.Name="NativeParagraph"
         p.AutomaticSize=Enum.AutomaticSize.Y
         ListLayout(p,0,2,"HLeft","VTop","SLayout","FillV")
         return p
@@ -4149,6 +4152,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
             if token.icon then
                 local item=token.icon
                 local icon=Instance.new("ImageLabel")
+                serial+=1; icon.LayoutOrder=serial
                 icon.Name="InlineIcon"; icon.BackgroundTransparency=1
                 icon.Image=loc.ResolveArcsenIcon(item.name) or loc.ResolveArcsenIcon("info") or ""
                 icon.ImageColor3=item.hex and (loc.API.HexToColor("#"..item.hex) or color) or color
@@ -13723,10 +13727,14 @@ loc.API.RetryFrom = function(chatID, assistantIndex)
 end
 
 -- Chat preferences are UI-only and contain no API credentials.
-loc.API.ChatPreferences = {Style = "Instant", UserRichText = false, CopyRichText = false, NewAIResponse = false}
+loc.API.ChatPreferences = {Style = "Instant", StyleType = "Normal", UserRichText = false, CopyRichText = false, NewAIResponse = false}
 loc.API.NormalizeChatPreferences = function(value)
     local v = type(value) == "table" and value or {}
-    local allowed = {Instant=true, ["Each Text"]=true, ["Each Line"]=true, Bouncy=true}
+    local allowed = {Instant=true, ["Each Text"]=true, ["Each Line"]=true}
+    local effects = {Normal=true,Bouncy=true,["Random Alphabet"]=true,["01 Hacker"]=true,["Random Alphabet - Colorful"]=true,["Big last letter"]=true}
+    local style=allowed[v.Style] and v.Style or "Instant"
+    local effect=effects[v.StyleType] and v.StyleType or "Normal"
+    if v.Style=="Bouncy" then style="Each Text"; effect="Bouncy" end
     local function rgb(a)
         if type(a) ~= "table" then return nil end
         for i = 1, 3 do
@@ -13734,7 +13742,7 @@ loc.API.NormalizeChatPreferences = function(value)
         end
         return {math.floor(a[1]), math.floor(a[2]), math.floor(a[3])}
     end
-    return {Style=allowed[v.Style] and v.Style or "Instant", UserRichText=v.UserRichText == true,
+    return {Style=style, StyleType=effect, UserRichText=v.UserRichText == true,
         CopyRichText=v.CopyRichText == true, NewAIResponse=v.NewAIResponse == true, AssistantColor=rgb(v.AssistantColor), UserColor=rgb(v.UserColor)}
 end
 
@@ -13763,92 +13771,210 @@ loc.API.DraftChatTitle = function(value)
     return title:match("%S") and title or "New Chat"
 end
 
-loc.API.AnimateChatReply = function(label, options)
-    local prefs = loc.API.ChatPreferences
-    local style = prefs and prefs.Style or "Instant"
-    if style == "Instant" or not label.Parent then return end
-    local original, rich = label.Text, label.RichText
-    local bouncy = style == "Bouncy"
-    local animatedText = bouncy and not rich and loc.API.EscapeRichText(original) or original
-    local visible = rich and loc.API.StripRichText(original) or original
-    if rich then
-        local contentOK, content = pcall(function() return label.ContentText end)
-        if contentOK and type(content) == "string" and content ~= "" then visible = content end
+-- Animation is presentation-only. Never overwrite the original label text or
+-- rebuild interactive controls. All hidden nodes are restored on failure/timeout.
+loc.API.ChatAnimationRuns = setmetatable({}, {__mode="k"})
+loc.API.AnimateChatReply = function(target, options)
+    local prefs=loc.API.ChatPreferences or {}
+    local style=prefs.Style or "Instant"
+    local effect=prefs.StyleType or "Normal"
+    if not target or not target.Parent then return end
+    local previous=loc.API.ChatAnimationRuns[target]
+    if previous then previous() end
+    if style=="Instant" then return end
+    local deadline=os.clock()+7
+    local finished=false
+    local cleanup={}
+    local function defer(fn) cleanup[#cleanup+1]=fn end
+    local function alive()
+        return not finished and target.Parent~=nil and os.clock()<deadline
     end
-    local offsets = {}
-    local ok = pcall(function()
-        local count = 0
-        for first, last in utf8.graphemes(visible) do
-            count += 1
-            if style ~= "Each Line" or visible:sub(first,last):find("\n",1,true) then
-                offsets[#offsets+1] = count
-            end
-        end
-        if offsets[#offsets] ~= count then offsets[#offsets+1] = count end
-    end)
-    if not ok or #offsets == 0 then return end
-    local scale, tween
-    local runOK = pcall(function()
-        label.MaxVisibleGraphemes = 0
-        if bouncy then
-            if not rich then label.Text = animatedText end
-            label.RichText = true
-            scale = Instance.new("UIScale")
-            scale.Scale = 0.96
-            scale.Parent = label
-        end
-    end)
     local function finish()
-        if tween then pcall(function() tween:Cancel() end) end
-        if scale then pcall(function() scale:Destroy() end) end
-        if label.Parent then
-            pcall(function()
-                if label.Text == animatedText and bouncy then
-                    label.RichText = rich
-                    label.Text = original
+        if finished then return end
+        finished=true
+        for i=#cleanup,1,-1 do pcall(cleanup[i]) end
+        table.clear(cleanup)
+        if loc.API.ChatAnimationRuns[target]==finish then loc.API.ChatAnimationRuns[target]=nil end
+    end
+    loc.API.ChatAnimationRuns[target]=finish
+    local dying=target.Destroying:Connect(finish)
+    defer(function() dying:Disconnect() end)
+    task.delay(7,finish)
+    local function sorted(parent)
+        local result={}
+        for _,child in ipairs(parent:GetChildren()) do
+            if child:IsA("GuiObject") and child.Visible then result[#result+1]=child end
+        end
+        table.sort(result,function(a,b) return a.LayoutOrder<b.LayoutOrder end)
+        return result
+    end
+    local function hide(node)
+        local old=node.Visible
+        defer(function() if node.Parent then node.Visible=old end end)
+        node.Visible=false
+    end
+    local function pulse(node)
+        if not alive() or not node.Parent then return end
+        -- Never modify a pre-existing scale; pulse only an owned instance.
+        if node:FindFirstChildOfClass("UIScale") then return end
+        local scale=Instance.new("UIScale")
+        defer(function() scale:Destroy() end)
+        scale.Scale=0.96; scale.Parent=node
+        local tween=s.TweenService:Create(scale,TweenInfo.new(0.14,Enum.EasingStyle.Back,Enum.EasingDirection.Out),{Scale=1})
+        defer(function() tween:Cancel() end)
+        tween:Play()
+    end
+    local function animateText(node)
+        if not alive() or not node.Parent then return end
+        local original=node.Text
+        local plain=node.RichText and loc.API.StripRichText(original) or original
+        if node.RichText then
+            local ok,v=pcall(function() return node.ContentText end)
+            if ok and type(v)=="string" and v~="" then plain=v end
+        end
+        local ends={}
+        for _,last in utf8.graphemes(plain) do ends[#ends+1]=last end
+        if #ends==0 then return end
+        local offsets={}
+        if style=="Each Line" then
+            for i,last in ipairs(ends) do
+                if plain:sub((ends[i-1] or 0)+1,last):find("\n",1,true) then offsets[#offsets+1]=i end
+            end
+        else
+            local stride=math.max(1,math.ceil(#ends/100))
+            for i=1,#ends,stride do offsets[#offsets+1]=math.min(i+stride-1,#ends) end
+        end
+        if offsets[#offsets]~=#ends then offsets[#offsets+1]=#ends end
+        local old=node.MaxVisibleGraphemes
+        defer(function() if node.Parent then node.MaxVisibleGraphemes=old end end)
+        local scramble=effect=="Random Alphabet" or effect=="01 Hacker" or effect=="Random Alphabet - Colorful"
+        local big=effect=="Big last letter"
+        local overlay
+        -- An owned overlay keeps source Text/RichText and layout measurements intact.
+        -- Rich formatting temporarily becomes plain in special effects, then restores.
+        if scramble or big then
+            overlay=Instance.new("TextLabel")
+            defer(function() overlay:Destroy() end)
+            overlay.Name="NativeAnimationOverlay"
+            overlay.BackgroundTransparency=1; overlay.BorderSizePixel=0
+            overlay.Size=UDim2.fromScale(1,1)
+            overlay.FontFace=node.FontFace; overlay.TextSize=node.TextSize
+            overlay.TextColor3=node.TextColor3; overlay.TextTransparency=node.TextTransparency
+            overlay.TextWrapped=node.TextWrapped; overlay.TextXAlignment=node.TextXAlignment
+            overlay.TextYAlignment=node.TextYAlignment; overlay.RichText=true
+            overlay.ZIndex=node.ZIndex+1; overlay.Active=false
+            overlay.Text=""; overlay.Parent=node
+        end
+        node.MaxVisibleGraphemes=0
+        local alphabet=effect=="01 Hacker" and "01" or "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+        local shades={"#70AAFF","#64D7A5","#BE91FA","#FABE64","#F57891"}
+        local last=0
+        for j,count in ipairs(offsets) do
+            if not alive() or not node.Parent or node.Text~=original then break end
+            if overlay then
+                local prefix=plain:sub(1,ends[last] or 0)
+                local current=plain:sub((ends[last] or 0)+1,ends[count])
+                if scramble then
+                    local pieces={}
+                    for first,stop in utf8.graphemes(current) do
+                        local ch=current:sub(first,stop)
+                        if ch:match("^%s+$") then pieces[#pieces+1]=ch
+                        else
+                            local n=math.random(1,#alphabet)
+                            pieces[#pieces+1]=alphabet:sub(n,n)
+                        end
+                    end
+                    local randomText=loc.API.EscapeRichText(table.concat(pieces))
+                    if effect=="Random Alphabet - Colorful" then
+                        randomText='<font color="'..shades[(j-1)%#shades+1]..'">'..randomText..'</font>'
+                    elseif effect=="01 Hacker" then randomText='<font color="#64D7A5">'..randomText..'</font>' end
+                    overlay.Text=loc.API.EscapeRichText(prefix)..randomText
+                    task.wait(style=="Each Line" and 0.09 or 0.018)
+                    if not alive() then break end
+                    overlay.Text=loc.API.EscapeRichText(prefix..current)
+                else
+                    local before=plain:sub(1,ends[count-1] or 0)
+                    local tail=plain:sub((ends[count-1] or 0)+1,ends[count])
+                    overlay.Text=loc.API.EscapeRichText(before)..'<font size="'..math.floor(node.TextSize*1.35+0.5)..'">'..loc.API.EscapeRichText(tail)..'</font>'
                 end
-                label.MaxVisibleGraphemes = -1
+            else
+                node.MaxVisibleGraphemes=count
+                if effect=="Bouncy" and j==1 then pulse(node) end
+            end
+            last=count
+            task.wait(style=="Each Line" and 0.12 or 0.016)
+        end
+        if overlay then overlay:Destroy() end
+        if node.Parent then node.MaxVisibleGraphemes=old end
+    end
+    -- Prepare the reveal plan before hiding anything, and arm the fail-open
+    -- timeout first. Old messages are not replayed by meg().
+    local ok=pcall(function()
+        if target.Name=="NativeResponse" then
+            local blocks=sorted(target)
+            local plan={}
+            for _,block in ipairs(blocks) do
+                local entry={node=block}
+                if block.Name=="NativeProseGroup" then
+                    entry.paragraphs={}
+                    for _,para in ipairs(sorted(block)) do
+                        entry.paragraphs[#entry.paragraphs+1]={node=para,children=sorted(para)}
+                    end
+                end
+                plan[#plan+1]=entry
+            end
+            for _,entry in ipairs(plan) do
+                hide(entry.node)
+                for _,para in ipairs(entry.paragraphs or {}) do
+                    hide(para.node)
+                    if style=="Each Text" then
+                        for _,child in ipairs(para.children) do hide(child) end
+                    end
+                end
+            end
+            task.spawn(function()
+                pcall(function()
+                    for _,entry in ipairs(plan) do
+                        if not alive() or not entry.node.Parent then break end
+                        entry.node.Visible=true
+                        if entry.paragraphs then
+                            for _,para in ipairs(entry.paragraphs) do
+                                if not alive() then break end
+                                para.node.Visible=true
+                                if style=="Each Line" then
+                                    -- Native paragraph is one logical line; keep inline
+                                    -- words/icons together, animate its last text label.
+                                    local lastText
+                                    for _,child in ipairs(para.children) do
+                                        if child:IsA("TextLabel") then lastText=child end
+                                    end
+                                    if lastText then animateText(lastText) else task.wait(0.12) end
+                                else
+                                    for _,child in ipairs(para.children) do
+                                        if not alive() then break end
+                                        child.Visible=true
+                                        if child:IsA("TextLabel") then animateText(child) end
+                                    end
+                                end
+                            end
+                        else
+                            -- Reveal static and interactive blocks atomically. Do not
+                            -- animate their labels, values, buttons or internal state.
+                            if effect=="Bouncy" then pulse(entry.node) end
+                            task.wait(0.08)
+                        end
+                    end
+                end)
+                finish()
+            end)
+        else
+            task.spawn(function()
+                pcall(animateText,target)
+                finish()
             end)
         end
-    end
-    if not runOK then finish(); return end
-    task.spawn(function()
-        pcall(function()
-            local step = math.max(1, math.ceil(#offsets / 240))
-            local lastBounce = -math.huge
-            local function pulse()
-                if not scale or not scale.Parent then return end
-                local pulseOK = pcall(function()
-                    if tween then tween:Cancel() end
-                    scale.Scale = 0.96
-                    tween = s.TweenService:Create(scale, TweenInfo.new(0.14, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale=1})
-                    tween:Play()
-                end)
-                lastBounce = os.clock()
-                if not pulseOK then
-                    if tween then pcall(function() tween:Cancel() end); tween = nil end
-                    pcall(function() scale:Destroy() end)
-                    scale = nil
-                end
-            end
-            for i = 1, #offsets, step do
-                if not label.Parent or label.Text ~= animatedText then return end
-                label.MaxVisibleGraphemes = offsets[i]
-                -- Same grapheme reveal as Each Text, plus small periodic bounce
-                -- on the existing label. No new label/Instance per character.
-                if bouncy and os.clock() - lastBounce >= 0.14 then pulse() end
-                task.wait(style == "Each Line" and 0.12 or 0.016)
-            end
-            if label.Parent and label.Text == animatedText then
-                label.MaxVisibleGraphemes = -1
-                if bouncy then
-                    pulse()
-                    task.wait(0.15)
-                end
-            end
-        end)
-        finish()
     end)
+    if not ok then finish() end
 end
 
 loc.API.CreateChat = function(firstMessage)
@@ -16152,11 +16278,20 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     end
     rows.Style = o(frame, nil, "Chat Style", false, false, "Instant", true, false, nil,
         function(ui)
-            for _, style in ipairs({"Instant", "Each Text", "Each Line", "Bouncy"}) do ui.AddSelect(style) end
+            for _, style in ipairs({"Instant", "Each Text", "Each Line"}) do ui.AddSelect(style) end
         end,
         function(value, source)
             if source ~= "select" then return end
             loc.API.ChatPreferences.Style = value
+            saved()
+        end)
+    rows.StyleType = o(frame, nil, "Style Type", false, false, "Normal", true, false, nil,
+        function(ui)
+            for _,effect in ipairs({"Normal","Bouncy","Random Alphabet","01 Hacker","Random Alphabet - Colorful","Big last letter"}) do ui.AddSelect(effect) end
+        end,
+        function(value,source)
+            if source~="select" then return end
+            if loc.API.ChatPreferences.Style~="Instant" then loc.API.ChatPreferences.StyleType=value end
             saved()
         end)
     local function toggle(key, label)
@@ -16294,7 +16429,13 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
         return {Body=body, Direction=directionFrame, Name=name, Message=main, Stroke=stroke}
     end
     local userPreview = sample("User", "Right", 1, "<b>Hello</b>, Arcsen!", false)
-    local aiPreview = sample("Arcsen", "Left", 2, "<b>Hello!</b> How can I help?", true)
+    local aiPreview = sample("Arcsen", "Left", 2, "<b>Hello!</b> How can I help?\nThis is a local animation preview.", true)
+    local playPreview=Instance.new("TextButton")
+    playPreview.Name="PlayStylePreview"; playPreview.Size=UDim2.new(1,0,0,28)
+    playPreview.BackgroundColor3=Color3.fromRGB(45,45,55); playPreview.TextColor3=Color3.new(1,1,1)
+    playPreview.TextSize=12; playPreview.Text="Play Preview"; playPreview.LayoutOrder=3; playPreview.Parent=preview
+    Corner(0,4,playPreview)
+    playPreview.Activated:Connect(function() loc.API.AnimateChatReply(aiPreview.Message,{}) end)
     local note = Instance.new("TextLabel")
     note.Name = "PreviewNote"
     note.Size = UDim2.new(1,0,0,0)
@@ -16304,12 +16445,18 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     note.TextWrapped = true
     note.TextXAlignment = Enum.TextXAlignment.Left
     note.TextColor3 = Color3.fromRGB(210,210,210)
-    note.Text = "Local preview only. Colors and RichText are not applied to HereChat."
+    note.Text = "Local preview only. Style Type is unavailable in Instant. Colors and RichText are not applied to HereChat."
     note.LayoutOrder = 1001
     note.Parent = frame
     loc.API.RefreshChatPreferencesUI = function()
         local p = loc.API.ChatPreferences
         rows.Style.Button.Text = p.Style
+        local instant=p.Style=="Instant"
+        rows.StyleType.Button.Active=not instant
+        rows.StyleType.Button.AutoButtonColor=not instant
+        rows.StyleType.Button.TextTransparency=instant and 0.35 or 0
+        rows.StyleType.Button.Text=instant and "Unavailable in Instant" or (p.StyleType or "Normal")
+        if instant then rows.StyleType.CloseSelect() end
         rows.UserRichText.Button.Text = p.UserRichText and "On" or "Off"
         rows.CopyRichText.Button.Text = p.CopyRichText and "On" or "Off"
         for _, key in ipairs({"AssistantColor","UserColor"}) do
