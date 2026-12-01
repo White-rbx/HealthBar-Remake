@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.25 ",
+	sion = " UIs 7.3.52-pre.26 ",
 	logs = [[
+(QA: 02/12/2026) Pre.26: local reactive vertical bar, horizontal bar and line controls within validated Native interactive panels; stable scale, bounded in-place updates, initial-value text fallback. Development only.
 (QA: 02/12/2026) Pre.25: make the six supported native chart types explicit on every enabled-native route, improve short chart requests and contextual chart correction routing, keep native permission independence, and preserve the public QA.24.1 baseline.
 (QA: 02/12/2026) QA.24.1: recover a missing native closing marker only for strictly validated complete objects at unambiguous boundaries on normal completion; protect remaining display text, preserve native limits and animation engine.
 (QA: 01/12/2026) QA.24: separate Chat Style and Style Type, migrate legacy Bouncy, bounded native/legacy reply animation with fail-open cleanup, local preview, no changes to response content or interactive state.
@@ -3112,7 +3113,7 @@ end
 -- properties, external URLs, or permissions from native response markers.
 loc.API.NativeResponsePrompt = [=[
 NATIVE RESPONSE PROTOCOL (New AI Response ON):
-Native is data-only and does not grant permissions. Use it for requested static charts, tables, statistics, or inline icons; ordinary prose remains outside native markers. The fixed numeric-demo and interactive-panel components support only documented local simulated state and controls; they never change actual game or account state. Other custom interactive UI requires its own allowed Generative contract. Keep the required state marker first.
+Native is data-only and does not grant permissions. Use it for requested static charts, tables, statistics, or inline icons; ordinary prose remains outside native markers. The fixed numeric-demo and interactive-panel components support only documented local simulated state and controls; they never change actual game or account state. Reactive charts are interactive-panel chart controls bound to local nonnegative number states; supported reactive types are bar, horizontal-bar and line. See the full Native reference for the schema. All six existing static chart types remain supported. Other custom interactive UI requires its own allowed Generative contract. Keep the required state marker first.
 1. Identify the requested components; plan their order and keep the total answer compact enough to finish.
 2. Use one supported JSON object per component. Start with [[ARCSEN_NATIVE]], write the object, then finish with [[/ARCSEN_NATIVE]] BEFORE beginning another component or any prose. No code fences or Markdown around rendered blocks.
 3. Check matching braces, brackets, double quotes, field names, required data types and equal row/label counts before closing every block. No comments, trailing commas, nested markers, Lua, RichText, or arbitrary properties inside the JSON.
@@ -3156,7 +3157,10 @@ Interactive numeric demo (simulated values only, each message component independ
 Required min/max/value/step must be integers between -10000 and 10000, step positive, min < max, range divisible by step, value on the step grid, and at most 1000 steps. Label is 1-120 bytes. Optional title is 1-120 bytes; dynamicColor is an optional boolean. No other fields. The UI has a slider, decrement/increment by step, reset and dynamic-color toggle, all fixed local behavior. Do not use this to control actual game state or other users. Use the demo only when requested, and explicitly label the values simulated.
 Composable Native UI (interactive-panel): each panel owns independent local simulated state. Use one complete wrapper, and keep surrounding prose outside it. Example:
 [[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Simulated energy","states":[{"id":"energy","kind":"number","value":75,"min":0,"max":100,"step":5},{"id":"color","kind":"choice","value":"Blue","options":["Blue","Green","Purple"]},{"id":"enabled","kind":"boolean","value":true}],"rows":[[{"type":"value","bind":"energy","label":"Energy"}],[{"type":"meter","bind":"energy","colorBind":"color","enabledBind":"enabled"}],[{"type":"slider","bind":"energy"}],[{"type":"button","bind":"energy","op":"decrement"},{"type":"button","bind":"energy","op":"increment"}],[{"type":"select","bind":"color","label":"Color"}],[{"type":"checkbox","bind":"enabled","label":"Enable custom color"}],[{"type":"button","op":"reset-all","label":"Reset"}]]}[[/ARCSEN_NATIVE]]
-Rules: states is an array of 1-6 unique IDs (ASCII letter first, then letters/digits/underscore, max 24 bytes). Number states require integer value/min/max/step within -10000..10000, positive step, min < max, range divisible by step, value on grid, at most 1000 steps. Boolean states require boolean value. Choice states require 2-6 distinct short string options and value matching one option. rows is an array of 1-12 arrays, each with 1-3 controls (maximum 24 total), rendered vertically by row and horizontally within a row. Supported controls: value (any bind), meter (number bind, optional colorBind choice Blue/Green/Purple, optional enabledBind boolean), slider (number bind), checkbox (boolean bind), select (choice bind), button (op increment/decrement for number bind, reset for any bind, or reset-all with NO bind). Any control may have a short label. Only these keys are allowed. No custom callback, formula, executable code, network, game access, or persistence. For mobile use full-width rows for sliders and selects; use horizontal rows for small buttons. All states and references must be declared inside the same panel. Use only for simulated local UI and say so. Keep the existing numeric-demo available for simple fixed demos.
+Rules: states is an array of 1-6 unique IDs (ASCII letter first, then letters/digits/underscore, max 24 bytes). Number states require integer value/min/max/step within -10000..10000, positive step, min < max, range divisible by step, value on grid, at most 1000 steps. Boolean states require boolean value. Choice states require 2-6 distinct short string options and value matching one option. rows is an array of 1-12 arrays, each with 1-3 controls (maximum 24 total), rendered vertically by row and horizontally within a row. Supported controls: value (any bind), meter (number bind, optional colorBind choice Blue/Green/Purple, optional enabledBind boolean), slider (number bind), checkbox (boolean bind), select (choice bind), button (op increment/decrement for number bind, reset for any bind, or reset-all with NO bind). Any control may have a short label. Also supported: chart (chartType bar, horizontal-bar or line; series array of 1-6 objects containing label and bind; line requires at least 2; each bind is a unique declared number state with min >= 0; series label at most 32 bytes; optional control label; no top-level bind). Charts must be the only control in their row. The fixed axis runs from zero to the largest declared max. Only these keys are allowed. No custom callback, formula, executable code, network, game access, or persistence. For mobile use full-width rows for sliders and selects; use horizontal rows for small buttons. All states and references must be declared inside the same panel. Use only for simulated local UI and say so. Keep the existing numeric-demo available for simple fixed demos.
+Reactive chart (local simulated values, sliders and Reset update the graph without new requests):
+[[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Simulated comparison","states":[{"id":"a","kind":"number","value":30,"min":0,"max":100,"step":5},{"id":"b","kind":"number","value":60,"min":0,"max":100,"step":5}],"rows":[[{"type":"chart","chartType":"bar","series":[{"label":"A","bind":"a"},{"label":"B","bind":"b"}]}],[{"type":"slider","bind":"a","label":"A"}],[{"type":"slider","bind":"b","label":"B"}],[{"type":"button","op":"reset-all","label":"Reset"}]]}[[/ARCSEN_NATIVE]]
+Reactive pie, scatter and candlestick are not supported in Pre.26; offer their static versions or a supported reactive type rather than inventing fields.
 Image shape (only replace KNOWN_NUMERIC_ROBLOX_IMAGE_ID with a genuine known numeric image ID; otherwise use prose or the existing permitted image mechanism):
 [[ARCSEN_NATIVE]]{"type":"image","assetId":"KNOWN_NUMERIC_ROBLOX_IMAGE_ID","caption":"Description"}[[/ARCSEN_NATIVE]]
 Rules: 1-6 nonempty string table headers, 0-20 rows, exactly the header count per row; scalar cells only. Chart labels and values have equal counts; scatter points are [x,y]; candlestick rows are [open,high,low,close], with high >= open/close and low <= open/close. Pie has 1-12 nonnegative values with positive sum; horizontal bar values nonnegative. All numbers finite. Maximum 12 native blocks, 32 points per chart, 96 inline icons per response; for mixed reports prefer 2-5 data points per chart and avoid unnecessary dividers. Optional title is a plain string. Progress value is 0-100. Put any analysis after a complete closing marker or before the data blocks as normal prose; never inside JSON. Tool and execution requests must remain separate from Native.
@@ -3539,6 +3543,19 @@ loc.API.ValidateNativeInteractivePanel = function(d)
                         if not enabled or enabled.kind~="boolean" then return nil end
                     end
                 end
+            elseif c.type=="chart" then
+                allowed.chartType=true; allowed.series=true
+                if c.bind~=nil or #row~=1 then return nil end
+                if c.chartType~="bar" and c.chartType~="horizontal-bar" and c.chartType~="line" then return nil end
+                if not array(c.series,c.chartType=="line" and 2 or 1,6) then return nil end
+                local seen={}
+                for _,item in ipairs(c.series) do
+                    if not fields(item,{label=true,bind=true}) or not short(item.label) or #item.label>32
+                        or type(item.bind)~="string" or seen[item.bind] then return nil end
+                    local n=defs[item.bind]
+                    if not n or n.kind~="number" or n.min<0 then return nil end
+                    seen[item.bind]=true
+                end
             elseif c.type=="checkbox" then
                 if not def or def.kind~="boolean" then return nil end
             elseif c.type=="select" then
@@ -3579,10 +3596,21 @@ loc.API.NativeResponsePlain = function(parts)
                     end
                 end
             elseif d.type=="interactive-panel" then
-                if loc.API.ValidateNativeInteractivePanel(d) then
+                local defs=loc.API.ValidateNativeInteractivePanel(d)
+                if defs then
                     lines[#lines+1]="Simulated data (initial values)"
                     for _,def in ipairs(d.states) do
                         lines[#lines+1]=def.id..": "..scalar(def.value)
+                    end
+                    for _,controls in ipairs(d.rows) do
+                        for _,c in ipairs(controls) do
+                            if c.type=="chart" then
+                                lines[#lines+1]=(c.label or "Chart").." ("..c.chartType..", initial values)"
+                                for _,item in ipairs(c.series) do
+                                    lines[#lines+1]=item.label..": "..scalar(defs[item.bind].value)
+                                end
+                            end
+                        end
                     end
                     lines[#lines+1]="[Interactive controls require New AI Response]"
                 else lines[#lines+1]="[Interactive panel unavailable: invalid data]" end
@@ -3830,6 +3858,82 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
         end
         -- Exactly one pair of global input subscriptions per panel, only if needed.
         local hasSlider=false
+        -- Reactive charts are fixed display controls, not model-defined callbacks.
+        -- Create geometry once; slider movements only update existing objects.
+        local function reactiveChart(host,c)
+            local maximum=0
+            for _,item in ipairs(c.series) do maximum=math.max(maximum,defs[item.bind].max) end
+            if c.label then label(host,c.label,textSize) end
+            label(host,"Scale: 0 - "..tostring(maximum),detailSize)
+            local count=#c.series
+            local function ratio(item) return math.clamp(values[item.bind]/maximum,0,1) end
+            local function valueText(item) return item.label..": "..tostring(values[item.bind]) end
+            if c.chartType=="horizontal-bar" then
+                for i,item in ipairs(c.series) do
+                    local caption=label(host,"",detailSize)
+                    local rail=frame(host,1,16,Color3.fromRGB(65,65,75)); Corner(0,3,rail)
+                    local fill=rect(rail,0,0,0,1,palette[i]); Corner(0,3,fill)
+                    watch(function()
+                        caption.Text=valueText(item)
+                        fill.Size=UDim2.fromScale(ratio(item),1)
+                    end)
+                end
+                return
+            end
+            local plot=frame(host,1,124,Color3.fromRGB(45,45,55))
+            plot.BackgroundTransparency=0.65; plot.ClipsDescendants=true
+            rect(plot,0,0.91,1,0.008,Color3.fromRGB(115,115,125))
+            local marks,segments={},{}
+            for i,item in ipairs(c.series) do
+                if c.chartType=="bar" then
+                    marks[i]=rect(plot,0,0,0,0,palette[i]); Corner(0,2,marks[i])
+                else
+                    local dot=frame(plot,0,8,palette[i])
+                    dot.Size=UDim2.fromOffset(8,8); dot.AnchorPoint=Vector2.new(0.5,0.5)
+                    dot.ZIndex=plot.ZIndex+2; Corner(1,0,dot); marks[i]=dot
+                    if i>1 then
+                        local segment=frame(plot,0,2,palette[1])
+                        segment.AnchorPoint=Vector2.new(0.5,0.5); segment.ZIndex=plot.ZIndex+1
+                        segments[i-1]=segment
+                    end
+                end
+            end
+            local captions={}
+            for i,item in ipairs(c.series) do
+                captions[i]=label(host,"",detailSize); captions[i].TextColor3=palette[i]
+            end
+            local function redraw()
+                if destroyed then return end
+                local previousX,previousY
+                for i,item in ipairs(c.series) do
+                    local x=(i-0.5)/count
+                    local height=ratio(item)*0.82
+                    local y=0.91-height
+                    local mark=marks[i]
+                    if c.chartType=="bar" then
+                        local width=0.64/count
+                        mark.Position=UDim2.fromScale(x-width/2,y)
+                        mark.Size=UDim2.fromScale(width,height)
+                    else
+                        mark.Position=UDim2.fromScale(x,y)
+                        if i>1 then
+                            local segment=segments[i-1]
+                            local dx=(x-previousX)*plot.AbsoluteSize.X
+                            local dy=(y-previousY)*plot.AbsoluteSize.Y
+                            segment.Size=UDim2.fromOffset(math.sqrt(dx*dx+dy*dy),2)
+                            segment.Position=UDim2.fromScale((x+previousX)/2,(y+previousY)/2)
+                            segment.Rotation=math.deg(math.atan2(dy,dx))
+                        end
+                        previousX,previousY=x,y
+                    end
+                    captions[i].Text=valueText(item)
+                end
+            end
+            if c.chartType=="line" then
+                connections[#connections+1]=plot:GetPropertyChangedSignal("AbsoluteSize"):Connect(redraw)
+            end
+            watch(redraw)
+        end
         local function build(host,c)
             local id=c.bind
             local def=id and defs[id] or nil
@@ -3847,6 +3951,8 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
                     fill.BackgroundColor3=(c.enabledBind and not values[c.enabledBind]) and Color3.fromRGB(135,135,145)
                         or (c.colorBind and colors[values[c.colorBind]] or palette[1])
                 end)
+            elseif c.type=="chart" then
+                reactiveChart(host,c)
             elseif c.type=="slider" then
                 hasSlider=true
                 local caption=label(host,"",detailSize)
@@ -8183,6 +8289,8 @@ loc.API.GetResponseRoute = function(chatID, requestText)
     local gameCreation = any({"create a game","make a game","build a game","create game","make game","create a mini game","make a mini game","make flappy bird","create flappy bird","build flappy bird","สร้างเกม","ทำเกม","สร้างมินิเกม","ทำมินิเกม"})
     local nativeInstead=explicitNative and any({"instead of","rather than","without custom ui","without custom gui","no custom ui","no custom gui","do not use custom","do not generate custom","do not create custom","not generative","ไม่ใช้ generative","ไม่สร้าง custom"})
     if nativeOn and nativeInstead and not gameCreation then return "Native", false, false end
+    local reactive=any({"reactive chart","reactive graph","reactive charts","reactive graphs","native interactive chart","native interactive graph","กราฟโต้ตอบ","กราฟปรับค่าได้"})
+    if nativeOn and reactive and not gameCreation and not explicitGenerative then return "Native", false, false end
     local nativeDemo=any({"native numeric demo","native slider","interactive native demo","native interactive demo","interactive native ui","composable native","native interactive panel","interactive-panel","native state binding"})
     if nativeOn and nativeDemo and not gameCreation and (not explicitGenerative or explicitNative) then return "Native", false, false end
     if action and explicitGenerative then return "Generative", true, true end
@@ -16603,7 +16711,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.25)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.26)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)
