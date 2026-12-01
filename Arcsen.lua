@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.51-chat-qa.18 ",
+	sion = " UIs 7.3.51-chat-qa.19 ",
 	logs = [[
+(QA: 01/12/2026) QA.19: readable native typography, responsive statistics and pie legend, nice chart ticks, bounded JSON recovery and redacted diagnostics. Native remains display-only.
 (QA: 01/12/2026) QA.18: responsive native inline flow, chart axes and pie layout, compact spacing, and explicit table JSON contract; keep QA.17 provider registry.
 (QA: 01/12/2026) QA.17: active-only provider model registry, explicit legacy model migration, and provider-compatible sampling parameters. Existing default and chat history preserved.
 (QA: 01/12/2026) QA.16: consistent state/UI/text marker ordering, compact native module selection, whole-word routing and context-aware repair hints; retain QA.15.1 native priority.
@@ -1284,7 +1285,7 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
       main.RichText = false
       messageOptions.NativeCopyText = readable
       if nativeBeta then
-        local ok, rendered = pcall(loc.API.RenderNativeResponse, meg1, parts, main.TextColor3, main.TextSize)
+        local ok, rendered = pcall(loc.API.RenderNativeResponse, meg1, parts, main.TextColor3, math.max(16,main.TextSize), main.Font)
         if ok and rendered then
           nativeContent = rendered
           main.Visible = false
@@ -3103,7 +3104,7 @@ end
 -- properties, external URLs, or permissions from native response markers.
 loc.API.NativeResponsePrompt = [=[
 NATIVE RESPONSE (New AI Response ON):
-Use natural prose; only add components when they help. For a supported static chart or table, prefer Native over ARCSEN_UI, even if Chat UI Generator is disabled. For custom interactive controls or games, follow the included Generative guide only if permitted. Keep the required state marker first. Tool or action requests must be separate from display-only Native blocks. Inline [[ICON:brain]] or [[ICON:info:#65B8FF]] may appear between words. Use the local Lucide registry; unknown names fall back to info. Data blocks use [[ARCSEN_NATIVE]]{"type":"divider"}[[/ARCSEN_NATIVE]] on their own line. Tables: {"type":"table","headers":["Name","Value"],"rows":[["A",12]]}. Table headers and rows MUST be arrays; each row has exactly the header count, with plain strings, numbers or booleans only. Do not place ICON markers, Markdown tables, objects or nested arrays inside cells. Complete and validate every JSON block before writing the next block or prose. Charts: {"type":"chart","chartType":"bar","labels":["A","B"],"values":[12,25]}. Use actual data or identify sample data. Never put markers inside code examples, JSON strings, RichText tags or Markdown fences when intending to render them. Native data is not executable. Standard prose and icons can precede and follow blocks.
+Use natural prose; only add components when they help. For a supported static chart or table, prefer Native over ARCSEN_UI, even if Chat UI Generator is disabled. For custom interactive controls or games, follow the included Generative guide only if permitted. Keep the required state marker first. Tool or action requests must be separate from display-only Native blocks. Inline [[ICON:brain]] or [[ICON:info:#65B8FF]] may appear between words. Use the local Lucide registry; unknown names fall back to info. Data blocks use [[ARCSEN_NATIVE]]{"type":"divider"}[[/ARCSEN_NATIVE]] on their own line. Tables: {"type":"table","headers":["Name","Value"],"rows":[["A",12]]}. Table headers and rows MUST be arrays; each row has exactly the header count, with plain strings, numbers or booleans only. Do not place ICON markers, Markdown tables, objects or nested arrays inside cells. Complete and validate every JSON block before writing the next block or prose. Put each closing marker immediately after its JSON object. Never put control markers inside a JSON string. If a table is uncertain, use a plain-text table instead of malformed JSON. Charts: {"type":"chart","chartType":"bar","labels":["A","B"],"values":[12,25]}. Use actual data or identify sample data. Never put markers inside code examples, JSON strings, RichText tags or Markdown fences when intending to render them. Native data is not executable. Standard prose and icons can precede and follow blocks.
 ]=]
 loc.API.NativeResponseFullPrompt = [=[
 NATIVE COMPONENT REFERENCE (choose only what is useful):
@@ -3124,43 +3125,111 @@ Progress: {"type":"progress","label":"Progress","value":75}
 Statistic: {"type":"stat","label":"Requests","value":37}
 Optional title on blocks. Chart labels and values should have equal counts; scatter uses numeric x,y pairs; candlestick uses open,high,low,close with high >= both open/close and low <= both. Pie values nonnegative, positive sum, max 12 slices; horizontal bars nonnegative. Max 12 blocks, 32 chart points, 20 table rows, 6 columns, 96 inline icons per message. Finite numbers only. Don't invent facts; label illustrative values. No RichText inside native JSON. Complete each wrapper before continuing. For complex custom controls/games, use Generative UI if allowed, not a static native chart or fabricated logic.
 ]=]
-loc.API.ProtectNativeResponse = function(raw)
-    if type(raw) ~= "string" then return raw, nil end
-    local open, close = "[[ARCSEN_NATIVE]]", "[[/ARCSEN_NATIVE]]"
-    if not raw:find(open,1,true) then return raw,nil end
-    local prefix = "ARCSEN_NATIVE_DATA_PLACEHOLDER_"
-    while raw:find(prefix,1,true) do prefix ..= "X" end
-    local chunks, replacements, cursor = {}, {}, 1
-    while cursor <= #raw do
-        local a = raw:find(open,cursor,true)
-        if not a then chunks[#chunks+1]=raw:sub(cursor); break end
-        chunks[#chunks+1]=raw:sub(cursor,a-1)
-        local payloadStart=a+#open
-        local e=raw:find(close,payloadStart,true)
-        local replacement
-        if not e then
-            replacement="[Native component unavailable: incomplete response]"
-            cursor=#raw+1
-        else
-            local body=raw:sub(payloadStart,e-1)
-            -- A closing marker inside a JSON string is not a real boundary.
-            -- If the first candidate is not valid JSON, protect the remainder
-            -- rather than letting malformed component data reach action parsers.
-            local ok,decoded=false,nil
-            if #body<=16384 then
-                ok,decoded=pcall(function() return s.HttpService:JSONDecode(body) end)
+-- Locate only a complete top-level object, respecting quoted strings and escapes.
+-- A boundary is trusted only if all brackets match and the wrapper follows it.
+-- No repair can introduce a new value, key, string or executable instruction.
+loc.API.ScanNativeObject = function(raw,startAt)
+    local close="[[/ARCSEN_NATIVE]]"
+    local limit=math.min(#raw,startAt+16384+#close)
+    local i=startAt
+    while i<=limit and raw:sub(i,i):match("%s") do i+=1 end
+    if raw:sub(i,i)~="{" then return nil,nil,"object-required" end
+    local stack,quoted,escaped,commas={},false,false,{}
+    local objectStart=i
+    while i<=limit do
+        local c=raw:sub(i,i)
+        if quoted then
+            if escaped then escaped=false
+            elseif c=="\\" then escaped=true
+            elseif c=='"' then quoted=false end
+        elseif c=='"' then quoted=true
+        elseif c=="{" or c=="[" then
+            stack[#stack+1]=c
+            if #stack>64 then return nil,nil,"nesting-limit" end
+        elseif c=="}" or c=="]" then
+            if stack[#stack]~=(c=="}" and "{" or "[") then return nil,nil,"mismatched-brackets" end
+            stack[#stack]=nil
+            if #stack==0 then
+                local e=i+1
+                while e<=limit and raw:sub(e,e):match("%s") do e+=1 end
+                if raw:sub(e,e+#close-1)~=close then return nil,nil,"missing-close" end
+                if i-objectStart+1>16384 then return nil,nil,"size-limit" end
+                local body=raw:sub(objectStart,i)
+                -- Nested wire markers are not supported in display JSON.
+                if body:find("[[ARCSEN_",1,true) or body:find("[[/ARCSEN_",1,true) or body:find("[[ICON:",1,true) then
+                    return e,body,"nested-marker"
+                end
+                local ok,value=pcall(function() return s.HttpService:JSONDecode(body) end)
+                if ok and type(value)=="table" then return e,body,"valid" end
+                if #commas>0 then
+                    local fixed=body
+                    for n=#commas,1,-1 do
+                        local at=commas[n]-objectStart+1
+                        fixed=fixed:sub(1,at-1)..fixed:sub(at+1)
+                    end
+                    local repaired,decoded=pcall(function() return s.HttpService:JSONDecode(fixed) end)
+                    if repaired and type(decoded)=="table" then return e,fixed,"trailing-comma-repaired" end
+                end
+                return e,nil,"invalid-json"
             end
-            if not ok or type(decoded)~="table" then
-                replacement="[Native component unavailable: invalid JSON]"
-                cursor=#raw+1
-            else
-                replacement=raw:sub(a,e+#close-1)
-                cursor=e+#close
-            end
+        elseif c=="," then
+            local nextAt=i+1
+            while nextAt<=limit and raw:sub(nextAt,nextAt):match("%s") do nextAt+=1 end
+            local nextChar=raw:sub(nextAt,nextAt)
+            if nextChar=="}" or nextChar=="]" then commas[#commas+1]=i end
         end
+        i+=1
+    end
+    return nil,nil,"incomplete-or-size-limit"
+end
+
+loc.API.ProtectNativeResponse = function(raw)
+    if type(raw) ~= "string" then return raw,nil end
+    local open,close="[[ARCSEN_NATIVE]]","[[/ARCSEN_NATIVE]]"
+    if not raw:find(open,1,true) then return raw,nil end
+    local prefix="ARCSEN_NATIVE_DATA_PLACEHOLDER_"
+    while raw:find(prefix,1,true) do prefix ..= "X" end
+    local chunks,replacements,cursor={}, {},1
+    local recoveredTail=false
+    local count=0
+    local function stash(value)
         local token=prefix..tostring(#replacements+1).."_END"
-        replacements[#replacements+1]={token=token,text=replacement}
+        replacements[#replacements+1]={token=token,text=value}
         chunks[#chunks+1]=token
+    end
+    local function prose(value)
+        if value=="" then return end
+        -- After an invalid block, keep the remaining prose outside all legacy
+        -- action parsers. It is restored as display text only.
+        if recoveredTail then stash(value) else chunks[#chunks+1]=value end
+    end
+    while cursor<=#raw do
+        local a=raw:find(open,cursor,true)
+        if not a then prose(raw:sub(cursor)); break end
+        prose(raw:sub(cursor,a-1))
+        count+=1
+        if count>12 then
+            stash("[Native component unavailable: component limit]")
+            break
+        end
+        local e,body,reason=loc.API.ScanNativeObject(raw,a+#open)
+        if reason=="valid" or reason=="trailing-comma-repaired" then
+            stash(open..body..close)
+            cursor=e+#close
+        elseif e then
+            stash("[Native component unavailable: invalid JSON]")
+            recoveredTail=true
+            cursor=e+#close
+        else
+            -- Ambiguous boundaries are never guessed; discard the unsafe tail.
+            stash("[Native component unavailable: incomplete or invalid JSON]")
+            warn("[Arcsen Native] component "..count.." rejected: "..reason)
+            break
+        end
+        if reason~="valid" then
+            -- Do not log raw responses, user text, credentials or JSON values.
+            warn("[Arcsen Native] component "..count..": "..reason)
+        end
     end
     return table.concat(chunks),replacements
 end
@@ -3279,7 +3348,10 @@ loc.API.NativeResponsePlain = function(parts)
     return table.concat(out)
 end
 
-loc.API.RenderNativeResponse = function(parent,parts,color,textSize)
+loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
+    font=font or Enum.Font.SourceSans
+    local detailSize=math.max(12,textSize-2)
+    local axisSize=math.max(12,textSize-3)
     local root=Instance.new("Frame")
     root.Name="NativeResponse"; root.Size=UDim2.new(1,0,0,0)
     root.AutomaticSize=Enum.AutomaticSize.Y; root.BackgroundTransparency=1
@@ -3300,7 +3372,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize)
         serial+=1
         local o=Instance.new("TextLabel"); o.LayoutOrder=serial; o.BackgroundTransparency=1
         o.Size=UDim2.new(w or 1,0,0,0); o.AutomaticSize=Enum.AutomaticSize.Y
-        o.Font=Enum.Font.SourceSans
+        o.Font=font
         o.TextWrapped=true; o.TextSize=size or textSize; o.TextColor3=color
         o.TextXAlignment=Enum.TextXAlignment.Left; o.TextYAlignment=Enum.TextYAlignment.Top
         o.RichText=false; o.Text=t; o.Parent=p; return o
@@ -3356,8 +3428,6 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize)
             local pieRow=frame(p,1,148,nil)
             local holder=frame(pieRow,0,144,nil)
             holder.Size=UDim2.fromOffset(144,144)
-            holder.AnchorPoint=Vector2.new(0.5,0)
-            holder.Position=UDim2.fromScale(0.5,0)
             local resolution=64
             for y=0,resolution-1 do
                 local run,start=nil,0
@@ -3370,16 +3440,44 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize)
                         local dx,dy=(x+0.5)/resolution-0.5,(y+0.5)/resolution-0.5
                         if dx*dx+dy*dy<=0.25 then
                             local angle=(math.atan2(dy,dx)+math.pi)/(2*math.pi)
-                            for i,b in ipairs(bounds) do if angle<=b then k=i; break end end
+                            for i,b in ipairs(bounds) do if values[i]>0 and angle<=b then k=i; break end end
                         end
                     end
                     if k~=run then finish(x); run,start=k,x end
                 end
             end
+            local legendBox=frame(pieRow,1,0,nil)
+            local legends={}
             for i,v in ipairs(values) do
-                local legend=label(p,(type(labels)=="table" and scalar(labels[i]) or tostring(i))..": "..scalar(v).." ("..string.format("%.1f%%",v/sum*100)..")")
+                local legend=label(legendBox,(type(labels)=="table" and scalar(labels[i]) or tostring(i))..": "..scalar(v).." ("..string.format("%.1f%%",v/sum*100)..")",detailSize)
                 legend.TextColor3=palette[(i-1)%#palette+1]
+                legend.AutomaticSize=Enum.AutomaticSize.None
+                legends[#legends+1]=legend
             end
+            local previous=-1
+            local function arrangePie()
+                local w=math.floor(pieRow.AbsoluteSize.X)
+                if w<=0 or w==previous then return end
+                previous=w
+                local diameter=math.min(148,w)
+                local horizontal=w>=340
+                local lw=horizontal and (w-diameter-12) or w
+                local y=0
+                for _,legend in ipairs(legends) do
+                    local h=math.max(detailSize+4,math.ceil(s.TextService:GetTextSize(legend.Text,detailSize,font,Vector2.new(math.max(1,lw),10000)).Y)+2)
+                    legend.Position=UDim2.fromOffset(0,y)
+                    legend.Size=UDim2.fromOffset(lw,h)
+                    y+=h+2
+                end
+                holder.Size=UDim2.fromOffset(diameter,diameter)
+                holder.Position=UDim2.fromOffset(horizontal and 0 or math.floor((w-diameter)/2),horizontal and math.max(0,math.floor((y-diameter)/2)) or 0)
+                legendBox.Position=UDim2.fromOffset(horizontal and diameter+12 or 0,horizontal and math.max(0,math.floor((diameter-y)/2)) or diameter+6)
+                legendBox.Size=UDim2.fromOffset(lw,y)
+                pieRow.Size=UDim2.new(1,0,0,horizontal and math.max(diameter,y) or diameter+6+y)
+            end
+            local conn=pieRow:GetPropertyChangedSignal("AbsoluteSize"):Connect(arrangePie)
+            pieRow.Destroying:Connect(function() conn:Disconnect() end)
+            arrangePie()
             return true
         end
         local pts,low,high,xmin,xmax={},math.huge,-math.huge,math.huge,-math.huge
@@ -3404,8 +3502,24 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize)
         if typ~="scatter" then xmin,xmax=0.5,#pts+0.5 end
         if xmin==xmax then xmin-=1; xmax+=1 end
         if low==high then low-=1; high+=1 end
+        local function niceRange(a,b)
+            local rough=(b-a)/4
+            if rough<=0 or not finite(rough) then return a,b,4 end
+            local power=10^math.floor(math.log10(rough))
+            if power<=0 or not finite(power) then return a,b,4 end
+            local fraction=rough/power
+            local step=(fraction<=1 and 1 or fraction<=2 and 2 or fraction<=2.5 and 2.5 or fraction<=5 and 5 or 10)*power
+            if step<=0 or not finite(step) then return a,b,4 end
+            local lo=math.floor(a/step)*step
+            local hi=math.ceil(b/step)*step
+            local n=math.floor((hi-lo)/step+0.5)
+            if not finite(lo) or not finite(hi) or lo>a or hi<b or n<1 or n>8 then return a,b,4 end
+            return lo,hi,n
+        end
+        local tickCount
+        low,high,tickCount=niceRange(low,high)
         local chartHeight=154
-        local axisLeft,axisRight=42,8
+        local axisLeft,axisRight=54,12
         local axes=frame(p,1,chartHeight+36,nil)
         local graph=frame(axes,1,chartHeight,nil)
         graph.Position=UDim2.fromOffset(axisLeft,8)
@@ -3415,15 +3529,15 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize)
             if math.abs(v)>=1000000 or (v~=0 and math.abs(v)<0.01) then return string.format("%.2g",v) end
             return string.format("%.2f",v):gsub("0+$",""):gsub("%.$","")
         end
-        for i=0,4 do
-            rect(graph,0,math.min(i/4,0.996),1,0.004,Color3.fromRGB(60,65,75))
-            local yLabel=label(axes,tick(high-(high-low)*i/4),10)
+        for i=0,tickCount do
+            rect(graph,0,math.min(i/tickCount,0.996),1,0.004,Color3.fromRGB(60,65,75))
+            local yLabel=label(axes,tick(high-(high-low)*i/tickCount),axisSize)
             yLabel.AutomaticSize=Enum.AutomaticSize.None
             yLabel.TextWrapped=false
             yLabel.TextXAlignment=Enum.TextXAlignment.Right
             yLabel.TextYAlignment=Enum.TextYAlignment.Center
-            yLabel.Size=UDim2.fromOffset(axisLeft-5,16)
-            yLabel.Position=UDim2.fromOffset(0,chartHeight*i/4)
+            yLabel.Size=UDim2.fromOffset(axisLeft-5,axisSize+4)
+            yLabel.Position=UDim2.fromOffset(0,chartHeight*i/tickCount+8-math.floor((axisSize+4)/2))
         end
         local xTicks=frame(axes,1,26,nil)
         xTicks.Position=UDim2.fromOffset(axisLeft,chartHeight+9)
@@ -3433,7 +3547,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize)
         for i=1,count do
             local caption=typ=="scatter" and tick(xmin+(xmax-xmin)*(i-1)/4)
                 or (type(labels)=="table" and scalar(labels[i]) or tostring(i))
-            local xLabel=label(xTicks,caption,10)
+            local xLabel=label(xTicks,caption,axisSize)
             xLabel.AutomaticSize=Enum.AutomaticSize.None
             xLabel.TextWrapped=true
             xLabel.TextTruncate=Enum.TextTruncate.AtEnd
@@ -3446,7 +3560,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize)
         local function layoutTicks()
             local width=xTicks.AbsoluteSize.X
             if width<=0 then return end
-            local stride=math.max(1,math.ceil(count*45/width))
+            local stride=math.max(1,math.ceil(count*55/width))
             for i,xLabel in ipairs(ticks) do
                 xLabel.Visible=(i-1)%stride==0 or (i==count and count>1 and (count-1)%stride>=stride/2)
                 xLabel.Size=UDim2.fromOffset(math.min(width,math.max(32,width/count*stride-3)),26)
@@ -3473,7 +3587,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize)
         end
         -- Keep exact values readable, without duplicating the axis range or adding blank lines.
         local details=loc.API.NativeResponsePlain({{kind="block",data=d}}):gsub("^%s+",""):gsub("%s+$","")
-        if details~="" then label(p,details,11) end
+        if details~="" then label(p,details,detailSize) end
         return true
     end
     -- Group complete paragraphs first. Only icon-bearing paragraphs use manual
@@ -3515,8 +3629,8 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize)
         local oldLayout=host:FindFirstChildOfClass("UIListLayout")
         if oldLayout then oldLayout:Destroy() end
         host.AutomaticSize=Enum.AutomaticSize.None
-        local rowHeight=math.ceil(s.TextService:GetTextSize("Ag",textSize,Enum.Font.SourceSans,Vector2.new(10000,1000)).Y)+4
-        local space=math.max(3,math.ceil(s.TextService:GetTextSize(" ",textSize,Enum.Font.SourceSans,Vector2.new(10000,1000)).X))
+        local rowHeight=math.ceil(s.TextService:GetTextSize("Ag",textSize,font,Vector2.new(10000,1000)).Y)+3
+        local space=math.max(2,s.TextService:GetTextSize("A A",textSize,font,Vector2.new(10000,1000)).X-s.TextService:GetTextSize("AA",textSize,font,Vector2.new(10000,1000)).X)
         for _,token in ipairs(tokens) do
             if token.icon then
                 local item=token.icon
@@ -3531,7 +3645,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize)
                 o.AutomaticSize=Enum.AutomaticSize.None
                 o.TextWrapped=false; o.TextYAlignment=Enum.TextYAlignment.Center
                 token.object=o
-                token.width=math.ceil(s.TextService:GetTextSize(token.word,textSize,o.Font,Vector2.new(100000,1000)).X)+4
+                token.width=math.ceil(s.TextService:GetTextSize(token.word,textSize,o.Font,Vector2.new(100000,1000)).X)+1
             end
         end
         local lastWidth=-1
@@ -3569,8 +3683,58 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize)
     local function flushParagraph()
         if #paragraph>0 then renderParagraph(paragraph); paragraph={} end
     end
+    local pendingStats={}
+    local function flushStats()
+        if #pendingStats==0 then return end
+        local host=block()
+        local layout=host:FindFirstChildOfClass("UIListLayout")
+        if layout then layout:Destroy() end
+        host.AutomaticSize=Enum.AutomaticSize.None
+        local cards={}
+        for _,d in ipairs(pendingStats) do
+            local c=frame(host,1,0,nil)
+            local title=label(c,scalar(d.label),detailSize)
+            local value=label(c,scalar(d.value),textSize+7)
+            title.AutomaticSize=Enum.AutomaticSize.None
+            value.AutomaticSize=Enum.AutomaticSize.None
+            cards[#cards+1]={card=c,title=title,value=value}
+        end
+        pendingStats={}
+        local previous=-1
+        local function arrangeStats()
+            local w=math.floor(host.AbsoluteSize.X)
+            if w<=0 or w==previous then return end
+            previous=w
+            local cols=math.min(#cards,3,math.max(1,math.floor((w+8)/138)))
+            local cw=math.max(1,math.floor((w-(cols-1)*8)/cols))
+            local y=0
+            for start=1,#cards,cols do
+                local height=0
+                for i=start,math.min(#cards,start+cols-1) do
+                    local item=cards[i]
+                    local th=math.max(detailSize+3,math.ceil(s.TextService:GetTextSize(item.title.Text,detailSize,font,Vector2.new(cw,10000)).Y)+2)
+                    local vh=math.max(textSize+9,math.ceil(s.TextService:GetTextSize(item.value.Text,textSize+7,font,Vector2.new(cw,10000)).Y)+2)
+                    item.title.Size=UDim2.fromOffset(cw,th)
+                    item.value.Position=UDim2.fromOffset(0,th)
+                    item.value.Size=UDim2.fromOffset(cw,vh)
+                    item.card.Position=UDim2.fromOffset((i-start)*(cw+8),y)
+                    item.card.Size=UDim2.fromOffset(cw,th+vh)
+                    height=math.max(height,th+vh)
+                end
+                y+=height+4
+            end
+            host.Size=UDim2.new(1,0,0,math.max(0,y-4))
+        end
+        local conn=host:GetPropertyChangedSignal("AbsoluteSize"):Connect(arrangeStats)
+        host.Destroying:Connect(function() conn:Disconnect() end)
+        arrangeStats()
+    end
     for _,part in ipairs(parts) do
-        if part.kind=="text" then
+        if part.kind=="block" and part.data.type=="stat" and scalar(part.data.title)=="" then
+            flushParagraph()
+            pendingStats[#pendingStats+1]=part.data
+        elseif part.kind=="text" then
+            if part.text:find("%S") then flushStats() end
             local first=1
             while true do
                 local e=part.text:find("\n",first,true)
@@ -3580,8 +3744,10 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize)
                 flushParagraph(); first=e+1
             end
         elseif part.kind=="icon" then
+            flushStats()
             paragraph[#paragraph+1]=part
         else
+            flushStats()
             flushParagraph()
             local d=part.data; local p=block(); local success=true
             if scalar(d.title)~="" then label(p,scalar(d.title),textSize+2) end
@@ -3627,7 +3793,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize)
                     end
                 end
                 if not valid then
-                    label(p,"[Table unavailable: expected scalar rows matching headers]",11)
+                    label(p,"[Table unavailable: expected scalar rows matching headers]",detailSize)
                     success=false
                 else
                     local function tableRow(values,header)
@@ -3667,6 +3833,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize)
             if not success then label(p,loc.API.NativeResponsePlain({part})) end
         end
     end
+    flushStats()
     flushParagraph()
     return root
 end
