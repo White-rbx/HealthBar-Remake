@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.28 ",
+	sion = " UIs 7.3.52-pre.29 ",
 	logs = [[
+(QA: 02/12/2026) Pre.29: responsive Native layouts, tabs, collapsible sections and inline icons. Development only.
 (QA: 02/12/2026) Pre.28: data-only Native conditions, dynamic labels and colors, gated controls. Development only.
 (QA: 02/12/2026) Pre.27: bounded derived state and calculated panel displays. Development only.
 (QA: 02/12/2026) Pre.26: local reactive vertical bar, horizontal bar and line controls within validated Native interactive panels; stable scale, bounded in-place updates, initial-value text fallback. Development only.
@@ -3164,6 +3165,8 @@ Calculated panel: declare derived IDs in an optional derived array (up to 6). Ea
 [[ARCSEN_NATIVE]]{"type":"interactive-panel","states":[{"id":"qty","kind":"number","value":2,"min":0,"max":10,"step":1}],"derived":[{"id":"total","expr":{"op":"multiply","args":[{"ref":"qty"},2.5]}}],"rows":[[{"type":"stat","bind":"total","label":"Total"}],[{"type":"slider","bind":"qty"}],[{"type":"button","op":"reset-all"}]]}[[/ARCSEN_NATIVE]]
 Conditions: controls accept when (visibility); slider/checkbox/select/button also accept enableWhen. Use a boolean, {"ref":"flag"}, or {"op":"ge","args":[{"ref":"total"},10]}. Operators eq/ne compare scalars; gt/lt/ge/le compare numbers; and/or take 2 conditions, not takes 1. Text and accent variants use textWhen/colorWhen with {"if":condition,"then":string,"else":string}. Colors: Blue, Green, Purple, Red, Amber, Muted. Use type text for a standalone panel label with label or textWhen.
 [[ARCSEN_NATIVE]]{"type":"interactive-panel","states":[{"id":"ready","kind":"boolean","value":false}],"rows":[[{"type":"checkbox","bind":"ready"}],[{"type":"text","textWhen":{"if":{"ref":"ready"},"then":"Ready","else":"Waiting"}}],[{"type":"button","op":"reset-all","enableWhen":{"ref":"ready"}}]]}[[/ARCSEN_NATIVE]]
+Layouts: use layout instead of rows. Group types stack/column (vertical), row/columns (horizontal until narrow), grid (columns:2 or 3), and card/collapse (label, collapse open boolean), use children and optional gap (0–16). Tabs use tabs:[{label,content},...] with 2–4 entries. Keep depth ≤4 and ≤24 controls. Use text, icon (name such as activity, optional label), divider, or space (height:1–24); align text with left/center/right. Tabs and collapse state are local.
+[[ARCSEN_NATIVE]]{"type":"interactive-panel","states":[{"id":"enabled","kind":"boolean","value":true}],"layout":{"type":"tabs","tabs":[{"label":"Setup","content":{"type":"card","label":"Preferences","children":[{"type":"checkbox","bind":"enabled"}]}},{"label":"Notes","content":{"type":"collapse","label":"Details","children":[{"type":"icon","name":"activity","label":"Sample only"}]}}]}}[[/ARCSEN_NATIVE]]
 Reactive chart (local simulated values, sliders and Reset update the graph without new requests):
 [[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Simulated comparison","states":[{"id":"a","kind":"number","value":30,"min":0,"max":100,"step":5},{"id":"b","kind":"number","value":60,"min":0,"max":100,"step":5}],"rows":[[{"type":"chart","chartType":"bar","series":[{"label":"A","bind":"a"},{"label":"B","bind":"b"}]}],[{"type":"slider","bind":"a","label":"A"}],[{"type":"slider","bind":"b","label":"B"}],[{"type":"button","op":"reset-all","label":"Reset"}]]}[[/ARCSEN_NATIVE]]
 Reactive pie, scatter and candlestick are not supported in Pre.26; offer their static versions or a supported reactive type rather than inventing fields.
@@ -3664,11 +3667,38 @@ do
     end
 end
 
+do
+    local schema=loc.API.NativeSchema
+    local containers={stack=true,column=true,row=true,columns=true,grid=true,card=true,tabs=true,collapse=true}
+    schema.isLayout=function(node)
+        return type(node)=="table" and type(node.type)=="string" and containers[node.type]==true
+    end
+    schema.gridColumns=function(width,count,desired,gap)
+        if count<=1 or desired<=1 then return 1 end
+        local capacity=math.floor((width+gap)/(110+gap))
+        return math.max(1,math.min(count,desired,capacity))
+    end
+    schema.walkLeaves=function(d,visit)
+        local function walk(node)
+            if not schema.isLayout(node) then visit(node)
+            elseif node.type=="tabs" then
+                for _,tab in ipairs(node.tabs) do walk(tab.content) end
+            else
+                for _,child in ipairs(node.children) do walk(child) end
+            end
+        end
+        if d.layout then walk(d.layout)
+        else
+            for _,row in ipairs(d.rows) do for _,c in ipairs(row) do visit(c) end end
+        end
+    end
+end
+
 loc.API.ValidateNativeInteractivePanel = function(d)
     local schema=loc.API.NativeSchema
     local fields,array,short=schema.fields,schema.array,schema.short
-    if not fields(d,{type=true,title=true,states=true,rows=true,derived=true}) or d.type~="interactive-panel"
-        or (d.title~=nil and not short(d.title)) or not array(d.states,1,6) or not array(d.rows,1,12) then return nil end
+    if not fields(d,{type=true,title=true,states=true,rows=true,derived=true,layout=true}) or d.type~="interactive-panel"
+        or (d.title~=nil and not short(d.title)) or not array(d.states,1,6) or (d.rows==nil)==(d.layout==nil) then return nil end
     local defs={}
     for _,def in ipairs(d.states) do
         if type(def)~="table" or not schema.id(def.id)
@@ -3705,61 +3735,115 @@ loc.API.ValidateNativeInteractivePanel = function(d)
     local order=schema.derivedOrder(defs)
     if not order then return nil end
     local total,conditionBudget=0,{left=120}
-    for _,row in ipairs(d.rows) do
-        if not array(row,1,3) then return nil end
-        for _,c in ipairs(row) do
-            total+=1
-            if total>24 or type(c)~="table" or (c.label~=nil and not short(c.label)) then return nil end
-            local allowed={type=true,bind=true,label=true}
-            local def=type(c.bind)=="string" and defs[c.bind] or nil
-            if c.type=="button" then
-                allowed.op=true
-                if c.op=="reset-all" then
-                    if c.bind~=nil then return nil end
-                elseif c.op=="reset" then
-                    if not def or def.expr then return nil end
-                elseif c.op=="increment" or c.op=="decrement" then
-                    if not def or def.kind~="number" or def.expr then return nil end
-                else return nil end
-            elseif c.type=="value" or c.type=="stat" then
-                if not def then return nil end
-            elseif c.type=="text" then
-                if c.bind~=nil or (not c.label and not c.textWhen) then return nil end
-            elseif c.type=="meter" or c.type=="slider" then
-                if not def or def.kind~="number" or not def.min or (c.type=="slider" and def.expr) then return nil end
-                if c.type=="meter" then
-                    allowed.colorBind=true; allowed.enabledBind=true
-                    if c.colorBind~=nil then
-                        local choice=type(c.colorBind)=="string" and defs[c.colorBind] or nil
-                        if not choice or choice.kind~="choice" then return nil end
-                        for _,v in ipairs(choice.options) do
-                            if v~="Blue" and v~="Green" and v~="Purple" then return nil end
-                        end
-                    end
-                    if c.enabledBind~=nil then
-                        local enabled=type(c.enabledBind)=="string" and defs[c.enabledBind] or nil
-                        if not enabled or enabled.kind~="boolean" then return nil end
-                    end
-                end
-            elseif c.type=="chart" then
-                allowed.chartType=true; allowed.series=true
-                if c.bind~=nil or #row~=1 then return nil end
-                if c.chartType~="bar" and c.chartType~="horizontal-bar" and c.chartType~="line" then return nil end
-                if not array(c.series,c.chartType=="line" and 2 or 1,6) then return nil end
-                local seen={}
-                for _,item in ipairs(c.series) do
-                    if not fields(item,{label=true,bind=true}) or not short(item.label) or #item.label>32
-                        or type(item.bind)~="string" or seen[item.bind] then return nil end
-                    local n=defs[item.bind]
-                    if not n or n.kind~="number" or not n.min or n.min<0 then return nil end
-                    seen[item.bind]=true
-                end
-            elseif c.type=="checkbox" then
-                if not def or def.kind~="boolean" then return nil end
-            elseif c.type=="select" then
-                if not def or def.kind~="choice" then return nil end
+    local function validateLeaf(c,rowSize)
+        total+=1
+        if total>24 or type(c)~="table" or (c.label~=nil and not short(c.label)) then return nil end
+        local allowed={type=true,bind=true,label=true,align=true}
+        if c.align~=nil and c.align~="left" and c.align~="center" and c.align~="right" then return nil end
+        local def=type(c.bind)=="string" and defs[c.bind] or nil
+        if c.type=="button" then
+            allowed.op=true
+            if c.op=="reset-all" then
+                if c.bind~=nil then return nil end
+            elseif c.op=="reset" then
+                if not def or def.expr then return nil end
+            elseif c.op=="increment" or c.op=="decrement" then
+                if not def or def.kind~="number" or def.expr then return nil end
             else return nil end
-            if not schema.validatePresentation(c,allowed,defs,conditionBudget) or not fields(c,allowed) then return nil end
+        elseif c.type=="value" or c.type=="stat" then
+            if not def then return nil end
+        elseif c.type=="text" then
+            if c.bind~=nil or (not c.label and not c.textWhen) then return nil end
+        elseif c.type=="divider" or c.type=="space" then
+            if c.bind~=nil or c.label~=nil or c.align~=nil or c.textWhen~=nil or c.colorWhen~=nil then return nil end
+            if c.type=="space" then
+                allowed.height=true
+                if not schema.number(c.height) or c.height%1~=0 or c.height<1 or c.height>24 then return nil end
+            end
+        elseif c.type=="icon" then
+            allowed.name=true
+            if c.bind~=nil or type(c.name)~="string" or #c.name>40 or not c.name:match("^[a-z][a-z0-9%-]*$") then return nil end
+        elseif c.type=="meter" or c.type=="slider" then
+            if not def or def.kind~="number" or not def.min or (c.type=="slider" and def.expr) then return nil end
+            if c.type=="meter" then
+                allowed.colorBind=true; allowed.enabledBind=true
+                if c.colorBind~=nil then
+                    local choice=type(c.colorBind)=="string" and defs[c.colorBind] or nil
+                    if not choice or choice.kind~="choice" then return nil end
+                    for _,v in ipairs(choice.options) do
+                        if v~="Blue" and v~="Green" and v~="Purple" then return nil end
+                    end
+                end
+                if c.enabledBind~=nil then
+                    local enabled=type(c.enabledBind)=="string" and defs[c.enabledBind] or nil
+                    if not enabled or enabled.kind~="boolean" then return nil end
+                end
+            end
+        elseif c.type=="chart" then
+            allowed.chartType=true; allowed.series=true
+            if c.bind~=nil or rowSize and rowSize~=1 then return nil end
+            if c.chartType~="bar" and c.chartType~="horizontal-bar" and c.chartType~="line" then return nil end
+            if not array(c.series,c.chartType=="line" and 2 or 1,6) then return nil end
+            local seen={}
+            for _,item in ipairs(c.series) do
+                if not fields(item,{label=true,bind=true}) or not short(item.label) or #item.label>32
+                    or type(item.bind)~="string" or seen[item.bind] then return nil end
+                local n=defs[item.bind]
+                if not n or n.kind~="number" or not n.min or n.min<0 then return nil end
+                seen[item.bind]=true
+            end
+        elseif c.type=="checkbox" then
+            if not def or def.kind~="boolean" then return nil end
+        elseif c.type=="select" then
+            if not def or def.kind~="choice" then return nil end
+        else return nil end
+        if not schema.validatePresentation(c,allowed,defs,conditionBudget) or not fields(c,allowed) then return nil end
+        return true
+    end
+    local containers=0
+    local function validateNode(node,depth)
+        if not schema.isLayout(node) then return validateLeaf(node) end
+        containers+=1
+        if containers>16 or depth>4 then return false end
+        local kind=node.type
+        local allowed={type=true,gap=true}
+        if node.gap~=nil and (not schema.number(node.gap) or node.gap%1~=0 or node.gap<0 or node.gap>16) then return false end
+        if kind=="tabs" then
+            allowed.tabs=true
+            if not fields(node,allowed) or not array(node.tabs,2,4) then return false end
+            local names={}
+            for _,tab in ipairs(node.tabs) do
+                if not fields(tab,{label=true,content=true}) or not short(tab.label) or #tab.label>40
+                    or names[tab.label] or not validateNode(tab.content,depth+1) then return false end
+                names[tab.label]=true
+            end
+            return true
+        end
+        allowed.children=true
+        if kind=="grid" then
+            allowed.columns=true
+            if not schema.number(node.columns) or node.columns%1~=0 or node.columns<2 or node.columns>3 then return false end
+        elseif kind=="collapse" or kind=="card" then
+            allowed.label=true
+            if (kind=="collapse" or node.label~=nil) and not short(node.label) then return false end
+            if kind=="collapse" then
+                allowed.open=true
+                if node.open~=nil and type(node.open)~="boolean" then return false end
+            end
+        end
+        if not fields(node,allowed) or not array(node.children,1,8) then return false end
+        for _,child in ipairs(node.children) do
+            if not validateNode(child,depth+1) then return false end
+        end
+        return true
+    end
+    if d.layout then
+        if not schema.isLayout(d.layout) or not validateNode(d.layout,1) then return nil end
+    else
+        if not array(d.rows,1,12) then return nil end
+        for _,row in ipairs(d.rows) do
+            if not array(row,1,3) then return nil end
+            for _,c in ipairs(row) do if not validateLeaf(c,#row) then return nil end end
         end
     end
     return defs,order
@@ -3805,16 +3889,18 @@ loc.API.NativeResponsePlain = function(parts)
                     for _,def in ipairs(d.derived or {}) do
                         lines[#lines+1]=def.id..": "..schema.display(values[def.id])
                     end
-                    for _,controls in ipairs(d.rows) do
-                        for _,c in ipairs(controls) do
-                            if c.type=="chart" then
-                                lines[#lines+1]=(c.label or "Chart").." ("..c.chartType..", initial values)"
-                                for _,item in ipairs(c.series) do
-                                    lines[#lines+1]=item.label..": "..schema.display(values[item.bind])
-                                end
+                    schema.walkLeaves(d,function(c)
+                        if not schema.condition(c.when,values) then return end
+                        if c.type=="chart" then
+                            lines[#lines+1]=(c.label or "Chart").." ("..c.chartType..", initial values)"
+                            for _,item in ipairs(c.series) do
+                                lines[#lines+1]=item.label..": "..schema.display(values[item.bind])
                             end
+                        elseif c.type=="text" or c.type=="icon" then
+                            local caption=schema.branch(c.textWhen,values,c.label or "")
+                            lines[#lines+1]=(c.type=="icon" and ("["..c.name.."] ") or "")..caption
                         end
-                    end
+                    end)
                     lines[#lines+1]="[Interactive controls require New AI Response]"
                 else lines[#lines+1]="[Interactive panel unavailable: invalid data]" end
             elseif d.type=="numeric-demo" then
@@ -4167,20 +4253,49 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
                 end
                 return ancestor==p
             end
+            local alignment=c.align=="right" and Enum.TextXAlignment.Right
+                or c.align=="center" and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
+            local function alignText(object)
+                object.TextXAlignment=alignment
+                return object
+            end
             local function styleButton(b,available)
                 b.Active=available; b.Interactable=available
                 b.TextTransparency=available and 0 or 0.5
                 b.TextColor3=tint()
+                if c.align then alignText(b) end
             end
             watch(function() host.Visible=schema.condition(c.when,values) end)
-            if c.type=="text" then
-                local v=label(host,"",textSize)
+            if c.type=="divider" then
+                frame(host,1,1,colors.Muted).BackgroundTransparency=0.4
+            elseif c.type=="space" then
+                frame(host,1,c.height,nil)
+            elseif c.type=="icon" then
+                local line=frame(host,1,0,nil)
+                line.AutomaticSize=Enum.AutomaticSize.Y
+                local icon=Instance.new("ImageLabel")
+                icon.Name="InlineIcon"; icon.BackgroundTransparency=1
+                icon.Image=loc.ResolveArcsenIcon(c.name) or loc.ResolveArcsenIcon("info") or ""
+                icon.ScaleType=Enum.ScaleType.Fit; icon.Parent=line
+                local size=textSize+2
+                icon.Size=UDim2.fromOffset(size,size)
+                if c.label or c.textWhen then
+                    local v=alignText(label(line,"",textSize))
+                    v.Position=UDim2.fromOffset(size+5,0); v.Size=UDim2.new(1,-size-5,0,0)
+                    watch(function() v.Text=caption(); v.TextColor3=tint(); icon.ImageColor3=tint() end)
+                else
+                    if c.align=="center" then icon.AnchorPoint=Vector2.new(0.5,0); icon.Position=UDim2.fromScale(0.5,0)
+                    elseif c.align=="right" then icon.AnchorPoint=Vector2.new(1,0); icon.Position=UDim2.fromScale(1,0) end
+                    watch(function() icon.ImageColor3=tint() end)
+                end
+            elseif c.type=="text" then
+                local v=alignText(label(host,"",textSize))
                 watch(function() v.Text=caption(); v.TextColor3=tint() end)
             elseif c.type=="value" or c.type=="stat" then
-                local v=label(host,"",textSize+(c.type=="stat" and 4 or 2))
+                local v=alignText(label(host,"",textSize+(c.type=="stat" and 4 or 2)))
                 watch(function() v.Text=caption()..": "..schema.display(values[id]); v.TextColor3=tint() end)
             elseif c.type=="meter" then
-                local meterLabel=(c.label or c.textWhen or def.expr) and label(host,"",detailSize)
+                local meterLabel=(c.label or c.textWhen or def.expr) and alignText(label(host,"",detailSize))
                 local track=frame(host,1,12,Color3.fromRGB(45,45,55)); Corner(0,5,track)
                 track.ClipsDescendants=true
                 local fill=rect(track,0,0,0,1,palette[1]); Corner(0,5,fill)
@@ -4197,7 +4312,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
                 reactiveChart(host,c)
             elseif c.type=="slider" then
                 hasSlider=true
-                local sliderLabel=label(host,"",detailSize)
+                local sliderLabel=alignText(label(host,"",detailSize))
                 local b=control(host,"NativePanelSlider",""); b.BackgroundTransparency=1; b.AutoButtonColor=false
                 local rail=frame(b,1,6,Color3.fromRGB(75,75,85))
                 rail.Position=UDim2.new(0,10,0.5,-3); rail.Size=UDim2.new(1,-20,0,6); Corner(0,3,rail)
@@ -4260,52 +4375,118 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
                 end)
             end
         end
-        label(p,"Simulated data • local controls",detailSize)
-        for _,row in ipairs(d.rows) do
-            local rowHost=frame(p,1,0,nil); rowHost.AutomaticSize=Enum.AutomaticSize.Y
-            local cells={}
-            for _,c in ipairs(row) do
-                local cell=frame(rowHost,1,0,nil); cell.AutomaticSize=Enum.AutomaticSize.Y
-                ListLayout(cell,0,4,"HLeft","VTop","SLayout","FillV")
-                cells[#cells+1]=cell
-                build(cell,c)
-            end
-            -- Use measured heights for horizontal rows; stack on narrow displays.
-            rowHost.AutomaticSize=Enum.AutomaticSize.None
+        local function observe(object,property,fn)
+            connections[#connections+1]=object:GetPropertyChangedSignal(property):Connect(fn)
+        end
+        -- A layout owns positions only. Reflow never remounts its children.
+        local function flow(host,cells,kind,desired,gap)
             local arranging=false
             local function arrange()
                 if destroyed or arranging then return end
-                local w=math.floor(rowHost.AbsoluteSize.X)
-                if w<=0 then return end
                 arranging=true
-                local shown=0
-                for _,cell in ipairs(cells) do if cell.Visible then shown+=1 end end
-                rowHost.Visible=shown>0
-                local horizontal=shown<=1 or w>=shown*110+(shown-1)*4
-                local cw=horizontal and math.floor((w-(shown-1)*4)/math.max(1,shown)) or w
-                local h,index=0,0
-                for _,cell in ipairs(cells) do
-                    if cell.Visible then
-                        local targetSize=UDim2.new(0,cw,0,0)
-                        local targetPosition=UDim2.fromOffset(horizontal and index*(cw+4) or 0,horizontal and 0 or h)
-                        if cell.Size~=targetSize then cell.Size=targetSize end
-                        if cell.Position~=targetPosition then cell.Position=targetPosition end
-                        local ch=cell.AbsoluteSize.Y
-                        h=horizontal and math.max(h,ch) or h+ch+4
-                        index+=1
+                local shown={}
+                for _,cell in ipairs(cells) do if cell.Visible then shown[#shown+1]=cell end end
+                host.Visible=#shown>0
+                local w=math.floor(host.AbsoluteSize.X)
+                if w>0 then
+                    local columns=schema.gridColumns(w,#shown,kind=="row" and #shown or desired,gap)
+                    if kind=="row" and columns<#shown then columns=1 end
+                    local cw=math.floor((w-(columns-1)*gap)/columns)
+                    local y,h=0,0
+                    for i,cell in ipairs(shown) do
+                        local column=(i-1)%columns
+                        local size=UDim2.new(0,cw,0,cell.AutomaticSize==Enum.AutomaticSize.Y and 0 or cell.Size.Y.Offset)
+                        local position=UDim2.fromOffset(column*(cw+gap),y)
+                        if cell.Size~=size then cell.Size=size end
+                        if cell.Position~=position then cell.Position=position end
+                        h=math.max(h,cell.AbsoluteSize.Y)
+                        if column==columns-1 or i==#shown then y+=h+gap; h=0 end
                     end
+                    local size=UDim2.new(host.Size.X.Scale,host.Size.X.Offset,0,math.max(0,y-gap))
+                    if host.Size~=size then host.Size=size end
                 end
-                local target=UDim2.new(1,0,0,math.max(0,h-(horizontal and 0 or 4)))
-                if rowHost.Size~=target then rowHost.Size=target end
                 arranging=false
             end
-            local rowConn=rowHost:GetPropertyChangedSignal("AbsoluteSize"):Connect(arrange)
-            connections[#connections+1]=rowConn
+            observe(host,"AbsoluteSize",arrange)
             for _,cell in ipairs(cells) do
-                connections[#connections+1]=cell:GetPropertyChangedSignal("AbsoluteSize"):Connect(arrange)
-                connections[#connections+1]=cell:GetPropertyChangedSignal("Visible"):Connect(arrange)
+                observe(cell,"AbsoluteSize",arrange)
+                observe(cell,"Visible",arrange)
             end
             arrange()
+        end
+        local function stack(host,gap)
+            host.AutomaticSize=Enum.AutomaticSize.Y
+            ListLayout(host,0,gap,"HLeft","VTop","SLayout","FillV")
+        end
+        local function leaf(parent,c)
+            local cell=frame(parent,1,0,nil)
+            stack(cell,4)
+            build(cell,c)
+            return cell
+        end
+        local mount,group
+        group=function(parent,children,kind,columns,gap)
+            local host=frame(parent,1,0,nil)
+            local cells={}
+            for _,child in ipairs(children) do cells[#cells+1]=mount(host,child) end
+            flow(host,cells,kind,columns,gap)
+            return host
+        end
+        mount=function(parent,node)
+            if not schema.isLayout(node) then return leaf(parent,node) end
+            local kind,gap=node.type,node.gap or 4
+            if kind=="tabs" then
+                local tabs=frame(parent,1,0,nil); stack(tabs,gap)
+                local tabBar=frame(tabs,1,0,nil)
+                local buttons,panes={},{}
+                local selected=1
+                local function selectTab(index)
+                    selected=index
+                    for i,pane in ipairs(panes) do
+                        pane.Visible=i==selected
+                        buttons[i].BackgroundTransparency=i==selected and 0.1 or 0.55
+                    end
+                end
+                for i,tab in ipairs(node.tabs) do
+                    local button=control(tabBar,"NativePanelTab",tab.label)
+                    buttons[i]=button
+                    local pane=frame(tabs,1,0,nil); stack(pane,0)
+                    mount(pane,tab.content)
+                    panes[i]=pane
+                    connections[#connections+1]=button.Activated:Connect(function() if not destroyed then selectTab(i) end end)
+                end
+                flow(tabBar,buttons,"row",#buttons,gap)
+                selectTab(selected)
+                return tabs
+            elseif kind=="card" or kind=="collapse" then
+                local box=frame(parent,1,0,Color3.fromRGB(45,45,55))
+                box.BackgroundTransparency=0.55; stack(box,gap); Corner(0,6,box)
+                local padding=Instance.new("UIPadding")
+                padding.PaddingLeft=UDim.new(0,8); padding.PaddingRight=UDim.new(0,8)
+                padding.PaddingTop=UDim.new(0,6); padding.PaddingBottom=UDim.new(0,6); padding.Parent=box
+                local toggle=kind=="collapse" and control(box,"NativePanelCollapse","")
+                if kind=="card" and node.label then label(box,node.label,textSize+1) end
+                -- An independent wrapper keeps collapse state separate from visibility of its children.
+                local body=frame(box,1,0,nil); stack(body,0)
+                group(body,node.children,"stack",1,gap)
+                if toggle then
+                    body.Visible=node.open==true
+                    local function refresh() toggle.Text=(body.Visible and "▼ " or "▶ ")..node.label end
+                    connections[#connections+1]=toggle.Activated:Connect(function()
+                        if destroyed then return end
+                        body.Visible=not body.Visible; refresh()
+                    end)
+                    refresh()
+                end
+                return box
+            end
+            local rowKind=(kind=="row" or kind=="columns") and "row" or kind
+            return group(parent,node.children,rowKind,node.columns or 1,gap)
+        end
+        label(p,"Simulated data • local controls",detailSize)
+        if d.layout then mount(p,d.layout)
+        else
+            for _,row in ipairs(d.rows) do group(p,row,"row",#row,4) end
         end
         if hasSlider then
             connections[#connections+1]=s.UserInputService.InputChanged:Connect(function(input)
@@ -8546,7 +8727,7 @@ loc.API.GetResponseRoute = function(chatID, requestText)
     if nativeOn and nativeInstead and not gameCreation then return "Native", false, false end
     local reactive=any({"reactive chart","reactive graph","reactive charts","reactive graphs","native interactive chart","native interactive graph","กราฟโต้ตอบ","กราฟปรับค่าได้"})
     if nativeOn and reactive and not gameCreation and not explicitGenerative then return "Native", false, false end
-    local nativeDemo=any({"native numeric demo","native slider","interactive native demo","native interactive demo","interactive native ui","composable native","native interactive panel","interactive-panel","native state binding","calculated ui","derived state","price calculator","unit converter","conditional ui","conditional dashboard","interactive quiz"})
+    local nativeDemo=any({"native numeric demo","native slider","interactive native demo","native interactive demo","interactive native ui","composable native","native interactive panel","interactive-panel","native state binding","calculated ui","derived state","price calculator","unit converter","conditional ui","conditional dashboard","interactive quiz","native layout","tabbed dashboard","collapsible sections"})
     if nativeOn and nativeDemo and not gameCreation and (not explicitGenerative or explicitNative) then return "Native", false, false end
     if action and explicitGenerative then return "Generative", true, true end
     if action and (interactive or gameCreation) and not compare and not explicitNative then
@@ -16966,7 +17147,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.28)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.29)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)
