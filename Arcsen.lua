@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.51-chat-qa.15 ",
+	sion = " UIs 7.3.51-chat-qa.15.1 ",
 	logs = [[
+(QA: 01/12/2026) QA.15.1: prioritize supported native visuals, distinguish interactive UI from subjects of comparison, tighten response prompt and preserve legacy permissions.
 (QA: 01/12/2026) Adaptive prompt routing: Standard, Native and Generative responses; preserve permission rules, compact native guide, state-marker order and UI-intent diagnostics.
 (QA: 01/12/2026) Native Response beta: transparent AI messages, inline icon flow, data-only tables/charts/dividers/images, persistent toggle and English abbreviated month timestamps.
 (QA: 01/12/2026) ArcScriptCenter settings header uses the Lucide shield-check icon.
@@ -2433,7 +2434,7 @@ ARCSEN MESSAGE OPTIONS:
 ]=],
     GenerativeUIPrompt = [=[
 CHAT UI GENERATOR — SINGLE WIRE CONTRACT:
-- Only for a custom UI, game, interactive application, or a visual request not supported by the enabled Native renderer, and only when Chat UI Generator permission is Allow, return ONE complete UI marker immediately after the required state marker. For "make a beautiful UI" and similar creation requests, choose sensible visual defaults and build a useful first version immediately. Do not ask about optional style, colors, layout or controls unless a missing detail is essential to the task. Use known data from the conversation; never invent factual data. If facts are missing, label sample data clearly or ask only for the essential fact. Ordinary explanation is not a UI request.
+- Only for a custom UI, game, interactive application, or a visual request not supported by the enabled Native renderer, and only when Chat UI Generator permission is Allow, return ONE complete UI marker immediately after the required state marker. When New AI Response is OFF, this also covers explicitly requested static graphs/charts. For "make a beautiful UI" and similar creation requests, choose sensible visual defaults and build a useful first version immediately. Do not ask about optional style, colors, layout or controls unless a missing detail is essential to the task. Use known data from the conversation; never invent factual data. If facts are missing, label sample data clearly or ask only for the essential fact. Ordinary explanation is not a UI request.
 - The marker contains one strict JSON object: title, integer height >=180 (no configured maximum), root with class Frame and visible children. Optional state, functions, rootOffsetY (-300..300) at top level. Root is an invisible protected clipping viewport, directly under CurrentChat. Root properties, Parent and ClassName are system controlled; never target Root in actions. Each child requires unique id and class; name, properties, children, bindings, events are optional. Children is an array. GuiObject containers: Frame, CanvasGroup, TextLabel, TextButton, TextBox, ImageLabel, ImageButton, ScrollingFrame. Decorations/layouts are leaves: UICorner, UIStroke, UIGradient, UIPadding, UIListLayout, UIGridLayout, UIPageLayout, UITableLayout, UIAspectRatioConstraint, UIScale, UITextSizeConstraint. Never create ScreenGui, Script, LocalScript or ModuleScript. Use valid writable Roblox properties for each class. UI Limit mode is supplied in the request: Limit allows 64 child Instances including decorators; Unlimited removes this configurable cap, not model token or safety limits.
 - Value types: Color3 [r,g,b], UDim2 [xScale,xOffset,yScale,yOffset], UDim [scale,offset], Vector2 [x,y], Vector3 [x,y,z], EnumItem item name, ColorSequence RGB points or {time,color} points, NumberSequence values or {time,value,envelope} points, Font {family,weight,style}, Instance reference {"$ref":"childId"}, nullable {"$type":"nil"}. Only TextLabel/TextButton/TextBox accept node-level textYAnchor (Top/Center/Bottom using TextBounds.Y) and textYOffset pixels. TextBox uses PlaceholderText for hints and empty/omitted Text for no initial value.
 UI CONSTRUCTION WORKFLOW — follow these 8 steps for every requested UI within the same response; do not output the planning steps to the user.
@@ -3092,7 +3093,7 @@ end
 -- properties, external URLs, or permissions from native response markers.
 loc.API.NativeResponsePrompt = [=[
 NATIVE RESPONSE (New AI Response ON):
-Use natural prose; only add components when they help. Inline [[ICON:brain]] or [[ICON:info:#65B8FF]] may appear between words. Use the local Lucide registry; unknown names fall back to info. Data blocks use [[ARCSEN_NATIVE]]{"type":"divider"}[[/ARCSEN_NATIVE]] on their own line. Tables: {"type":"table","headers":["Name","Value"],"rows":[["A",12]]}. Charts: {"type":"chart","chartType":"bar","labels":["A","B"],"values":[12,25]}. Use actual data or identify sample data. Never put markers inside code examples, JSON strings, RichText tags or Markdown fences when intending to render them. Native data is not executable. Standard prose and icons can precede and follow blocks.
+Use natural prose; only add components when they help. For a supported static chart or table, prefer Native over ARCSEN_UI, even if Chat UI Generator is disabled. For custom interactive controls or games, follow the included Generative guide only if permitted. Keep the required state marker first. Tool or action requests must be separate from display-only Native blocks. Inline [[ICON:brain]] or [[ICON:info:#65B8FF]] may appear between words. Use the local Lucide registry; unknown names fall back to info. Data blocks use [[ARCSEN_NATIVE]]{"type":"divider"}[[/ARCSEN_NATIVE]] on their own line. Tables: {"type":"table","headers":["Name","Value"],"rows":[["A",12]]}. Charts: {"type":"chart","chartType":"bar","labels":["A","B"],"values":[12,25]}. Use actual data or identify sample data. Never put markers inside code examples, JSON strings, RichText tags or Markdown fences when intending to render them. Native data is not executable. Standard prose and icons can precede and follow blocks.
 ]=]
 loc.API.NativeResponseFullPrompt = [=[
 NATIVE COMPONENT REFERENCE (choose only what is useful):
@@ -3550,7 +3551,7 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative)
     end
     if nativeOn then
         loc.API.SystemPromptBase ..= loc.API.NativeResponsePrompt
-        if route == "Native" or route == "Generative" or includeGenerative == true then
+        if route == "Native" then
             loc.API.SystemPromptBase ..= loc.API.NativeResponseFullPrompt
         end
     else
@@ -7187,19 +7188,26 @@ loc.API.GetResponseRoute = function(chatID, requestText)
     local function token(word)
         return t:match("%f[%w]" .. word .. "%f[%W]") ~= nil
     end
-    local action = any({"create","make","build","generate","draw","show","display","render","design","สร้าง","ทำ","วาด","แสดง","ออกแบบ","เพิ่ม","แก้","ปรับ"})
+    local action = token("create") or token("make") or token("build") or token("generate") or token("draw") or token("show") or token("display") or token("render") or token("design") or any({"สร้าง","ทำ","วาด","แสดง","ออกแบบ","เพิ่ม","แก้","ปรับ"})
     local explanatory = any({"how to ","how do i ","how can i ","what is ","what are ","explain ","tutorial","อธิบาย","คืออะไร","วิธีสร้าง","วิธีทำ","ทำยังไง"})
-    local custom = token("ui") or any({"interface","dashboard","panel","widget","form","button","minigame","mini game","flappy bird","game","interactive","calculator","simulation","custom ui","generative ui","เกม","หน้าต่าง","อินเทอร์เฟซ","ปุ่ม","เครื่องคิดเลข","จำลอง","โต้ตอบ"})
+    local custom = token("ui") or token("game") or token("button") or token("form") or any({"interface","dashboard","panel","widget","minigame","mini game","flappy bird","interactive","calculator","simulation","custom ui","generative ui","เกม","หน้าต่าง","อินเทอร์เฟซ","ปุ่ม","เครื่องคิดเลข","จำลอง","โต้ตอบ"})
     local data = any({"chart","graph","plot","table","scatter","candlestick","pie chart","bar chart","line chart","statistics","progress bar","compare","comparison","icon","divider","กราฟ","ตาราง","แผนภูมิ","สถิติ","เปรียบเทียบ","ไอคอน","เส้นคั่น","แท่งเทียน"})
     local explicitNative = any({"native response","native chart","native table","native component","new ai response"})
     local explicitGenerative = any({"generative ui","custom ui","interactive ui","arcsen_ui"})
     if explanatory and not explicitNative and not explicitGenerative then
         return "Standard", false, custom
     end
-    if action and (explicitGenerative or (custom and not explicitNative)) then return "Generative", true, true end
-    if nativeOn and (explicitNative or (data and (action or any({"compare","comparison","เปรียบเทียบ"})))) then
+    local compare = any({"compare","comparison","เปรียบเทียบ"})
+    local interactive = any({"interactive","playable","clickable","กดได้","เล่นได้","โต้ตอบ"})
+    local gameCreation = any({"create a game","make a game","build a game","create game","make game","create a mini game","make a mini game","make flappy bird","create flappy bird","build flappy bird","สร้างเกม","ทำเกม","สร้างมินิเกม","ทำมินิเกม"})
+    if action and explicitGenerative then return "Generative", true, true end
+    if action and (interactive or gameCreation) and not compare and not explicitNative then
+        return "Generative", true, true
+    end
+    if nativeOn and (explicitNative or (data and (action or compare))) then
         return "Native", false, false
     end
+    if action and custom and not compare and not explicitNative then return "Generative", true, true end
     if not nativeOn and loc.API.IsChatUICreationRequest(t) then return "Generative", true, true end
     -- A short revision can refer to an already-rendered UI. Supply the relevant
     -- guide, but avoid forcing a new UI marker when the reference is ambiguous.
