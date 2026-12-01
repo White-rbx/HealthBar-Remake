@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.29 ",
+	sion = " UIs 7.3.52-pre.30 ",
 	logs = [[
+(QA: 02/12/2026) Pre.30: six reactive Native chart types with bounded, reusable geometry. Development only.
 (QA: 02/12/2026) Pre.29: responsive Native layouts, tabs, collapsible sections and inline icons. Development only.
 (QA: 02/12/2026) Pre.28: data-only Native conditions, dynamic labels and colors, gated controls. Development only.
 (QA: 02/12/2026) Pre.27: bounded derived state and calculated panel displays. Development only.
@@ -3116,7 +3117,7 @@ end
 -- properties, external URLs, or permissions from native response markers.
 loc.API.NativeResponsePrompt = [=[
 NATIVE RESPONSE PROTOCOL (New AI Response ON):
-Native is data-only and does not grant permissions. Use it for requested static charts, tables, statistics, or inline icons; ordinary prose remains outside native markers. The fixed numeric-demo and interactive-panel components support only documented local simulated state and controls; they never change actual game or account state. Reactive charts are interactive-panel chart controls bound to local nonnegative number states; supported reactive types are bar, horizontal-bar and line. See the full Native reference for the schema. All six existing static chart types remain supported. Other custom interactive UI requires its own allowed Generative contract. Keep the required state marker first.
+Native is data-only and does not grant permissions. Use it for requested static charts, tables, statistics, or inline icons; ordinary prose remains outside native markers. The fixed numeric-demo and interactive-panel components support only documented local simulated state and controls; they never change actual game or account state. Reactive charts are interactive-panel controls and support all six chart types with local numeric state bindings. See the full Native reference for the schema. All six existing static chart types remain supported. Other custom interactive UI requires its own allowed Generative contract. Keep the required state marker first.
 1. Identify the requested components; plan their order and keep the total answer compact enough to finish.
 2. Use one supported JSON object per component. Start with [[ARCSEN_NATIVE]], write the object, then finish with [[/ARCSEN_NATIVE]] BEFORE beginning another component or any prose. No code fences or Markdown around rendered blocks.
 3. Check matching braces, brackets, double quotes, field names, required data types and equal row/label counts before closing every block. No comments, trailing commas, nested markers, Lua, RichText, or arbitrary properties inside the JSON.
@@ -3160,7 +3161,7 @@ Interactive numeric demo (simulated values only, each message component independ
 Required min/max/value/step must be integers between -10000 and 10000, step positive, min < max, range divisible by step, value on the step grid, and at most 1000 steps. Label is 1-120 bytes. Optional title is 1-120 bytes; dynamicColor is an optional boolean. No other fields. The UI has a slider, decrement/increment by step, reset and dynamic-color toggle, all fixed local behavior. Do not use this to control actual game state or other users. Use the demo only when requested, and explicitly label the values simulated.
 Composable Native UI (interactive-panel): each panel owns independent local simulated state. Use one complete wrapper, and keep surrounding prose outside it. Example:
 [[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Simulated energy","states":[{"id":"energy","kind":"number","value":75,"min":0,"max":100,"step":5},{"id":"color","kind":"choice","value":"Blue","options":["Blue","Green","Purple"]},{"id":"enabled","kind":"boolean","value":true}],"rows":[[{"type":"value","bind":"energy","label":"Energy"}],[{"type":"meter","bind":"energy","colorBind":"color","enabledBind":"enabled"}],[{"type":"slider","bind":"energy"}],[{"type":"button","bind":"energy","op":"decrement"},{"type":"button","bind":"energy","op":"increment"}],[{"type":"select","bind":"color","label":"Color"}],[{"type":"checkbox","bind":"enabled","label":"Enable custom color"}],[{"type":"button","op":"reset-all","label":"Reset"}]]}[[/ARCSEN_NATIVE]]
-Rules: states is an array of 1-6 unique IDs (ASCII letter first, then letters/digits/underscore, max 24 bytes). Number states require integer value/min/max/step within -10000..10000, positive step, min < max, range divisible by step, value on grid, at most 1000 steps. Boolean states require boolean value. Choice states require 2-6 distinct short string options and value matching one option. rows is an array of 1-12 arrays, each with 1-3 controls (maximum 24 total), rendered vertically by row and horizontally within a row. Supported controls: value (any bind), meter (number bind, optional colorBind choice Blue/Green/Purple, optional enabledBind boolean), slider (number bind), checkbox (boolean bind), select (choice bind), button (op increment/decrement for number bind, reset for any bind, or reset-all with NO bind). Any control may have a short label. Also supported: chart (chartType bar, horizontal-bar or line; series array of 1-6 objects containing label and bind; line requires at least 2; each bind is a unique declared number state with min >= 0; series label at most 32 bytes; optional control label; no top-level bind). Charts must be the only control in their row. The fixed axis runs from zero to the largest declared max. Only documented keys are allowed. No custom callback, executable code, network, game access, or persistence. For mobile use full-width rows for sliders and selects; use horizontal rows for small buttons. All states and references must be declared inside the same panel. Use only for simulated local UI and say so. Keep the existing numeric-demo available for simple fixed demos.
+Rules: states is an array of 1-6 unique IDs (ASCII letter first, then letters/digits/underscore, max 24 bytes). Number states require integer value/min/max/step within -10000..10000, positive step, min < max, range divisible by step, value on grid, at most 1000 steps. Boolean states require boolean value. Choice states require 2-6 distinct short string options and value matching one option. rows is an array of 1-12 arrays, each with 1-3 controls (maximum 24 total), rendered vertically by row and horizontally within a row. Supported controls: value (any bind), meter (number bind, optional colorBind choice Blue/Green/Purple, optional enabledBind boolean), slider (number bind), checkbox (boolean bind), select (choice bind), button (op increment/decrement for number bind, reset for any bind, or reset-all with NO bind). Any control may have a short label. Also supported: chart (chartType bar, horizontal-bar, line or pie; series array of 1-6 objects containing label and bind; line requires at least 2; each bind is a unique declared number state with min >= 0; series label at most 32 bytes; optional control label; no top-level bind). Charts must be the only control in their row. Bar/line axes run from zero to the largest declared max. Reactive pie also accepts derived values without declared ranges. Each panel supports up to four charts including at most one pie. Only documented keys are allowed. No custom callback, executable code, network, game access, or persistence. For mobile use full-width rows for sliders and selects; use horizontal rows for small buttons. All states and references must be declared inside the same panel. Use only for simulated local UI and say so. Keep the existing numeric-demo available for simple fixed demos.
 Calculated panel: declare derived IDs in an optional derived array (up to 6). Each entry is {id,expr} with optional min/max for meter or chart scale. Expressions are a number, {"ref":"declaredId"}, or {"op":"add","args":[...]}. Numeric operations: add, subtract, multiply, divide, modulo, percentage (a/b*100), min, max (each 2 args), clamp (3), round and abs (1). Only local numeric refs; derived bindings are read-only. Derived values can drive value/stat, meter and chart. Division/modulo by zero and invalid results display Unavailable.
 [[ARCSEN_NATIVE]]{"type":"interactive-panel","states":[{"id":"qty","kind":"number","value":2,"min":0,"max":10,"step":1}],"derived":[{"id":"total","expr":{"op":"multiply","args":[{"ref":"qty"},2.5]}}],"rows":[[{"type":"stat","bind":"total","label":"Total"}],[{"type":"slider","bind":"qty"}],[{"type":"button","op":"reset-all"}]]}[[/ARCSEN_NATIVE]]
 Conditions: controls accept when (visibility); slider/checkbox/select/button also accept enableWhen. Use a boolean, {"ref":"flag"}, or {"op":"ge","args":[{"ref":"total"},10]}. Operators eq/ne compare scalars; gt/lt/ge/le compare numbers; and/or take 2 conditions, not takes 1. Text and accent variants use textWhen/colorWhen with {"if":condition,"then":string,"else":string}. Colors: Blue, Green, Purple, Red, Amber, Muted. Use type text for a standalone panel label with label or textWhen.
@@ -3169,7 +3170,8 @@ Layouts: use layout instead of rows. Group types stack/column (vertical), row/co
 [[ARCSEN_NATIVE]]{"type":"interactive-panel","states":[{"id":"enabled","kind":"boolean","value":true}],"layout":{"type":"tabs","tabs":[{"label":"Setup","content":{"type":"card","label":"Preferences","children":[{"type":"checkbox","bind":"enabled"}]}},{"label":"Notes","content":{"type":"collapse","label":"Details","children":[{"type":"icon","name":"activity","label":"Sample only"}]}}]}}[[/ARCSEN_NATIVE]]
 Reactive chart (local simulated values, sliders and Reset update the graph without new requests):
 [[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Simulated comparison","states":[{"id":"a","kind":"number","value":30,"min":0,"max":100,"step":5},{"id":"b","kind":"number","value":60,"min":0,"max":100,"step":5}],"rows":[[{"type":"chart","chartType":"bar","series":[{"label":"A","bind":"a"},{"label":"B","bind":"b"}]}],[{"type":"slider","bind":"a","label":"A"}],[{"type":"slider","bind":"b","label":"B"}],[{"type":"button","op":"reset-all","label":"Reset"}]]}[[/ARCSEN_NATIVE]]
-Reactive pie, scatter and candlestick are not supported in Pre.26; offer their static versions or a supported reactive type rather than inventing fields.
+Reactive scatter: points:[{label,x,y},...]. Reactive candlestick: ohlc:[{label,open,high,low,close},...]. Each coordinate is a finite number or {"ref":"localNumericId"}. Up to six items. Optional xLabel/yLabel. Keep high ≥ open/close and low ≤ open/close. When a changing value invalidates a point, it displays Unavailable. Pie uses the same series shape as bar and accepts zero totals.
+[[ARCSEN_NATIVE]]{"type":"interactive-panel","states":[{"id":"x","kind":"number","value":2,"min":0,"max":5,"step":1}],"rows":[[{"type":"slider","bind":"x"}],[{"type":"chart","chartType":"scatter","xLabel":"Time","yLabel":"Score","points":[{"label":"A","x":{"ref":"x"},"y":3}]}],[{"type":"chart","chartType":"candlestick","ohlc":[{"label":"Day 1","open":2,"high":5,"low":0,"close":{"ref":"x"}}]}]]}[[/ARCSEN_NATIVE]]
 Image shape (only replace KNOWN_NUMERIC_ROBLOX_IMAGE_ID with a genuine known numeric image ID; otherwise use prose or the existing permitted image mechanism):
 [[ARCSEN_NATIVE]]{"type":"image","assetId":"KNOWN_NUMERIC_ROBLOX_IMAGE_ID","caption":"Description"}[[/ARCSEN_NATIVE]]
 Rules: 1-6 nonempty string table headers, 0-20 rows, exactly the header count per row; scalar cells only. Chart labels and values have equal counts; scatter points are [x,y]; candlestick rows are [open,high,low,close], with high >= open/close and low <= open/close. Pie has 1-12 nonnegative values with positive sum; horizontal bar values nonnegative. All numbers finite. Maximum 12 native blocks, 32 points per chart, 96 inline icons per response; for mixed reports prefer 2-5 data points per chart and avoid unnecessary dividers. Optional title is a plain string. Progress value is 0-100. Put any analysis after a complete closing marker or before the data blocks as normal prose; never inside JSON. Tool and execution requests must remain separate from Native.
@@ -3694,6 +3696,101 @@ do
     end
 end
 
+do
+    local schema=loc.API.NativeSchema
+    local coordinates={scatter={"x","y"},candlestick={"open","high","low","close"}}
+    schema.chartItems=function(chart)
+        return chart.series or chart.points or chart.ohlc
+    end
+    schema.chartSample=function(kind,item,values)
+        local keys=coordinates[kind]
+        if not keys then
+            local v=values[item.bind]
+            return schema.number(v) and v>=0 and v or nil
+        end
+        local sample={}
+        for i,key in ipairs(keys) do
+            local source=item[key]
+            local value=type(source)=="number" and source or values[source.ref]
+            if not schema.number(value) then return nil end
+            sample[i]=value
+        end
+        if kind=="candlestick" and (sample[2]<math.max(sample[1],sample[4]) or sample[3]>math.min(sample[1],sample[4])) then
+            return nil
+        end
+        return sample
+    end
+    schema.chartDisplay=function(kind,sample)
+        if type(sample)~="table" then return schema.display(sample) end
+        local text={}
+        for i,value in ipairs(sample) do text[i]=schema.display(value) end
+        return table.concat(text,kind=="scatter" and ", " or " | ")
+    end
+    schema.validateChart=function(c,fields,defs,initial)
+        local kind=c.chartType
+        fields.chartType=true
+        local keys=coordinates[kind]
+        if kind=="scatter" or kind=="candlestick" then
+            fields.xLabel=true; fields.yLabel=true
+            if (c.xLabel~=nil and not schema.short(c.xLabel)) or (c.yLabel~=nil and not schema.short(c.yLabel)) then return false end
+            local field=kind=="scatter" and "points" or "ohlc"
+            fields[field]=true
+            if not schema.array(c[field],1,6) then return false end
+            local allowed={label=true}
+            for _,key in ipairs(keys) do allowed[key]=true end
+            for _,item in ipairs(c[field]) do
+                if not schema.fields(item,allowed) or not schema.short(item.label) or #item.label>32 then return false end
+                local initialized=true
+                for _,key in ipairs(keys) do
+                    local v=item[key]
+                    if not schema.number(v) then
+                        if not schema.fields(v,{ref=true}) or not schema.id(v.ref) or not defs[v.ref] or defs[v.ref].kind~="number" then return false end
+                        if initial[v.ref]==nil then initialized=false end
+                    end
+                end
+                if initialized and not schema.chartSample(kind,item,initial) then return false end
+            end
+            return true
+        end
+        if kind~="bar" and kind~="horizontal-bar" and kind~="line" and kind~="pie" then return false end
+        fields.series=true
+        if not schema.array(c.series,kind=="line" and 2 or 1,6) then return false end
+        local seen={}
+        for _,item in ipairs(c.series) do
+            if not schema.fields(item,{label=true,bind=true}) or not schema.short(item.label) or #item.label>32
+                or type(item.bind)~="string" or seen[item.bind] then return false end
+            local def=defs[item.bind]
+            if not def or def.kind~="number" or (kind~="pie" and (not def.min or def.min<0))
+                or (kind=="pie" and ((def.min and def.min<0) or (initial[item.bind] and initial[item.bind]<0))) then
+                return false
+            end
+            seen[item.bind]=true
+        end
+        return true
+    end
+    schema.axisRange=function(lo,hi)
+        if lo==nil then return 0,1 end
+        if lo==hi then
+            local padding=math.max(1,math.abs(lo)*0.05)
+            return lo-padding,hi+padding
+        end
+        return lo,hi
+    end
+    schema.pieBounds=function(samples,count)
+        local total=0
+        for i=1,count do total+=samples[i] or 0 end
+        local bounds={}
+        if total>0 then
+            local cumulative=0
+            for i=1,count do
+                cumulative+=samples[i] or 0
+                bounds[i]=cumulative/total
+            end
+        end
+        return bounds,total
+    end
+end
+
 loc.API.ValidateNativeInteractivePanel = function(d)
     local schema=loc.API.NativeSchema
     local fields,array,short=schema.fields,schema.array,schema.short
@@ -3734,7 +3831,8 @@ loc.API.ValidateNativeInteractivePanel = function(d)
     end
     local order=schema.derivedOrder(defs)
     if not order then return nil end
-    local total,conditionBudget=0,{left=120}
+    local total,charts,pies,conditionBudget=0,0,0,{left=120}
+    local initial=schema.initial(defs,order)
     local function validateLeaf(c,rowSize)
         total+=1
         if total>24 or type(c)~="table" or (c.label~=nil and not short(c.label)) then return nil end
@@ -3780,18 +3878,10 @@ loc.API.ValidateNativeInteractivePanel = function(d)
                 end
             end
         elseif c.type=="chart" then
-            allowed.chartType=true; allowed.series=true
-            if c.bind~=nil or rowSize and rowSize~=1 then return nil end
-            if c.chartType~="bar" and c.chartType~="horizontal-bar" and c.chartType~="line" then return nil end
-            if not array(c.series,c.chartType=="line" and 2 or 1,6) then return nil end
-            local seen={}
-            for _,item in ipairs(c.series) do
-                if not fields(item,{label=true,bind=true}) or not short(item.label) or #item.label>32
-                    or type(item.bind)~="string" or seen[item.bind] then return nil end
-                local n=defs[item.bind]
-                if not n or n.kind~="number" or not n.min or n.min<0 then return nil end
-                seen[item.bind]=true
-            end
+            charts+=1
+            if c.chartType=="pie" then pies+=1 end
+            if c.bind~=nil or c.align~=nil or (rowSize and rowSize~=1) or charts>4 or pies>1
+                or not schema.validateChart(c,allowed,defs,initial) then return nil end
         elseif c.type=="checkbox" then
             if not def or def.kind~="boolean" then return nil end
         elseif c.type=="select" then
@@ -3893,8 +3983,9 @@ loc.API.NativeResponsePlain = function(parts)
                         if not schema.condition(c.when,values) then return end
                         if c.type=="chart" then
                             lines[#lines+1]=(c.label or "Chart").." ("..c.chartType..", initial values)"
-                            for _,item in ipairs(c.series) do
-                                lines[#lines+1]=item.label..": "..schema.display(values[item.bind])
+                            for _,item in ipairs(schema.chartItems(c)) do
+                                local sample=schema.chartSample(c.chartType,item,values)
+                                lines[#lines+1]=item.label..": "..schema.chartDisplay(c.chartType,sample)
                             end
                         elseif c.type=="text" or c.type=="icon" then
                             local caption=schema.branch(c.textWhen,values,c.label or "")
@@ -4093,14 +4184,15 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
         if not defs then return false end
         local schema=loc.API.NativeSchema
         local values=schema.initial(defs,derivedOrder)
-        local watchers,connections={},{}
+        local watchers,connections,cleanups={},{},{}
         local destroyed=false
         local dragInput,dragMouse,dragRail,dragId,dragAllowed=nil,false,nil,nil,nil
         p.Destroying:Connect(function()
             destroyed=true
             dragInput=nil; dragMouse=false; dragRail=nil; dragId=nil; dragAllowed=nil
             for _,conn in ipairs(connections) do conn:Disconnect() end
-            table.clear(connections); table.clear(watchers)
+            for _,cleanup in ipairs(cleanups) do cleanup() end
+            table.clear(connections); table.clear(watchers); table.clear(cleanups)
         end)
         local function update()
             if destroyed then return end
@@ -4126,6 +4218,9 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
         local function watch(fn)
             watchers[#watchers+1]=fn
             fn()
+        end
+        local function connect(signal,fn)
+            connections[#connections+1]=signal:Connect(fn)
         end
         local function control(host,name,caption)
             serial+=1
@@ -4153,84 +4248,199 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
         end
         -- Exactly one pair of global input subscriptions per panel, only if needed.
         local hasSlider=false
-        -- Reactive charts are fixed display controls, not model-defined callbacks.
-        -- Create geometry once; slider movements only update existing objects.
+        -- Geometry is allocated once. Updates share one bounded redraw per chart.
         local function reactiveChart(host,c)
-            local maximum=0
-            for _,item in ipairs(c.series) do maximum=math.max(maximum,defs[item.bind].max) end
+            local kind=c.chartType
+            local items=schema.chartItems(c)
+            local count=#items
             if c.label then label(host,c.label,textSize) end
-            label(host,"Scale: 0 - "..tostring(maximum),detailSize)
-            local count=#c.series
-            local function ratio(item) return math.clamp((values[item.bind] or 0)/maximum,0,1) end
-            local function valueText(item) return item.label..": "..schema.display(values[item.bind]) end
-            if c.chartType=="horizontal-bar" then
-                for i,item in ipairs(c.series) do
-                    local caption=label(host,"",detailSize)
-                    local rail=frame(host,1,16,Color3.fromRGB(65,65,75)); Corner(0,3,rail)
-                    local fill=rect(rail,0,0,0,1,palette[i]); Corner(0,3,fill)
-                    watch(function()
-                        caption.Text=valueText(item)
-                        fill.Visible=values[item.bind]~=nil
-                        fill.Size=UDim2.fromScale(ratio(item),1)
-                    end)
-                end
-                return
+            local scale=label(host,"",detailSize)
+            local isXY=kind=="scatter" or kind=="candlestick"
+            local maximum=0
+            if kind=="bar" or kind=="horizontal-bar" or kind=="line" then
+                for _,item in ipairs(items) do maximum=math.max(maximum,defs[item.bind].max) end
+                scale.Text="Scale: 0 – "..schema.display(maximum)
             end
-            local plot=frame(host,1,124,Color3.fromRGB(45,45,55))
-            plot.BackgroundTransparency=0.65; plot.ClipsDescendants=true
-            rect(plot,0,0.91,1,0.008,Color3.fromRGB(115,115,125))
-            local marks,segments={},{}
-            for i,item in ipairs(c.series) do
-                if c.chartType=="bar" then
-                    marks[i]=rect(plot,0,0,0,0,palette[i]); Corner(0,2,marks[i])
-                else
-                    local dot=frame(plot,0,8,palette[i])
-                    dot.Size=UDim2.fromOffset(8,8); dot.AnchorPoint=Vector2.new(0.5,0.5)
-                    dot.ZIndex=plot.ZIndex+2; Corner(1,0,dot); marks[i]=dot
-                    if i>1 then
+            local captions,marks,extras={},{},{}
+            local plot,runs,pixels
+            local resolution=32
+            if kind=="pie" then
+                local area=frame(host,1,0,nil)
+                plot=frame(area,0,0,nil)
+                plot.AnchorPoint=Vector2.new(0.5,0); plot.Position=UDim2.fromScale(0.5,0)
+                local function resizePie()
+                    local size=math.floor(math.min(144,area.AbsoluteSize.X))
+                    if size<=0 then return end
+                    local square=UDim2.fromOffset(size,size)
+                    if plot.Size~=square then plot.Size=square end
+                    local height=UDim2.new(1,0,0,size)
+                    if area.Size~=height then area.Size=height end
+                end
+                connect(area:GetPropertyChangedSignal("AbsoluteSize"),resizePie)
+                resizePie()
+                runs={}; pixels={}
+                for y=0,resolution-1 do
+                    local rowAngles={}
+                    for x=0,resolution-1 do
+                        local dx,dy=(x+0.5)/resolution-0.5,(y+0.5)/resolution-0.5
+                        if dx*dx+dy*dy<=0.25 then rowAngles[x]=(math.atan2(dy,dx)+math.pi)/(2*math.pi) end
+                    end
+                    pixels[y]=rowAngles
+                end
+                -- Each scanline crosses at most one boundary per slice.
+                for i=1,resolution*(count+1) do
+                    runs[i]=rect(plot,0,0,0,0,palette[1])
+                    runs[i].Visible=false
+                end
+            elseif kind~="horizontal-bar" then
+                plot=frame(host,1,124,Color3.fromRGB(45,45,55))
+                plot.BackgroundTransparency=0.65; plot.ClipsDescendants=true
+                for i=0,4 do rect(plot,0,0.09+i*0.205,1,0.006,Color3.fromRGB(70,75,85)) end
+            end
+            for i=1,count do
+                local accent=palette[i]
+                captions[i]=label(host,"",detailSize); captions[i].TextColor3=accent
+                if kind=="horizontal-bar" then
+                    local rail=frame(host,1,16,Color3.fromRGB(65,65,75)); Corner(0,3,rail)
+                    marks[i]=rect(rail,0,0,0,1,accent); Corner(0,3,marks[i])
+                elseif kind=="bar" or kind=="candlestick" then
+                    marks[i]=rect(plot,0,0,0,0,accent); Corner(0,2,marks[i])
+                    if kind=="candlestick" then extras[i]=rect(plot,0,0,0,0,accent) end
+                elseif kind=="scatter" or kind=="line" then
+                    local dot=frame(plot,0,8,accent); dot.Size=UDim2.fromOffset(8,8)
+                    dot.AnchorPoint=Vector2.new(0.5,0.5); dot.ZIndex=plot.ZIndex+2
+                    Corner(1,0,dot); marks[i]=dot
+                    if kind=="line" and i>1 then
                         local segment=frame(plot,0,2,palette[1])
                         segment.AnchorPoint=Vector2.new(0.5,0.5); segment.ZIndex=plot.ZIndex+1
-                        segments[i-1]=segment
+                        extras[i]=segment
                     end
                 end
             end
-            local captions={}
-            for i,item in ipairs(c.series) do
-                captions[i]=label(host,"",detailSize); captions[i].TextColor3=palette[i]
+            local usedRuns=0
+            local function drawPie(samples)
+                local bounds,total=schema.pieBounds(samples,count)
+                scale.Text=total>0 and ("Total: "..schema.display(total)) or "No positive values"
+                local used=0
+                if total>0 then
+                    for y=0,resolution-1 do
+                        local active,start=0,0
+                        local angles=pixels[y]
+                        for x=0,resolution do
+                            local slice,angle=0,angles[x]
+                            if angle then
+                                for i,bound in ipairs(bounds) do
+                                    if (samples[i] or 0)>0 and angle<=bound then slice=i; break end
+                                end
+                            end
+                            if slice~=active then
+                                if active>0 then
+                                    used+=1
+                                    local run=runs[used]
+                                    run.Position=UDim2.fromScale(start/resolution,y/resolution)
+                                    run.Size=UDim2.fromScale((x-start)/resolution,1/resolution)
+                                    run.BackgroundColor3=palette[active]; run.Visible=true
+                                end
+                                active,start=slice,x
+                            end
+                        end
+                    end
+                end
+                for i=used+1,usedRuns do runs[i].Visible=false end
+                usedRuns=used
+                return total
             end
             local function redraw()
                 if destroyed then return end
-                local previousX,previousY
-                for i,item in ipairs(c.series) do
-                    local x=(i-0.5)/count
-                    local height=ratio(item)*0.82
-                    local y=0.91-height
-                    local mark=marks[i]
-                    mark.Visible=values[item.bind]~=nil
-                    if c.chartType=="bar" then
-                        local width=0.64/count
-                        mark.Position=UDim2.fromScale(x-width/2,y)
-                        mark.Size=UDim2.fromScale(width,height)
-                    else
-                        mark.Position=UDim2.fromScale(x,y)
-                        if i>1 then
-                            local segment=segments[i-1]
-                            segment.Visible=mark.Visible and marks[i-1].Visible
-                            local dx=(x-previousX)*plot.AbsoluteSize.X
-                            local dy=(y-previousY)*plot.AbsoluteSize.Y
-                            segment.Size=UDim2.fromOffset(math.sqrt(dx*dx+dy*dy),2)
-                            segment.Position=UDim2.fromScale((x+previousX)/2,(y+previousY)/2)
-                            segment.Rotation=math.deg(math.atan2(dy,dx))
-                        end
-                        previousX,previousY=x,y
+                local samples={}
+                local xlo,xhi,ylo,yhi
+                for i,item in ipairs(items) do
+                    local sample=schema.chartSample(kind,item,values)
+                    samples[i]=sample
+                    if sample and isXY then
+                        local x=kind=="scatter" and sample[1] or i
+                        local low=kind=="scatter" and sample[2] or sample[3]
+                        local high=sample[2]
+                        xlo=xlo and math.min(xlo,x) or x; xhi=xhi and math.max(xhi,x) or x
+                        ylo=ylo and math.min(ylo,low) or low; yhi=yhi and math.max(yhi,high) or high
                     end
-                    captions[i].Text=valueText(item)
+                end
+                if isXY then
+                    xlo,xhi=schema.axisRange(xlo,xhi)
+                    ylo,yhi=schema.axisRange(ylo,yhi)
+                    local range=(c.yLabel or "Y")..": "..schema.display(ylo).." – "..schema.display(yhi)
+                    if kind=="scatter" then
+                        range=(c.xLabel or "X")..": "..schema.display(xlo).." – "..schema.display(xhi).."  |  "..range
+                    elseif c.xLabel then range=c.xLabel.."  |  "..range end
+                    scale.Text=range
+                elseif kind=="pie" then
+                    maximum=drawPie(samples)
+                end
+                local function plotY(value)
+                    return 0.91-0.82*(value-ylo)/(yhi-ylo)
+                end
+                local previousX,previousY
+                for i,item in ipairs(items) do
+                    local sample=samples[i]
+                    local text=item.label..": "..schema.chartDisplay(kind,sample)
+                    if kind=="pie" then
+                        if sample and maximum>0 then text..=string.format(" (%.1f%%)",sample/maximum*100) end
+                    else
+                        local x=(i-0.5)/count
+                        local mark,extra=marks[i],extras[i]
+                        mark.Visible=sample~=nil
+                        if extra then extra.Visible=sample~=nil and (kind=="candlestick" or previousX~=nil) end
+                        if sample then
+                            if kind=="scatter" then
+                                local xx=0.07+0.86*(sample[1]-xlo)/(xhi-xlo)
+                                mark.Position=UDim2.fromScale(xx,plotY(sample[2]))
+                            elseif kind=="candlestick" then
+                                local open,high,low,close=table.unpack(sample)
+                                local yOpen,yClose=plotY(open),plotY(close)
+                                local accent=close>=open and palette[2] or palette[5]
+                                mark.Position=UDim2.fromScale(x-0.26/count,math.min(yOpen,yClose))
+                                mark.Size=UDim2.fromScale(0.52/count,math.max(0.005,math.abs(yOpen-yClose)))
+                                extra.Position=UDim2.fromScale(x-0.003,plotY(high))
+                                extra.Size=UDim2.fromScale(0.006,math.max(0.005,plotY(low)-plotY(high)))
+                                mark.BackgroundColor3=accent; extra.BackgroundColor3=accent
+                            else
+                                local ratio=math.clamp(sample/maximum,0,1)
+                                local y=0.91-ratio*0.82
+                                if kind=="bar" then
+                                    mark.Position=UDim2.fromScale(x-0.32/count,y)
+                                    mark.Size=UDim2.fromScale(0.64/count,ratio*0.82)
+                                elseif kind=="horizontal-bar" then mark.Size=UDim2.fromScale(ratio,1)
+                                else
+                                    mark.Position=UDim2.fromScale(x,y)
+                                    if previousX then
+                                        local dx=(x-previousX)*plot.AbsoluteSize.X
+                                        local dy=(y-previousY)*plot.AbsoluteSize.Y
+                                        extra.Size=UDim2.fromOffset(math.sqrt(dx*dx+dy*dy),2)
+                                        extra.Position=UDim2.fromScale((x+previousX)/2,(y+previousY)/2)
+                                        extra.Rotation=math.deg(math.atan2(dy,dx))
+                                    end
+                                    previousX,previousY=x,y
+                                end
+                            end
+                        elseif kind=="line" then
+                            previousX,previousY=nil,nil
+                        end
+                    end
+                    captions[i].Text=text
                 end
             end
-            if c.chartType=="line" then
-                connections[#connections+1]=plot:GetPropertyChangedSignal("AbsoluteSize"):Connect(redraw)
+            local pending
+            local function schedule()
+                if destroyed or pending then return end
+                pending=task.delay(1/24,function()
+                    pending=nil
+                    redraw()
+                end)
             end
-            watch(redraw)
+            cleanups[#cleanups+1]=function() if pending then task.cancel(pending); pending=nil end end
+            if kind=="line" then connect(plot:GetPropertyChangedSignal("AbsoluteSize"),schedule) end
+            redraw()
+            watchers[#watchers+1]=schedule
         end
         local function build(host,c)
             local id=c.bind
@@ -4329,7 +4539,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
                     thumb.BackgroundColor3=fill.BackgroundColor3
                     fill.Size=UDim2.fromScale(ratio,1); thumb.Position=UDim2.fromScale(ratio,0.5)
                 end)
-                b.InputBegan:Connect(function(input)
+                connect(b.InputBegan,function(input)
                     if not canAct() or dragInput or dragMouse then return end
                     if input.UserInputType==Enum.UserInputType.Touch then dragInput=input
                     elseif input.UserInputType==Enum.UserInputType.MouseButton1 then dragMouse=true
@@ -4339,7 +4549,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
             elseif c.type=="checkbox" then
                 local b=control(host,"NativePanelCheckbox","")
                 watch(function() b.Text=(values[id] and "[x] " or "[ ] ")..caption(); styleButton(b,enabled()) end)
-                b.Activated:Connect(function() if canAct() then set(id,not values[id]) end end)
+                connect(b.Activated,function() if canAct() then set(id,not values[id]) end end)
             elseif c.type=="select" then
                 local b=control(host,"NativePanelSelect","")
                 local options=frame(host,1,0,nil); options.AutomaticSize=Enum.AutomaticSize.Y
@@ -4349,12 +4559,12 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
                 for _,option in ipairs(def.options) do
                     local choice=control(options,"NativePanelOption",option)
                     watch(function() styleButton(choice,enabled()) end)
-                    choice.Activated:Connect(function()
+                    connect(choice.Activated,function()
                         if not canAct() or not options.Visible then return end
                         options.Visible=false; set(id,option); update()
                     end)
                 end
-                b.Activated:Connect(function() if canAct() then options.Visible=not options.Visible; update() end end)
+                connect(b.Activated,function() if canAct() then options.Visible=not options.Visible; update() end end)
             elseif c.type=="button" then
                 local op=c.op
                 local default=op=="increment" and ("+ "..tostring(def.step)) or op=="decrement" and ("- "..tostring(def.step)) or "Reset"
@@ -4364,7 +4574,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
                         and (op~="decrement" or values[id]>def.min)
                 end
                 watch(function() b.Text=caption(default); styleButton(b,available()) end)
-                b.Activated:Connect(function()
+                connect(b.Activated,function()
                     if not canAct() or not available() then return end
                     if op=="reset-all" then
                         values=schema.initial(defs,derivedOrder)
@@ -4376,7 +4586,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
             end
         end
         local function observe(object,property,fn)
-            connections[#connections+1]=object:GetPropertyChangedSignal(property):Connect(fn)
+            connect(object:GetPropertyChangedSignal(property),fn)
         end
         -- A layout owns positions only. Reflow never remounts its children.
         local function flow(host,cells,kind,desired,gap)
@@ -4453,7 +4663,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
                     local pane=frame(tabs,1,0,nil); stack(pane,0)
                     mount(pane,tab.content)
                     panes[i]=pane
-                    connections[#connections+1]=button.Activated:Connect(function() if not destroyed then selectTab(i) end end)
+                    connect(button.Activated,function() if not destroyed then selectTab(i) end end)
                 end
                 flow(tabBar,buttons,"row",#buttons,gap)
                 selectTab(selected)
@@ -4472,7 +4682,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
                 if toggle then
                     body.Visible=node.open==true
                     local function refresh() toggle.Text=(body.Visible and "▼ " or "▶ ")..node.label end
-                    connections[#connections+1]=toggle.Activated:Connect(function()
+                    connect(toggle.Activated,function()
                         if destroyed then return end
                         body.Visible=not body.Visible; refresh()
                     end)
@@ -17147,7 +17357,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.29)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.30)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)
