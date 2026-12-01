@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.51-chat-qa.17 ",
+	sion = " UIs 7.3.51-chat-qa.18 ",
 	logs = [[
+(QA: 01/12/2026) QA.18: responsive native inline flow, chart axes and pie layout, compact spacing, and explicit table JSON contract; keep QA.17 provider registry.
 (QA: 01/12/2026) QA.17: active-only provider model registry, explicit legacy model migration, and provider-compatible sampling parameters. Existing default and chat history preserved.
 (QA: 01/12/2026) QA.16: consistent state/UI/text marker ordering, compact native module selection, whole-word routing and context-aware repair hints; retain QA.15.1 native priority.
 (QA: 01/12/2026) QA.15.1: prioritize supported native visuals, distinguish interactive UI from subjects of comparison, tighten response prompt and preserve legacy permissions.
@@ -3102,13 +3103,14 @@ end
 -- properties, external URLs, or permissions from native response markers.
 loc.API.NativeResponsePrompt = [=[
 NATIVE RESPONSE (New AI Response ON):
-Use natural prose; only add components when they help. For a supported static chart or table, prefer Native over ARCSEN_UI, even if Chat UI Generator is disabled. For custom interactive controls or games, follow the included Generative guide only if permitted. Keep the required state marker first. Tool or action requests must be separate from display-only Native blocks. Inline [[ICON:brain]] or [[ICON:info:#65B8FF]] may appear between words. Use the local Lucide registry; unknown names fall back to info. Data blocks use [[ARCSEN_NATIVE]]{"type":"divider"}[[/ARCSEN_NATIVE]] on their own line. Tables: {"type":"table","headers":["Name","Value"],"rows":[["A",12]]}. Charts: {"type":"chart","chartType":"bar","labels":["A","B"],"values":[12,25]}. Use actual data or identify sample data. Never put markers inside code examples, JSON strings, RichText tags or Markdown fences when intending to render them. Native data is not executable. Standard prose and icons can precede and follow blocks.
+Use natural prose; only add components when they help. For a supported static chart or table, prefer Native over ARCSEN_UI, even if Chat UI Generator is disabled. For custom interactive controls or games, follow the included Generative guide only if permitted. Keep the required state marker first. Tool or action requests must be separate from display-only Native blocks. Inline [[ICON:brain]] or [[ICON:info:#65B8FF]] may appear between words. Use the local Lucide registry; unknown names fall back to info. Data blocks use [[ARCSEN_NATIVE]]{"type":"divider"}[[/ARCSEN_NATIVE]] on their own line. Tables: {"type":"table","headers":["Name","Value"],"rows":[["A",12]]}. Table headers and rows MUST be arrays; each row has exactly the header count, with plain strings, numbers or booleans only. Do not place ICON markers, Markdown tables, objects or nested arrays inside cells. Complete and validate every JSON block before writing the next block or prose. Charts: {"type":"chart","chartType":"bar","labels":["A","B"],"values":[12,25]}. Use actual data or identify sample data. Never put markers inside code examples, JSON strings, RichText tags or Markdown fences when intending to render them. Native data is not executable. Standard prose and icons can precede and follow blocks.
 ]=]
 loc.API.NativeResponseFullPrompt = [=[
 NATIVE COMPONENT REFERENCE (choose only what is useful):
 For each data block wrap ONE valid JSON object between [[ARCSEN_NATIVE]] and [[/ARCSEN_NATIVE]]. Keep normal prose outside the wrapper. Use plain text inside JSON; no Luau, arbitrary Instance properties, or nested control markers.
 Inline text: System [[ICON:activity:#65B8FF]] status. Icons may sit before, between, or after text and do not need a JSON wrapper. Known examples: brain, bot, code, command, info, alert-circle, alert-triangle, lock, search, play, pause, heart, file-text, folder, activity, shield-check, save, refresh-cw, timer, history.
-Table: {"type":"table","headers":["Name","Value"],"rows":[["A",12],["B",25]]}
+Table: {"type":"table","headers":["Feature","Status"],"rows":[["HealthBar","Active"],["Editor","Maintenance"]]}
+For tables use 1-6 plain string headers, 0-20 rows, each an array of exactly the same length as headers. Cells are plain strings, finite numbers or booleans only; no inline ICON markers, Markdown, objects or nested arrays. Use double quotes and escaped quotes in JSON; no trailing commas, comments, or code fences. Put any analysis after the closing marker as ordinary prose.
 Vertical bar: {"type":"chart","chartType":"bar","labels":["A","B"],"values":[12,25]}
 Horizontal bar: {"type":"chart","chartType":"horizontal-bar","labels":["A","B"],"values":[12,25]}
 Line: {"type":"chart","chartType":"line","labels":["Mon","Tue","Wed"],"values":[12,25,18]}
@@ -3149,7 +3151,7 @@ loc.API.ProtectNativeResponse = function(raw)
                 ok,decoded=pcall(function() return s.HttpService:JSONDecode(body) end)
             end
             if not ok or type(decoded)~="table" then
-                replacement="[Native component unavailable: invalid data]"
+                replacement="[Native component unavailable: invalid JSON]"
                 cursor=#raw+1
             else
                 replacement=raw:sub(a,e+#close-1)
@@ -3282,7 +3284,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize)
     root.Name="NativeResponse"; root.Size=UDim2.new(1,0,0,0)
     root.AutomaticSize=Enum.AutomaticSize.Y; root.BackgroundTransparency=1
     root.LayoutOrder=1; root.Parent=parent
-    ListLayout(root,0,5,"HLeft","VTop","SLayout","FillV")
+    ListLayout(root,0,3,"HLeft","VTop","SLayout","FillV")
     local order=0
     local scalar=loc.API.NativeScalar
     local palette={Color3.fromRGB(110,170,255),Color3.fromRGB(100,215,165),Color3.fromRGB(250,190,100),Color3.fromRGB(190,145,250),Color3.fromRGB(245,120,145),Color3.fromRGB(95,205,225)}
@@ -3298,6 +3300,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize)
         serial+=1
         local o=Instance.new("TextLabel"); o.LayoutOrder=serial; o.BackgroundTransparency=1
         o.Size=UDim2.new(w or 1,0,0,0); o.AutomaticSize=Enum.AutomaticSize.Y
+        o.Font=Enum.Font.SourceSans
         o.TextWrapped=true; o.TextSize=size or textSize; o.TextColor3=color
         o.TextXAlignment=Enum.TextXAlignment.Left; o.TextYAlignment=Enum.TextYAlignment.Top
         o.RichText=false; o.Text=t; o.Parent=p; return o
@@ -3305,7 +3308,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize)
     local function block()
         order+=1
         local b=frame(root,1,0,nil); b.AutomaticSize=Enum.AutomaticSize.Y; b.LayoutOrder=order
-        ListLayout(b,0,4,"HLeft","VTop","SLayout","FillV")
+        ListLayout(b,0,3,"HLeft","VTop","SLayout","FillV")
         return b
     end
     local function finite(n) return type(n)=="number" and n==n and math.abs(n)<1e100 end
@@ -3350,8 +3353,12 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize)
             local bounds,acc={},0
             for i,v in ipairs(values) do acc+=v/sum; bounds[i]=acc end
             bounds[#bounds]=1
-            local holder=frame(p,0,112,nil); holder.Size=UDim2.fromOffset(112,112)
-            local resolution=40
+            local pieRow=frame(p,1,148,nil)
+            local holder=frame(pieRow,0,144,nil)
+            holder.Size=UDim2.fromOffset(144,144)
+            holder.AnchorPoint=Vector2.new(0.5,0)
+            holder.Position=UDim2.fromScale(0.5,0)
+            local resolution=64
             for y=0,resolution-1 do
                 local run,start=nil,0
                 local function finish(x)
@@ -3397,8 +3404,57 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize)
         if typ~="scatter" then xmin,xmax=0.5,#pts+0.5 end
         if xmin==xmax then xmin-=1; xmax+=1 end
         if low==high then low-=1; high+=1 end
-        local graph=frame(p,1,130,nil); graph.ClipsDescendants=true
-        for i=0,4 do rect(graph,0,i/4,1,0.004,Color3.fromRGB(60,65,75)) end
+        local chartHeight=154
+        local axisLeft,axisRight=42,8
+        local axes=frame(p,1,chartHeight+36,nil)
+        local graph=frame(axes,1,chartHeight,nil)
+        graph.Position=UDim2.fromOffset(axisLeft,8)
+        graph.Size=UDim2.new(1,-axisLeft-axisRight,0,chartHeight)
+        graph.ClipsDescendants=true
+        local function tick(v)
+            if math.abs(v)>=1000000 or (v~=0 and math.abs(v)<0.01) then return string.format("%.2g",v) end
+            return string.format("%.2f",v):gsub("0+$",""):gsub("%.$","")
+        end
+        for i=0,4 do
+            rect(graph,0,math.min(i/4,0.996),1,0.004,Color3.fromRGB(60,65,75))
+            local yLabel=label(axes,tick(high-(high-low)*i/4),10)
+            yLabel.AutomaticSize=Enum.AutomaticSize.None
+            yLabel.TextWrapped=false
+            yLabel.TextXAlignment=Enum.TextXAlignment.Right
+            yLabel.TextYAlignment=Enum.TextYAlignment.Center
+            yLabel.Size=UDim2.fromOffset(axisLeft-5,16)
+            yLabel.Position=UDim2.fromOffset(0,chartHeight*i/4)
+        end
+        local xTicks=frame(axes,1,26,nil)
+        xTicks.Position=UDim2.fromOffset(axisLeft,chartHeight+9)
+        xTicks.Size=UDim2.new(1,-axisLeft-axisRight,0,26)
+        local count=typ=="scatter" and 5 or #pts
+        local ticks={}
+        for i=1,count do
+            local caption=typ=="scatter" and tick(xmin+(xmax-xmin)*(i-1)/4)
+                or (type(labels)=="table" and scalar(labels[i]) or tostring(i))
+            local xLabel=label(xTicks,caption,10)
+            xLabel.AutomaticSize=Enum.AutomaticSize.None
+            xLabel.TextWrapped=true
+            xLabel.TextTruncate=Enum.TextTruncate.AtEnd
+            xLabel.TextXAlignment=Enum.TextXAlignment.Center
+            xLabel.Size=UDim2.new(1/count,0,0,26)
+            xLabel.AnchorPoint=Vector2.new(0.5,0)
+            xLabel.Position=UDim2.fromScale(typ=="scatter" and (i-1)/4 or (i-0.5)/count,0)
+            ticks[i]=xLabel
+        end
+        local function layoutTicks()
+            local width=xTicks.AbsoluteSize.X
+            if width<=0 then return end
+            local stride=math.max(1,math.ceil(count*45/width))
+            for i,xLabel in ipairs(ticks) do
+                xLabel.Visible=(i-1)%stride==0 or (i==count and count>1 and (count-1)%stride>=stride/2)
+                xLabel.Size=UDim2.fromOffset(math.min(width,math.max(32,width/count*stride-3)),26)
+            end
+        end
+        local tickConnection=xTicks:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutTicks)
+        xTicks.Destroying:Connect(function() tickConnection:Disconnect() end)
+        layoutTicks()
         local function X(v) return (v-xmin)/(xmax-xmin) end
         local function Y(v) return 1-(v-low)/(high-low) end
         local prev
@@ -3415,71 +3471,118 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize)
                 prev={x,y}
             end
         end
-        label(p,"Range: "..scalar(low).." – "..scalar(high),11)
-        if typ=="scatter" then label(p,"X: "..scalar(xmin).." – "..scalar(xmax),11)
-        elseif type(labels)=="table" then
-            local names={}; for i=1,math.min(#labels,32) do names[#names+1]=scalar(labels[i]) end
-            label(p,table.concat(names,"  ·  "),11)
-        end
-        -- Show exact values in text as well; the chart is not the only data source.
-        label(p,loc.API.NativeResponsePlain({{kind="block",data=d}}),11)
+        -- Keep exact values readable, without duplicating the axis range or adding blank lines.
+        local details=loc.API.NativeResponsePlain({{kind="block",data=d}}):gsub("^%s+",""):gsub("%s+$","")
+        if details~="" then label(p,details,11) end
         return true
     end
-    local inline, inlineCount=nil,0
-    local function flow()
-        if inline then return inline end
-        inline=block()
-        local v=inline:FindFirstChildOfClass("UIListLayout"); v.FillDirection=Enum.FillDirection.Horizontal
-        v.Padding=UDim.new(0,2)
-        local ok=pcall(function() v.Wraps=true end)
-        if not ok then v.FillDirection=Enum.FillDirection.Vertical end
-        inlineCount=0
-        return inline
-    end
-    local function textRun(t)
-        if t=="" then return end
-        -- Plain prose stays a single wrapped TextLabel when no inline icon shares its paragraph.
-        local p=flow()
-        for at,word in t:gmatch("()(%S+)") do
-            inlineCount+=1
-            if inlineCount>160 then
-                inline=nil
-                label(block(),t:sub(at))
+    -- Group complete paragraphs first. Only icon-bearing paragraphs use manual
+    -- wrapping; ordinary prose stays in one native TextLabel. Never size a word
+    -- against a parent that has not completed its first layout pass.
+    local paragraph={}
+    local function renderParagraph(items)
+        local hasIcon=false
+        local plain={}
+        for _,item in ipairs(items) do
+            if item.kind=="icon" then hasIcon=true; plain[#plain+1]="["..item.name.."]"
+            else plain[#plain+1]=item.text end
+        end
+        local joined=table.concat(plain)
+        if not joined:find("%S") then return end
+        if not hasIcon then label(block(),joined); return end
+        local tokens={}
+        local gap=false
+        for _,item in ipairs(items) do
+            if item.kind=="icon" then
+                tokens[#tokens+1]={icon=item,gap=gap or #tokens>0}
+                gap=true
+            else
+                local cursor=1
+                for a,word,b in item.text:gmatch("()(%S+)()") do
+                    if a>cursor then gap=true end
+                    tokens[#tokens+1]={word=word,gap=gap}
+                    gap=false; cursor=b
+                    if #tokens>160 then break end
+                end
+                if cursor<=#item.text and item.text:sub(cursor):find("%s") then gap=true end
+            end
+            if #tokens>160 then
+                label(block(),joined)
                 return
             end
-            local width=math.ceil(s.TextService:GetTextSize(word,textSize,Enum.Font.SourceSans,Vector2.new(10000,1000)).X)+2
-            local o=label(p,word)
-            o.LayoutOrder=inlineCount
-            local maxWidth=math.max(80,parent.AbsoluteSize.X)
-            o.Size=UDim2.fromOffset(math.min(width,maxWidth),0)
-            o.TextWrapped=true; o.AutomaticSize=Enum.AutomaticSize.Y
         end
-    end
-    -- Plain text without inline icons uses regular wrapped labels. Only paragraphs
-    -- touching icons use word-level wrapping (bounded for mobile).
-    for index,part in ipairs(parts) do
-        if part.kind=="text" then
-            local prior=parts[index-1]; local after=parts[index+1]
-            if inline or (prior and prior.kind=="icon") or (after and after.kind=="icon") then
-                local first=1
-                while true do
-                    local e=part.text:find("\n",first,true)
-                    local segment=part.text:sub(first,e and e-1 or #part.text)
-                    if #segment>2000 then inline=nil; label(block(),segment)
-                    else textRun(segment) end
-                    if not e then break end
-                    inline=nil; first=e+1
+        local host=block()
+        local oldLayout=host:FindFirstChildOfClass("UIListLayout")
+        if oldLayout then oldLayout:Destroy() end
+        host.AutomaticSize=Enum.AutomaticSize.None
+        local rowHeight=math.ceil(s.TextService:GetTextSize("Ag",textSize,Enum.Font.SourceSans,Vector2.new(10000,1000)).Y)+4
+        local space=math.max(3,math.ceil(s.TextService:GetTextSize(" ",textSize,Enum.Font.SourceSans,Vector2.new(10000,1000)).X))
+        for _,token in ipairs(tokens) do
+            if token.icon then
+                local item=token.icon
+                local icon=Instance.new("ImageLabel")
+                icon.Name="InlineIcon"; icon.BackgroundTransparency=1
+                icon.Image=loc.ResolveArcsenIcon(item.name) or loc.ResolveArcsenIcon("info") or ""
+                icon.ImageColor3=item.hex and (loc.API.HexToColor("#"..item.hex) or color) or color
+                icon.ScaleType=Enum.ScaleType.Fit; icon.Parent=host
+                token.object=icon; token.width=textSize+2
+            else
+                local o=label(host,token.word)
+                o.AutomaticSize=Enum.AutomaticSize.None
+                o.TextWrapped=false; o.TextYAlignment=Enum.TextYAlignment.Center
+                token.object=o
+                token.width=math.ceil(s.TextService:GetTextSize(token.word,textSize,o.Font,Vector2.new(100000,1000)).X)+4
+            end
+        end
+        local lastWidth=-1
+        local function reflow()
+            local width=math.floor(host.AbsoluteSize.X)
+            if width<=0 or width==lastWidth then return end
+            lastWidth=width
+            local x,y,h=0,0,rowHeight
+            for _,token in ipairs(tokens) do
+                local w=math.min(width,token.width)
+                local pad=(x>0 and token.gap) and space or 0
+                if x>0 and x+pad+w>width then x=0; y+=h; h=rowHeight; pad=0 end
+                local th=rowHeight
+                local o=token.object
+                if token.icon then
+                    o.Position=UDim2.fromOffset(x+pad,y+math.floor((rowHeight-token.width)/2))
+                    o.Size=UDim2.fromOffset(w,token.width)
+                else
+                    local wrap=token.width>width
+                    o.TextWrapped=wrap
+                    if wrap then
+                        th=math.max(rowHeight,math.ceil(s.TextService:GetTextSize(token.word,textSize,o.Font,Vector2.new(math.max(1,width-3),100000)).Y)+4)
+                    end
+                    o.Position=UDim2.fromOffset(x+pad,y)
+                    o.Size=UDim2.fromOffset(w,th)
                 end
-            else label(block(),part.text) end
+                h=math.max(h,th); x+=pad+w
+            end
+            host.Size=UDim2.new(1,0,0,y+h)
+        end
+        local conn=host:GetPropertyChangedSignal("AbsoluteSize"):Connect(reflow)
+        host.Destroying:Connect(function() conn:Disconnect() end)
+        reflow()
+    end
+    local function flushParagraph()
+        if #paragraph>0 then renderParagraph(paragraph); paragraph={} end
+    end
+    for _,part in ipairs(parts) do
+        if part.kind=="text" then
+            local first=1
+            while true do
+                local e=part.text:find("\n",first,true)
+                local segment=part.text:sub(first,e and e-1 or #part.text)
+                if segment~="" then paragraph[#paragraph+1]={kind="text",text=segment} end
+                if not e then break end
+                flushParagraph(); first=e+1
+            end
         elseif part.kind=="icon" then
-            local p=flow(); inlineCount+=1
-            local icon=Instance.new("ImageLabel")
-            icon.Name="InlineIcon"; icon.BackgroundTransparency=1; icon.Size=UDim2.fromOffset(textSize+2,textSize+2)
-            icon.Image=loc.ResolveArcsenIcon(part.name) or loc.ResolveArcsenIcon("info") or ""
-            icon.ImageColor3=part.hex and (loc.API.HexToColor("#"..part.hex) or color) or color
-            icon.ScaleType=Enum.ScaleType.Fit; icon.LayoutOrder=inlineCount; icon.Parent=p
+            paragraph[#paragraph+1]=part
         else
-            inline=nil
+            flushParagraph()
             local d=part.data; local p=block(); local success=true
             if scalar(d.title)~="" then label(p,scalar(d.title),textSize+2) end
             if d.type=="divider" then frame(p,1,1,color)
@@ -3499,17 +3602,62 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize)
                 else success=false end
             elseif d.type=="table" then
                 local headers,rows=d.headers,d.rows
-                if type(headers)~="table" or #headers<1 or #headers>6 or type(rows)~="table" or #rows>20 then success=false
+                local function array(t,limit)
+                    if type(t)~="table" or #t>limit then return false end
+                    for k in pairs(t) do
+                        if type(k)~="number" or k%1~=0 or k<1 or k>#t then return false end
+                    end
+                    for i=1,#t do if t[i]==nil then return false end end
+                    return true
+                end
+                local valid=array(headers,6) and #headers>0 and array(rows,20)
+                if valid then
+                    for _,header in ipairs(headers) do
+                        if type(header)~="string" or not header:find("%S") or #header>4000 then valid=false; break end
+                    end
+                end
+                if valid then
+                    for _,row in ipairs(rows) do
+                        if not array(row,#headers) or #row~=#headers then valid=false; break end
+                        for _,value in ipairs(row) do
+                            local kind=type(value)
+                            if not (kind=="boolean" or finite(value) or (kind=="string" and #value<=4000)) then valid=false; break end
+                        end
+                        if not valid then break end
+                    end
+                end
+                if not valid then
+                    label(p,"[Table unavailable: expected scalar rows matching headers]",11)
+                    success=false
                 else
                     local function tableRow(values,header)
-                        local r=frame(p,1,0,nil); r.AutomaticSize=Enum.AutomaticSize.Y
-                        ListLayout(r,0,0,"HLeft","VTop","SLayout","FillH")
+                        local r=frame(p,1,0,Color3.fromRGB(header and 65 or 35,header and 70 or 40,header and 85 or 50))
+                        r.BackgroundTransparency=header and 0.35 or 0.7
+                        local cells={}
                         for i=1,#headers do
-                            local cell=label(r,scalar(type(values)=="table" and values[i] or nil),textSize,1/#headers)
-                            cell.LayoutOrder=i
-                            cell.BackgroundColor3=Color3.fromRGB(header and 65 or 35,header and 70 or 40,header and 85 or 50)
-                            cell.BackgroundTransparency=header and 0.35 or 0.7
+                            local cell=label(r,scalar(values[i]),textSize)
+                            cell.AutomaticSize=Enum.AutomaticSize.None
+                            cell.Size=UDim2.new(1/#headers,-8,0,20)
+                            cell.Position=UDim2.new((i-1)/#headers,4,0,4)
+                            cells[i]=cell
                         end
+                        local previous=-1
+                        local function sizeRow()
+                            local w=math.floor(r.AbsoluteSize.X)
+                            if w<=0 or w==previous then return end
+                            previous=w
+                            local cellWidth=math.max(1,math.floor(w/#headers)-8)
+                            local h=textSize+6
+                            for _,cell in ipairs(cells) do
+                                local bounds=s.TextService:GetTextSize(cell.Text,textSize,cell.Font,Vector2.new(cellWidth,100000))
+                                h=math.max(h,math.ceil(bounds.Y)+4)
+                            end
+                            for _,cell in ipairs(cells) do cell.Size=UDim2.new(1/#headers,-8,0,h) end
+                            r.Size=UDim2.new(1,0,0,h+8)
+                        end
+                        local conn=r:GetPropertyChangedSignal("AbsoluteSize"):Connect(sizeRow)
+                        r.Destroying:Connect(function() conn:Disconnect() end)
+                        sizeRow()
                     end
                     tableRow(headers,true)
                     for _,row in ipairs(rows) do tableRow(row,false) end
@@ -3519,6 +3667,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize)
             if not success then label(p,loc.API.NativeResponsePlain({part})) end
         end
     end
+    flushParagraph()
     return root
 end
 
