@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.51-chat-qa.16 ",
+	sion = " UIs 7.3.51-chat-qa.17 ",
 	logs = [[
+(QA: 01/12/2026) QA.17: active-only provider model registry, explicit legacy model migration, and provider-compatible sampling parameters. Existing default and chat history preserved.
 (QA: 01/12/2026) QA.16: consistent state/UI/text marker ordering, compact native module selection, whole-word routing and context-aware repair hints; retain QA.15.1 native priority.
 (QA: 01/12/2026) QA.15.1: prioritize supported native visuals, distinguish interactive UI from subjects of comparison, tighten response prompt and preserve legacy permissions.
 (QA: 01/12/2026) Adaptive prompt routing: Standard, Native and Generative responses; preserve permission rules, compact native guide, state-marker order and UI-intent diagnostics.
@@ -2644,39 +2645,26 @@ UI CONSTRUCTION WORKFLOW — follow these 8 steps for every requested UI within 
         CustomPrompt = "",
         UserNickname = (s.Players.LocalPlayer and (s.Players.LocalPlayer.DisplayName or s.Players.LocalPlayer.Name)) or "User"
     },
-    Models = {
-        "gpt-4o-mini", "gpt-5-mini", "gpt-5", "o4-mini", "gpt-5.5",
-        "gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol",
-        "gemini-2.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-2.5-pro",
-        "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.8-flash", "gemini-4-argon",
-        "claude-haiku-4", "claude-sonnet-4", "claude-sonnet-4-5", "claude-opus-4",
-        "deepseek-v4-flash", "deepseek-v4-pro"
-    },
+    Models = {}, -- derived from ProviderModels below
     ProviderByModel = {},
     MaxTokensByModel = {
-        ["gpt-4o-mini"] = 16384,
-        ["gpt-5-mini"] = 128000,
-        ["gpt-5"] = 128000,
-        ["o4-mini"] = 100000,
+        ["gpt-6-luna"] = 128000,
+        ["gpt-6.1-terra"] = 128000,
+        ["gpt-6.2-sol"] = 128000,
+        ["gpt-6.2-astra"] = 128000,
         ["gpt-5.5"] = 128000,
         ["gpt-5.6-luna"] = 128000,
         ["gpt-5.6-terra"] = 128000,
         ["gpt-5.6-sol"] = 128000,
-        ["gemini-2.5-flash-lite"] = 65536,
-        ["gemini-3.1-flash-lite"] = 65536,
-        ["gemini-2.5-flash"] = 65536,
-        ["gemini-2.5-pro"] = 65536,
-        ["gemini-3.5-flash"] = 65536,
+        ["gemini-3.5-flash-lite"] = 65536,
         ["gemini-3.6-flash"] = 65536,
-        ["gemini-3.7-flash"] = 65536,
         ["gemini-3.8-flash"] = 65536,
-        ["gemini-4-argon"] = 65536,
-        ["claude-haiku-4"] = 8192,
-        ["claude-sonnet-4"] = 64000,
-        ["claude-sonnet-4-5"] = 64000,
-        ["claude-opus-4"] = 32000,
-        ["deepseek-v4-flash"] = 65536,
-        ["deepseek-v4-pro"] = 65536
+        ["gemini-4-argon"] = 32768,
+        ["claude-haiku-5-5"] = 128000,
+        ["claude-sonnet-5-5"] = 128000,
+        ["claude-opus-5-5"] = 128000,
+        ["deepseek-flash"] = 65536,
+        ["deepseek-v4-pro"] = 65536,
     },
     ChatData = {},
     ActiveChatID = nil,
@@ -2689,15 +2677,35 @@ UI CONSTRUCTION WORKFLOW — follow these 8 steps for every requested UI within 
     ThinkingFrame = nil
 }
 
+-- Reviewed 2026-12-01 against provider model catalogs and retirement notices.
+-- Selectable models are a curated active allowlist, not a guarantee of API project access.
 loc.API.ProviderModels = {
-    OpenAI = {"gpt-4o-mini", "gpt-5-mini", "gpt-5", "o4-mini", "gpt-5.5", "gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol"},
-    Gemini = {"gemini-2.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-2.5-pro", "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.8-flash", "gemini-4-argon"},
-    Claude = {"claude-haiku-4", "claude-sonnet-4", "claude-sonnet-4-5", "claude-opus-4"},
-    DeepSeek = {"deepseek-v4-flash", "deepseek-v4-pro"}
+    OpenAI = {"gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-5.5", "gpt-5.6-luna", "gpt-5.6-terra", "gpt-5.6-sol"},
+    Gemini = {"gemini-3.5-flash-lite", "gemini-3.6-flash", "gemini-3.8-flash", "gemini-4-argon"},
+    Claude = {"claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"},
+    DeepSeek = {"deepseek-flash", "deepseek-v4-pro"},
 }
-for providerName, providerList in pairs(loc.API.ProviderModels) do
-    for _, modelName in ipairs(providerList) do
+loc.API.LegacyModelMigration = {
+    ["gpt-4o-mini"] = "gpt-6-luna",
+    ["gpt-5-mini"] = "gpt-6-luna",
+    ["gpt-5"] = "gpt-6-luna",
+    ["o4-mini"] = "gpt-6-luna",
+    ["gemini-2.5-flash-lite"] = "gemini-3.5-flash-lite",
+    ["gemini-3.1-flash-lite"] = "gemini-3.5-flash-lite",
+    ["gemini-2.5-flash"] = "gemini-3.5-flash-lite",
+    ["gemini-2.5-pro"] = "gemini-3.5-flash-lite",
+    ["gemini-3.5-flash"] = "gemini-3.6-flash",
+    ["gemini-3.7-flash"] = "gemini-3.6-flash",
+    ["claude-haiku-4"] = "claude-haiku-5-5",
+    ["claude-sonnet-4"] = "claude-haiku-5-5",
+    ["claude-sonnet-4-5"] = "claude-haiku-5-5",
+    ["claude-opus-4"] = "claude-haiku-5-5",
+    ["deepseek-v4-flash"] = "deepseek-flash",
+}
+for _, providerName in ipairs({"OpenAI", "Gemini", "Claude", "DeepSeek"}) do
+    for _, modelName in ipairs(loc.API.ProviderModels[providerName]) do
         loc.API.ProviderByModel[modelName] = providerName
+        table.insert(loc.API.Models, modelName)
     end
 end
 
@@ -4008,6 +4016,16 @@ loc.API.GetTemperatureMax = function(modelName)
     return 2.0
 end
 
+-- Only send sampling settings for explicitly supported request modes.
+loc.API.SupportsRequestTemperature = function(modelName)
+    local provider = loc.API.ProviderByModel[tostring(modelName or "")]
+    return provider == "Gemini" or provider == "DeepSeek" or modelName == "gpt-6-luna" or modelName == "gpt-6.1-terra"
+end
+loc.API.GetTemperatureLabel = function(modelName)
+    if not loc.API.SupportsRequestTemperature(modelName) then return "Temperature (not supported by selected model)" end
+    return "Temperature (0.1-max " .. tostring(loc.API.GetTemperatureMax(modelName)) .. ")"
+end
+
 -- Daily token meter: aggregates provider-reported token usage across every model.
 -- If a provider omits usage metadata, a rough text-length estimate is counted and marked with ~.
 loc.API.DailyTokenUsageFile = "ExperienceSettings/Arcsen/DailyTokenUsage.json"
@@ -4243,7 +4261,7 @@ loc.API.SettingsFrame = addset("API", "API Settings", 80, 200, 255, function(fra
                         loc.API.GetTemperatureMax(value)
                     )
                     loc.API.Rows.Temperature.Input.Text = tostring(loc.API.Draft.Temperature)
-                    loc.API.Rows.Temperature.Label.Text = "Temperature (0.1-max " .. tostring(loc.API.GetTemperatureMax(value)) .. ")"
+                    loc.API.Rows.Temperature.Label.Text = loc.API.GetTemperatureLabel(value)
                 end
             end
         end
@@ -4393,7 +4411,7 @@ loc.API.SettingsFrame = addset("API", "API Settings", 80, 200, 255, function(fra
         end
     )
 
-    loc.API.Rows.Temperature.Label.Text = "Temperature (0.1-max " .. tostring(loc.API.GetTemperatureMax(loc.API.Draft.Model)) .. ")"
+    loc.API.Rows.Temperature.Label.Text = loc.API.GetTemperatureLabel(loc.API.Draft.Model)
 
     loc.API.Rows.Nickname = o(frame, "None", "User Nickname", false, false, "", false, true, "Name shown beside your messages",
         function(ui)
@@ -4447,7 +4465,7 @@ loc.API.SettingsFrame = addset("API", "API Settings", 80, 200, 255, function(fra
             loc.API.Rows.Token.Input.Text = tostring(loc.API.Active.Token)
             loc.API.Rows.Temperature.Input.Text = tostring(loc.API.Active.Temperature)
             loc.API.Rows.Token.Label.Text = "Output token limit (max " .. tostring(loc.API.GetModelMaxTokens(loc.API.Active.Model)) .. ")"
-            loc.API.Rows.Temperature.Label.Text = "Temperature (0.1-max " .. tostring(loc.API.GetTemperatureMax(loc.API.Active.Model)) .. ")"
+            loc.API.Rows.Temperature.Label.Text = loc.API.GetTemperatureLabel(loc.API.Active.Model)
 
             local saved = type(loc.API.SaveChats) == "function" and loc.API.SaveChats()
             ding((saved and "Model saved. Other API settings are session-only. Model: " or "Session only; model could not be saved. Model: ") .. loc.API.Active.Model, 4, 80, 255, 120)
@@ -4472,7 +4490,7 @@ loc.API.SettingsFrame = addset("API", "API Settings", 80, 200, 255, function(fra
             loc.API.Rows.Token.Input.Text = tostring(loc.API.Draft.Token)
             loc.API.Rows.Token.Label.Text = "Output token limit (max " .. tostring(loc.API.GetModelMaxTokens(loc.API.Draft.Model)) .. ")"
             loc.API.Rows.Temperature.Input.Text = tostring(loc.API.Draft.Temperature)
-            loc.API.Rows.Temperature.Label.Text = "Temperature (0.1-max " .. tostring(loc.API.GetTemperatureMax(loc.API.Draft.Model)) .. ")"
+            loc.API.Rows.Temperature.Label.Text = loc.API.GetTemperatureLabel(loc.API.Draft.Model)
             loc.API.Rows.CustomPrompt.Input.Text = loc.API.Draft.CustomPrompt
             loc.API.Rows.Nickname.Input.Text = tostring(loc.API.Draft.UserNickname or "User")
             loc.API.UserNickname = tostring(loc.API.Active.UserNickname or "User")
@@ -6731,7 +6749,8 @@ loc.API.PerformRequest = function(messages, systemPrompt, config, requestMeta, u
             messages = loc.API.RequestMessages,
             max_completion_tokens = loc.API.RequestToken
         }
-        if not loc.API.RequestModel:match("^o%d") then
+        if loc.API.SupportsRequestTemperature(loc.API.RequestModel) then
+            loc.API.RequestBody.reasoning_effort = "none"
             loc.API.RequestBody.temperature = loc.API.RequestTemperature
         end
         loc.API.RequestURL = "https://api.openai.com/v1/chat/completions"
@@ -6745,6 +6764,7 @@ loc.API.PerformRequest = function(messages, systemPrompt, config, requestMeta, u
             model = loc.API.RequestModel,
             messages = loc.API.RequestMessages,
             max_tokens = loc.API.RequestToken,
+            thinking = {type = "disabled"},
             temperature = loc.API.RequestTemperature
         }
         loc.API.RequestURL = "https://api.deepseek.com/chat/completions"
@@ -6758,7 +6778,6 @@ loc.API.PerformRequest = function(messages, systemPrompt, config, requestMeta, u
         loc.API.RequestBody = {
             model = loc.API.RequestModel,
             max_tokens = loc.API.RequestToken,
-            temperature = math.min(loc.API.RequestTemperature, 1.0),
             system = loc.API.RequestSystem,
             messages = loc.API.RequestMessages
         }
@@ -13535,6 +13554,12 @@ loc.API.LoadChats = function()
         return
     end
     local savedModel = loc.API.LoadData.Model
+    if type(savedModel) == "string" and not loc.API.ProviderByModel[savedModel] then
+        local previousModel = savedModel
+        savedModel = loc.API.LegacyModelMigration[previousModel] or loc.API.Default.Model
+        -- API keys are session-only; no inference or charge is triggered by migration.
+        warn("[Arcsen] Retired/unsupported model replaced in settings: " .. previousModel .. " -> " .. savedModel .. ". Review API Settings before sending.")
+    end
     if type(savedModel) == "string" and loc.API.ProviderByModel[savedModel] then
         loc.API.Active.Model = savedModel
         loc.API.Draft.Model = savedModel
@@ -13545,7 +13570,7 @@ loc.API.LoadChats = function()
             loc.API.Rows.Token.Input.Text = tostring(loc.API.Active.Token)
             loc.API.Rows.Token.Label.Text = "Output token limit (max " .. tostring(loc.API.GetModelMaxTokens(savedModel)) .. ")"
         end
-        if loc.API.Rows.Temperature then loc.API.Rows.Temperature.Label.Text = "Temperature (0.1-max " .. tostring(loc.API.GetTemperatureMax(savedModel)) .. ")" end
+        if loc.API.Rows.Temperature then loc.API.Rows.Temperature.Label.Text = loc.API.GetTemperatureLabel(savedModel) end
     end
     loc.API.ChatPreferences = loc.API.NormalizeChatPreferences(loc.API.LoadData.ChatPreferences)
     if type(loc.API.RefreshNativeResponsePreference) == "function" then loc.API.RefreshNativeResponsePreference() end
