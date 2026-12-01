@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.51-chat-qa.22 ",
+	sion = " UIs 7.3.51-chat-qa.22.1 ",
 	logs = [[
+(QA: 01/12/2026) QA.22.1: use the existing client service table for native slider input and isolate numeric-demo rendering failures from adjacent native components.
 (QA: 01/12/2026) QA.22: bounded native numeric demo with local slider, step buttons, reset, dynamic color toggle, validated schema and initial-value text fallback. Keep QA.21 rendering and permissions.
 (QA: 01/12/2026) QA.21: 12px component spacing, compact paragraph and table spacing, native chart data disclosure, thicker horizontal bars and visible edge markers. Preserve QA.20 prompt, parser and typography.
 (QA: 01/12/2026) QA.20: complete native wire examples and generation protocol, bounded output guidance, native finish-reason diagnostics, explicit native routing and compact typography. All six chart types retained.
@@ -3556,13 +3557,13 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
                 mouseDrag=true; fromX(input.Position.X)
             end
         end)
-        local changed=UserInputService.InputChanged:Connect(function(input)
+        local changed=s.UserInputService.InputChanged:Connect(function(input)
             if not slider:IsDescendantOf(game) then activeInput=nil; mouseDrag=false; return end
             if input==activeInput or (mouseDrag and input.UserInputType==Enum.UserInputType.MouseMovement) then
                 fromX(input.Position.X)
             end
         end)
-        local ended=UserInputService.InputEnded:Connect(function(input)
+        local ended=s.UserInputService.InputEnded:Connect(function(input)
             if input==activeInput then activeInput=nil end
             if input.UserInputType==Enum.UserInputType.MouseButton1 then mouseDrag=false end
         end)
@@ -4053,7 +4054,20 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
                     for _,row in ipairs(rows) do tableRow(row,false) end
                 end
             elseif d.type=="chart" then success=chart(p,d)
-            elseif d.type=="numeric-demo" then success=numericDemo(p,d)
+            elseif d.type=="numeric-demo" then
+                local demoHost=frame(p,1,0,nil)
+                demoHost.AutomaticSize=Enum.AutomaticSize.Y
+                ListLayout(demoHost,0,4,"HLeft","VTop","SLayout","FillV")
+                local ok,rendered=pcall(numericDemo,demoHost,d)
+                if not ok or rendered~=true then
+                    demoHost:Destroy()
+                    if not ok then
+                        warn("[Arcsen Native] numeric-demo render failed")
+                        label(p,"[Interactive controls unavailable: renderer error]",detailSize)
+                    else
+                        label(p,"[Numeric demo unavailable: invalid data]",detailSize)
+                    end
+                end
             else success=false end
             if not success then label(p,loc.API.NativeResponsePlain({part})) end
         end
