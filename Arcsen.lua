@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.27 ",
+	sion = " UIs 7.3.52-pre.28 ",
 	logs = [[
+(QA: 02/12/2026) Pre.28: data-only Native conditions, dynamic labels and colors, gated controls. Development only.
 (QA: 02/12/2026) Pre.27: bounded derived state and calculated panel displays. Development only.
 (QA: 02/12/2026) Pre.26: local reactive vertical bar, horizontal bar and line controls within validated Native interactive panels; stable scale, bounded in-place updates, initial-value text fallback. Development only.
 (QA: 02/12/2026) Pre.25: make the six supported native chart types explicit on every enabled-native route, improve short chart requests and contextual chart correction routing, keep native permission independence, and preserve the public QA.24.1 baseline.
@@ -3161,6 +3162,8 @@ Composable Native UI (interactive-panel): each panel owns independent local simu
 Rules: states is an array of 1-6 unique IDs (ASCII letter first, then letters/digits/underscore, max 24 bytes). Number states require integer value/min/max/step within -10000..10000, positive step, min < max, range divisible by step, value on grid, at most 1000 steps. Boolean states require boolean value. Choice states require 2-6 distinct short string options and value matching one option. rows is an array of 1-12 arrays, each with 1-3 controls (maximum 24 total), rendered vertically by row and horizontally within a row. Supported controls: value (any bind), meter (number bind, optional colorBind choice Blue/Green/Purple, optional enabledBind boolean), slider (number bind), checkbox (boolean bind), select (choice bind), button (op increment/decrement for number bind, reset for any bind, or reset-all with NO bind). Any control may have a short label. Also supported: chart (chartType bar, horizontal-bar or line; series array of 1-6 objects containing label and bind; line requires at least 2; each bind is a unique declared number state with min >= 0; series label at most 32 bytes; optional control label; no top-level bind). Charts must be the only control in their row. The fixed axis runs from zero to the largest declared max. Only documented keys are allowed. No custom callback, executable code, network, game access, or persistence. For mobile use full-width rows for sliders and selects; use horizontal rows for small buttons. All states and references must be declared inside the same panel. Use only for simulated local UI and say so. Keep the existing numeric-demo available for simple fixed demos.
 Calculated panel: declare derived IDs in an optional derived array (up to 6). Each entry is {id,expr} with optional min/max for meter or chart scale. Expressions are a number, {"ref":"declaredId"}, or {"op":"add","args":[...]}. Numeric operations: add, subtract, multiply, divide, modulo, percentage (a/b*100), min, max (each 2 args), clamp (3), round and abs (1). Only local numeric refs; derived bindings are read-only. Derived values can drive value/stat, meter and chart. Division/modulo by zero and invalid results display Unavailable.
 [[ARCSEN_NATIVE]]{"type":"interactive-panel","states":[{"id":"qty","kind":"number","value":2,"min":0,"max":10,"step":1}],"derived":[{"id":"total","expr":{"op":"multiply","args":[{"ref":"qty"},2.5]}}],"rows":[[{"type":"stat","bind":"total","label":"Total"}],[{"type":"slider","bind":"qty"}],[{"type":"button","op":"reset-all"}]]}[[/ARCSEN_NATIVE]]
+Conditions: controls accept when (visibility); slider/checkbox/select/button also accept enableWhen. Use a boolean, {"ref":"flag"}, or {"op":"ge","args":[{"ref":"total"},10]}. Operators eq/ne compare scalars; gt/lt/ge/le compare numbers; and/or take 2 conditions, not takes 1. Text and accent variants use textWhen/colorWhen with {"if":condition,"then":string,"else":string}. Colors: Blue, Green, Purple, Red, Amber, Muted. Use type text for a standalone panel label with label or textWhen.
+[[ARCSEN_NATIVE]]{"type":"interactive-panel","states":[{"id":"ready","kind":"boolean","value":false}],"rows":[[{"type":"checkbox","bind":"ready"}],[{"type":"text","textWhen":{"if":{"ref":"ready"},"then":"Ready","else":"Waiting"}}],[{"type":"button","op":"reset-all","enableWhen":{"ref":"ready"}}]]}[[/ARCSEN_NATIVE]]
 Reactive chart (local simulated values, sliders and Reset update the graph without new requests):
 [[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Simulated comparison","states":[{"id":"a","kind":"number","value":30,"min":0,"max":100,"step":5},{"id":"b","kind":"number","value":60,"min":0,"max":100,"step":5}],"rows":[[{"type":"chart","chartType":"bar","series":[{"label":"A","bind":"a"},{"label":"B","bind":"b"}]}],[{"type":"slider","bind":"a","label":"A"}],[{"type":"slider","bind":"b","label":"B"}],[{"type":"button","op":"reset-all","label":"Reset"}]]}[[/ARCSEN_NATIVE]]
 Reactive pie, scatter and candlestick are not supported in Pre.26; offer their static versions or a supported reactive type rather than inventing fields.
@@ -3575,6 +3578,92 @@ do
     end
 end
 
+do
+    local schema=loc.API.NativeSchema
+    local logic={["and"]=2,["or"]=2,["not"]=1}
+    local comparisons={
+        eq=function(a,b) return a==b end,
+        ne=function(a,b) return a~=b end,
+        gt=function(a,b) return a>b end,
+        lt=function(a,b) return a<b end,
+        ge=function(a,b) return a>=b end,
+        le=function(a,b) return a<=b end,
+    }
+    local function operandKind(value,defs)
+        if schema.number(value) then return "number" end
+        if schema.short(value) then return "choice" end
+        if type(value)=="boolean" then return "boolean" end
+        if schema.fields(value,{ref=true}) and schema.id(value.ref) and defs[value.ref] then return defs[value.ref].kind end
+        return nil
+    end
+    local function validate(expr,defs,budget,depth)
+        budget.left-=1
+        if budget.left<0 or depth>5 then return false end
+        if operandKind(expr,defs)=="boolean" then return true end
+        if not schema.fields(expr,{op=true,args=true}) or type(expr.op)~="string" then return false end
+        local count=logic[expr.op]
+        if count then
+            if not schema.array(expr.args,count,count) then return false end
+            for _,arg in ipairs(expr.args) do
+                if not validate(arg,defs,budget,depth+1) then return false end
+            end
+            return true
+        end
+        if not comparisons[expr.op] or not schema.array(expr.args,2,2) then return false end
+        local a,b=operandKind(expr.args[1],defs),operandKind(expr.args[2],defs)
+        if expr.op=="eq" or expr.op=="ne" then return a~=nil and b~=nil end
+        return a=="number" and b=="number"
+    end
+    local function resolve(value,values)
+        if type(value)=="table" then return values[value.ref] end
+        return value
+    end
+    local function evaluate(expr,values)
+        if type(expr)~="table" or expr.ref then return resolve(expr,values) end
+        local op,args=expr.op,expr.args
+        if logic[op] then
+            local a=evaluate(args[1],values)
+            if a==nil then return nil end
+            if op=="not" then return not a end
+            if op=="and" and not a then return false end
+            if op=="or" and a then return true end
+            return evaluate(args[2],values)
+        end
+        local a,b=resolve(args[1],values),resolve(args[2],values)
+        if a==nil or b==nil then return nil end
+        return comparisons[op](a,b)
+    end
+    local colors={Blue=true,Green=true,Purple=true,Red=true,Amber=true,Muted=true}
+    local controls={slider=true,checkbox=true,select=true,button=true}
+    schema.validatePresentation=function(c,allowed,defs,budget)
+        allowed.when=true
+        if c.when~=nil and not validate(c.when,defs,budget,1) then return false end
+        if controls[c.type] then
+            allowed.enableWhen=true
+            if c.enableWhen~=nil and not validate(c.enableWhen,defs,budget,1) then return false end
+        end
+        local function branch(rule,check)
+            return schema.fields(rule,{["if"]=true,["then"]=true,["else"]=true})
+                and check(rule["then"]) and check(rule["else"]) and validate(rule["if"],defs,budget,1)
+        end
+        if c.type~="chart" then
+            allowed.textWhen=true; allowed.colorWhen=true
+            if c.textWhen~=nil and not branch(c.textWhen,schema.short) then return false end
+            if c.colorWhen~=nil and not branch(c.colorWhen,function(name)
+                return type(name)=="string" and colors[name]==true
+            end) then return false end
+        end
+        return true
+    end
+    schema.condition=function(expr,values)
+        return expr==nil or evaluate(expr,values)==true
+    end
+    schema.branch=function(rule,values,default)
+        if not rule then return default end
+        return schema.condition(rule["if"],values) and rule["then"] or rule["else"]
+    end
+end
+
 loc.API.ValidateNativeInteractivePanel = function(d)
     local schema=loc.API.NativeSchema
     local fields,array,short=schema.fields,schema.array,schema.short
@@ -3615,7 +3704,7 @@ loc.API.ValidateNativeInteractivePanel = function(d)
     end
     local order=schema.derivedOrder(defs)
     if not order then return nil end
-    local total=0
+    local total,conditionBudget=0,{left=120}
     for _,row in ipairs(d.rows) do
         if not array(row,1,3) then return nil end
         for _,c in ipairs(row) do
@@ -3634,6 +3723,8 @@ loc.API.ValidateNativeInteractivePanel = function(d)
                 else return nil end
             elseif c.type=="value" or c.type=="stat" then
                 if not def then return nil end
+            elseif c.type=="text" then
+                if c.bind~=nil or (not c.label and not c.textWhen) then return nil end
             elseif c.type=="meter" or c.type=="slider" then
                 if not def or def.kind~="number" or not def.min or (c.type=="slider" and def.expr) then return nil end
                 if c.type=="meter" then
@@ -3668,7 +3759,7 @@ loc.API.ValidateNativeInteractivePanel = function(d)
             elseif c.type=="select" then
                 if not def or def.kind~="choice" then return nil end
             else return nil end
-            if not fields(c,allowed) then return nil end
+            if not schema.validatePresentation(c,allowed,defs,conditionBudget) or not fields(c,allowed) then return nil end
         end
     end
     return defs,order
@@ -3918,10 +4009,10 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
         local values=schema.initial(defs,derivedOrder)
         local watchers,connections={},{}
         local destroyed=false
-        local dragInput,dragMouse,dragRail,dragId=nil,false,nil,nil
+        local dragInput,dragMouse,dragRail,dragId,dragAllowed=nil,false,nil,nil,nil
         p.Destroying:Connect(function()
             destroyed=true
-            dragInput=nil; dragMouse=false; dragRail=nil; dragId=nil
+            dragInput=nil; dragMouse=false; dragRail=nil; dragId=nil; dragAllowed=nil
             for _,conn in ipairs(connections) do conn:Disconnect() end
             table.clear(connections); table.clear(watchers)
         end)
@@ -3962,9 +4053,13 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
             Corner(0,5,b)
             return b
         end
-        local colors={Blue=palette[1],Green=palette[2],Purple=palette[4]}
+        local colors={Blue=palette[1],Green=palette[2],Purple=palette[4],Red=palette[5],Amber=palette[3],Muted=Color3.fromRGB(135,135,145)}
         local function fromX(x)
             if destroyed or not dragRail or not dragId or not dragRail:IsDescendantOf(p) then return end
+            if not dragAllowed or not dragAllowed() then
+                dragInput=nil; dragMouse=false; dragRail=nil; dragId=nil; dragAllowed=nil
+                return
+            end
             local w=dragRail.AbsoluteSize.X
             if w<=0 then return end
             local def=defs[dragId]
@@ -4054,29 +4149,55 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
         local function build(host,c)
             local id=c.bind
             local def=id and defs[id] or nil
-            local name=c.label or id or ""
-            if c.type=="value" or c.type=="stat" then
+            local function caption(default)
+                return schema.branch(c.textWhen,values,c.label or default or id or "")
+            end
+            local function tint(default)
+                return colors[schema.branch(c.colorWhen,values,"")] or default or color
+            end
+            local function enabled()
+                return not destroyed and schema.condition(c.enableWhen,values)
+            end
+            local function canAct()
+                if not enabled() then return false end
+                local ancestor=host
+                while ancestor and ancestor~=p do
+                    if not ancestor.Visible then return false end
+                    ancestor=ancestor.Parent
+                end
+                return ancestor==p
+            end
+            local function styleButton(b,available)
+                b.Active=available; b.Interactable=available
+                b.TextTransparency=available and 0 or 0.5
+                b.TextColor3=tint()
+            end
+            watch(function() host.Visible=schema.condition(c.when,values) end)
+            if c.type=="text" then
+                local v=label(host,"",textSize)
+                watch(function() v.Text=caption(); v.TextColor3=tint() end)
+            elseif c.type=="value" or c.type=="stat" then
                 local v=label(host,"",textSize+(c.type=="stat" and 4 or 2))
-                watch(function() v.Text=(name~="" and name..": " or "")..schema.display(values[id]) end)
+                watch(function() v.Text=caption()..": "..schema.display(values[id]); v.TextColor3=tint() end)
             elseif c.type=="meter" then
-                local caption=(c.label or def.expr) and label(host,c.label or name,detailSize)
+                local meterLabel=(c.label or c.textWhen or def.expr) and label(host,"",detailSize)
                 local track=frame(host,1,12,Color3.fromRGB(45,45,55)); Corner(0,5,track)
                 track.ClipsDescendants=true
                 local fill=rect(track,0,0,0,1,palette[1]); Corner(0,5,fill)
                 watch(function()
                     local value=values[id]
-                    if caption and def.expr then caption.Text=name..": "..schema.display(value) end
+                    if meterLabel then meterLabel.Text=caption()..(def.expr and (": "..schema.display(value)) or ""); meterLabel.TextColor3=tint() end
                     fill.Visible=value~=nil
                     local ratio=math.clamp(((value or def.min)-def.min)/(def.max-def.min),0,1)
                     fill.Size=UDim2.fromScale(ratio,1)
                     fill.BackgroundColor3=(c.enabledBind and not values[c.enabledBind]) and Color3.fromRGB(135,135,145)
-                        or (c.colorBind and colors[values[c.colorBind]] or palette[1])
+                        or tint(c.colorBind and colors[values[c.colorBind]] or palette[1])
                 end)
             elseif c.type=="chart" then
                 reactiveChart(host,c)
             elseif c.type=="slider" then
                 hasSlider=true
-                local caption=label(host,"",detailSize)
+                local sliderLabel=label(host,"",detailSize)
                 local b=control(host,"NativePanelSlider",""); b.BackgroundTransparency=1; b.AutoButtonColor=false
                 local rail=frame(b,1,6,Color3.fromRGB(75,75,85))
                 rail.Position=UDim2.new(0,10,0.5,-3); rail.Size=UDim2.new(1,-20,0,6); Corner(0,3,rail)
@@ -4085,45 +4206,51 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
                 thumb.AnchorPoint=Vector2.new(0.5,0.5); Corner(1,0,thumb)
                 watch(function()
                     local ratio=(values[id]-def.min)/(def.max-def.min)
-                    caption.Text=name..": "..tostring(values[id]).." ("..def.min.."–"..def.max..")"
+                    local available=enabled()
+                    styleButton(b,available)
+                    sliderLabel.Text=caption()..": "..tostring(values[id]).." ("..def.min.."–"..def.max..")"
+                    sliderLabel.TextColor3=tint()
+                    fill.BackgroundColor3=available and tint(palette[1]) or colors.Muted
+                    thumb.BackgroundColor3=fill.BackgroundColor3
                     fill.Size=UDim2.fromScale(ratio,1); thumb.Position=UDim2.fromScale(ratio,0.5)
                 end)
                 b.InputBegan:Connect(function(input)
-                    if destroyed or dragInput or dragMouse then return end
+                    if not canAct() or dragInput or dragMouse then return end
                     if input.UserInputType==Enum.UserInputType.Touch then dragInput=input
                     elseif input.UserInputType==Enum.UserInputType.MouseButton1 then dragMouse=true
                     else return end
-                    dragRail=rail; dragId=id; fromX(input.Position.X)
+                    dragRail=rail; dragId=id; dragAllowed=canAct; fromX(input.Position.X)
                 end)
             elseif c.type=="checkbox" then
                 local b=control(host,"NativePanelCheckbox","")
-                watch(function() b.Text=(values[id] and "[x] " or "[ ] ")..name end)
-                b.Activated:Connect(function() set(id,not values[id]) end)
+                watch(function() b.Text=(values[id] and "[x] " or "[ ] ")..caption(); styleButton(b,enabled()) end)
+                b.Activated:Connect(function() if canAct() then set(id,not values[id]) end end)
             elseif c.type=="select" then
                 local b=control(host,"NativePanelSelect","")
                 local options=frame(host,1,0,nil); options.AutomaticSize=Enum.AutomaticSize.Y
                 ListLayout(options,0,2,"HLeft","VTop","SLayout","FillV")
                 options.Visible=false
-                watch(function() b.Text=name..": "..tostring(values[id])..(options.Visible and "  ▲" or "  ▼") end)
+                watch(function() b.Text=caption()..": "..tostring(values[id])..(options.Visible and "  ▲" or "  ▼"); styleButton(b,enabled()) end)
                 for _,option in ipairs(def.options) do
                     local choice=control(options,"NativePanelOption",option)
+                    watch(function() styleButton(choice,enabled()) end)
                     choice.Activated:Connect(function()
+                        if not canAct() or not options.Visible then return end
                         options.Visible=false; set(id,option); update()
                     end)
                 end
-                b.Activated:Connect(function() options.Visible=not options.Visible; update() end)
+                b.Activated:Connect(function() if canAct() then options.Visible=not options.Visible; update() end end)
             elseif c.type=="button" then
                 local op=c.op
-                local caption=c.label or (op=="increment" and ("+ "..tostring(def.step)) or op=="decrement" and ("- "..tostring(def.step)) or "Reset")
-                local b=control(host,"NativePanelButton",caption)
-                if op=="increment" or op=="decrement" then
-                    watch(function()
-                        local enabled=op=="increment" and values[id]<def.max or op=="decrement" and values[id]>def.min
-                        b.Active=enabled; b.TextTransparency=enabled and 0 or 0.5
-                    end)
+                local default=op=="increment" and ("+ "..tostring(def.step)) or op=="decrement" and ("- "..tostring(def.step)) or "Reset"
+                local b=control(host,"NativePanelButton","")
+                local function available()
+                    return enabled() and (op~="increment" or values[id]<def.max)
+                        and (op~="decrement" or values[id]>def.min)
                 end
+                watch(function() b.Text=caption(default); styleButton(b,available()) end)
                 b.Activated:Connect(function()
-                    if destroyed then return end
+                    if not canAct() or not available() then return end
                     if op=="reset-all" then
                         values=schema.initial(defs,derivedOrder)
                         update()
@@ -4151,16 +4278,22 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
                 local w=math.floor(rowHost.AbsoluteSize.X)
                 if w<=0 then return end
                 arranging=true
-                local horizontal=#cells==1 or w>=#cells*110+(#cells-1)*4
-                local cw=horizontal and math.floor((w-(#cells-1)*4)/#cells) or w
-                local h=0
-                for i,cell in ipairs(cells) do
-                    local targetSize=UDim2.new(0,cw,0,0)
-                    local targetPosition=UDim2.fromOffset(horizontal and (i-1)*(cw+4) or 0,horizontal and 0 or h)
-                    if cell.Size~=targetSize then cell.Size=targetSize end
-                    if cell.Position~=targetPosition then cell.Position=targetPosition end
-                    local ch=cell.AbsoluteSize.Y
-                    h=horizontal and math.max(h,ch) or h+ch+4
+                local shown=0
+                for _,cell in ipairs(cells) do if cell.Visible then shown+=1 end end
+                rowHost.Visible=shown>0
+                local horizontal=shown<=1 or w>=shown*110+(shown-1)*4
+                local cw=horizontal and math.floor((w-(shown-1)*4)/math.max(1,shown)) or w
+                local h,index=0,0
+                for _,cell in ipairs(cells) do
+                    if cell.Visible then
+                        local targetSize=UDim2.new(0,cw,0,0)
+                        local targetPosition=UDim2.fromOffset(horizontal and index*(cw+4) or 0,horizontal and 0 or h)
+                        if cell.Size~=targetSize then cell.Size=targetSize end
+                        if cell.Position~=targetPosition then cell.Position=targetPosition end
+                        local ch=cell.AbsoluteSize.Y
+                        h=horizontal and math.max(h,ch) or h+ch+4
+                        index+=1
+                    end
                 end
                 local target=UDim2.new(1,0,0,math.max(0,h-(horizontal and 0 or 4)))
                 if rowHost.Size~=target then rowHost.Size=target end
@@ -4170,6 +4303,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
             connections[#connections+1]=rowConn
             for _,cell in ipairs(cells) do
                 connections[#connections+1]=cell:GetPropertyChangedSignal("AbsoluteSize"):Connect(arrange)
+                connections[#connections+1]=cell:GetPropertyChangedSignal("Visible"):Connect(arrange)
             end
             arrange()
         end
@@ -4182,7 +4316,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
             end)
             connections[#connections+1]=s.UserInputService.InputEnded:Connect(function(input)
                 if input==dragInput or (dragMouse and input.UserInputType==Enum.UserInputType.MouseButton1) then
-                    dragInput=nil; dragMouse=false; dragRail=nil; dragId=nil
+                    dragInput=nil; dragMouse=false; dragRail=nil; dragId=nil; dragAllowed=nil
                 end
             end)
         end
@@ -8412,7 +8546,7 @@ loc.API.GetResponseRoute = function(chatID, requestText)
     if nativeOn and nativeInstead and not gameCreation then return "Native", false, false end
     local reactive=any({"reactive chart","reactive graph","reactive charts","reactive graphs","native interactive chart","native interactive graph","กราฟโต้ตอบ","กราฟปรับค่าได้"})
     if nativeOn and reactive and not gameCreation and not explicitGenerative then return "Native", false, false end
-    local nativeDemo=any({"native numeric demo","native slider","interactive native demo","native interactive demo","interactive native ui","composable native","native interactive panel","interactive-panel","native state binding","calculated ui","derived state","price calculator","unit converter"})
+    local nativeDemo=any({"native numeric demo","native slider","interactive native demo","native interactive demo","interactive native ui","composable native","native interactive panel","interactive-panel","native state binding","calculated ui","derived state","price calculator","unit converter","conditional ui","conditional dashboard","interactive quiz"})
     if nativeOn and nativeDemo and not gameCreation and (not explicitGenerative or explicitNative) then return "Native", false, false end
     if action and explicitGenerative then return "Generative", true, true end
     if action and (interactive or gameCreation) and not compare and not explicitNative then
@@ -16832,7 +16966,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.27)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.28)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)
