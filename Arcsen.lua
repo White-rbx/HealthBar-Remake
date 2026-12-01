@@ -11128,7 +11128,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
             loc.API.CharacterProcessResponse(chatID, loc.API.CharacterAction, requestMeta)
             if not current() then return end
             loc.API.SetChatState(chatID,"Good")
-            if not loc.API.ChatData[chatID].TitleGenerated and #loc.API.ChatData[chatID].Messages>0 then
+            if not requestMeta.LimitKind and not loc.API.ChatData[chatID].TitleGenerated and #loc.API.ChatData[chatID].Messages>0 then
                 loc.API.ChatData[chatID].TitleGenerated=true
                 loc.API.TitleChat(chatID,loc.API.ChatData[chatID].Messages[1].text)
             end
@@ -11143,7 +11143,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
             loc.API.ProcessWorkspaceFileActionResponse(chatID, loc.API.WorkspaceFileAction, requestMeta)
             if not current() then return end
             loc.API.SetChatState(chatID, "Good")
-            if not loc.API.ChatData[chatID].TitleGenerated and #loc.API.ChatData[chatID].Messages > 0 then
+            if not requestMeta.LimitKind and not loc.API.ChatData[chatID].TitleGenerated and #loc.API.ChatData[chatID].Messages > 0 then
                 loc.API.ChatData[chatID].TitleGenerated = true
                 loc.API.TitleChat(chatID, loc.API.ChatData[chatID].Messages[1].text)
             end
@@ -11158,7 +11158,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
             loc.API.ProcessEditorFileEditResponse(chatID, loc.API.EditorExtractedEdit, requestMeta)
             if not current() then return end
             loc.API.SetChatState(chatID, "Good")
-            if not loc.API.ChatData[chatID].TitleGenerated and #loc.API.ChatData[chatID].Messages > 0 then
+            if not requestMeta.LimitKind and not loc.API.ChatData[chatID].TitleGenerated and #loc.API.ChatData[chatID].Messages > 0 then
                 loc.API.ChatData[chatID].TitleGenerated = true
                 loc.API.TitleChat(chatID, loc.API.ChatData[chatID].Messages[1].text)
             end
@@ -11177,7 +11177,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
                 requestMeta and requestMeta.ChatLuaAccessMode or "Don't")
             if not current() then return end
             loc.API.SetChatState(chatID, loc.API.LuaProcessResult == "blocked" and "Normal" or "Good")
-            if not loc.API.ChatData[chatID].TitleGenerated and #loc.API.ChatData[chatID].Messages > 0 then
+            if not requestMeta.LimitKind and not loc.API.ChatData[chatID].TitleGenerated and #loc.API.ChatData[chatID].Messages > 0 then
                 loc.API.ChatData[chatID].TitleGenerated = true
                 loc.API.TitleChat(chatID, loc.API.ChatData[chatID].Messages[1].text)
             end
@@ -11389,7 +11389,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
             loc.API.SetThinkingStatus(chatID, "Completed · " .. string.format("%.1f", loc.API.ChatData[chatID].ThinkingDuration or 0) .. "s")
             loc.API.ClearThinkingStatus(3)
         end
-        if not loc.API.ChatData[chatID].TitleGenerated then
+        if not requestMeta.LimitKind and not loc.API.ChatData[chatID].TitleGenerated then
             loc.API.ChatData[chatID].TitleGenerated = true
             if #loc.API.ChatData[chatID].Messages > 0 then
                 loc.API.TitleChat(chatID, loc.API.ChatData[chatID].Messages[1].text)
