@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.26 ",
+	sion = " UIs 7.3.52-pre.27 ",
 	logs = [[
+(QA: 02/12/2026) Pre.27: bounded derived state and calculated panel displays. Development only.
 (QA: 02/12/2026) Pre.26: local reactive vertical bar, horizontal bar and line controls within validated Native interactive panels; stable scale, bounded in-place updates, initial-value text fallback. Development only.
 (QA: 02/12/2026) Pre.25: make the six supported native chart types explicit on every enabled-native route, improve short chart requests and contextual chart correction routing, keep native permission independence, and preserve the public QA.24.1 baseline.
 (QA: 02/12/2026) QA.24.1: recover a missing native closing marker only for strictly validated complete objects at unambiguous boundaries on normal completion; protect remaining display text, preserve native limits and animation engine.
@@ -3157,7 +3158,9 @@ Interactive numeric demo (simulated values only, each message component independ
 Required min/max/value/step must be integers between -10000 and 10000, step positive, min < max, range divisible by step, value on the step grid, and at most 1000 steps. Label is 1-120 bytes. Optional title is 1-120 bytes; dynamicColor is an optional boolean. No other fields. The UI has a slider, decrement/increment by step, reset and dynamic-color toggle, all fixed local behavior. Do not use this to control actual game state or other users. Use the demo only when requested, and explicitly label the values simulated.
 Composable Native UI (interactive-panel): each panel owns independent local simulated state. Use one complete wrapper, and keep surrounding prose outside it. Example:
 [[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Simulated energy","states":[{"id":"energy","kind":"number","value":75,"min":0,"max":100,"step":5},{"id":"color","kind":"choice","value":"Blue","options":["Blue","Green","Purple"]},{"id":"enabled","kind":"boolean","value":true}],"rows":[[{"type":"value","bind":"energy","label":"Energy"}],[{"type":"meter","bind":"energy","colorBind":"color","enabledBind":"enabled"}],[{"type":"slider","bind":"energy"}],[{"type":"button","bind":"energy","op":"decrement"},{"type":"button","bind":"energy","op":"increment"}],[{"type":"select","bind":"color","label":"Color"}],[{"type":"checkbox","bind":"enabled","label":"Enable custom color"}],[{"type":"button","op":"reset-all","label":"Reset"}]]}[[/ARCSEN_NATIVE]]
-Rules: states is an array of 1-6 unique IDs (ASCII letter first, then letters/digits/underscore, max 24 bytes). Number states require integer value/min/max/step within -10000..10000, positive step, min < max, range divisible by step, value on grid, at most 1000 steps. Boolean states require boolean value. Choice states require 2-6 distinct short string options and value matching one option. rows is an array of 1-12 arrays, each with 1-3 controls (maximum 24 total), rendered vertically by row and horizontally within a row. Supported controls: value (any bind), meter (number bind, optional colorBind choice Blue/Green/Purple, optional enabledBind boolean), slider (number bind), checkbox (boolean bind), select (choice bind), button (op increment/decrement for number bind, reset for any bind, or reset-all with NO bind). Any control may have a short label. Also supported: chart (chartType bar, horizontal-bar or line; series array of 1-6 objects containing label and bind; line requires at least 2; each bind is a unique declared number state with min >= 0; series label at most 32 bytes; optional control label; no top-level bind). Charts must be the only control in their row. The fixed axis runs from zero to the largest declared max. Only these keys are allowed. No custom callback, formula, executable code, network, game access, or persistence. For mobile use full-width rows for sliders and selects; use horizontal rows for small buttons. All states and references must be declared inside the same panel. Use only for simulated local UI and say so. Keep the existing numeric-demo available for simple fixed demos.
+Rules: states is an array of 1-6 unique IDs (ASCII letter first, then letters/digits/underscore, max 24 bytes). Number states require integer value/min/max/step within -10000..10000, positive step, min < max, range divisible by step, value on grid, at most 1000 steps. Boolean states require boolean value. Choice states require 2-6 distinct short string options and value matching one option. rows is an array of 1-12 arrays, each with 1-3 controls (maximum 24 total), rendered vertically by row and horizontally within a row. Supported controls: value (any bind), meter (number bind, optional colorBind choice Blue/Green/Purple, optional enabledBind boolean), slider (number bind), checkbox (boolean bind), select (choice bind), button (op increment/decrement for number bind, reset for any bind, or reset-all with NO bind). Any control may have a short label. Also supported: chart (chartType bar, horizontal-bar or line; series array of 1-6 objects containing label and bind; line requires at least 2; each bind is a unique declared number state with min >= 0; series label at most 32 bytes; optional control label; no top-level bind). Charts must be the only control in their row. The fixed axis runs from zero to the largest declared max. Only documented keys are allowed. No custom callback, executable code, network, game access, or persistence. For mobile use full-width rows for sliders and selects; use horizontal rows for small buttons. All states and references must be declared inside the same panel. Use only for simulated local UI and say so. Keep the existing numeric-demo available for simple fixed demos.
+Calculated panel: declare derived IDs in an optional derived array (up to 6). Each entry is {id,expr} with optional min/max for meter or chart scale. Expressions are a number, {"ref":"declaredId"}, or {"op":"add","args":[...]}. Numeric operations: add, subtract, multiply, divide, modulo, percentage (a/b*100), min, max (each 2 args), clamp (3), round and abs (1). Only local numeric refs; derived bindings are read-only. Derived values can drive value/stat, meter and chart. Division/modulo by zero and invalid results display Unavailable.
+[[ARCSEN_NATIVE]]{"type":"interactive-panel","states":[{"id":"qty","kind":"number","value":2,"min":0,"max":10,"step":1}],"derived":[{"id":"total","expr":{"op":"multiply","args":[{"ref":"qty"},2.5]}}],"rows":[[{"type":"stat","bind":"total","label":"Total"}],[{"type":"slider","bind":"qty"}],[{"type":"button","op":"reset-all"}]]}[[/ARCSEN_NATIVE]]
 Reactive chart (local simulated values, sliders and Reset update the graph without new requests):
 [[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Simulated comparison","states":[{"id":"a","kind":"number","value":30,"min":0,"max":100,"step":5},{"id":"b","kind":"number","value":60,"min":0,"max":100,"step":5}],"rows":[[{"type":"chart","chartType":"bar","series":[{"label":"A","bind":"a"},{"label":"B","bind":"b"}]}],[{"type":"slider","bind":"a","label":"A"}],[{"type":"slider","bind":"b","label":"B"}],[{"type":"button","op":"reset-all","label":"Reset"}]]}[[/ARCSEN_NATIVE]]
 Reactive pie, scatter and candlestick are not supported in Pre.26; offer their static versions or a supported reactive type rather than inventing fields.
@@ -3465,7 +3468,9 @@ loc.API.ValidateNativeNumericDemo = function(d)
 end
 
 -- Closed schema: no behavior supplied by the model, no cross-panel binding.
-loc.API.ValidateNativeInteractivePanel = function(d)
+-- Shared schema helpers for data-only Native components.
+loc.API.NativeSchema = {}
+do
     local function fields(t,allowed)
         if type(t)~="table" then return false end
         for k in pairs(t) do if not allowed[k] then return false end end
@@ -3483,11 +3488,101 @@ loc.API.ValidateNativeInteractivePanel = function(d)
     local function short(v)
         return type(v)=="string" and #v<=120 and v:find("%S")~=nil and not v:find("%c")
     end
-    if not fields(d,{type=true,title=true,states=true,rows=true}) or d.type~="interactive-panel"
+    local function number(v)
+        return type(v)=="number" and v==v and math.abs(v)<=1e12
+    end
+    local function id(v)
+        return type(v)=="string" and #v<=24 and v:match("^[A-Za-z][A-Za-z0-9_]*$")~=nil
+    end
+    local schema=loc.API.NativeSchema
+    schema.fields=fields
+    schema.array=array
+    schema.short=short
+    schema.number=number
+    schema.id=id
+end
+
+do
+    local schema=loc.API.NativeSchema
+    local operations={
+        add={2,function(a,b) return a+b end},
+        subtract={2,function(a,b) return a-b end},
+        multiply={2,function(a,b) return a*b end},
+        divide={2,function(a,b) if b~=0 then return a/b end end},
+        modulo={2,function(a,b) if b~=0 then return a%b end end},
+        percentage={2,function(a,b) if b~=0 then return a/b*100 end end},
+        min={2,math.min}, max={2,math.max},
+        clamp={3,function(a,b,c) if b<=c then return math.clamp(a,b,c) end end},
+        round={1,math.round}, abs={1,math.abs}
+    }
+    local function validate(expr,visit,budget,depth)
+        budget.left-=1
+        if budget.left<0 or depth>5 then return false end
+        if schema.number(expr) then return true end
+        if type(expr)~="table" then return false end
+        if expr.ref~=nil then
+            return schema.fields(expr,{ref=true}) and schema.id(expr.ref) and visit(expr.ref)
+        end
+        local op=type(expr.op)=="string" and operations[expr.op]
+        if not op or not schema.fields(expr,{op=true,args=true}) or not schema.array(expr.args,op[1],op[1]) then return false end
+        for _,arg in ipairs(expr.args) do
+            if not validate(arg,visit,budget,depth+1) then return false end
+        end
+        return true
+    end
+    local function evaluate(expr,values)
+        if type(expr)=="number" then return expr end
+        if expr.ref then return values[expr.ref] end
+        local args={}
+        for i,arg in ipairs(expr.args) do
+            local value=evaluate(arg,values)
+            if value==nil then return nil end
+            args[i]=value
+        end
+        local result=operations[expr.op][2](table.unpack(args))
+        if schema.number(result) then return result end
+        return nil
+    end
+    schema.derivedOrder=function(defs)
+        local order,marks,budget={},{},{left=90}
+        local function visit(id)
+            local def=defs[id]
+            if not def or def.kind~="number" or marks[id]==1 then return false end
+            if not def.expr or marks[id]==2 then return true end
+            marks[id]=1
+            if not validate(def.expr,visit,budget,1) then return false end
+            marks[id]=2
+            order[#order+1]=id
+            return true
+        end
+        for id,def in pairs(defs) do
+            if def.expr and not visit(id) then return nil end
+        end
+        return order
+    end
+    schema.recompute=function(values,defs,order)
+        for _,id in ipairs(order) do values[id]=evaluate(defs[id].expr,values) end
+    end
+    schema.initial=function(defs,order)
+        local values={}
+        for id,def in pairs(defs) do values[id]=def.value end
+        schema.recompute(values,defs,order)
+        return values
+    end
+    schema.display=function(value)
+        if type(value)=="number" then return string.format("%.10g",value) end
+        return value==nil and "Unavailable" or tostring(value)
+    end
+end
+
+loc.API.ValidateNativeInteractivePanel = function(d)
+    local schema=loc.API.NativeSchema
+    local fields,array,short=schema.fields,schema.array,schema.short
+    if not fields(d,{type=true,title=true,states=true,rows=true,derived=true}) or d.type~="interactive-panel"
         or (d.title~=nil and not short(d.title)) or not array(d.states,1,6) or not array(d.rows,1,12) then return nil end
     local defs={}
     for _,def in ipairs(d.states) do
-        if type(def)~="table" or type(def.id)~="string" or #def.id>24 or not def.id:match("^[A-Za-z][A-Za-z0-9_]*$")
+        if type(def)~="table" or not schema.id(def.id)
             or defs[def.id] then return nil end
         local common={id=true,kind=true,value=true}
         if def.kind=="number" then
@@ -3508,6 +3603,18 @@ loc.API.ValidateNativeInteractivePanel = function(d)
         else return nil end
         defs[def.id]=def
     end
+    if d.derived~=nil then
+        if not array(d.derived,1,6) then return nil end
+        for _,def in ipairs(d.derived) do
+            if not fields(def,{id=true,expr=true,min=true,max=true}) or not schema.id(def.id)
+                or defs[def.id] or def.expr==nil then return nil end
+            if (def.min~=nil or def.max~=nil)
+                and (not schema.number(def.min) or not schema.number(def.max) or def.min>=def.max) then return nil end
+            defs[def.id]={kind="number",expr=def.expr,min=def.min,max=def.max}
+        end
+    end
+    local order=schema.derivedOrder(defs)
+    if not order then return nil end
     local total=0
     for _,row in ipairs(d.rows) do
         if not array(row,1,3) then return nil end
@@ -3521,14 +3628,14 @@ loc.API.ValidateNativeInteractivePanel = function(d)
                 if c.op=="reset-all" then
                     if c.bind~=nil then return nil end
                 elseif c.op=="reset" then
-                    if not def then return nil end
+                    if not def or def.expr then return nil end
                 elseif c.op=="increment" or c.op=="decrement" then
-                    if not def or def.kind~="number" then return nil end
+                    if not def or def.kind~="number" or def.expr then return nil end
                 else return nil end
-            elseif c.type=="value" then
+            elseif c.type=="value" or c.type=="stat" then
                 if not def then return nil end
             elseif c.type=="meter" or c.type=="slider" then
-                if not def or def.kind~="number" then return nil end
+                if not def or def.kind~="number" or not def.min or (c.type=="slider" and def.expr) then return nil end
                 if c.type=="meter" then
                     allowed.colorBind=true; allowed.enabledBind=true
                     if c.colorBind~=nil then
@@ -3553,7 +3660,7 @@ loc.API.ValidateNativeInteractivePanel = function(d)
                     if not fields(item,{label=true,bind=true}) or not short(item.label) or #item.label>32
                         or type(item.bind)~="string" or seen[item.bind] then return nil end
                     local n=defs[item.bind]
-                    if not n or n.kind~="number" or n.min<0 then return nil end
+                    if not n or n.kind~="number" or not n.min or n.min<0 then return nil end
                     seen[item.bind]=true
                 end
             elseif c.type=="checkbox" then
@@ -3564,7 +3671,7 @@ loc.API.ValidateNativeInteractivePanel = function(d)
             if not fields(c,allowed) then return nil end
         end
     end
-    return defs
+    return defs,order
 end
 
 loc.API.NativeResponsePlain = function(parts)
@@ -3596,18 +3703,23 @@ loc.API.NativeResponsePlain = function(parts)
                     end
                 end
             elseif d.type=="interactive-panel" then
-                local defs=loc.API.ValidateNativeInteractivePanel(d)
+                local defs,order=loc.API.ValidateNativeInteractivePanel(d)
                 if defs then
+                    local schema=loc.API.NativeSchema
+                    local values=schema.initial(defs,order)
                     lines[#lines+1]="Simulated data (initial values)"
                     for _,def in ipairs(d.states) do
                         lines[#lines+1]=def.id..": "..scalar(def.value)
+                    end
+                    for _,def in ipairs(d.derived or {}) do
+                        lines[#lines+1]=def.id..": "..schema.display(values[def.id])
                     end
                     for _,controls in ipairs(d.rows) do
                         for _,c in ipairs(controls) do
                             if c.type=="chart" then
                                 lines[#lines+1]=(c.label or "Chart").." ("..c.chartType..", initial values)"
                                 for _,item in ipairs(c.series) do
-                                    lines[#lines+1]=item.label..": "..scalar(defs[item.bind].value)
+                                    lines[#lines+1]=item.label..": "..schema.display(values[item.bind])
                                 end
                             end
                         end
@@ -3800,9 +3912,11 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
     end
     -- Independent composable panel. Only fixed operations on validated local values.
     local function interactivePanel(p,d)
-        local defs=loc.API.ValidateNativeInteractivePanel(d)
+        local defs,derivedOrder=loc.API.ValidateNativeInteractivePanel(d)
         if not defs then return false end
-        local values,watchers,connections={},{},{}
+        local schema=loc.API.NativeSchema
+        local values=schema.initial(defs,derivedOrder)
+        local watchers,connections={},{}
         local destroyed=false
         local dragInput,dragMouse,dragRail,dragId=nil,false,nil,nil
         p.Destroying:Connect(function()
@@ -3811,15 +3925,15 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
             for _,conn in ipairs(connections) do conn:Disconnect() end
             table.clear(connections); table.clear(watchers)
         end)
-        for id,def in pairs(defs) do values[id]=def.value end
         local function update()
             if destroyed then return end
+            schema.recompute(values,defs,derivedOrder)
             for _,fn in ipairs(watchers) do fn() end
         end
         local function set(id,v)
             if destroyed then return end
             local def=defs[id]
-            if not def then return end
+            if not def or def.expr then return end
             if def.kind=="number" then
                 if not finite(v) then return end
                 v=math.clamp(def.min+math.floor((v-def.min)/def.step+0.5)*def.step,def.min,def.max)
@@ -3866,8 +3980,8 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
             if c.label then label(host,c.label,textSize) end
             label(host,"Scale: 0 - "..tostring(maximum),detailSize)
             local count=#c.series
-            local function ratio(item) return math.clamp(values[item.bind]/maximum,0,1) end
-            local function valueText(item) return item.label..": "..tostring(values[item.bind]) end
+            local function ratio(item) return math.clamp((values[item.bind] or 0)/maximum,0,1) end
+            local function valueText(item) return item.label..": "..schema.display(values[item.bind]) end
             if c.chartType=="horizontal-bar" then
                 for i,item in ipairs(c.series) do
                     local caption=label(host,"",detailSize)
@@ -3875,6 +3989,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
                     local fill=rect(rail,0,0,0,1,palette[i]); Corner(0,3,fill)
                     watch(function()
                         caption.Text=valueText(item)
+                        fill.Visible=values[item.bind]~=nil
                         fill.Size=UDim2.fromScale(ratio(item),1)
                     end)
                 end
@@ -3910,6 +4025,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
                     local height=ratio(item)*0.82
                     local y=0.91-height
                     local mark=marks[i]
+                    mark.Visible=values[item.bind]~=nil
                     if c.chartType=="bar" then
                         local width=0.64/count
                         mark.Position=UDim2.fromScale(x-width/2,y)
@@ -3918,6 +4034,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
                         mark.Position=UDim2.fromScale(x,y)
                         if i>1 then
                             local segment=segments[i-1]
+                            segment.Visible=mark.Visible and marks[i-1].Visible
                             local dx=(x-previousX)*plot.AbsoluteSize.X
                             local dy=(y-previousY)*plot.AbsoluteSize.Y
                             segment.Size=UDim2.fromOffset(math.sqrt(dx*dx+dy*dy),2)
@@ -3938,16 +4055,20 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
             local id=c.bind
             local def=id and defs[id] or nil
             local name=c.label or id or ""
-            if c.type=="value" then
-                local v=label(host,"",textSize+2)
-                watch(function() v.Text=(name~="" and name..": " or "")..tostring(values[id]) end)
+            if c.type=="value" or c.type=="stat" then
+                local v=label(host,"",textSize+(c.type=="stat" and 4 or 2))
+                watch(function() v.Text=(name~="" and name..": " or "")..schema.display(values[id]) end)
             elseif c.type=="meter" then
-                if c.label then label(host,c.label,detailSize) end
+                local caption=(c.label or def.expr) and label(host,c.label or name,detailSize)
                 local track=frame(host,1,12,Color3.fromRGB(45,45,55)); Corner(0,5,track)
                 track.ClipsDescendants=true
                 local fill=rect(track,0,0,0,1,palette[1]); Corner(0,5,fill)
                 watch(function()
-                    fill.Size=UDim2.fromScale((values[id]-def.min)/(def.max-def.min),1)
+                    local value=values[id]
+                    if caption and def.expr then caption.Text=name..": "..schema.display(value) end
+                    fill.Visible=value~=nil
+                    local ratio=math.clamp(((value or def.min)-def.min)/(def.max-def.min),0,1)
+                    fill.Size=UDim2.fromScale(ratio,1)
                     fill.BackgroundColor3=(c.enabledBind and not values[c.enabledBind]) and Color3.fromRGB(135,135,145)
                         or (c.colorBind and colors[values[c.colorBind]] or palette[1])
                 end)
@@ -4004,7 +4125,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font)
                 b.Activated:Connect(function()
                     if destroyed then return end
                     if op=="reset-all" then
-                        for key,item in pairs(defs) do values[key]=item.value end
+                        values=schema.initial(defs,derivedOrder)
                         update()
                     elseif op=="reset" then set(id,def.value)
                     elseif op=="increment" then set(id,values[id]+def.step)
@@ -8291,7 +8412,7 @@ loc.API.GetResponseRoute = function(chatID, requestText)
     if nativeOn and nativeInstead and not gameCreation then return "Native", false, false end
     local reactive=any({"reactive chart","reactive graph","reactive charts","reactive graphs","native interactive chart","native interactive graph","กราฟโต้ตอบ","กราฟปรับค่าได้"})
     if nativeOn and reactive and not gameCreation and not explicitGenerative then return "Native", false, false end
-    local nativeDemo=any({"native numeric demo","native slider","interactive native demo","native interactive demo","interactive native ui","composable native","native interactive panel","interactive-panel","native state binding"})
+    local nativeDemo=any({"native numeric demo","native slider","interactive native demo","native interactive demo","interactive native ui","composable native","native interactive panel","interactive-panel","native state binding","calculated ui","derived state","price calculator","unit converter"})
     if nativeOn and nativeDemo and not gameCreation and (not explicitGenerative or explicitNative) then return "Native", false, false end
     if action and explicitGenerative then return "Generative", true, true end
     if action and (interactive or gameCreation) and not compare and not explicitNative then
@@ -16711,7 +16832,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.26)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.27)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)
