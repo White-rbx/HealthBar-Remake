@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.51-chat-qa.5 ",
+	sion = " UIs 7.3.51-chat-qa.6 ",
 	logs = [[
+(QA: 01/12/2026) Chat Settings message colors accept HEX and RGB input, validate 0–255 integer channels, and retain the same stored RGB representation.
 (QA: 01/12/2026) Chat Settings: passive meg-style message preview tree, with live bubble/name/stroke colors and RichText, no message controls or chat side effects.
 (QA: 01/12/2026) Generated UI strict JSON wire examples, conservative local syntax recovery without additional inference; Bouncy combines grapheme reveal with motion.
 (QA: 01/12/2026) Stop generation: per-run cancellation, explicit finishing state, guarded mobile activation and manual Retry; preserve transport lock ownership.
@@ -11483,6 +11484,23 @@ loc.API.NormalizeChatPreferences = function(value)
         CopyRichText=v.CopyRichText == true, AssistantColor=rgb(v.AssistantColor), UserColor=rgb(v.UserColor)}
 end
 
+-- Accept either HEX or RGB; the stored color remains an RGB triplet.
+loc.API.ParseChatColor = function(value)
+    local input = tostring(value or ""):match("^%s*(.-)%s*$") or ""
+    if input:lower() == "default" or input == "" then return true, nil, "Default" end
+    local hex = input:match("^#?(%x%x%x%x%x%x)$")
+    if hex then
+        return true, {tonumber(hex:sub(1,2),16),tonumber(hex:sub(3,4),16),tonumber(hex:sub(5,6),16)}, "HEX"
+    end
+    local rgb = input:lower():match("^rgb%s*%(%s*(.-)%s*%)$") or input
+    local red, green, blue = rgb:match("^%s*(%d%d?%d?)%s*,%s*(%d%d?%d?)%s*,%s*(%d%d?%d?)%s*$")
+    red, green, blue = tonumber(red), tonumber(green), tonumber(blue)
+    if red and green and blue and red <= 255 and green <= 255 and blue <= 255 then
+        return true, {red, green, blue}, "RGB"
+    end
+    return false, nil, "Enter #RRGGBB or R, G, B (0-255), or Default."
+end
+
 loc.API.DraftChatTitle = function(value)
     local title = tostring(value or ""):gsub("[%c]", " "):gsub("%s+", " "):match("^%s*(.-)%s*$") or ""
     if loc.API.StripRichText then title = loc.API.StripRichText(title) end
@@ -13765,17 +13783,22 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
                 saved()
             end)
     end
+    local colorFormats = {}
+    local colorHelp
     local function color(key, label)
-        return o(frame, nil, label, false, true, "Set", false, true, "#RRGGBB or Default", nil,
+        return o(frame, nil, label, false, true, "Set", false, true, "RGB / HEX / Default", nil,
             function(_, source, ui)
                 if source ~= "button" then return end
-                local value = ui.Input.Text:match("^%s*(.-)%s*$") or ""
-                if value:lower() == "default" or value == "" then loc.API.ChatPreferences[key] = nil
-                else
-                    local hex = value:match("^#?(%x%x%x%x%x%x)$")
-                    if not hex then ui.Input.Text = "Invalid HEX"; return end
-                    loc.API.ChatPreferences[key] = {tonumber(hex:sub(1,2),16),tonumber(hex:sub(3,4),16),tonumber(hex:sub(5,6),16)}
+                local valid, rgb, format = loc.API.ParseChatColor(ui.Input.Text)
+                if not valid then
+                    if colorHelp then
+                        colorHelp.Text = format
+                        colorHelp.TextColor3 = Color3.fromRGB(255,130,130)
+                    end
+                    return
                 end
+                colorFormats[key] = format
+                loc.API.ChatPreferences[key] = rgb
                 saved()
                 local active = loc.API.ChatData[tostring(loc.API.ActiveChatID or "")]
                 if active and not active.IsHereChat and not active.Busy and not loc.API.EditingMessage then loc.API.RenderChat(active.ID) end
@@ -13783,6 +13806,16 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     end
     rows.AssistantColor = color("AssistantColor", "Arcsen message color")
     rows.UserColor = color("UserColor", "User message color")
+    colorHelp = Instance.new("TextLabel")
+    colorHelp.Name = "MessageColorHelp"
+    colorHelp.Size = UDim2.new(1,0,0,0)
+    colorHelp.AutomaticSize = Enum.AutomaticSize.Y
+    colorHelp.BackgroundTransparency = 1
+    colorHelp.TextSize = 12
+    colorHelp.TextWrapped = true
+    colorHelp.TextXAlignment = Enum.TextXAlignment.Left
+    colorHelp.Active = false
+    colorHelp.Parent = frame
     rows.UserRichText = toggle("UserRichText", "Allow User message use RichText")
     rows.CopyRichText = toggle("CopyRichText", "Allow copy comes with RichText")
     -- Presentation-only copy of meg()'s non-system message tree.
@@ -13897,8 +13930,16 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
         rows.CopyRichText.Button.Text = p.CopyRichText and "On" or "Off"
         for _, key in ipairs({"AssistantColor","UserColor"}) do
             local v = p[key]
-            rows[key].Input.Text = v and string.format("#%02X%02X%02X",v[1],v[2],v[3]) or "Default"
+            if not v then
+                rows[key].Input.Text = "Default"
+            elseif colorFormats[key] == "RGB" then
+                rows[key].Input.Text = string.format("%d, %d, %d",v[1],v[2],v[3])
+            else
+                rows[key].Input.Text = string.format("#%02X%02X%02X",v[1],v[2],v[3])
+            end
         end
+        colorHelp.Text = "RGB: 100, 180, 255  |  HEX: #64B4FF  |  Default"
+        colorHelp.TextColor3 = Color3.fromRGB(210,210,210)
         local userRGB = p.UserColor or {100,180,255}
         local aiRGB = p.AssistantColor or {210,210,255}
         local function applyColor(sampleView, rgb)
