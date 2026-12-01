@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.51-chat-qa.12 ",
+	sion = " UIs 7.3.51-chat-qa.13 ",
 	logs = [[
+(QA: 01/12/2026) ArcScriptCenter settings header uses the Lucide shield-check icon.
 (QA: 01/12/2026) Local Lucide icon registry, generated UI icon shorthand and selected settings header icons. No external runtime icon lookup.
 (QA: 01/12/2026) Persist selected model only; Personalization label; owner privacy prompt; staged memory generation with compact dedicated instructions and formatted preview.
 (QA: 01/12/2026) UI Limit, playable UI guidance, persistent timestamps, HereChat restore and command controls.
@@ -1982,6 +1983,7 @@ loc.ArcsenLucideIcons = {
     ["refresh-cw"] = "106497040962250",
     ["save"] = "122894934359450",
     ["search"] = "72296609649861",
+    ["shield-check"] = "71867984579031",
     ["timer"] = "120164083411828",
     ["toggle-left"] = "105639191695402",
     ["toggle-right"] = "129483325318573",
@@ -2027,7 +2029,7 @@ local function addset(name, gname, r, g, b, uiandfunction)
   tp.Parent = Body_s
   local iconNames = {API="file-sliders", AllowAI="bot", ArcsenSandbox="lock",
       AllowAIFileDownloads="folder", Memory="brain", Updates="history",
-      Commands="command", ChatSettings="messages-square"}
+      Commands="command", ChatSettings="messages-square", ArcScriptCenter="shield-check"}
   local iconAsset = loc.ResolveArcsenIcon(iconNames[name])
   if iconAsset then
     local icon = Instance.new("ImageLabel")
