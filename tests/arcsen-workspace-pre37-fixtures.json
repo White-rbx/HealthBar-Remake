@@ -1,0 +1,10 @@
+{
+  "title":"../Workspace Thai",
+  "message":{
+    "role":"assistant",
+    "text":"Inline $x^2$.\n```lua\nprint(1)\n```\nAuthorization: Bearer private-test-key",
+    "richText":true,
+    "timestamp":1700000000,
+    "uiComponent":{"title":"Sample","root":{"class":"Frame"},"LocalScriptLua":[{"Lua":"return true"}],"SystemPrompt":"internal"}
+  }
+}

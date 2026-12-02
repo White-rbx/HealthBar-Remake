@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.36 ",
+	sion = " UIs 7.3.52-pre.37 ",
 	logs = [[
+(QA: 02/12/2026) Pre.37: saved response snapshots and explicit local conversation export. Development only.
 (QA: 02/12/2026) Pre.36: local title and message search with pinned chat management. Development only.
 (QA: 02/12/2026) Pre.35: non-destructive reply versions and local conversation branching. Development only.
 (QA: 02/12/2026) Pre.34: explicit local personalization and separate assistant display identity. Development only.
@@ -1675,20 +1676,29 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
   end
 
   if not system and messageOptions.WorkspaceActions then
+    local workspaceBar=Instance.new("Frame")
+    workspaceBar.Size=UDim2.new(1,0,0,30); workspaceBar.BackgroundTransparency=1
+    workspaceBar.LayoutOrder=math.huge-1; workspaceBar.Parent=meg1
+    ListLayout(workspaceBar,0,4,"H"..dir,"VCenter","SLayout","FillH")
     local function action(caption,width,callback)
       local button=Instance.new("TextButton")
       button.Size=UDim2.fromOffset(width,28); button.Text=caption; button.RichText=false
-      button.TextSize=12; button.BackgroundColor3=b_body.BackgroundColor3; button.Parent=btnbar
+      button.TextSize=12; button.BackgroundColor3=b_body.BackgroundColor3; button.Parent=workspaceBar
       Corner(0,4,button)
-      button.Activated:Connect(callback)
+      button.Activated:Connect(function() callback(button) end)
+      return button
     end
     local controls=messageOptions.WorkspaceActions
+    if controls.bookmark then
+      local bookmark=action(controls.saved and "★" or "☆",30,controls.bookmark); bookmark.Name="Bookmark"
+    end
+    if controls.export then action("Export",46,controls.export) end
     action("Branch",45,controls.branch)
     if controls.previous then action("‹",24,controls.previous) end
     if controls.counter then
       local status=Instance.new("TextLabel")
       status.Size=UDim2.fromOffset(35,28); status.Text=controls.counter
-      status.TextSize=11; status.TextColor3=b_body.BackgroundColor3; status.BackgroundTransparency=1; status.Parent=btnbar
+      status.TextSize=11; status.TextColor3=b_body.BackgroundColor3; status.BackgroundTransparency=1; status.Parent=workspaceBar
     end
     if controls.next then action("›",24,controls.next) end
   end
@@ -3259,6 +3269,128 @@ do
         if not at then return escape(text) end
         return escape(text:sub(1,at-1))..'<font color="#FFD581">'..escape(text:sub(at,at+#needle-1))
             .."</font>"..escape(text:sub(at+#needle))
+    end
+end
+
+do
+    local w=loc.API.Workspace
+    w.savedPath="ExperienceSettings/Arcsen/SavedResponses.json"
+    w.savedLimit=100
+    w.shareText=function(value)
+        local text=w.redact(tostring(value or ""))
+        text=text:gsub("([%w_%-]+)=([^&%s\"']+)",function(key,val)
+            local k=key:lower()
+            if k=="key" or k:find("token",1,true) or k:find("secret",1,true) or k=="password" or k=="api_key" then return key.."=[redacted]" end
+            return key.."="..val
+        end)
+        return text
+    end
+    local private={api_key=true,apikey=true,websearchkey=true,authorization=true,sessiontoken=true,
+        accesstoken=true,refreshtoken=true,password=true,secret=true,systemprompt=true,requestsystemprompt=true,
+        runtime=true,credentials=true,localscriptlua=true,localscripts=true,hybridscripts=true,validatedscripts=true,
+        filedownloads=true,attachmentprompt=true,url=true,asseturl=true}
+    w.shareData=function(value,depth)
+        depth=depth or 0
+        if depth>30 then return nil end
+        if type(value)=="string" then return w.shareText(value) end
+        if type(value)~="table" then return value end
+        local out={}
+        for k,v in pairs(value) do
+            if type(k)=="number" or (type(k)=="string" and not private[k:lower()]) then out[k]=w.shareData(v,depth+1) end
+        end
+        return out
+    end
+    w.readSaved=function(data)
+        local result={}
+        if type(data)~="table" or data.Version~=1 or type(data.Items)~="table" then return result end
+        for i=1,math.min(#data.Items,w.savedLimit) do
+            local item=data.Items[i]
+            if type(item)=="table" and w.clean(item.ID,120) and w.clean(item.ChatID,120)
+                and w.clean(item.MessageID,120) and type(item.Message)=="table" and item.Message.role=="assistant"
+                and type(item.Message.text)=="string" and #item.Message.text<=160000 then
+                result[#result+1]={ID=item.ID,ChatID=item.ChatID,MessageID=item.MessageID,SavedAt=tonumber(item.SavedAt),
+                    Title=w.shareText(w.clean(item.Title,160) or "Saved response"),Message=w.shareData(w.snapshot(item.Message))}
+            end
+        end
+        return result
+    end
+    w.saved=w.readSaved(w.read(w.savedPath,6000000))
+    w.findSaved=function(chatID,messageID)
+        for i,item in ipairs(w.saved) do
+            if chatID==item.ChatID and messageID==item.MessageID then return i end
+        end
+    end
+    w.saveBookmarks=function()
+        return w.write(w.savedPath,{Version=1,Items=w.saved},6000000)
+    end
+    w.toggleSaved=function(chat,message)
+        local id=w.messageID(message)
+        local current=w.findSaved(chat.ID,id)
+        if current then table.remove(w.saved,current); return true,w.saveBookmarks(),false end
+        if message.role~="assistant" or #w.saved>=w.savedLimit or #tostring(message.text)>160000 then return false end
+        table.insert(w.saved,1,{ID=w.id(),ChatID=chat.ID,MessageID=id,SavedAt=os.time(),
+            Title=w.shareText(w.clean(chat.Title,160) or "Saved response"),Message=w.shareData(w.snapshot(message))})
+        return true,w.saveBookmarks(),true
+    end
+    w.exportFormat="Markdown"
+    w.exportData=function(chat,selected)
+        local result={Version=1,Title=w.shareText(tostring(chat.Title or "Chat")),Messages={}}
+        local list=selected and {selected} or chat.Messages
+        if #list>2500 then return nil end
+        local bytes=0
+        for _,message in ipairs(list) do
+            if message.role=="assistant" or message.role=="user" then
+                local text=w.shareText(message.text)
+                bytes+=#text
+                if bytes>3000000 then return nil end
+                local entry={Role=message.role,Text=text,RichText=message.richText==true,Timestamp=tonumber(message.timestamp),
+                    Model=w.clean(message.WorkspaceModel,120),MessageID=w.messageID(message)}
+                local component=type(message.uiComponent)=="table" and w.cloneData(message.uiComponent)
+                if component and type(component.root)=="table" then entry.GenerativeUI=w.shareData(component) end
+                if text:find("[[ARCSEN_NATIVE]]",1,true) and type(loc.API.ParseNativeResponse)=="function" then
+                    entry.NativeUI={}
+                    for _,part in ipairs(loc.API.ParseNativeResponse(text)) do
+                        if part.kind=="block" and loc.API.ValidateNativeRecoveryObject(part.data) then
+                            entry.NativeUI[#entry.NativeUI+1]=w.shareData(w.cloneData(part.data))
+                        end
+                    end
+                    if #entry.NativeUI==0 then entry.NativeUI=nil end
+                end
+                result.Messages[#result.Messages+1]=entry
+            end
+        end
+        return result
+    end
+    w.exportText=function(data,format)
+        if format=="JSON" then return s.HttpService:JSONEncode(data),"json" end
+        local markdown=format=="Markdown"
+        local blocks={(markdown and "# " or "")..data.Title}
+        for _,item in ipairs(data.Messages) do
+            local label=item.Role=="assistant" and "Assistant" or "User"
+            local date=item.Timestamp and os.date("!%Y-%m-%d %H:%M UTC",item.Timestamp) or nil
+            blocks[#blocks+1]=(markdown and "## " or "")..label..(date and (" · "..date) or "").."\n\n"..item.Text
+        end
+        return table.concat(blocks,"\n\n"),markdown and "md" or "txt"
+    end
+    w.export=function(chat,selected)
+        if type(writefile)~="function" then return nil,"Local file saving is unavailable." end
+        local ok,path,reason=pcall(function()
+            local data=w.exportData(chat,selected)
+            if not data then return nil,"This export exceeds the size limit." end
+            local raw,ext=w.exportText(data,w.exportFormat)
+            if #raw>6000000 then return nil,"This export exceeds the file size limit." end
+            if type(isfolder)=="function" and type(makefolder)=="function" then
+                if not isfolder("ExperienceSettings") then makefolder("ExperienceSettings") end
+                if not isfolder("ExperienceSettings/Arcsen") then makefolder("ExperienceSettings/Arcsen") end
+            end
+            local stem=data.Title:gsub("[^A-Za-z0-9_-]+","-"):gsub("^[-_]+",""):sub(1,42)
+            if stem=="" then stem="Chat" end
+            local filename="ExperienceSettings/Arcsen/Export-"..stem.."-"..w.id():gsub("[^A-Za-z0-9_-]",""):sub(1,48).."."..ext
+            writefile(filename,raw)
+            return filename
+        end)
+        if not ok then return nil,"Could not write the export file." end
+        return path,reason
     end
 end
 
@@ -13645,6 +13777,22 @@ loc.API.DrawMessage = function(chatID, index, message)
         loc.API.RenderChat(child.ID,true)
     end
     local controls={branch=function() branch() end}
+    if message.role=="assistant" then
+        controls.saved=w.findSaved(chat.ID,displayedID)~=nil
+        controls.bookmark=function(button)
+            if loc.API.PolicyReadOnly or chat.Messages[index]~=message then return end
+            local ok,saved,marked=w.toggleSaved(chat,message)
+            if not ok then ding("Saved Responses is full or this reply is too long.",3,255,190,80); return end
+            button.Text=marked and "★" or "☆"
+            if not saved then ding("Bookmark changed for this session.",3,255,190,80) end
+            if w.refreshSaved then w.refreshSaved() end
+        end
+        controls.export=function()
+            if loc.API.PolicyReadOnly or chat.Messages[index]~=message then return end
+            local path,reason=w.export(chat,message)
+            ding(path and ("Saved "..path) or reason,4,150,210,255)
+        end
+    end
     if group and index==last then
         controls.counter=tostring(group.Selected).."/"..tostring(#group.Entries)
         local function switch(target)
@@ -19276,6 +19424,90 @@ loc.API.WorkspaceHistoryFrame=addset("WorkspaceHistory","Chat History",130,190,2
     refresh()
 end)
 
+loc.API.SavedResponsesFrame=addset("SavedResponses","Saved Responses",235,190,120,function(frame)
+    ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
+    local w=loc.API.Workspace
+    local search=o(frame,nil,"Search Saved Responses",false,false,"",false,true,"Search titles or responses")
+    o(frame,nil,"Export Format",false,false,w.exportFormat,true,false,nil,function(ui)
+        for _,choice in ipairs({"Plain Text","Markdown","JSON"}) do ui.AddSelect(choice) end
+    end,function(value,source)
+        if source=="select" then w.exportFormat=value end
+    end)
+    o(frame,nil,"Export Open Chat",false,true,"Export",false,false,nil,nil,function(_,source)
+        local chat=loc.API.ChatData[tostring(loc.API.ActiveChatID or "")]
+        if source=="button" and chat and not chat.IsHereChat and not loc.API.PolicyReadOnly then
+            local path,reason=w.export(chat)
+            ding(path and ("Saved "..path) or reason,4,150,210,255)
+        end
+    end)
+    local list=Instance.new("ScrollingFrame")
+    list.Size=UDim2.new(1,0,0,230); list.AutomaticCanvasSize=Enum.AutomaticSize.Y
+    list.CanvasSize=UDim2.fromOffset(0,0); list.BackgroundTransparency=1; list.ScrollBarThickness=4; list.Parent=frame
+    ListLayout(list,0,4,"HLeft","VTop","SLayout","FillV")
+    local detail=Instance.new("TextBox")
+    detail.Size=UDim2.new(1,0,0,140); detail.MultiLine=true; detail.TextEditable=false
+    detail.ClearTextOnFocus=false; detail.TextWrapped=true; detail.RichText=false; detail.TextSize=13
+    detail.TextXAlignment=Enum.TextXAlignment.Left; detail.TextYAlignment=Enum.TextYAlignment.Top
+    detail.TextColor3=Color3.fromRGB(235,235,245); detail.BackgroundColor3=Color3.fromRGB(45,48,60)
+    detail.Text=""; detail.Visible=false; detail.Parent=frame
+    Corner(0,5,detail)
+    local rows,selected,run={},nil,0
+    local function refresh()
+        run+=1
+        local expected=run
+        task.delay(0.14,function()
+            if expected~=run or not frame.Parent or not frame.Visible then return end
+            for _,row in ipairs(rows) do row:Destroy() end
+            table.clear(rows)
+            local needle=(w.clean(search.Input.Text,160) or ""):lower()
+            for i,item in ipairs(w.saved) do
+                if i%20==0 then task.wait(); if expected~=run or not frame.Parent or not frame.Visible then return end end
+                if needle=="" or item.Title:lower():find(needle,1,true) or item.Message.text:lower():find(needle,1,true) then
+                    local row=Instance.new("Frame")
+                    row.Size=UDim2.new(1,-6,0,34); row.BackgroundTransparency=1; row.Parent=list
+                    rows[#rows+1]=row
+                    local open=Instance.new("TextButton")
+                    open.Size=UDim2.new(1,-66,0,32); open.Text=w.prefix(item.Title,100); open.TextSize=12; open.TextWrapped=true; open.Parent=row
+                    open.Activated:Connect(function()
+                        selected=item
+                        detail.Text=w.prefix(item.Message.text,4000)
+                        if #item.Message.text>4000 then detail.Text..="\n… Export for the full response." end
+                        detail.Visible=true
+                    end)
+                    local remove=Instance.new("TextButton")
+                    remove.Size=UDim2.fromOffset(62,32); remove.Position=UDim2.new(1,-62,0,0)
+                    remove.Text="Remove"; remove.TextSize=12; remove.Parent=row
+                    remove.Activated:Connect(function()
+                        if loc.API.PolicyReadOnly then return end
+                        local at=table.find(w.saved,item)
+                        if not at then return end
+                        table.remove(w.saved,at); w.saveBookmarks()
+                        if selected==item then selected=nil; detail.Visible=false end
+                        refresh()
+                    end)
+                    if #rows>=40 then break end
+                end
+            end
+            if #rows==0 then
+                local label=Instance.new("TextLabel")
+                label.Size=UDim2.new(1,0,0,32); label.BackgroundTransparency=1
+                label.Text=needle=="" and "No saved responses" or "No matching responses"
+                label.TextColor3=Color3.fromRGB(220,220,235); label.TextSize=12; label.Parent=list; rows[1]=label
+            end
+        end)
+    end
+    search.Input:GetPropertyChangedSignal("Text"):Connect(refresh)
+    frame:GetPropertyChangedSignal("Visible"):Connect(refresh)
+    w.refreshSaved=refresh
+    o(frame,nil,"Export Selected Response",false,true,"Export",false,false,nil,nil,function(_,source)
+        if source=="button" and selected and table.find(w.saved,selected) and not loc.API.PolicyReadOnly then
+            local path,reason=w.export({Title=selected.Title},selected.Message)
+            ding(path and ("Saved "..path) or reason,4,150,210,255)
+        end
+    end)
+    refresh()
+end)
+
 loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 255, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     local rows = {}
@@ -19510,7 +19742,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.36)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.37)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)
