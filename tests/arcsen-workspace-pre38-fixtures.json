@@ -1,0 +1,13 @@
+{
+  "requests":{
+    "Draw a static pie chart":"Static Displays",
+    "Create a static table":"Tables",
+    "Build a searchable table":"Interactive Tables",
+    "Build a price calculator":"Calculated Panels",
+    "Build Conditional UI":"Conditional Panels",
+    "Build Advanced Layout":"Advanced Layout",
+    "Draw a reactive candlestick chart":"Reactive Charts",
+    "Make a dashboard with conditional labels and a graph":"Combined",
+    "Retry the previous one":"Combined"
+  }
+}
