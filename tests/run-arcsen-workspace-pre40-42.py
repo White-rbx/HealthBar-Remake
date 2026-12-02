@@ -29,7 +29,7 @@ local c_box={Text=""}
 local f1=Instance.new("Frame")
 local scr=Instance.new("Frame")
 scr.Parent=f1
-loc.API.Workspace={stopWatchdog=function() end,clean=function(value) return value end}
+loc.API.Workspace={stopWatchdog=function() end,redact=function(value) return value end,clean=function(value) return value end}
 loc.API.ChatList={}
 loc.API.ChatData={}
 loc.API.DraftChatTitle=function(value) return value end

@@ -67,6 +67,8 @@ end
 local created=0
 local Instance={}
 local methods={}
+function methods:SetAttribute(key,value) self._attributes[key]=value end
+function methods:GetAttribute(key) return self._attributes[key] end
 function methods:GetChildren() return table.clone(self._children) end
 function methods:IsA(class)
     if class=="GuiObject" then
@@ -110,7 +112,7 @@ function Instance.new(class)
         Size=UDim2.fromOffset(0,0),Position=UDim2.fromOffset(0,0),
         AbsoluteSize=Vector2.new(0,0),AbsolutePosition=Vector2.new(0,0),
         AutomaticSize=Enum.AutomaticSize.None,ZIndex=1,LayoutOrder=0}
-    return setmetatable({_children={},_properties={},Activated=signal(),Destroying=signal(),InputBegan=signal(),AncestryChanged=signal()}, {
+    return setmetatable({_children={},_properties={},_attributes={},Activated=signal(),Destroying=signal(),InputBegan=signal(),AncestryChanged=signal()}, {
         __index=function(_,key) return methods[key] or values[key] end,
         __newindex=function(self,key,value)
             if key=="_dead" then rawset(self,key,value); return end

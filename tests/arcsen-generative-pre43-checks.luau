@@ -126,3 +126,23 @@ check("If cannot accept multiple selectors",
     not loc.API.ValidateChatUICondition({state="phase",event="text",truthy=true}))
 check("If cannot accept an expression in place of a leaf",
     not loc.API.ValidateChatUICondition({["$expr"]={op="eq",args={1,1}}}))
+
+local function actionFailure(action,code,path)
+    local node={id="canvas",class="Frame",events={Heartbeat={{type="If",condition={state="play",equals=true},["then"]={action}}}}}
+    local data={title="Action diagnostic",state={play=true},root={class="Frame",children={node}}}
+    local raw=s.HttpService:JSONEncode(data)
+    local result,message=loc.API.ValidateChatUIComponent(raw,nil,true)
+    return not result and message:find(code,1,true) and message:find(path,1,true),message
+end
+local route="nodes[canvas].events.Heartbeat[1].then[1]"
+check("missing action discriminator reports nested handler and index",
+    actionFailure({key="score",value=0},"ACTION_TYPE_REQUIRED",route..".type"))
+check("non-string action discriminator is invalid",
+    actionFailure({type=4},"ACTION_TYPE_INVALID",route..".type"))
+local unknown,detail=actionFailure({type="SetPhysics"},"ACTION_UNSUPPORTED",route..".type")
+check("safe unsupported action name included",unknown and detail:find("SetPhysics",1,true))
+local concealed,redacted=actionFailure({type="api-secret!never-display"},"ACTION_UNSUPPORTED",route)
+check("unsafe action text redacted",concealed and not redacted:find("never-display",1,true))
+local unsafe={type="If",condition={state="play",equals=true},["then"]={type="SetState",key="score",value=0}}
+check("nested then rejects a keyed action object",
+    actionFailure(unsafe,"ACTION_ARRAY",route..".then"))
