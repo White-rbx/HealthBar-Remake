@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.38 ",
+	sion = " UIs 7.3.52-pre.39 ",
 	logs = [[
+(QA: 02/12/2026) Pre.39: harden request ownership, local persistence and long-history rendering. Development only.
 (QA: 02/12/2026) Pre.38: adaptive schema sections, bounded context and usage analytics. Development only.
 (QA: 02/12/2026) Pre.37: saved response snapshots and explicit local conversation export. Development only.
 (QA: 02/12/2026) Pre.36: local title and message search with pinned chat management. Development only.
@@ -2998,6 +2999,7 @@ do
         text=text:gsub("([Bb]earer%s+)[%w_.%-%+/=]+","%1[redacted]")
         text=text:gsub("sk%-%w[%w_%-]+","[redacted]"):gsub("AIza[%w_%-]+","[redacted]")
         text=text:gsub("gh[pousr]_[%w_]+","[redacted]"):gsub("github_pat_[%w_]+","[redacted]")
+        text=text:gsub("tvly%-[%w_%-]+","[redacted]"):gsub("eyJ[%w_%-]+%.[%w_%-]+%.[%w_%-]+","[redacted]")
         return text
     end
     w.personalPath="ExperienceSettings/Arcsen/Personalization.json"
@@ -3115,7 +3117,12 @@ do
         local key=w.messageID(user)
         chat.ResponseVariants=chat.ResponseVariants or {}
         local group=chat.ResponseVariants[key]
-        if not group then group={Selected=1,Entries={{Messages=tail(chat,userIndex)}}} end
+        if not group then
+            local groups=0
+            for _ in pairs(chat.ResponseVariants) do groups+=1 end
+            if groups>=128 then return false end
+            group={Selected=1,Entries={{Messages=tail(chat,userIndex)}}}
+        end
         if #group.Entries>=8 then return false end
         group.Entries[group.Selected].Messages=tail(chat,userIndex)
         group.Entries[#group.Entries+1]={Messages=messages,Model=model,Timestamp=os.time(),Run=run}
@@ -3165,7 +3172,10 @@ do
                     local list={}
                     for _,msg in ipairs(entry.Messages) do
                         if type(msg)~="table" or msg.role~="assistant" or type(msg.text)~="string" then break end
-                        list[#list+1]=w.snapshot(msg)
+                        local snap=w.snapshot(msg)
+                        if w.storageData then snap=w.storageData(snap) end
+                        if not snap then break end
+                        list[#list+1]=snap
                     end
                     if #list~=#entry.Messages then break end
                     entries[#entries+1]={Messages=list,Model=w.clean(entry.Model,120),Timestamp=tonumber(entry.Timestamp),Run=tonumber(entry.Run)}
@@ -3519,6 +3529,60 @@ do
             lines[#lines+1]="Section estimates use bytes ÷ 4 and are not provider totals."
         end
         return table.concat(lines,"\n")
+    end
+end
+
+do
+    local w=loc.API.Workspace
+    w.ownsGeneration=function(chats,id,chat,meta,now,restricted)
+        return chat~=nil and chats[id]==chat and chat.Busy==true and type(meta)=="table"
+            and chat.RequestMeta==meta and chat.RequestGenerationId==meta.GenerationId
+            and not meta.Cancelled and not restricted and type(meta.Deadline)=="number" and now<meta.Deadline
+    end
+    w.stopWatchdog=function(meta)
+        if type(meta)~="table" then return end
+        local watchdog=meta.WorkspaceWatchdog
+        meta.WorkspaceWatchdog=nil
+        if watchdog and watchdog~=coroutine.running() then pcall(task.cancel,watchdog) end
+    end
+    w.historyPage=function(count,requestedEnd,hit)
+        local last=math.clamp(math.floor(tonumber(requestedEnd) or count),0,count)
+        if hit then last=math.min(count,hit+28) end
+        return math.max(1,last-119),last
+    end
+    w.loadedMessages=function(raw)
+        local messages,seen={},{}
+        local roles={user=true,assistant=true,herechat=true,["chat-safety"]=true}
+        for _,message in ipairs(raw) do
+            if type(message)=="table" and roles[message.role] then
+                local id=w.messageID(message)
+                if seen[id] then id=w.id(); message.WorkspaceID=id end
+                seen[id]=true
+                if type(message.text)~="string" then message.text="" end
+                if type(message.attachments)~="table" then message.attachments=nil end
+                if type(message.uiComponent)~="table" then message.uiComponent=nil end
+                messages[#messages+1]=message
+            end
+        end
+        return messages
+    end
+    local private={apikey=true,api_key=true,websearchkey=true,authorization=true,password=true,secret=true,
+        accesstoken=true,refreshtoken=true,sessiontoken=true,credentials=true,requestsystemprompt=true,systemprompt=true}
+    w.storageData=function(data,depth,budget)
+        depth=depth or 0; budget=budget or {left=28000}
+        budget.left-=1
+        if depth>30 or budget.left<0 then return nil end
+        if type(data)=="string" then return w.shareText(data) end
+        if type(data)=="boolean" or (type(data)=="number" and data==data and math.abs(data)<math.huge) then return data end
+        if type(data)~="table" then return nil end
+        local out={}
+        for k,value in pairs(data) do
+            if type(k)=="number" or (type(k)=="string" and not private[k:lower()]) then
+                out[k]=w.storageData(value,depth+1,budget)
+            end
+            if budget.left<=0 then return nil end
+        end
+        return out
     end
 end
 
@@ -10067,6 +10131,7 @@ local function addchat(file, gen, nchat)
       end
       if loc.API.DeleteCandidate and loc.API.DeleteCandidate.RequestMeta then
         loc.API.DeleteCandidate.RequestMeta.Cancelled = true
+        loc.API.Workspace.stopWatchdog(loc.API.DeleteCandidate.RequestMeta)
       end
       if loc.API.DeleteCandidate and loc.API.DeleteCandidate.TitleRequestMeta then
         loc.API.DeleteCandidate.TitleRequestMeta.Cancelled = true
@@ -10078,6 +10143,8 @@ local function addchat(file, gen, nchat)
         loc.API.PendingInputFiles = {}
         if type(loc.API.RefreshPendingAttachmentUI) == "function" then loc.API.RefreshPendingAttachmentUI() end
       end
+      if loc.API.LastRenderedCounts then loc.API.LastRenderedCounts[tostring(nchat)]=nil end
+      if loc.API.StopChatTabBlink then loc.API.StopChatTabBlink(tostring(nchat)) end
       loc.API.ChatData[tostring(nchat)] = nil
       if loc.API.ActiveChatID == tostring(nchat) then
         loc.API.ActiveChatID = nil
@@ -13964,7 +14031,7 @@ loc.API.DrawMessage = function(chatID, index, message)
         if stamp ~= "" then loc.API.DrawSpeaker = loc.API.DrawSpeaker .. "\n" .. stamp end
     end
     loc.API.DrawSpeakerType = message.role == "assistant" and "ai" or "user"
-    loc.API.DrawnMessageBody = meg(message.text, loc.API.DrawSpeaker, message.role == "assistant" and "Left" or "Right", false,
+    local drawnMessageBody = meg(message.text, loc.API.DrawSpeaker, message.role == "assistant" and "Left" or "Right", false,
         message.role == "assistant" and 210 or 100,
         message.role == "assistant" and 210 or 180,
         message.role == "assistant" and 255 or 255,
@@ -14076,14 +14143,14 @@ loc.API.DrawMessage = function(chatID, index, message)
         })
     message.AnimateReply = nil
     if message.role == "assistant" and type(message.uiComponent) == "table" then
-        local body = loc.API.DrawnMessageBody
+        local body = drawnMessageBody
         local container = body and body:FindFirstChild("Direction")
         -- No automatic UI load: reserve its original location and wait for Restore UI.
         -- This avoids blocking history rendering with progressive UI construction.
         loc.API.ShowChatUIRestoreButton(chatID, message, body, container, true)
         loc.ChatRenderLayoutIndex = (tonumber(loc.ChatRenderLayoutIndex) or 0) + 1
     end
-    return loc.API.DrawnMessageBody
+    return drawnMessageBody
 end
 
 -- New messages retain their sent timestamp; keep legacy archived dividers.
@@ -14119,7 +14186,11 @@ loc.API.MaybeDisplayTime = function(chatID)
     return false -- per-message timestamps replace new periodic dividers
 end
 
-loc.API.RenderChat = function(chatID, scrollToBottom)
+loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
+    local w=loc.API.Workspace
+    w.renderEpoch=(w.renderEpoch or 0)+1
+    local epoch=w.renderEpoch
+    loc.API.ScrollRequestID=(loc.API.ScrollRequestID or 0)+1
     loc.API.LastRenderedCounts = loc.API.LastRenderedCounts or {}
     local targetID = tostring(chatID or "")
     local previousChat = loc.API.ChatData and loc.API.ChatData[tostring(loc.API.LastRenderedChatID or "")]
@@ -14139,7 +14210,7 @@ loc.API.RenderChat = function(chatID, scrollToBottom)
     end
     for _, child in ipairs(c_scr:GetChildren()) do
         if child:IsA("Frame") and (child.Name == "Body" or child.Name == "GeneratedUI"
-            or child.Name == "GeneratedUIPlaceholder") then
+            or child.Name == "GeneratedUIPlaceholder" or child.Name=="WorkspaceHistoryPager") then
             child:Destroy()
         end
     end
@@ -14173,10 +14244,38 @@ loc.API.RenderChat = function(chatID, scrollToBottom)
     if omitted and omitted>0 then
         meg("Earlier turns were omitted from the last request due to the context budget.",nil,"Center",true,155,185,225,nil,{NoCounter=true})
     end
-    local jump=loc.API.Workspace.jump
-    loc.API.Workspace.jump=nil
-    local matchedBody
-    for renderIndex, renderMessage in ipairs(loc.API.ChatData[loc.API.ActiveChatID].Messages) do
+    local jump=w.jump
+    w.jump=nil
+    local matchedBody,hitIndex
+    local list=targetChat.Messages
+    if jump and jump.id==targetID then
+        for i=#list,math.max(1,#list-199),-1 do
+            if list[i].WorkspaceID==jump.messageID then hitIndex=i; break end
+        end
+    end
+    local first,last=w.historyPage(#list,requestedEnd,hitIndex)
+    if targetChat.IsHereChat then first,last=1,#list end
+    if first>1 or last<#list then
+        local pager=Instance.new("Frame")
+        pager.Name="WorkspaceHistoryPager"; pager.Size=UDim2.new(1,0,0,29)
+        pager.BackgroundTransparency=1; pager.LayoutOrder=loc.ChatRenderLayoutIndex+1; pager.Parent=c_scr
+        ListLayout(pager,0,6,"HLeft","VCenter","SLayout","FillH")
+        loc.ChatRenderLayoutIndex+=1
+        local function page(caption,pageEnd)
+            local button=Instance.new("TextButton")
+            button.Size=UDim2.fromOffset(100,27); button.Text=caption; button.TextSize=12; button.Parent=pager
+            Corner(0,4,button)
+            button.Activated:Connect(function()
+                if w.renderEpoch==epoch and loc.API.ActiveChatID==targetID then loc.API.RenderChat(targetID,false,pageEnd) end
+            end)
+        end
+        if first>1 then page("Load Earlier",first-1) end
+        if last<#list then page("Load Newer",math.min(#list,last+120)); page("Latest",#list) end
+    end
+    for renderIndex=first,last do
+        if w.renderEpoch~=epoch or loc.API.ActiveChatID~=targetID then return end
+        local renderMessage=list[renderIndex]
+        if not renderMessage then break end
         loc.API.NewMessageMarkerState = loc.API.NewMessageMarkerStates[loc.API.ActiveChatID]
         loc.API.PendingMarkerIndex = loc.API.NewMessageMarkerState
             and tonumber(loc.API.NewMessageMarkerState.FirstMessageIndex)
@@ -14194,8 +14293,12 @@ loc.API.RenderChat = function(chatID, scrollToBottom)
                 {NoCounter = true, IsNewMessageMarker = true}
             )
         end
-        local body=loc.API.DrawMessage(loc.API.ActiveChatID, renderIndex, renderMessage)
-        if jump and jump.id==loc.API.ActiveChatID and renderMessage.WorkspaceID==jump.messageID then matchedBody=body end
+        local body=loc.API.DrawMessage(targetID,renderIndex,renderMessage)
+        if w.renderEpoch~=epoch or loc.API.ActiveChatID~=targetID then
+            if body and body.Parent then body:Destroy() end
+            return
+        end
+        if hitIndex==renderIndex then matchedBody=body end
         if type(loc.API.RenderTimeMarkersAt) == "function" then
             loc.API.RenderTimeMarkersAt(loc.API.ActiveChatID, renderIndex)
         end
@@ -14208,10 +14311,12 @@ loc.API.RenderChat = function(chatID, scrollToBottom)
     if matchedBody then
         Stroke(matchedBody,ASMBorder,255,213,129,LJMRound,1,0)
         task.defer(function()
-            if loc.API.ActiveChatID~=jump.id or not matchedBody.Parent then return end
+            if w.renderEpoch~=epoch or loc.API.ActiveChatID~=jump.id or not matchedBody.Parent then return end
             local y=matchedBody.AbsolutePosition.Y-c_scr.AbsolutePosition.Y+c_scr.CanvasPosition.Y
             c_scr.CanvasPosition=Vector2.new(c_scr.CanvasPosition.X,math.max(0,y))
         end)
+    elseif requestedEnd then
+        c_scr.CanvasPosition=Vector2.new(0,0)
     elseif (scrollToBottom == true or hasNewMessages or activeTabChanged)
         and type(loc.API.ScrollChatToBottom) == "function" then
         loc.API.ScrollChatToBottom(loc.API.ActiveChatID)
@@ -14255,7 +14360,7 @@ loc.API.TitleChat = function(chatID, firstMessage)
         end)
         if loc.API.ChatData[tostring(chatID)] ~= chat then return end
         chat.TitleRequestMeta = nil
-        if titleOK and chat.Title == originalTitle and not (chat.TitleLabel and chat.TitleLabel:IsFocused()) then
+        if titleOK and not titleMeta.Cancelled and chat.Title == originalTitle and not (chat.TitleLabel and chat.TitleLabel:IsFocused()) then
             titleResult = tostring(titleResult or "")
             titleResult = titleResult:gsub("^%s*```[%w_%-]*%s*", ""):gsub("%s*```%s*$", "")
             titleResult = titleResult:gsub("[%c]", " "):gsub("%s+", " ")
@@ -16146,6 +16251,7 @@ loc.API.FailGeneration = function(chatID, runID, userIndex, reason)
     if not chat or chat.RequestGenerationId ~= runID or not chat.Busy then return end
     local committing = chat.RequestMeta and chat.RequestMeta.Committing == true
     if chat.RequestMeta then chat.RequestMeta.Cancelled = true end
+    loc.API.Workspace.stopWatchdog(chat.RequestMeta)
     chat.RequestGenerationId = runID + 1
     chat.Busy = false
     chat.ThinkingDuration = math.max(0, os.clock() - (tonumber(chat.ThinkingStartedAt) or os.clock()))
@@ -16183,13 +16289,16 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry)
     local deadline = os.clock() + loc.API.ResponseGuard.TurnSeconds
     local startingChat = loc.API.ChatData[chatID]
     startingChat.RequestMeta = {Cancelled=false, UserIndex=userIndex, Deadline=deadline, ChatID=chatID, GenerationId=runID, WorkspaceRetry=workspaceRetry==true}
+    local w=loc.API.Workspace
     local function preparing()
-        return loc.API.ChatData[chatID] == startingChat and startingChat.RequestGenerationId == runID
-            and not startingChat.RequestMeta.Cancelled and not loc.API.PolicyReadOnly and os.clock() < deadline
+        local meta=startingChat.RequestMeta
+        return meta and meta.GenerationId==runID
+            and w.ownsGeneration(loc.API.ChatData,chatID,startingChat,meta,os.clock(),loc.API.PolicyReadOnly)
     end
-    task.delay(loc.API.ResponseGuard.TurnSeconds, function()
-        loc.API.FailGeneration(chatID, runID, userIndex, "Generation timed out. Retry manually.")
+    local watchdog=task.delay(loc.API.ResponseGuard.TurnSeconds, function()
+        loc.API.FailGeneration(chatID,runID,userIndex,"Generation timed out. Retry manually.")
     end)
+    startingChat.RequestMeta.WorkspaceWatchdog=watchdog
     loc.API.StartThinkingClock(chatID)
     if type(loc.API.UpdateSendButton) == "function" then loc.API.UpdateSendButton() end
     loc.API.ChatData[chatID].RequestConfig = table.clone(loc.API.Active)
@@ -16310,6 +16419,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry)
         ChatID = chatID,
         GenerationId = runID,
         WorkspaceRetry = workspaceRetry==true,
+        WorkspaceWatchdog = watchdog,
         WorkspaceSections = sections,
         WorkspaceSchema = profile,
         AllowAIMode = tostring(loc.API.AllowAIModeForRequest or "Don't"),
@@ -16354,9 +16464,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry)
     if not preparing() then return false end
     task.spawn(function(runID, requestMeta)
         local function current()
-            local chat = loc.API.ChatData[chatID]
-            return chat == startingChat and chat.RequestGenerationId == runID and chat.RequestMeta == requestMeta
-                and not requestMeta.Cancelled and loc.API.PolicyReadOnly ~= true and os.clock() < requestMeta.Deadline
+            return w.ownsGeneration(loc.API.ChatData,chatID,startingChat,requestMeta,os.clock(),loc.API.PolicyReadOnly)
         end
         local workerOK, workerError = pcall(function()
         if not current() then return end
@@ -16828,6 +16936,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry)
             loc.API.FailGeneration(chatID, runID, userIndex, "Generation expired or permission changed.")
         elseif chat.Busy then
             chat.Busy = false
+            w.stopWatchdog(requestMeta)
             pcall(function() loc.API.UpdateSendButton() end)
         end
     end, runID, startingChat.RequestMeta)
@@ -17385,6 +17494,7 @@ loc.API.CancelGeneration = function(chatID, expectedRun)
     local meta = chat.RequestMeta
     if meta and meta.Committing then return false, "Response is already finishing." end
     if type(meta) == "table" then meta.Cancelled = true end
+    loc.API.Workspace.stopWatchdog(meta)
     -- Invalidate before releasing Busy; never release RequestBusy or native slots here.
     local cancelledRun = (tonumber(chat.RequestGenerationId) or 0) + 1
     chat.RequestGenerationId = cancelledRun
@@ -17592,7 +17702,10 @@ loc.API.EnsureArcsenStorage = function()
 end
 loc.API.SaveChats = function()
     if type(writefile) ~= "function" then return false end
-    loc.API.SaveData = {
+    local w=loc.API.Workspace
+    w.saveSerial=(w.saveSerial or 0)+1
+    local version=w.saveSerial
+    local saveData = {
         Version = 2,
         ActiveChatID = loc.API.ActiveChatID,
         Model = tostring(loc.API.Active.Model or loc.API.Default.Model),
@@ -17603,11 +17716,11 @@ loc.API.SaveChats = function()
     }
     for chatID, chatData in pairs(loc.API.ChatData) do
         if chatData.IsOpenChat ~= true and tostring(chatData.Title or "") ~= "OpenChat" then
-        loc.API.SaveData.Chats[chatID] = {
+        saveData.Chats[chatID] = {
             ID = chatID,
-            Title = tostring(chatData.Title or "New Chat"),
+            Title = w.shareText(chatData.Title or "New Chat"),
             IsDraft = chatData.IsDraft == true,
-            DraftText = chatData.IsDraft and tostring(chatData.DraftText or "") or nil,
+            DraftText = chatData.IsDraft and w.shareText(chatData.DraftText) or nil,
             State = tostring(chatData.State or "Normal"),
             StateBackgroundRGB = chatData.StateBackgroundRGB,
             StateTextRGB = chatData.StateTextRGB,
@@ -17624,12 +17737,12 @@ loc.API.SaveChats = function()
             NoGlobalMemory = chatData.NoGlobalMemory == true,
             CreatedAt = select(1,loc.API.Workspace.dates(chatData)),
             UpdatedAt = select(2,loc.API.Workspace.dates(chatData)),
-            ResponseVariants = loc.API.Workspace.readVariants(chatData.ResponseVariants),
+            ResponseVariants = w.readVariants(chatData.ResponseVariants),
             Messages = {}
         }
         for _, savedTimeMarker in ipairs(chatData.TimeMarkers or {}) do
             if type(savedTimeMarker) == "table" then
-                table.insert(loc.API.SaveData.Chats[chatID].TimeMarkers, {
+                table.insert(saveData.Chats[chatID].TimeMarkers, {
                     AfterIndex = tonumber(savedTimeMarker.AfterIndex) or 0,
                     Timestamp = tonumber(savedTimeMarker.Timestamp),
                     Text = tostring(savedTimeMarker.Text or "Time")
@@ -17637,7 +17750,7 @@ loc.API.SaveChats = function()
             end
         end
         for _, savedMessage in ipairs(chatData.Messages or {}) do
-            table.insert(loc.API.SaveData.Chats[chatID].Messages, {
+            table.insert(saveData.Chats[chatID].Messages, {
                 role = savedMessage.role,
                 WorkspaceID = loc.API.Workspace.messageID(savedMessage),
                 WorkspaceModel = loc.API.Workspace.clean(savedMessage.WorkspaceModel,120),
@@ -17645,23 +17758,21 @@ loc.API.SaveChats = function()
                 WorkspaceReplay = savedMessage.WorkspaceReplay == true,
                 chatSafetyKind = (savedMessage.role == "chat-safety") and savedMessage.chatSafetyKind or nil,
                 uiResponseRoute = savedMessage.role=="user" and (savedMessage.uiResponseRoute=="Generative" or savedMessage.uiResponseRoute=="Native" or savedMessage.uiResponseRoute=="Standard") and savedMessage.uiResponseRoute or nil,
-                text = tostring(savedMessage.text or ""),
+                text = w.shareText(savedMessage.text),
                 richText = savedMessage.richText == true,
                 isSyn = savedMessage.isSyn == true,
                 likedByUser = savedMessage.likedByUser == true,
                 dislikedByUser = savedMessage.dislikedByUser == true,
                 likedByAI = savedMessage.likedByAI == true,
                 dislikedByAI = savedMessage.dislikedByAI == true,
-                imageSource = savedMessage.imageSource,
-                imageSources = savedMessage.imageSources,
-                uiComponent = type(savedMessage.uiComponent) == "table" and savedMessage.uiComponent or nil,
-                attachments = savedMessage.attachments,
-                attachmentPrompt = savedMessage.attachmentPrompt,
-                fileDownloads = savedMessage.fileDownloads,
-                fileDownloadMode = savedMessage.fileDownloadMode,
-                downloadStatus = savedMessage.downloadStatus,
+                imageSource = w.storageData(savedMessage.imageSource),
+                imageSources = w.storageData(savedMessage.imageSources),
+                uiComponent = w.storageData(savedMessage.uiComponent),
+                attachments = w.storageData(savedMessage.attachments),
+                attachmentPrompt = savedMessage.attachmentPrompt and w.shareText(savedMessage.attachmentPrompt),
+                                downloadStatus = savedMessage.downloadStatus,
                 canRetry = savedMessage.canRetry == true,
-                requestError = savedMessage.requestError,
+                requestError = savedMessage.requestError and w.shareText(savedMessage.requestError),
                 attachmentQuotaCharged = savedMessage.attachmentQuotaCharged == true,
                 attachmentCount = tonumber(savedMessage.attachmentCount) or #(savedMessage.attachments or {}),
                 header = savedMessage.header,
@@ -17686,16 +17797,22 @@ loc.API.SaveChats = function()
         end
         end -- skip retired OpenChat chats
     end
-    loc.API.SaveOK, loc.API.SaveError = pcall(function()
+    local ok=pcall(function()
         loc.API.EnsureArcsenStorage()
-        writefile(loc.API.ChatFile, s.HttpService:JSONEncode(loc.API.SaveData))
+        if version~=w.saveSerial then return end
+        local raw=s.HttpService:JSONEncode(saveData)
+        if version==w.saveSerial then writefile(loc.API.ChatFile,raw) end
     end)
-    if not loc.API.SaveOK then warn("[Arcsen] Could not save chat JSON: " .. tostring(loc.API.SaveError)) end
-    return loc.API.SaveOK == true
+    if not ok then warn("[Arcsen] Could not save chat history.") end
+    return ok
 end
 
 loc.API.LoadChats = function()
-    if type(isfile) ~= "function" or type(readfile) ~= "function" or not isfile(loc.API.ChatFile) then return end
+    if type(readfile)~="function" then return end
+    if type(isfile)=="function" then
+        local ok,exists=pcall(isfile,loc.API.ChatFile)
+        if not ok or not exists then return end
+    end
     loc.API.LoadOK, loc.API.LoadData = pcall(function()
         return s.HttpService:JSONDecode(readfile(loc.API.ChatFile))
     end)
@@ -17740,6 +17857,7 @@ loc.API.LoadChats = function()
         if type(savedChat) == "table" and type(savedChat.Messages) == "table"
             and savedChat.IsOpenChat ~= true and tostring(savedChat.Title or "") ~= "OpenChat" then
             savedChat.ID = tostring(savedID)
+            savedChat.Messages=loc.API.Workspace.loadedMessages(savedChat.Messages)
             savedChat.ContextBudget=loc.API.Workspace.contextSetting(savedChat.ContextBudget)
             savedChat.NoGlobalMemory=savedChat.NoGlobalMemory==true
             savedChat.ResponseVariants=loc.API.Workspace.readVariants(savedChat.ResponseVariants)
@@ -19938,7 +20056,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.38)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.39)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)
