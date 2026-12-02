@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.43.1 ",
+	sion = " UIs 7.3.52-pre.43.2 ",
 	logs = [[
+(QA: 02/12/2026) Pre.43.2: compact 25px variant controls, explicit message layout order, render ownership and stale UI mount guards. Development only.
 (QA: 02/12/2026) Pre.43.1: workspace category icons, unified message actions, opt-in draft persistence and clearer JSON delimiter diagnostics. Development only.
 (QA: 02/12/2026) Pre.43: Clarify declarative motion and report actionable Generative UI binding errors. Development only.
 (QA: 02/12/2026) Pre.42: Share the message preview, refine history and saved replies, and group token metrics. Development only.
@@ -861,6 +862,7 @@ c_scr.BackgroundColor3 = Color3.fromRGB(0,0,0)
 c_scr.ScrollBarThickness = 0
 c_scr.AutomaticCanvasSize = Enum.AutomaticSize.Y
 c_scr.ScrollingDirection = Enum.ScrollingDirection.Y
+c_scr.ClipsDescendants = true
 c_scr.CanvasSize = UDim2.new(0,0,0,0)
 c_scr.BorderMode = gpt.BorderMode
 c_scr.BorderSizePixel = 5
@@ -1347,12 +1349,21 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
   b_body.BackgroundTransparency = 1
   b_body.BackgroundColor3 = Color3.fromRGB(r or 255, g or 255, b or 255)
   local presentationParent=messageOptions.PresentationParent
+  local workspace=loc.API and loc.API.Workspace
+  local viewEpoch=workspace and workspace.renderEpoch
+  local viewChat=loc.API and tostring(loc.API.ActiveChatID or "") or ""
+  local function viewAlive()
+    if presentationParent then return b_body.Parent==presentationParent end
+    return b_body.Parent==c_scr and (not workspace or (workspace.renderEpoch==viewEpoch and tostring(loc.API.ActiveChatID or "")==viewChat))
+  end
   if presentationParent then
     b_body.LayoutOrder=messageOptions.PresentationOrder or 0
     b_body.Parent=presentationParent
   else
     loc.ChatRenderLayoutIndex = (tonumber(loc.ChatRenderLayoutIndex) or 0) + 1
     b_body.LayoutOrder = loc.ChatRenderLayoutIndex
+    b_body:SetAttribute("ArcsenViewEpoch",tonumber(viewEpoch) or 0)
+    b_body:SetAttribute("ArcsenViewChat",viewChat)
     b_body.Parent = c_scr
   end
   ListLayout(b_body, 0,0, "H"..dir, "VTop", "SLayout", "FillH")
@@ -1688,6 +1699,7 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
       return false
     end
     loc.API.ImageAssetCache[source] = result
+    if not viewAlive() then return false end
 
     local img = Instance.new("ImageLabel")
     img.Name = "Asset"
@@ -1711,11 +1723,15 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
     addimg(imageSource, 2)
   elseif type(imageSource) == "table" then
     for imageIndex, imageURL in ipairs(imageSource) do
-      if imageIndex > 3 then break end
+      if imageIndex > 3 or not viewAlive() then break end
       addimg(imageURL, imageIndex + 1)
     end
   end
 
+  if not viewAlive() then
+    if b_body.Parent then b_body:Destroy() end
+    return nil
+  end
   if type(messageOptions.Attachments) == "table" and #messageOptions.Attachments > 0 then
     local nextAttachmentOrder = 10
     local renderedAttachmentKeys = {}
@@ -1737,6 +1753,10 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
             local imageAssetOK = false
             if attachmentPath ~= "" and type(getcustomasset) == "function" then
               imageAssetOK, imageAsset = pcall(getcustomasset, attachmentPath)
+            end
+            if not viewAlive() then
+              if b_body.Parent then b_body:Destroy() end
+              return nil
             end
             -- Render only a valid local asset. Do not insert a fallback ImageLabel;
             -- the actual image may load lazily when the user scrolls to this message.
@@ -1795,13 +1815,17 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
     end
   end
 
+  if not viewAlive() then
+    if b_body.Parent then b_body:Destroy() end
+    return nil
+  end
   local btnbar = Instance.new("Frame")
   btnbar.Name = "ButtonBar"
   btnbar.AutomaticSize = Enum.AutomaticSize.X
   btnbar.Size = UDim2.new(1,0,0,25)
   btnbar.BackgroundTransparency = 1
   btnbar.Active = false
-  btnbar.LayoutOrder = math.huge
+  btnbar.LayoutOrder = 100000
   btnbar.Parent = meg1
   Corner(0,5,btnbar)
   ListLayout(btnbar, 0,5, "H"..dir, "VCenter", "SLayout", "FillH")
@@ -1832,17 +1856,43 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
   if not system and messageOptions.WorkspaceActions then
     local controls=messageOptions.WorkspaceActions
     if controls.counter then
-    local workspaceBar=Instance.new("Frame")
-    workspaceBar.Size=UDim2.new(1,0,0,38); workspaceBar.BackgroundTransparency=1
-    workspaceBar.LayoutOrder=math.huge-1; workspaceBar.Parent=meg1
-    ListLayout(workspaceBar,0,4,"H"..dir,"VCenter","SLayout","FillH")
-      loc.WorkspaceButton(workspaceBar,"‹",b_body.BackgroundColor3,controls.previous,34)
+      local workspaceBar=Instance.new("Frame")
+      workspaceBar.Name="VariantBar"
+      workspaceBar.Size=UDim2.new(1,0,0,25)
+      workspaceBar.BackgroundTransparency=1
+      workspaceBar.LayoutOrder=100001
+      workspaceBar.Parent=meg1
+      ListLayout(workspaceBar,0,5,"H"..dir,"VCenter","SLayout","FillH")
+      local function arrow(name,caption,callback,order)
+        local button=Instance.new("TextButton")
+        button.Name=name
+        button.Size=UDim2.fromOffset(25,25)
+        button.AutomaticSize=Enum.AutomaticSize.None
+        button.BackgroundColor3=b_body.BackgroundColor3
+        button.BackgroundTransparency=callback and 0 or 0.55
+        button.BorderSizePixel=0
+        button.Text=caption
+        button.TextSize=18
+        button.TextScaled=false
+        button.TextColor3=Color3.new(0,0,0)
+        button.TextTransparency=callback and 0 or 0.45
+        button.Active=callback~=nil
+        button.Interactable=callback~=nil
+        button.AutoButtonColor=callback~=nil
+        button.LayoutOrder=order
+        button.Parent=workspaceBar
+        Corner(0,3,button)
+        if callback then button.Activated:Connect(callback) end
+      end
+      arrow("PreviousVariant","‹",controls.previous,1)
       local status=Instance.new("TextLabel")
+      status.Name="VariantCounter"
       status.AutomaticSize=Enum.AutomaticSize.X
-      status.Size=UDim2.fromOffset(0,34); status.Text=controls.counter
-      status.TextSize=13; status.TextColor3=b_body.BackgroundColor3; status.BackgroundTransparency=1
+      status.Size=UDim2.fromOffset(0,25); status.Text=controls.counter
+      status.TextSize=12; status.TextColor3=b_body.BackgroundColor3; status.BackgroundTransparency=1
+      status.LayoutOrder=2
       status.Parent=workspaceBar
-      loc.WorkspaceButton(workspaceBar,"›",b_body.BackgroundColor3,controls.next,34)
+      arrow("NextVariant","›",controls.next,3)
     end
   end
 
@@ -13807,7 +13857,8 @@ loc.API.CreateChatUIInstanceTree = function(rootNode, parent, rootHeight, rootOf
 end
 
 loc.API.ShowChatUIRestoreButton = function(chatID, message, body, container, force)
-    if type(message) ~= "table" or type(message.uiComponent) ~= "table"
+    if tostring(loc.API.ActiveChatID or "")~=tostring(chatID or "")
+        or type(message) ~= "table" or type(message.uiComponent) ~= "table"
         or not body or body.Parent ~= c_scr or not container or container.Parent ~= body then return false end
     if not force then
         local active = loc.API.ChatUIContextByMessage and loc.API.ChatUIContextByMessage[message]
@@ -13858,7 +13909,7 @@ loc.API.ShowChatUIRestoreButton = function(chatID, message, body, container, for
             -- Remove the occupied placeholder only after the UI has finished loading.
             if slot.Parent then slot:Destroy() end
             -- Preserve scroll position: the user may have restored an older UI.
-        else
+        elseif slot.Parent==c_scr and body.Parent==c_scr and tostring(loc.API.ActiveChatID or "")==tostring(chatID) then
             button.Active = true
             button.Text = "Retry: Open " .. tostring(message.uiComponent.title or "Generated UI")
             warn("[Arcsen GeneratedUI] Restore failed: " .. tostring(loc.API.ChatUIBuildError or "Unknown"))
@@ -14106,6 +14157,7 @@ end
 
 loc.API.CreateChatUIComponent = function(spec, chatID, message, existingBody, existingContainer)
     loc.API.ChatUIBuildError = nil
+    if tostring(chatID or loc.API.ActiveChatID or "")~=tostring(loc.API.ActiveChatID or "") then return false end
     if type(spec) ~= "table" or type(spec.root) ~= "table" or not c_scr or not c_scr.Parent then
         loc.API.ChatUIBuildError = "Missing descriptor root or CurrentChat."
         return false
@@ -14124,6 +14176,7 @@ loc.API.CreateChatUIComponent = function(spec, chatID, message, existingBody, ex
     if type(message) == "table" then message.uiComponent = spec end
     local context = {
         chatID = tostring(chatID or loc.API.ActiveChatID or ""),
+        renderEpoch = loc.API.Workspace.renderEpoch,
         message = type(message) == "table" and message or nil,
         instances = {}, instanceIDs = {}, nodes = {}, bindings = {}, connections = {}, tweens = {}, textAnchors = {},
         state = type(spec.state) == "table" and table.clone(spec.state) or {},
@@ -14158,17 +14211,37 @@ loc.API.CreateChatUIComponent = function(spec, chatID, message, existingBody, ex
     -- Build directly in the active chat, only if the message belongs to the visible tab.
     if tostring(loc.API.ActiveChatID or "") ~= context.chatID or not body:IsDescendantOf(c_scr) then
         loc.API.ChatUIBuildError = "Chat changed while preparing GeneratedUI."
+        loc.API.CleanupChatUIContext(context)
+        if not isReusingBody and body.Parent then body:Destroy() end
         return false
     end
-    -- The builder yields while showing progress. Serialize builds so shared loc.API scratch fields cannot overlap.
-    while loc.API.ChatUIBuilderBusy do task.wait() end
+    -- A queued mount must still belong to the same viewport after waiting.
+    local function ownsMount()
+        return loc.API.Workspace.renderEpoch==context.renderEpoch
+            and tostring(loc.API.ActiveChatID or "")==context.chatID
+            and body.Parent==c_scr and not context.destroyed
+    end
+    local waitUntil=os.clock()+15
+    while loc.API.ChatUIBuilderBusy do
+        if not ownsMount() or os.clock()>=waitUntil then
+            loc.API.CleanupChatUIContext(context)
+            if not isReusingBody and body.Parent then body:Destroy() end
+            return false
+        end
+        task.wait()
+    end
+    if not ownsMount() then
+        loc.API.CleanupChatUIContext(context)
+        if not isReusingBody and body.Parent then body:Destroy() end
+        return false
+    end
     loc.API.ChatUIBuilderBusy = true
     loc.API.ChatUIBuildError = nil
     loc.API.ChatUIBuildCallOK, loc.API.ChatUIRootBuilt = pcall(
         loc.API.CreateChatUIInstanceTree, spec.root, c_scr, spec.height, spec.rootOffsetY, context
     )
     loc.API.ChatUIBuilderBusy = false
-    if not loc.API.ChatUIBuildCallOK or not loc.API.ChatUIRootBuilt then
+    if not loc.API.ChatUIBuildCallOK or not loc.API.ChatUIRootBuilt or not ownsMount() then
         loc.API.ChatUIBuildError = loc.API.ChatUIBuildError
             or (not loc.API.ChatUIBuildCallOK and tostring(loc.API.ChatUIRootBuilt) or "Unable to create the UI Instances")
         loc.API.CleanupChatUIContext(context)
@@ -14256,7 +14329,7 @@ loc.API.BuildChatUIExplorerSnapshot = function(chatID)
     return table.concat(loc.API.ExplorerLines, "\n")
 end
 
-loc.API.DrawMessage = function(chatID, index, message)
+loc.API.DrawMessageCore = function(chatID, index, message)
     loc.API.DrawChatForMessage = loc.API.ChatData[tostring(chatID)]
     local isLatestMessage = loc.API.DrawChatForMessage ~= nil and index == #(loc.API.DrawChatForMessage.Messages or {})
 
@@ -14517,16 +14590,50 @@ loc.API.DrawMessage = function(chatID, index, message)
                 end
             end
         })
+    if not drawnMessageBody or drawnMessageBody.Parent~=c_scr then return nil end
     message.AnimateReply = nil
     if message.role == "assistant" and type(message.uiComponent) == "table" then
         local body = drawnMessageBody
         local container = body and body:FindFirstChild("Direction")
         -- No automatic UI load: reserve its original location and wait for Restore UI.
         -- This avoids blocking history rendering with progressive UI construction.
-        loc.API.ShowChatUIRestoreButton(chatID, message, body, container, true)
-        loc.ChatRenderLayoutIndex = (tonumber(loc.ChatRenderLayoutIndex) or 0) + 1
+        if loc.API.ShowChatUIRestoreButton(chatID, message, body, container, true) then
+            loc.ChatRenderLayoutIndex = (tonumber(loc.ChatRenderLayoutIndex) or 0) + 1
+        end
     end
     return drawnMessageBody
+end
+
+-- Every visible saved-message row belongs to exactly one render epoch and index.
+-- Keep identical text in different messages; never deduplicate stored history.
+loc.API.DrawMessage=function(chatID,index,message)
+    local w=loc.API.Workspace
+    local id=tostring(chatID or "")
+    local chat=loc.API.ChatData[id]
+    local epoch=w.renderEpoch
+    if not chat or chat.Messages[index]~=message or tostring(loc.API.ActiveChatID or "")~=id then return nil end
+    local rows=w.renderedRows
+    if not rows then rows={}; w.renderedRows=rows end
+    local previous=rows[index]
+    if previous and previous.message==message then
+        if previous.pending then return nil end
+        if previous.body and previous.body.Parent==c_scr then return previous.body end
+    end
+    local entry={message=message,pending=true}
+    rows[index]=entry
+    local ok,body=pcall(loc.API.DrawMessageCore,id,index,message)
+    local current=w.renderEpoch==epoch and w.renderedRows==rows
+        and tostring(loc.API.ActiveChatID or "")==id and loc.API.ChatData[id]==chat and chat.Messages[index]==message
+    if not current or not ok or not body or body.Parent~=c_scr then
+        if rows[index]==entry then rows[index]=nil end
+        if ok and body and body.Parent then body:Destroy() end
+        if not ok and current then error(body,0) end
+        return nil
+    end
+    entry.pending=false
+    entry.body=body
+    body:SetAttribute("ArcsenViewMessageIndex",index)
+    return body
 end
 
 -- New messages retain their sent timestamp; keep legacy archived dividers.
@@ -14567,6 +14674,7 @@ loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
     local w=loc.API.Workspace
     w.renderEpoch=(w.renderEpoch or 0)+1
     local epoch=w.renderEpoch
+    w.renderedRows={}
     loc.API.ScrollRequestID=(loc.API.ScrollRequestID or 0)+1
     loc.API.LastRenderedCounts = loc.API.LastRenderedCounts or {}
     local targetID = tostring(chatID or "")
@@ -14597,6 +14705,8 @@ loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
             child:Destroy()
         end
     end
+    if w.renderEpoch~=epoch then return end
+    loc.API.ThinkingFrame=nil
     loc.ChatRenderLayoutIndex = 0
     loc.API.ActiveChatID = targetChat and targetID or nil
     if activeTabChanged and not loc.API.EditingMessage
@@ -14609,9 +14719,10 @@ loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
             loc.API.RefreshPendingAttachmentUI()
         end
     end
+    if w.renderEpoch~=epoch then return end
     w.syncTabs(loc.API.ActiveChatID)
     if type(loc.API.UpdateSendButton) == "function" then loc.API.UpdateSendButton() end
-    if not loc.API.ActiveChatID or not loc.API.ChatData[loc.API.ActiveChatID] then return end
+    if w.renderEpoch~=epoch or not loc.API.ActiveChatID or not loc.API.ChatData[loc.API.ActiveChatID] then return end
     if type(loc.API.RenderTimeMarkersAt) == "function" then
         loc.API.RenderTimeMarkersAt(loc.API.ActiveChatID, 0)
     end
@@ -14621,6 +14732,7 @@ loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
         loc.API.AcknowledgeChatNotifications(loc.API.ActiveChatID)
     end
     if loc.API.Workspace.refreshUsage then loc.API.Workspace.refreshUsage() end
+    if w.renderEpoch~=epoch or loc.API.ActiveChatID~=targetID then return end
     local omitted=loc.API.ChatData[loc.API.ActiveChatID].ContextOmitted
     if omitted and omitted>0 then
         meg("Earlier turns were omitted from the last request due to the context budget.",nil,"Center",true,155,185,225,nil,{NoCounter=true})
@@ -14688,6 +14800,7 @@ loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
             loc.API.RenderTimeMarkersAt(loc.API.ActiveChatID, renderIndex)
         end
     end
+    if w.renderEpoch~=epoch or loc.API.ActiveChatID~=targetID then return end
     if loc.API.ChatData[loc.API.ActiveChatID].Busy then
         loc.API.RefreshThinkingStatus(loc.API.ActiveChatID)
     end
@@ -20575,7 +20688,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.43.1)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.43.2)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)

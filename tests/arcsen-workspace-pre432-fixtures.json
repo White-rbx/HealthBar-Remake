@@ -1,0 +1,80 @@
+{
+  "version": "Pre.43.2",
+  "scope": "Source assertions only; root cause of reported historical Ghosting Instance not established without reproduction. Luau compilation and mobile visual QA pending.",
+  "checks": [
+    {
+      "name": "version",
+      "pass": true
+    },
+    {
+      "name": "variant 25 px",
+      "pass": true
+    },
+    {
+      "name": "variant stable order",
+      "pass": true
+    },
+    {
+      "name": "view guard",
+      "pass": true
+    },
+    {
+      "name": "message row reservation",
+      "pass": true
+    },
+    {
+      "name": "stale mount guard",
+      "pass": true
+    },
+    {
+      "name": "no history deletion in renderer patch",
+      "pass": true
+    },
+    {
+      "name": "no change to native parser/render implementation",
+      "pass": true
+    },
+    {
+      "name": "generative validator unchanged",
+      "pass": true
+    }
+  ],
+  "manual": [
+    {
+      "name": "Variant layout",
+      "expected": "25x25 arrows; disabled arrows retain width; 1/3 and 3/3 counter correct"
+    },
+    {
+      "name": "Same-chat redraw",
+      "expected": "No repeated message rows after switching variants 10 times"
+    },
+    {
+      "name": "Cross-chat redraw",
+      "expected": "No previous-chat message rows after switching back and forth"
+    },
+    {
+      "name": "Identical text",
+      "expected": "Two distinct legitimate messages both remain visible"
+    },
+    {
+      "name": "Interrupted image mount",
+      "expected": "No stale image row or error when switching chats during loading"
+    },
+    {
+      "name": "Interrupted Generated UI restore",
+      "expected": "No stale root on next chat, including switch away and back"
+    },
+    {
+      "name": "HereChat append during history render",
+      "expected": "Each record appears once"
+    },
+    {
+      "name": "Math and Native UI",
+      "expected": "No visual overlap or lost equation/interactive panel"
+    },
+    {
+      "name": "History persistence",
+      "expected": "Stored messages and variants are unchanged by visual rerender"
+    }
+  ]
+}
