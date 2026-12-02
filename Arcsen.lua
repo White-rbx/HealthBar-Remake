@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.40 ",
+	sion = " UIs 7.3.52-pre.41 ",
 	logs = [[
+(QA: 02/12/2026) Pre.41: Add history title search, synchronize selection and commit draft chats after a reply. Development only.
 (QA: 02/12/2026) Pre.40: theme-aligned message actions and one bounded overflow menu. Development only.
 (QA: 02/12/2026) Pre.39: harden request ownership, local persistence and long-history rendering. Development only.
 (QA: 02/12/2026) Pre.38: adaptive schema sections, bounded context and usage analytics. Development only.
@@ -1284,7 +1285,8 @@ loc.OpenWorkspaceMenu=function(anchor,body,controls,color)
         local x,y=loc.WorkspaceMenuPosition(c_scr.AbsoluteSize.X,c_scr.AbsoluteSize.Y,
             relative.X+anchor.AbsoluteSize.X,relative.Y,anchor.AbsoluteSize.Y,width,height)
         if not x then close(); return end
-        menu.Position=UDim2.fromOffset(x,y)
+        local origin=c_scr.AbsolutePosition-overlay.AbsolutePosition
+        menu.Position=UDim2.fromOffset(x+origin.X,y+origin.Y)
     end
     for index,option in ipairs(options) do
         local button,padding=loc.WorkspaceButton(menu,option[1],color,function()
@@ -3366,7 +3368,11 @@ do
         chat.UpdatedAt=os.time()
         local titleBox=chat.Tab and chat.Tab:FindFirstChild("Name")
         if titleBox then titleBox.Text=chat.Title end
+        if w.refreshTabs then w.refreshTabs() end
         return true
+    end
+    w.titleMatches=function(chat,needle)
+        return needle=="" or (w.clean(chat.Title,160) or "New Chat"):lower():find(needle,1,true)~=nil
     end
     w.history=function(chats,query,sortBy,step)
         local ordered={}
@@ -3375,7 +3381,7 @@ do
             loaded+=1
             if loaded>1000 then break end
             if step and loaded%40==0 and not step() then return nil end
-            if not chat.IsHereChat and not chat.IsOpenChat then
+            if not chat.IsHereChat and not chat.IsOpenChat and not chat.IsDraft then
                 local created,updated=w.dates(chat)
                 ordered[#ordered+1]={id=id,chat=chat,date=sortBy=="Creation Date" and created or updated}
             end
@@ -10075,6 +10081,115 @@ end)
 
 loc.API.ChatList = {}
 
+do
+    local w=loc.API.Workspace
+    scr.Position=UDim2.fromOffset(0,112)
+    scr.Size=UDim2.new(1,0,1,-112)
+    local searchBar=Instance.new("Frame")
+    searchBar.Size=UDim2.new(1,-12,0,34)
+    searchBar.Position=UDim2.fromOffset(6,74)
+    searchBar.BackgroundColor3=Color3.fromRGB(38,41,50)
+    searchBar.BorderMode=Enum.BorderMode.Inset
+    searchBar.BorderSizePixel=3
+    searchBar.BackgroundTransparency=0.5
+    searchBar.Parent=f1
+    Corner(0,5,searchBar)
+    local icon=Instance.new("ImageLabel")
+    icon.BackgroundTransparency=1
+    icon.Position=UDim2.fromOffset(6,9)
+    icon.Size=UDim2.fromOffset(16,16)
+    icon.Image=loc.ResolveArcsenIcon("search") or ""
+    icon.Parent=searchBar
+    local input=Instance.new("TextBox")
+    input.Size=UDim2.new(1,-64,1,0)
+    input.Position=UDim2.fromOffset(26,0)
+    input.BackgroundTransparency=1
+    input.PlaceholderText="Search Chats"
+    input.PlaceholderColor3=Color3.fromRGB(181,189,211)
+    input.TextColor3=Color3.fromRGB(245,245,250)
+    input.TextXAlignment=Enum.TextXAlignment.Left
+    input.TextTruncate=Enum.TextTruncate.AtEnd
+    input.TextSize=14
+    input.ClearTextOnFocus=false
+    input.Text=""
+    input.Parent=searchBar
+    local clear=loc.WorkspaceButton(searchBar,"×",searchBar.BackgroundColor3,function() input.Text="" end)
+    clear.AnchorPoint=Vector2.new(1,0)
+    clear.Position=UDim2.new(1,-1,0,0)
+    clear.Visible=false
+
+    local function historyLabel(order,opacity)
+        local label=Instance.new("TextLabel")
+        label.Size=UDim2.new(1,-12,0,36)
+        label.BackgroundColor3=searchBar.BackgroundColor3
+        label.BackgroundTransparency=opacity
+        label.TextColor3=input.TextColor3
+        label.TextSize=14
+        label.TextTruncate=Enum.TextTruncate.AtEnd
+        label.TextXAlignment=Enum.TextXAlignment.Left
+        label.LayoutOrder=order
+        local padding=Instance.new("UIPadding")
+        padding.PaddingLeft=UDim.new(0,8)
+        padding.PaddingRight=UDim.new(0,8)
+        padding.Parent=label
+        label.Visible=false
+        label.Parent=scr
+        Corner(0,5,label)
+        return label
+    end
+    local draft=historyLabel(-2000000000,0.4)
+    local empty=historyLabel(-1999999999,1)
+    empty.Text="No matching chats"
+    w.refreshDraft=function()
+        local chat=loc.API.ChatData[tostring(loc.API.ActiveChatID or "")]
+        local value=chat and chat.IsDraft and chat.DraftText or ""
+        draft.Visible=value:match("%S")~=nil
+        if draft.Visible then draft.Text=loc.API.DraftChatTitle(value) end
+    end
+    local revision,job=0,nil
+    w.refreshTabs=function()
+        revision+=1
+        local token=revision
+        if job then task.cancel(job) end
+        job=task.delay(0.12,function()
+            job=nil
+            local needle=(w.clean(input.Text,120) or ""):lower()
+            clear.Visible=needle~=""
+            local found=false
+            for index,tab in ipairs(loc.API.ChatList) do
+                if index%64==0 then task.wait(); if revision~=token or not scr.Parent then return end end
+                local id=tab.Name
+                local chat=loc.API.ChatData[id]
+                if chat then
+                    local matches=w.titleMatches(chat,needle)
+                    tab.Visible=matches or chat.IsHereChat==true or id==loc.API.ActiveChatID
+                    tab.LayoutOrder=chat.IsHereChat and -1900000000 or (chat.Pinned and -1000000+index or index)
+                    found=found or (matches and not chat.IsHereChat)
+                end
+            end
+            empty.Visible=needle~="" and not found
+        end)
+    end
+    input:GetPropertyChangedSignal("Text"):Connect(w.refreshTabs)
+    scr.Destroying:Connect(function()
+        revision+=1
+        if job then task.cancel(job); job=nil end
+    end)
+    w.syncTabs=function(id)
+        local chat=id and loc.API.ChatData[id]
+        local tab=chat and chat.Tab
+        if w.selectedTab~=tab then
+            local previous=w.selectedTab and w.selectedTab:FindFirstChildOfClass("UIScale")
+            if previous then previous.Scale=0.8 end
+            local nextScale=tab and tab:FindFirstChildOfClass("UIScale")
+            if nextScale then nextScale.Scale=1; tab.Visible=true end
+            w.selectedTab=tab
+        end
+        w.refreshDraft()
+        w.refreshTabs()
+    end
+end
+
 local function addchat(file, gen, nchat)
   local state = false
 
@@ -10121,7 +10236,9 @@ local function addchat(file, gen, nchat)
     titleBox.TextEditable = false
     titleBox.Active = false
     if loc.API and loc.API.ChatData and loc.API.ChatData[tostring(nchat)] then
-      loc.API.ChatData[tostring(nchat)].Title = titleBox.Text
+      if not loc.API.Workspace.rename(loc.API.ChatData[tostring(nchat)],titleBox.Text) then
+        titleBox.Text=loc.API.ChatData[tostring(nchat)].Title
+      end
       if type(loc.API.SaveChats) == "function" then loc.API.SaveChats() end
     end
   end)
@@ -10302,6 +10419,7 @@ local function addchat(file, gen, nchat)
       if loc.API.ChatList[i] == btn then table.remove(loc.API.ChatList, i) end
     end
     btn:Destroy()
+    loc.API.Workspace.refreshTabs()
   end)
 
   more.MouseButton1Click:Connect(function()
@@ -10325,12 +10443,6 @@ local function addchat(file, gen, nchat)
 
   btn.MouseButton1Click:Connect(function()
     if loc.API.PolicyReadOnly == true then return end
-    for _, item in ipairs(loc.API.ChatList) do
-      local itemScale = item:FindFirstChildOfClass("UIScale")
-      if itemScale then Tween(itemScale, {Scale = 0.8}, 0.2) end
-    end
-    Tween(scale, {Scale = 1}, 0.2)
-
     if loc.API and type(loc.API.EditingMessage) == "table"
       and tostring(loc.API.EditingMessage.ChatID) ~= tostring(nchat)
       and type(loc.API.CancelMessageEdit) == "function" then
@@ -10339,7 +10451,6 @@ local function addchat(file, gen, nchat)
     if loc.API and loc.API.ChatData and loc.API.ChatData[tostring(nchat)] then
       -- Only opening/reading a chat should acknowledge unread notifications.
       -- Selecting a tab while Arcsen itself is closed must not stop its pulse.
-      loc.API.ActiveChatID = tostring(nchat)
       if type(loc.API.RenderChat) == "function" then loc.API.RenderChat(tostring(nchat)) end
     end
 
@@ -10355,7 +10466,63 @@ local function addchat(file, gen, nchat)
     end
   end)
 
+  loc.API.Workspace.refreshTabs()
   return btn
+end
+
+loc.API.Workspace.sameDraftAttachments=function(previous,attachments)
+    if not previous or not previous.attachmentQuotaCharged or #(previous.attachments or {})~=#attachments then return false end
+    for index,file in ipairs(attachments) do
+        local prior=previous.attachments[index]
+        if file.path~=prior.path or file.kind~=prior.kind or file.name~=prior.name then return false end
+    end
+    return true
+end
+
+loc.API.Workspace.recordSubmission=function(chat,message,files)
+    if chat.IsDraft then
+        local previous=chat.Messages[1]
+        message.WorkspaceID=previous and previous.WorkspaceID
+        chat.DraftText=message.text
+        chat.DraftAttachments=table.clone(files)
+        chat.Title=loc.API.DraftChatTitle(message.text)
+        chat.Messages[1]=message
+        return previous==nil
+    end
+    table.insert(chat.Messages,message)
+    return true
+end
+
+loc.API.Workspace.restoreDraft=function(id,chat)
+    if not chat.IsDraft then return end
+    local user=chat.Messages[1]
+    if user and user.role=="user" then
+        user.canRetry=true
+        if chat.DraftText==nil then chat.DraftText=user.text end
+        if chat.DraftAttachments==nil then chat.DraftAttachments=user.attachments end
+    end
+    if tostring(loc.API.ActiveChatID or "")~=tostring(id) then return end
+    loc.API.RestoringDraft=true
+    c_box.Text=tostring(chat.DraftText or "")
+    loc.API.RestoringDraft=false
+    loc.API.PendingInputFiles=table.clone(chat.DraftAttachments or {})
+    if loc.API.RefreshPendingAttachmentUI then loc.API.RefreshPendingAttachmentUI() end
+    loc.API.Workspace.refreshDraft()
+end
+
+loc.API.Workspace.promoteDraft=function(id,chat)
+    if not chat.IsDraft then return false end
+    for _,message in ipairs(chat.Messages) do
+        if message.role=="assistant" then
+            chat.IsDraft=false
+            chat.DraftText=nil
+            chat.DraftAttachments=nil
+            chat.Tab=chat.Tab or addchat(nil,chat.Title,id)
+            loc.API.Workspace.syncTabs(loc.API.ActiveChatID)
+            return true
+        end
+    end
+    return false
 end
 
 -- New-message indicators are attached to the target chat tab and rendered at the
@@ -14365,20 +14532,18 @@ loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
         end
     end
     loc.ChatRenderLayoutIndex = 0
-    loc.API.ActiveChatID = chatID and tostring(chatID) or nil
-    if activeTabChanged and not loc.API.EditingMessage and (targetChat and targetChat.IsDraft or previousChat and previousChat.IsDraft) then
-        -- Attachments are per-draft in memory only; do not persist local paths in draft metadata.
-        if previousChat and previousChat.IsDraft then
-            previousChat.DraftAttachments = loc.API.PendingInputFiles or {}
-        end
+    loc.API.ActiveChatID = targetChat and targetID or nil
+    if activeTabChanged and not loc.API.EditingMessage
+        and (targetChat and targetChat.IsDraft or previousChat and previousChat.IsDraft) then
         loc.API.RestoringDraft = true
-        c_box.Text = targetChat and targetChat.IsDraft and tostring(targetChat.DraftText or "") or ""
+        c_box.Text = targetChat and targetChat.IsDraft and not targetChat.Busy and tostring(targetChat.DraftText or "") or ""
         loc.API.RestoringDraft = false
         if type(loc.API.RefreshPendingAttachmentUI) == "function" then
-            loc.API.PendingInputFiles = targetChat and targetChat.IsDraft and (targetChat.DraftAttachments or {}) or {}
+            loc.API.PendingInputFiles = targetChat and targetChat.IsDraft and not targetChat.Busy and table.clone(targetChat.DraftAttachments or {}) or {}
             loc.API.RefreshPendingAttachmentUI()
         end
     end
+    w.syncTabs(loc.API.ActiveChatID)
     if type(loc.API.UpdateSendButton) == "function" then loc.API.UpdateSendButton() end
     if not loc.API.ActiveChatID or not loc.API.ChatData[loc.API.ActiveChatID] then return end
     if type(loc.API.RenderTimeMarkersAt) == "function" then
@@ -14493,7 +14658,7 @@ end
 
 loc.API.TitleChat = function(chatID, firstMessage)
     local chat = loc.API.ChatData[tostring(chatID)]
-    if not chat or chat.TitleRequestMeta or chat.IsHereChat then return end
+    if not chat or chat.IsDraft or chat.TitleRequestMeta or chat.IsHereChat then return end
     local titleMeta = {Deadline = os.clock() + loc.API.ResponseGuard.TitleSeconds}
     chat.TitleRequestMeta = titleMeta
     local originalTitle = chat.Title
@@ -14539,6 +14704,7 @@ loc.API.TitleChat = function(chatID, firstMessage)
             titleResult = loc.API.DraftChatTitle(titleResult)
             if titleResult == "" then titleResult = "New Chat" end
             loc.API.ChatData[tostring(chatID)].Title = titleResult
+            loc.API.Workspace.refreshTabs()
             loc.API.ChatData[tostring(chatID)].TitleGenerated = true
             if loc.API.ChatData[tostring(chatID)].TitleLabel and not loc.API.ChatData[tostring(chatID)].TitleLabel:IsFocused() then
                 loc.API.ChatData[tostring(chatID)].TitleLabel.Text = titleResult
@@ -16408,10 +16574,12 @@ loc.API.FailGeneration = function(chatID, runID, userIndex, reason)
     chat.ThinkingStartedAt = nil
     chat.ThinkingStage = "Request failed"
     local msg = chat.Messages[userIndex]
-    if not committing and msg and msg.role == "user" and #chat.Messages == userIndex then
+    if (not committing or chat.IsDraft) and msg and msg.role == "user" and #chat.Messages == userIndex then
         msg.canRetry = true
         msg.requestError = tostring(reason):sub(1, 500)
     end
+    pcall(loc.API.Workspace.restoreDraft or function() end,chatID,chat)
+    if chat.IsDraft and loc.API.SaveChats then pcall(loc.API.SaveChats) end
     -- Core state is released before any possibly failing UI/persistence calls.
     pcall(function() loc.API.UpdateSendButton() end)
     pcall(function() loc.API.SetChatState(chatID, "Abnormal") end)
@@ -16763,7 +16931,8 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry)
             loc.API.CharacterProcessResponse(chatID, loc.API.CharacterAction, requestMeta)
             if not current() then return end
             loc.API.SetChatState(chatID,"Good")
-            if not requestMeta.LimitKind and not loc.API.ChatData[chatID].TitleGenerated and #loc.API.ChatData[chatID].Messages>0 then
+            loc.API.Workspace.promoteDraft(chatID,startingChat)
+            if not startingChat.IsDraft and not requestMeta.LimitKind and not loc.API.ChatData[chatID].TitleGenerated and #loc.API.ChatData[chatID].Messages>0 then
                 loc.API.ChatData[chatID].TitleGenerated=true
                 loc.API.TitleChat(chatID,loc.API.ChatData[chatID].Messages[1].text)
             end
@@ -16778,7 +16947,8 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry)
             loc.API.ProcessWorkspaceFileActionResponse(chatID, loc.API.WorkspaceFileAction, requestMeta)
             if not current() then return end
             loc.API.SetChatState(chatID, "Good")
-            if not requestMeta.LimitKind and not loc.API.ChatData[chatID].TitleGenerated and #loc.API.ChatData[chatID].Messages > 0 then
+            loc.API.Workspace.promoteDraft(chatID,startingChat)
+            if not startingChat.IsDraft and not requestMeta.LimitKind and not loc.API.ChatData[chatID].TitleGenerated and #loc.API.ChatData[chatID].Messages > 0 then
                 loc.API.ChatData[chatID].TitleGenerated = true
                 loc.API.TitleChat(chatID, loc.API.ChatData[chatID].Messages[1].text)
             end
@@ -16793,7 +16963,8 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry)
             loc.API.ProcessEditorFileEditResponse(chatID, loc.API.EditorExtractedEdit, requestMeta)
             if not current() then return end
             loc.API.SetChatState(chatID, "Good")
-            if not requestMeta.LimitKind and not loc.API.ChatData[chatID].TitleGenerated and #loc.API.ChatData[chatID].Messages > 0 then
+            loc.API.Workspace.promoteDraft(chatID,startingChat)
+            if not startingChat.IsDraft and not requestMeta.LimitKind and not loc.API.ChatData[chatID].TitleGenerated and #loc.API.ChatData[chatID].Messages > 0 then
                 loc.API.ChatData[chatID].TitleGenerated = true
                 loc.API.TitleChat(chatID, loc.API.ChatData[chatID].Messages[1].text)
             end
@@ -16815,7 +16986,8 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry)
                 requestMeta and requestMeta.ChatLuaAccessMode or "Don't")
             if not current() then return end
             loc.API.SetChatState(chatID, loc.API.LuaProcessResult == "blocked" and "Normal" or "Good")
-            if not requestMeta.LimitKind and not loc.API.ChatData[chatID].TitleGenerated and #loc.API.ChatData[chatID].Messages > 0 then
+            loc.API.Workspace.promoteDraft(chatID,startingChat)
+            if not startingChat.IsDraft and not requestMeta.LimitKind and not loc.API.ChatData[chatID].TitleGenerated and #loc.API.ChatData[chatID].Messages > 0 then
                 loc.API.ChatData[chatID].TitleGenerated = true
                 loc.API.TitleChat(chatID, loc.API.ChatData[chatID].Messages[1].text)
             end
@@ -16843,6 +17015,11 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry)
             else
                 loc.API.AddLuaScriptAssistantMessage(chatID,
                     "Arcsen couldn't prepare a reviewable action for this request. Nothing was executed. Please rephrase the requested action; Arcsen won't provide an external-runner workaround.", nil, "blocked")
+            end
+            loc.API.Workspace.promoteDraft(chatID,startingChat)
+            if not startingChat.IsDraft and not startingChat.TitleGenerated then
+                startingChat.TitleGenerated=true
+                loc.API.TitleChat(chatID,startingChat.Messages[1].text)
             end
             loc.API.SetChatState(chatID, "Normal")
             loc.API.SetThinkingStatus(chatID, "Action not executed")
@@ -16906,6 +17083,15 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry)
         end
         if loc.API.ParsedUIComponent and parsedMessages[1] then
             parsedMessages[1].uiComponent = loc.API.ParsedUIComponent
+        end
+        if startingChat.IsDraft and ((type(responseInfo)=="table" and responseInfo.truncated)
+            or requestMeta.LimitKind or #parsedMessages==0 or loc.API.ChatUIMarkerError
+            or (requestMeta.ExpectsChatUI and not loc.API.ParsedUIComponent)) then
+            local reason=loc.API.ChatUIMarkerError and ("Marker extraction: "..loc.API.ChatUIMarkerError)
+                or (loc.API.ChatUIMarkerJSON and loc.API.ChatUIValidationError and ("Descriptor validation: "..loc.API.ChatUIValidationError))
+                or "The first reply did not finish. Your draft is ready to retry."
+            loc.API.FailGeneration(chatID,runID,userIndex,reason)
+            return
         end
         if requestMeta.WorkspaceRetry then
             local w=loc.API.Workspace
@@ -17041,13 +17227,12 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry)
                     })
                 end
             end
-            if assistantSegmentIndex == 1 and type(loc.API.NotifyNewChatMessage) == "function" then
-                loc.API.NotifyNewChatMessage(chatID, #loc.API.ChatData[chatID].Messages)
-            end
             if type(loc.RecordMessageForCounter) == "function" then
                 loc.RecordMessageForCounter("assistant")
             end
         end
+        loc.API.Workspace.promoteDraft(chatID,startingChat)
+        if #parsedMessages>0 and loc.API.NotifyNewChatMessage then loc.API.NotifyNewChatMessage(chatID,userIndex+1) end
         if type(loc.API.SaveChats) == "function" then loc.API.SaveChats() end
         if not loc.API.AutoDownloadWorkerBusy and type(loc.API.PendingAutoDownloadQueue) == "table" and #loc.API.PendingAutoDownloadQueue > 0 then
             loc.API.AutoDownloadWorkerBusy = true
@@ -17070,7 +17255,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry)
             loc.API.SetThinkingStatus(chatID, "Completed · " .. string.format("%.1f", loc.API.ChatData[chatID].ThinkingDuration or 0) .. "s")
             loc.API.ClearThinkingStatus(3)
         end
-        if not requestMeta.LimitKind and not loc.API.ChatData[chatID].TitleGenerated then
+        if not startingChat.IsDraft and not requestMeta.LimitKind and not loc.API.ChatData[chatID].TitleGenerated then
             loc.API.ChatData[chatID].TitleGenerated = true
             if #loc.API.ChatData[chatID].Messages > 0 then
                 loc.API.TitleChat(chatID, loc.API.ChatData[chatID].Messages[1].text)
@@ -17115,7 +17300,17 @@ loc.API.RetryUserMessage = function(chatID, userIndex)
     loc.API.RetryUser.canRetry = false
     loc.API.RetryUser.requestError = nil
     -- Reserve the new generation before any render or storage yield.
-    loc.API.GenerateResponse(chatID, userIndex)
+    local chat=loc.API.ChatData[chatID]
+    if chat.IsDraft and loc.API.ActiveChatID==chatID then
+        loc.API.RestoringDraft=true
+        c_box.Text=""
+        loc.API.PendingInputFiles={}
+        if loc.API.RefreshPendingAttachmentUI then loc.API.RefreshPendingAttachmentUI() end
+        loc.API.RestoringDraft=false
+    end
+    if not loc.API.GenerateResponse(chatID,userIndex) and loc.API.Workspace.restoreDraft then
+        loc.API.Workspace.restoreDraft(chatID,chat)
+    end
 end
 
 loc.API.RetryFrom = function(chatID,assistantIndex)
@@ -17408,11 +17603,6 @@ loc.API.CreateChat = function(firstMessage)
         Busy = false,
         TitleGenerated = false
     }
-    loc.API.ChatData[loc.API.NewChatID].Tab = addchat(nil, loc.API.ChatData[loc.API.NewChatID].Title, loc.API.NewChatID)
-    if loc.API.ChatData[loc.API.NewChatID].StateLabel then
-        loc.API.ChatData[loc.API.NewChatID].StateLabel.Text = "State: Draft"
-    end
-    loc.API.ActiveChatID = loc.API.NewChatID
     return loc.API.NewChatID
 end
 
@@ -17659,6 +17849,7 @@ loc.API.CancelGeneration = function(chatID, expectedRun)
     chat.ThinkingDuration = math.max(0, os.clock() - (tonumber(chat.ThinkingStartedAt) or os.clock()))
     chat.ThinkingStartedAt = nil
     chat.ThinkingStage = "Cancelled"
+    pcall(loc.API.Workspace.restoreDraft or function() end,chatID,chat)
     local function stillStopped()
         return loc.API.ChatData[chatID] == chat and chat.RequestGenerationId == cancelledRun and not chat.Busy
     end
@@ -17698,6 +17889,10 @@ loc.API.RefreshPendingAttachmentUI = function()
         end)
     end
     loc.API.PendingCount = #loc.API.PendingInputFiles
+    local draft=loc.API.ChatData[tostring(loc.API.ActiveChatID or "")]
+    if draft and draft.IsDraft and not draft.Busy and not loc.API.RestoringDraft then
+        draft.DraftAttachments=table.clone(loc.API.PendingInputFiles)
+    end
     c_attach.Visible = loc.API.PendingCount > 0
     if loc.API.PendingCount > 0 then
         c_attach.Size = UDim2.new(1,0,0,100)
@@ -17764,7 +17959,10 @@ loc.API.SendMessage = function(rawText)
         return
     end
     loc.API.QuotaUsed = loc.API.PruneAttachmentQuota()
-    if loc.API.QuotaUsed + loc.API.PendingCount > loc.API.AttachmentQuotaLimit then
+    local active=loc.API.ChatData[tostring(loc.API.ActiveChatID or "")]
+    local alreadyCharged=active and active.IsDraft
+        and loc.API.Workspace.sameDraftAttachments(active.Messages[1],loc.API.PendingInputFiles)
+    if not alreadyCharged and loc.API.QuotaUsed + loc.API.PendingCount > loc.API.AttachmentQuotaLimit then
         loc.API.QuotaAvailable = math.max(0, loc.API.AttachmentQuotaLimit - loc.API.QuotaUsed)
         meg("Attachment quota reached: " .. tostring(loc.API.QuotaUsed) .. "/15 attachments in the last 30 minutes. Available now: " .. tostring(loc.API.QuotaAvailable) .. ". Remove some attachments or wait for the quota window to roll forward.", nil, "Center", true, 255, 180, 80)
         return
@@ -17801,33 +17999,28 @@ loc.API.SendMessage = function(rawText)
         likedByUser = false,
         likedByAI = false,
         attachmentCount = loc.API.PendingCount,
-        attachmentQuotaCharged = false
+        attachmentQuotaCharged = alreadyCharged==true
     }
     if type(loc.API.MaybeDisplayTime) == "function" then
         loc.API.MaybeDisplayTime(loc.API.NewChatID)
     end
     local draft = loc.API.ChatData[loc.API.NewChatID]
-    if draft.IsDraft then
-        draft.Title = loc.API.DraftChatTitle(loc.API.UserText)
-        if draft.TitleLabel then draft.TitleLabel.Text = draft.Title end
-        draft.IsDraft = false
-        draft.DraftText = nil
-        draft.DraftAttachments = nil
-        if draft.StateLabel then draft.StateLabel.Text = "State: " .. tostring(draft.State or "Normal") end
-    end
-    table.insert(loc.API.ChatData[loc.API.NewChatID].Messages, loc.API.NewUserMessage)
-    if type(loc.RecordMessageForCounter) == "function" then
+    local first=loc.API.Workspace.recordSubmission(draft,loc.API.NewUserMessage,loc.API.PendingInputFiles)
+    if first and type(loc.RecordMessageForCounter) == "function" then
         loc.RecordMessageForCounter("user")
     end
     local sentChatID = loc.API.NewChatID
     local sentIndex = #draft.Messages
     loc.API.ActiveChatID = sentChatID
+    loc.API.RestoringDraft=true
     c_box.Text = ""
     loc.API.PendingInputFiles = {}
     loc.API.RefreshPendingAttachmentUI()
+    loc.API.RestoringDraft=false
+    loc.API.Workspace.refreshDraft()
     -- GenerateResponse reserves Busy before persistence/rendering can yield.
     -- Its preparation already saves and renders the current chat.
-    loc.API.GenerateResponse(sentChatID, sentIndex)
+    if not loc.API.GenerateResponse(sentChatID, sentIndex) then loc.API.Workspace.restoreDraft(sentChatID,draft) end
 end
 
 -- Chat persistence stores messages/titles/state only; API keys and prompt settings are never written to this file.
@@ -17865,12 +18058,15 @@ loc.API.SaveChats = function()
         Chats = {}
     }
     for chatID, chatData in pairs(loc.API.ChatData) do
-        if chatData.IsOpenChat ~= true and tostring(chatData.Title or "") ~= "OpenChat" then
+        if chatData.IsOpenChat ~= true and tostring(chatData.Title or "") ~= "OpenChat"
+            and (not chatData.IsDraft or #chatData.Messages>0 or #(chatData.DraftAttachments or {})>0
+                or tostring(chatData.DraftText or ""):match("%S")) then
         saveData.Chats[chatID] = {
             ID = chatID,
             Title = w.shareText(chatData.Title or "New Chat"),
             IsDraft = chatData.IsDraft == true,
             DraftText = chatData.IsDraft and w.shareText(chatData.DraftText) or nil,
+            DraftAttachments = chatData.IsDraft and w.storageData(chatData.DraftAttachments) or nil,
             State = tostring(chatData.State or "Normal"),
             StateBackgroundRGB = chatData.StateBackgroundRGB,
             StateTextRGB = chatData.StateTextRGB,
@@ -18011,8 +18207,15 @@ loc.API.LoadChats = function()
             savedChat.ContextBudget=loc.API.Workspace.contextSetting(savedChat.ContextBudget)
             savedChat.NoGlobalMemory=savedChat.NoGlobalMemory==true
             savedChat.ResponseVariants=loc.API.Workspace.readVariants(savedChat.ResponseVariants)
-            savedChat.IsDraft = savedChat.IsDraft == true and #savedChat.Messages == 0 and not savedChat.IsHereChat
-            savedChat.DraftText = savedChat.IsDraft and tostring(savedChat.DraftText or "") or nil
+            savedChat.IsDraft = savedChat.IsDraft == true and not savedChat.IsHereChat and (#savedChat.Messages==0
+                or (#savedChat.Messages==1 and savedChat.Messages[1].role=="user"))
+            if savedChat.IsDraft then
+                loc.API.Workspace.restoreDraft(savedID,savedChat)
+                savedChat.DraftText=tostring(savedChat.DraftText or "")
+            else
+                savedChat.DraftText=nil
+                savedChat.DraftAttachments=nil
+            end
             savedChat.Title = savedChat.IsDraft and loc.API.DraftChatTitle(savedChat.DraftText) or tostring(savedChat.Title or "New Chat")
             savedChat.State = tostring(savedChat.State or "Normal")
             savedChat.Busy = false
@@ -18043,7 +18246,7 @@ loc.API.LoadChats = function()
             end
             savedChat.ResponseOrError = nil
             loc.API.ChatData[tostring(savedID)] = savedChat
-            savedChat.Tab = addchat(nil, savedChat.Title, tostring(savedID))
+            if not savedChat.IsDraft then savedChat.Tab = addchat(nil, savedChat.Title, tostring(savedID)) end
             if savedChat.StateLabel then
                 savedChat.StateLabel.Text = savedChat.IsDraft and "State: Draft" or "State: " .. savedChat.State
                 loc.API.RestoreStateBG = loc.API.StoredRGBToColor(savedChat.StateBackgroundRGB)
@@ -18064,12 +18267,16 @@ new.MouseButton1Click:Connect(function()
     if type(loc.API.EditingMessage) == "table" and type(loc.API.CancelMessageEdit) == "function" then
         loc.API.CancelMessageEdit(nil, nil, nil, true)
     end
-    local id = loc.API.CreateChat("")
-    if not id then return end
-    for _, item in ipairs(loc.API.ChatList) do
-        local scale = item:FindFirstChildOfClass("UIScale")
-        if scale then Tween(scale, {Scale = item == loc.API.ChatData[id].Tab and 1 or 0.8}, 0.2) end
+    local id, newest
+    for chatID,chat in pairs(loc.API.ChatData) do
+        if chat.IsDraft and (chat.Busy or #chat.Messages>0 or #(chat.DraftAttachments or {})>0
+            or tostring(chat.DraftText or ""):match("%S")) then
+            local stamp=tonumber(chat.UpdatedAt) or 0
+            if not newest or stamp>newest or (stamp==newest and chatID<id) then id,newest=chatID,stamp end
+        end
     end
+    id=id or loc.API.CreateChat("")
+    if not id then return end
     loc.API.RenderChat(id)
     if type(loc.API.SaveChats) == "function" then loc.API.SaveChats() end
 end)
@@ -18077,10 +18284,18 @@ end)
 c_box:GetPropertyChangedSignal("Text"):Connect(function()
     if loc.API.RestoringDraft or loc.API.EditingMessage or loc.API.PolicyReadOnly then return end
     local chat = loc.API.ChatData[tostring(loc.API.ActiveChatID or "")]
-    if not chat or not chat.IsDraft then return end
+    if not chat and c_box.Text:match("%S") then
+        local id=loc.API.CreateChat(c_box.Text)
+        if not id then return end
+        loc.API.ChatData[id].DraftAttachments=table.clone(loc.API.PendingInputFiles)
+        loc.API.RenderChat(id)
+        chat=loc.API.ChatData[id]
+    end
+    if not chat or not chat.IsDraft or chat.Busy then return end
     chat.DraftText = c_box.Text
+    chat.UpdatedAt=os.time()
     chat.Title = loc.API.DraftChatTitle(chat.DraftText)
-    if chat.TitleLabel then chat.TitleLabel.Text = chat.Title end
+    loc.API.Workspace.refreshDraft()
     loc.API.DraftSaveRevision = (loc.API.DraftSaveRevision or 0) + 1
     local revision = loc.API.DraftSaveRevision
     task.delay(0.5, function()
@@ -20206,7 +20421,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.40)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.41)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)
