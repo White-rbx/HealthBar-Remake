@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.41 ",
+	sion = " UIs 7.3.52-pre.42 ",
 	logs = [[
+(QA: 02/12/2026) Pre.42: Share the message preview, refine history and saved replies, and group token metrics. Development only.
 (QA: 02/12/2026) Pre.41: Add history title search, synchronize selection and commit draft chats after a reply. Development only.
 (QA: 02/12/2026) Pre.40: theme-aligned message actions and one bounded overflow menu. Development only.
 (QA: 02/12/2026) Pre.39: harden request ownership, local persistence and long-history rendering. Development only.
@@ -1343,9 +1344,15 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
   b_body.Size = UDim2.new(1,0,0,0)
   b_body.BackgroundTransparency = 1
   b_body.BackgroundColor3 = Color3.fromRGB(r or 255, g or 255, b or 255)
-  loc.ChatRenderLayoutIndex = (tonumber(loc.ChatRenderLayoutIndex) or 0) + 1
-  b_body.LayoutOrder = loc.ChatRenderLayoutIndex
-  b_body.Parent = c_scr
+  local presentationParent=messageOptions.PresentationParent
+  if presentationParent then
+    b_body.LayoutOrder=messageOptions.PresentationOrder or 0
+    b_body.Parent=presentationParent
+  else
+    loc.ChatRenderLayoutIndex = (tonumber(loc.ChatRenderLayoutIndex) or 0) + 1
+    b_body.LayoutOrder = loc.ChatRenderLayoutIndex
+    b_body.Parent = c_scr
+  end
   ListLayout(b_body, 0,0, "H"..dir, "VTop", "SLayout", "FillH")
 
   local RL = Instance.new("Frame")
@@ -1414,6 +1421,14 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
   main.TextSize = 12
   main.LayoutOrder = 1
   main.Parent = meg1
+  if presentationParent then
+    main.Interactable=false
+    main.Selectable=false
+    Corner(0,5,main)
+    Corner(0,5,m_name)
+    local stroke=Stroke(main,ASMBorder,r or 255,g or 255,b or 255,LJMRound,1,0)
+    return b_body,{Body=b_body,Direction=RL,Out=meg1,Name=m_name,Message=main,Stroke=stroke}
+  end
   b_body:SetAttribute("ArcsenIsSyn", messageOptions.IsSyn)
   b_body:SetAttribute("ArcsenRichText", messageOptions.RichText)
   if loc.API and loc.API.MegOptionsByFrame then
@@ -3658,6 +3673,43 @@ do
         return table.concat(out),profile
     end
     w.estimate=function(bytes) return math.ceil((tonumber(bytes) or 0)/4) end
+    w.usageMetrics=function(daily,last)
+        local function number(value)
+            return type(value)=="number" and value==value and value>=0 and value<1e15 and value or nil
+        end
+        local total,requests=number(daily.TotalTokens) or 0,number(daily.Requests) or 0
+        local input,output=number(last.Input),number(last.Output)
+        local ratio=input and output and input+output>0 and input/(input+output) or nil
+        local sizes=type(last.Sections)=="table" and last.Sections or {}
+        local breakdown={}
+        local accounted=0
+        for _,key in ipairs({"Core","Native","Generative","Hybrid","Memory"}) do
+            local bytes=number(sizes[key])
+            if bytes then
+                breakdown[#breakdown+1]={key,bytes}
+                accounted+=bytes
+            end
+        end
+        local system=number(sizes.System)
+        if system and system>=accounted then breakdown[#breakdown+1]={"Other system context",system-accounted} end
+        local context=number(sizes.Context)
+        if context then breakdown[#breakdown+1]={"Conversation context",context} end
+        return {total=total,requests=requests,average=requests>0 and total/requests or 0,ratio=ratio,
+            input=input,output=output,lastTotal=number(last.Total),system=system,breakdown=breakdown}
+    end
+    w.formattedNumber=function(value,decimals)
+        if type(value)~="number" or value~=value or value<0 or value>=1e15 then return "Unavailable" end
+        local whole,suffix=string.format(decimals and "%.1f" or "%.0f",value):match("^(%d+)(.*)$")
+        return whole:reverse():gsub("(%d%d%d)","%1,"):reverse():gsub("^,","")..suffix
+    end
+    w.savedSource=function(chats,item)
+        local chat=chats[item.ChatID]
+        if not chat or chat.IsHereChat or chat.IsDraft then return nil end
+        for i=#chat.Messages,1,-1 do
+            if chat.Messages[i].WorkspaceID==item.MessageID then return item.ChatID,i end
+        end
+        return nil
+    end
     w.usageSummary=function(daily,last,model)
         local function metric(value) return type(value)=="number" and tostring(value) or "Unavailable" end
         local total,requests=tonumber(daily.TotalTokens) or 0,tonumber(daily.Requests) or 0
@@ -14564,8 +14616,12 @@ loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
     local matchedBody,hitIndex
     local list=targetChat.Messages
     if jump and jump.id==targetID then
-        for i=#list,math.max(1,#list-199),-1 do
-            if list[i].WorkspaceID==jump.messageID then hitIndex=i; break end
+        if jump.index and list[jump.index] and list[jump.index].WorkspaceID==jump.messageID then
+            hitIndex=jump.index
+        else
+            for i=#list,math.max(1,#list-199),-1 do
+                if list[i].WorkspaceID==jump.messageID then hitIndex=i; break end
+            end
         end
     end
     local first,last=w.historyPage(#list,requestedEnd,hitIndex)
@@ -19917,34 +19973,115 @@ loc.API.CommandSettingsFrame = addset("Commands", "Command (0)", 100, 185, 255, 
     loc.API.RefreshArcsenCommandList()
 end)
 
+loc.API.Workspace.buildPreview=function(parent)
+    local preview=Instance.new("Frame")
+    preview.Name="ChatPreview"
+    preview.Size=UDim2.new(1,0,0,0)
+    preview.AutomaticSize=Enum.AutomaticSize.Y
+    preview.BorderSizePixel=0
+    preview.Active=false
+    preview.Parent=parent
+    Corner(0,5,preview)
+    ListLayout(preview,0,5,"HLeft","VTop","SLayout","FillV")
+    local padding=Instance.new("UIPadding")
+    padding.PaddingTop=UDim.new(0,6)
+    padding.PaddingBottom=UDim.new(0,6)
+    padding.PaddingLeft=UDim.new(0,6)
+    padding.PaddingRight=UDim.new(0,6)
+    padding.Parent=preview
+    local _,user=meg("<b>Hello</b>, Arcsen!","User","Right",false,100,180,255,nil,
+        {PresentationParent=preview,PresentationOrder=1,SpeakerType="user"})
+    local _,assistant=meg("<b>Hello!</b> How can I help?\nThis is a local preview.","Arcsen","Left",false,210,210,255,nil,
+        {PresentationParent=preview,PresentationOrder=2,SpeakerType="ai",RichText=true})
+    local function apply(view,name,rgb,rich,native)
+        local color=Color3.fromRGB(rgb[1],rgb[2],rgb[3])
+        view.Body.BackgroundColor3=color
+        view.Direction.BackgroundColor3=color
+        view.Name.Text=name
+        view.Name.TextColor3=color
+        view.Name.BackgroundColor3=color
+        view.Name.BackgroundTransparency=native and 0.82 or 1
+        view.Name.LayoutOrder=0
+        view.Out.AutomaticSize=native and Enum.AutomaticSize.Y or Enum.AutomaticSize.XY
+        view.Out.Size=native and UDim2.fromScale(1,0) or UDim2.fromOffset(0,0)
+        view.Message.TextColor3=color
+        view.Message.BackgroundColor3=color
+        view.Message.BackgroundTransparency=native and 1 or 0.5
+        view.Message.BorderSizePixel=native and 0 or 3
+        view.Message.AutomaticSize=native and Enum.AutomaticSize.Y or Enum.AutomaticSize.XY
+        view.Message.Size=native and UDim2.fromScale(1,0) or UDim2.fromOffset(50,0)
+        view.Message.RichText=rich
+        if view.Stroke then view.Stroke.Enabled=not native; view.Stroke.Color=color end
+    end
+    local function refresh(personal)
+        local p=loc.API.ChatPreferences
+        preview.BackgroundColor3=c_scr.BackgroundColor3
+        preview.BackgroundTransparency=c_scr.BackgroundTransparency
+        apply(user,personal.UserNickname,p.UserColor or {100,180,255},p.UserRichText==true,false)
+        apply(assistant,personal.AINickname,p.AssistantColor or {210,210,255},true,p.NewAIResponse==true)
+    end
+    return preview,refresh,assistant.Message
+end
+
+loc.API.Workspace.settingsText=function(parent,class,size,color)
+    local text=Instance.new(class)
+    text.Size=size
+    text.TextSize=14
+    text.TextScaled=false
+    text.TextColor3=Color3.fromRGB(235,240,250)
+    text.TextWrapped=true
+    text.TextXAlignment=Enum.TextXAlignment.Left
+    text.TextYAlignment=Enum.TextYAlignment.Top
+    text.BackgroundColor3=color
+    text.BackgroundTransparency=0.5
+    text.BorderMode=Enum.BorderMode.Inset
+    text.BorderSizePixel=3
+    text.Parent=parent
+    local padding=Instance.new("UIPadding")
+    padding.PaddingLeft=UDim.new(0,8)
+    padding.PaddingRight=UDim.new(0,8)
+    padding.PaddingTop=UDim.new(0,5)
+    padding.PaddingBottom=UDim.new(0,5)
+    padding.Parent=text
+    Corner(0,5,text)
+    return text,padding
+end
+
 -- Native Settings category, using the existing expand/collapse and selector widgets.
 loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,255,function(frame)
     ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
     local w=loc.API.Workspace
     local draft=table.clone(w.personal)
     local rows={}
-    local preview=Instance.new("TextLabel")
     local function refresh()
-        local p=w.personalize(draft)
-        preview.Text=p.AINickname.."\nI’m ready when you are.\n\n"..p.UserNickname.."\nLet’s get started."
-        local color=loc.API.ChatPreferences and loc.API.ChatPreferences.AssistantColor
-        preview.TextColor3=color and Color3.fromRGB(table.unpack(color)) or Color3.fromRGB(210,210,255)
+        if w.personalPreview then w.personalPreview(w.personalize(draft)) end
     end
-    for _,entry in ipairs({{"AINickname","AI Nickname"},{"UserNickname","User Nickname"},{"CustomInstructions","Custom Instructions"}}) do
+    for _,entry in ipairs({{"AINickname","AI Nickname"},{"UserNickname","User Nickname"}}) do
         local key,caption=entry[1],entry[2]
         rows[key]=o(frame,nil,caption,false,false,"",false,true,caption,function(ui)
             ui.Input.Text=draft[key]; ui.Input.ClearTextOnFocus=false
-            if key=="CustomInstructions" then
-                ui.Inside.Visible=true; ui.Input.Parent=ui.Inside
-                ui.Input.Size=UDim2.new(1,-10,0,84)
-                ui.Input.MultiLine=true; ui.Input.TextWrapped=true; ui.Input.TextScaled=false; ui.Input.TextSize=14
-            end
             ui.Input:GetPropertyChangedSignal("Text"):Connect(function()
                 draft[key]=ui.Input.Text
                 refresh()
             end)
         end)
     end
+    local instruction=Instance.new("TextLabel")
+    instruction.Text="Custom Instructions"
+    instruction.TextSize=14
+    instruction.Size=UDim2.new(1,-8,0,22)
+    instruction.BackgroundTransparency=1
+    instruction.TextXAlignment=Enum.TextXAlignment.Left
+    instruction.TextColor3=Color3.fromRGB(220,228,249)
+    instruction.Parent=frame
+    local custom=w.settingsText(frame,"TextBox",UDim2.new(1,-8,0,96),Color3.fromRGB(54,60,76))
+    custom.MultiLine=true
+    custom.ClearTextOnFocus=false
+    custom.PlaceholderText="Instructions for new responses"
+    custom.PlaceholderColor3=Color3.fromRGB(181,189,211)
+    custom.Text=draft.CustomInstructions
+    custom:GetPropertyChangedSignal("Text"):Connect(function() draft.CustomInstructions=custom.Text end)
+    rows.CustomInstructions={Input=custom}
     for _,entry in ipairs({{"Personality","Personality"},{"ResponseLength","Response Length"},
         {"EmojiUsage","Emoji Usage"},{"ResponseLanguage","Response Language"}}) do
         local key,caption=entry[1],entry[2]
@@ -19954,10 +20091,10 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
             if source=="select" and table.find(w.choices[key],value) then draft[key]=value; refresh() end
         end)
     end
-    preview.Size=UDim2.new(1,0,0,0); preview.AutomaticSize=Enum.AutomaticSize.Y; preview.TextWrapped=true
-    preview.BackgroundColor3=Color3.fromRGB(55,55,70); preview.BackgroundTransparency=0.35
-    preview.TextSize=14; preview.TextXAlignment=Enum.TextXAlignment.Left; preview.RichText=false; preview.Parent=frame
-    Corner(0,5,preview)
+    local _,updatePreview=w.buildPreview(frame)
+    w.personalPreview=updatePreview
+    w.refreshPersonalPreview=refresh
+    frame:GetPropertyChangedSignal("Visible"):Connect(function() if frame.Visible then refresh() end end)
     local function sync()
         for key,row in pairs(rows) do
             if w.choices[key] then row.Button.Text=draft[key] else row.Input.Text=draft[key] end
@@ -19975,6 +20112,7 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         end
         w.personal=w.personalize(draft)
         draft=table.clone(w.personal); sync()
+        if loc.API.RefreshChatPreferencesUI then loc.API.RefreshChatPreferencesUI() end
         local saved=w.write(w.personalPath,w.personal,16000)
         ding(saved and "Personalization saved." or "Personalization applied for this session.",3,120,220,180)
         local id=loc.API.ActiveChatID
@@ -20010,7 +20148,7 @@ loc.API.WorkspaceHistoryFrame=addset("WorkspaceHistory","Chat History",130,190,2
     end,function(value,source)
         if source=="select" then sortBy=value; refresh() end
     end)
-    local rename=o(frame,nil,"Rename Open Chat",false,true,"Rename",false,true,"New chat title",nil,function(_,source,ui)
+    o(frame,nil,"Rename Open Chat",false,true,"Rename",false,true,"New chat title",nil,function(_,source,ui)
         local chat=loc.API.ChatData[tostring(loc.API.ActiveChatID or "")]
         if source=="button" and chat and not chat.IsHereChat and not chat.IsDraft and not loc.API.PolicyReadOnly then
             if w.rename(chat,ui.Input.Text) then loc.API.SaveChats(); refresh()
@@ -20040,24 +20178,26 @@ loc.API.WorkspaceHistoryFrame=addset("WorkspaceHistory","Chat History",130,190,2
                 local row=Instance.new("Frame")
                 row.Size=UDim2.new(1,-6,0,item.preview and 64 or 34); row.BackgroundTransparency=1; row.Parent=list
                 rows[#rows+1]=row
-                local open=Instance.new("TextButton")
-                open.Size=UDim2.new(1,-59,1,0); open.TextWrapped=true; open.TextSize=12; open.RichText=true
-                open.BackgroundColor3=Color3.fromRGB(55,65,85); open.TextColor3=Color3.fromRGB(235,240,255)
+                local open=w.settingsText(row,"TextButton",UDim2.new(1,-72,1,0),Color3.fromRGB(55,65,85))
+                open.RichText=true
                 open.Text=w.highlight(item.title,query)..(item.preview and "\n"..w.highlight(item.preview,query) or "")
-                open.Parent=row; Corner(0,4,open)
                 open.Activated:Connect(function()
                     if loc.API.PolicyReadOnly or not loc.API.ChatData[item.id] then return end
                     if loc.API.EditingMessage then loc.API.CancelMessageEdit(nil,nil,nil,true) end
                     w.jump=item.messageID and {id=item.id,messageID=item.messageID} or nil
                     loc.API.RenderChat(item.id)
                 end)
-                local pin=Instance.new("TextButton")
-                pin.Size=UDim2.fromOffset(55,30); pin.Position=UDim2.new(1,-55,0,0)
-                pin.Text=item.pinned and "Unpin" or "Pin"; pin.TextSize=12; pin.Parent=row
-                pin.Activated:Connect(function()
+                local pin=loc.WorkspaceButton(row,item.pinned and "Unpin" or "Pin",open.BackgroundColor3,function()
                     local chat=loc.API.ChatData[item.id]
-                    if chat and not loc.API.PolicyReadOnly then chat.Pinned=not chat.Pinned; loc.API.SaveChats(); refresh() end
+                    if chat and not loc.API.PolicyReadOnly then
+                        chat.Pinned=not chat.Pinned
+                        w.refreshTabs()
+                        loc.API.SaveChats()
+                        refresh()
+                    end
                 end)
+                pin.AnchorPoint=Vector2.new(1,0)
+                pin.Position=UDim2.fromScale(1,0)
             end
         end)
     end
@@ -20085,13 +20225,12 @@ loc.API.SavedResponsesFrame=addset("SavedResponses","Saved Responses",235,190,12
     list.Size=UDim2.new(1,0,0,230); list.AutomaticCanvasSize=Enum.AutomaticSize.Y
     list.CanvasSize=UDim2.fromOffset(0,0); list.BackgroundTransparency=1; list.ScrollBarThickness=4; list.Parent=frame
     ListLayout(list,0,4,"HLeft","VTop","SLayout","FillV")
-    local detail=Instance.new("TextBox")
-    detail.Size=UDim2.new(1,0,0,140); detail.MultiLine=true; detail.TextEditable=false
+    local detail=w.settingsText(frame,"TextBox",UDim2.new(1,-8,0,140),Color3.fromRGB(45,48,60))
+    detail.MultiLine=true; detail.TextEditable=false
     detail.ClearTextOnFocus=false; detail.TextWrapped=true; detail.RichText=false; detail.TextSize=13
     detail.TextXAlignment=Enum.TextXAlignment.Left; detail.TextYAlignment=Enum.TextYAlignment.Top
     detail.TextColor3=Color3.fromRGB(235,235,245); detail.BackgroundColor3=Color3.fromRGB(45,48,60)
-    detail.Text=""; detail.Visible=false; detail.Parent=frame
-    Corner(0,5,detail)
+    detail.Text=""; detail.Visible=false
     local rows,selected,run={},nil,0
     local function refresh()
         run+=1
@@ -20105,20 +20244,32 @@ loc.API.SavedResponsesFrame=addset("SavedResponses","Saved Responses",235,190,12
                 if i%20==0 then task.wait(); if expected~=run or not frame.Parent or not frame.Visible then return end end
                 if needle=="" or item.Title:lower():find(needle,1,true) or item.Message.text:lower():find(needle,1,true) then
                     local row=Instance.new("Frame")
-                    row.Size=UDim2.new(1,-6,0,34); row.BackgroundTransparency=1; row.Parent=list
+                    row.Size=UDim2.new(1,-6,0,56); row.BackgroundTransparency=1; row.Parent=list
                     rows[#rows+1]=row
-                    local open=Instance.new("TextButton")
-                    open.Size=UDim2.new(1,-66,0,32); open.Text=w.prefix(item.Title,100); open.TextSize=12; open.TextWrapped=true; open.Parent=row
+                    local open,padding=w.settingsText(row,"TextButton",UDim2.new(1,-82,1,0),Color3.fromRGB(55,65,85))
+                    padding.PaddingLeft=UDim.new(0,27)
+                    open.RichText=true
+                    local chosen=selected==item
+                    open.BackgroundTransparency=chosen and 0.18 or 0.55
+                    local short=w.prefix(item.Message.text:gsub("%s+"," "),100)
+                    open.Text="<b>"..w.highlight(w.prefix(item.Title,70),needle).."</b>\n"..w.highlight(short,needle)
+                    local bookmark=Instance.new("ImageLabel")
+                    bookmark.Size=UDim2.fromOffset(15,15)
+                    bookmark.Position=UDim2.fromOffset(7,6)
+                    bookmark.BackgroundTransparency=1
+                    bookmark.Image=loc.ResolveArcsenIcon(chosen and "badge-check" or "save") or ""
+                    bookmark.ImageColor3=Color3.fromRGB(235,190,120)
+                    bookmark.ZIndex=open.ZIndex+1
+                    bookmark.Parent=row
                     open.Activated:Connect(function()
+                        if not table.find(w.saved,item) then return end
                         selected=item
                         detail.Text=w.prefix(item.Message.text,4000)
                         if #item.Message.text>4000 then detail.Text..="\n… Export for the full response." end
                         detail.Visible=true
+                        refresh()
                     end)
-                    local remove=Instance.new("TextButton")
-                    remove.Size=UDim2.fromOffset(62,32); remove.Position=UDim2.new(1,-62,0,0)
-                    remove.Text="Remove"; remove.TextSize=12; remove.Parent=row
-                    remove.Activated:Connect(function()
+                    local remove=loc.WorkspaceButton(row,"Remove",open.BackgroundColor3,function()
                         if loc.API.PolicyReadOnly then return end
                         local at=table.find(w.saved,item)
                         if not at then return end
@@ -20126,6 +20277,8 @@ loc.API.SavedResponsesFrame=addset("SavedResponses","Saved Responses",235,190,12
                         if selected==item then selected=nil; detail.Visible=false end
                         refresh()
                     end)
+                    remove.AnchorPoint=Vector2.new(1,0)
+                    remove.Position=UDim2.fromScale(1,0)
                     if #rows>=40 then break end
                 end
             end
@@ -20140,6 +20293,17 @@ loc.API.SavedResponsesFrame=addset("SavedResponses","Saved Responses",235,190,12
     search.Input:GetPropertyChangedSignal("Text"):Connect(refresh)
     frame:GetPropertyChangedSignal("Visible"):Connect(refresh)
     w.refreshSaved=refresh
+    o(frame,nil,"Source Conversation",false,true,"Open",false,false,nil,nil,function(_,source)
+        if source~="button" or not selected or not table.find(w.saved,selected) or loc.API.PolicyReadOnly then return end
+        local id,index=w.savedSource(loc.API.ChatData,selected)
+        if not id then
+            ding("Source unavailable. The saved snapshot is still here.",3,235,190,120)
+            return
+        end
+        if loc.API.EditingMessage then loc.API.CancelMessageEdit(nil,nil,nil,true) end
+        w.jump={id=id,index=index,messageID=selected.MessageID}
+        loc.API.RenderChat(id)
+    end)
     o(frame,nil,"Export Selected Response",false,true,"Export",false,false,nil,nil,function(_,source)
         if source=="button" and selected and table.find(w.saved,selected) and not loc.API.PolicyReadOnly then
             local path,reason=w.export({Title=selected.Title},selected.Message)
@@ -20173,15 +20337,80 @@ loc.API.WorkspaceUsageFrame=addset("WorkspaceUsage","Context and Token Usage",15
         end
         if w.refreshUsage then w.refreshUsage() end
     end)
-    local label=Instance.new("TextLabel")
-    label.Size=UDim2.new(1,-10,0,0); label.AutomaticSize=Enum.AutomaticSize.Y
-    label.TextWrapped=true; label.RichText=false; label.TextSize=13; label.TextXAlignment=Enum.TextXAlignment.Left
-    label.BackgroundTransparency=1; label.TextColor3=Color3.fromRGB(223,240,230); label.Parent=frame
+    local function card(title)
+        local pane=Instance.new("Frame")
+        pane.Size=UDim2.new(1,-8,0,0)
+        pane.AutomaticSize=Enum.AutomaticSize.Y
+        pane.BackgroundColor3=Color3.fromRGB(47,63,59)
+        pane.BackgroundTransparency=0.35
+        pane.BorderMode=Enum.BorderMode.Inset
+        pane.BorderSizePixel=3
+        pane.Parent=frame
+        Corner(0,5,pane)
+        ListLayout(pane,0,4,"HLeft","VTop","SLayout","FillV")
+        local padding=Instance.new("UIPadding")
+        padding.PaddingTop=UDim.new(0,7)
+        padding.PaddingBottom=UDim.new(0,7)
+        padding.PaddingLeft=UDim.new(0,9)
+        padding.PaddingRight=UDim.new(0,9)
+        padding.Parent=pane
+        local function label(text,size)
+            local line=Instance.new("TextLabel")
+            line.Size=UDim2.new(1,0,0,0)
+            line.AutomaticSize=Enum.AutomaticSize.Y
+            line.BackgroundTransparency=1
+            line.TextWrapped=true
+            line.TextSize=size or 13
+            line.TextXAlignment=Enum.TextXAlignment.Left
+            line.TextColor3=Color3.fromRGB(218,240,230)
+            line.Text=text
+            line.Parent=pane
+            return line
+        end
+        local heading=label(title,15)
+        heading.Font=Enum.Font.SourceSansBold
+        return pane,label
+    end
+    local _,dailyLabel=card("Daily Usage")
+    local daily=dailyLabel("")
+    local lastPane,lastLabel=card("Last Request")
+    local lastText=lastLabel("")
+    local bar=Instance.new("Frame")
+    bar.Size=UDim2.new(1,0,0,9)
+    bar.BackgroundColor3=Color3.fromRGB(190,142,218)
+    bar.BorderSizePixel=0
+    bar.ClipsDescendants=true
+    bar.Parent=lastPane
+    Corner(0,4,bar)
+    local inputBar=Instance.new("Frame")
+    inputBar.BackgroundColor3=Color3.fromRGB(92,190,244)
+    inputBar.BorderSizePixel=0
+    inputBar.Parent=bar
+    local _,breakdownLabel=card("Prompt Breakdown")
+    local breakdown=breakdownLabel("")
     w.refreshUsage=function()
         local chat=current()
         budget.Button.Text=chat and w.contextSetting(chat.ContextBudget) or "Open a chat"
         memory.Button.Text=chat and (chat.NoGlobalMemory and "Off" or "On") or "Open a chat"
-        label.Text=w.usageSummary(loc.API.DailyTokenUsage or {},loc.API.LastTokenUsage or {},loc.API.Active.Model)
+        if not frame.Visible then return end
+        local today,last=loc.API.DailyTokenUsage or {},loc.API.LastTokenUsage or {}
+        local m=w.usageMetrics(today,last)
+        local n=w.formattedNumber
+        daily.Text=n(m.total).." total tokens · "..n(m.requests).." requests\n"
+            ..n(m.average,true).." average tokens/request\nSelected model  "..tostring(loc.API.Active.Model or "Unavailable")
+            .."\n"..n(today.ExactTokens).." reported or derived · "..n(today.EstimatedTokens).." estimated"
+        bar.Visible=last.HasRequest==true and m.ratio~=nil
+        if m.ratio then inputBar.Size=UDim2.fromScale(m.ratio,1) end
+        lastText.Text=last.HasRequest and (n(m.input).." input · "..n(m.output).." output (provider fields)\n"
+            ..n(m.lastTotal).." total · "..tostring(last.TotalSource or "Source unavailable")
+            ..(bar.Visible and "\nBlue input · purple output" or "")) or "No chat request recorded"
+        local lines={}
+        if m.system then lines[#lines+1]="System subtotal  "..n(m.system).." bytes (includes the system sections below)" end
+        for _,part in ipairs(m.breakdown) do
+            lines[#lines+1]=part[1].."  "..n(part[2]).." bytes · ~"..n(w.estimate(part[2])).." tokens"
+        end
+        if #lines>0 then lines[#lines+1]="Section estimates use bytes ÷ 4. Provider totals are above." end
+        breakdown.Text=#lines>0 and table.concat(lines,"\n") or "No breakdown recorded"
     end
     frame:GetPropertyChangedSignal("Visible"):Connect(function() if frame.Visible then w.refreshUsage() end end)
     w.refreshUsage()
@@ -20267,105 +20496,12 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
             saved()
             if active and not active.IsHereChat then loc.API.RenderChat(active.ID) end
         end)
-    -- Presentation-only copy of meg()'s non-system message tree.
-    -- Keep it inside Settings: never invoke meg(), attach message actions,
-    -- register chat frames, modify the composer or count/save sample messages.
-    local preview = Instance.new("Frame")
-    preview.Name = "ChatPreview"
-    preview.Size = UDim2.new(1,0,0,0)
-    preview.AutomaticSize = Enum.AutomaticSize.Y
-    preview.BackgroundColor3 = Color3.fromRGB(0,0,0)
-    preview.BackgroundTransparency = 0
-    preview.BorderSizePixel = 0
-    preview.LayoutOrder = 1000
-    preview.Active = false
-    preview.Parent = frame
-    Corner(0,5,preview)
-    ListLayout(preview, 0,5, "HLeft", "VTop", "SLayout", "FillV")
-    local padding = Instance.new("UIPadding")
-    padding.PaddingTop = UDim.new(0,6)
-    padding.PaddingBottom = UDim.new(0,6)
-    padding.PaddingLeft = UDim.new(0,6)
-    padding.PaddingRight = UDim.new(0,6)
-    padding.Parent = preview
-
-    local function sample(speaker, direction, order, rawText, richText)
-        local align = Enum.TextXAlignment[direction] or Enum.TextXAlignment.Left
-        local body = Instance.new("Frame")
-        body.Name = "Body"
-        body.AutomaticSize = Enum.AutomaticSize.Y
-        body.Size = UDim2.new(1,0,0,0)
-        body.BackgroundTransparency = 1
-        body.LayoutOrder = order
-        body.Active = false
-        body.Parent = preview
-        ListLayout(body, 0,0, "H"..direction, "VTop", "SLayout", "FillH")
-
-        local directionFrame = Instance.new("Frame")
-        directionFrame.Name = "Direction"
-        directionFrame.AutomaticSize = Enum.AutomaticSize.Y
-        directionFrame.Size = UDim2.new(0.9,0,0,0)
-        directionFrame.BackgroundTransparency = 1
-        directionFrame.Active = false
-        directionFrame.Parent = body
-        Corner(0,8,directionFrame)
-        ListLayout(directionFrame, 0,0, "H"..direction, "VTop", "SLayout", "FillH")
-
-        local messageOut = Instance.new("Frame")
-        messageOut.Name = "MessageOut"
-        messageOut.AutomaticSize = Enum.AutomaticSize.XY
-        messageOut.BackgroundTransparency = 1
-        messageOut.Active = false
-        messageOut.Parent = directionFrame
-        ListLayout(messageOut, 0,5, "H"..direction, "VTop", "SLayout", "FillV")
-
-        local name = Instance.new("TextLabel")
-        name.Name = "Name"
-        name.AutomaticSize = Enum.AutomaticSize.XY
-        name.BackgroundTransparency = 1
-        name.TextSize = 12
-        name.Text = speaker
-        name.RichText = false
-        name.TextWrapped = true
-        name.TextXAlignment = align
-        name.TextYAlignment = Enum.TextYAlignment.Top
-        name.Active = false
-        name.Parent = messageOut
-
-        local main = Instance.new("TextBox")
-        main.Name = "Message"
-        main.AutomaticSize = Enum.AutomaticSize.XY
-        main.Size = UDim2.new(0,50,0,0)
-        main.BorderMode = Enum.BorderMode.Inset
-        main.BorderSizePixel = 3
-        main.BackgroundTransparency = 0.5
-        main.RichText = richText
-        main.TextWrapped = true
-        main.TextXAlignment = align
-        main.TextYAlignment = Enum.TextYAlignment.Top
-        main.Active = false
-        main.Interactable = false
-        main.Selectable = false
-        main.MultiLine = true
-        main.TextEditable = false
-        main.ClearTextOnFocus = false
-        main.Text = rawText
-        main.TextSize = 12
-        main.LayoutOrder = 1
-        main.Parent = messageOut
-        Corner(0,5,main)
-        local stroke = Stroke(main, ASMBorder, 255,255,255, LJMRound, 1, 0)
-
-        return {Body=body, Direction=directionFrame, Name=name, Message=main, Stroke=stroke}
-    end
-    local userPreview = sample("User", "Right", 1, "<b>Hello</b>, Arcsen!", false)
-    local aiPreview = sample("Arcsen", "Left", 2, "<b>Hello!</b> How can I help?\nThis is a local animation preview.", true)
-    local playPreview=Instance.new("TextButton")
-    playPreview.Name="PlayStylePreview"; playPreview.Size=UDim2.new(1,0,0,28)
-    playPreview.BackgroundColor3=Color3.fromRGB(45,45,55); playPreview.TextColor3=Color3.new(1,1,1)
-    playPreview.TextSize=12; playPreview.Text="Play Preview"; playPreview.LayoutOrder=3; playPreview.Parent=preview
-    Corner(0,4,playPreview)
-    playPreview.Activated:Connect(function() loc.API.AnimateChatReply(aiPreview.Message,{}) end)
+    local preview,refresh,assistant=loc.API.Workspace.buildPreview(frame)
+    preview.LayoutOrder=1000
+    local play=loc.WorkspaceButton(preview,"Play Preview",Color3.fromRGB(45,45,55),function()
+        loc.API.AnimateChatReply(assistant,{})
+    end)
+    play.LayoutOrder=3
     local note = Instance.new("TextLabel")
     note.Name = "PreviewNote"
     note.Size = UDim2.new(1,0,0,0)
@@ -20402,26 +20538,14 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
         end
         colorHelp.Text = "RGB: 100, 180, 255  |  HEX: #64B4FF  |  Default"
         colorHelp.TextColor3 = Color3.fromRGB(210,210,210)
-        local userRGB = p.UserColor or {100,180,255}
-        local aiRGB = p.AssistantColor or {210,210,255}
-        local function applyColor(sampleView, rgb)
-            local colorValue = Color3.fromRGB(rgb[1],rgb[2],rgb[3])
-            sampleView.Body.BackgroundColor3 = colorValue
-            sampleView.Direction.BackgroundColor3 = colorValue
-            sampleView.Name.TextColor3 = colorValue
-            sampleView.Message.BackgroundColor3 = colorValue
-            sampleView.Message.TextColor3 = colorValue
-            sampleView.Stroke.Color = colorValue
-        end
-        applyColor(userPreview, userRGB)
-        applyColor(aiPreview, aiRGB)
-        userPreview.Message.RichText = p.UserRichText
-        aiPreview.Message.RichText = true
+        local w=loc.API.Workspace
+        refresh(w.personal)
+        if w.refreshPersonalPreview then w.refreshPersonalPreview() end
     end
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.41)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.42)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)
