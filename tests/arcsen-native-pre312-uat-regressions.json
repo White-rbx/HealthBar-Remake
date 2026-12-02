@@ -1,0 +1,760 @@
+{
+  "baseline": "Pre.31.1 owner Mobile UAT Round 2",
+  "note": "Synthetic reproductions of reported errors; original model payloads unavailable. Expected values are fixture expectations, not executed Luau QA.",
+  "cases": [
+    {
+      "id": 2,
+      "valid": {
+        "type": "interactive-panel",
+        "states": [
+          {
+            "id": "x",
+            "kind": "number",
+            "value": 0,
+            "min": 0,
+            "max": 10,
+            "step": 1
+          }
+        ],
+        "derived": [
+          {
+            "id": "quotient",
+            "expr": {
+              "op": "divide",
+              "args": [
+                5,
+                {
+                  "ref": "x"
+                }
+              ]
+            }
+          },
+          {
+            "id": "rounded",
+            "expr": {
+              "op": "round",
+              "args": [
+                {
+                  "ref": "quotient"
+                }
+              ]
+            }
+          },
+          {
+            "id": "remainder",
+            "expr": {
+              "op": "modulo",
+              "args": [
+                5,
+                {
+                  "ref": "x"
+                }
+              ]
+            }
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "slider",
+              "bind": "x"
+            }
+          ],
+          [
+            {
+              "type": "stat",
+              "bind": "quotient",
+              "label": "5 / x"
+            }
+          ],
+          [
+            {
+              "type": "stat",
+              "bind": "rounded",
+              "label": "Rounded"
+            }
+          ],
+          [
+            {
+              "type": "stat",
+              "bind": "remainder",
+              "label": "Remainder"
+            }
+          ],
+          [
+            {
+              "type": "button",
+              "op": "reset-all",
+              "label": "Reset"
+            }
+          ]
+        ]
+      },
+      "invalid": {
+        "type": "interactive-panel",
+        "states": [
+          {
+            "id": "x",
+            "kind": "number",
+            "value": 0,
+            "min": 0,
+            "max": 10,
+            "step": 1
+          }
+        ],
+        "derived": [
+          {
+            "id": "quotient",
+            "expr": {
+              "op": "divide",
+              "args": [
+                5,
+                {
+                  "ref": "x"
+                }
+              ]
+            }
+          },
+          {
+            "id": "rounded",
+            "expr": {
+              "op": "round",
+              "args": [
+                {
+                  "ref": "quotient"
+                }
+              ]
+            }
+          },
+          {
+            "id": "remainder",
+            "expr": {
+              "op": "modulo",
+              "args": [
+                5,
+                {
+                  "ref": "x"
+                }
+              ]
+            }
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "slider",
+              "bind": "x"
+            }
+          ],
+          [
+            {
+              "type": "stat",
+              "bind": "result",
+              "label": "5 / x"
+            }
+          ],
+          [
+            {
+              "type": "stat",
+              "bind": "rounded",
+              "label": "Rounded"
+            }
+          ],
+          [
+            {
+              "type": "stat",
+              "bind": "remainder",
+              "label": "Remainder"
+            }
+          ],
+          [
+            {
+              "type": "button",
+              "op": "reset-all",
+              "label": "Reset"
+            }
+          ]
+        ]
+      },
+      "expected": {
+        "stage": "Schema Validation",
+        "code": "CONTROL_BIND",
+        "path": "rows[2][1].bind"
+      },
+      "behavior": {
+        "initial": "Unavailable",
+        "x2": [
+          2.5,
+          3,
+          1
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "valid": {
+        "type": "interactive-panel",
+        "states": [
+          {
+            "id": "qty",
+            "kind": "number",
+            "value": 2,
+            "min": 0,
+            "max": 10,
+            "step": 1
+          }
+        ],
+        "derived": [
+          {
+            "id": "total",
+            "expr": {
+              "op": "multiply",
+              "args": [
+                {
+                  "ref": "qty"
+                },
+                2.5
+              ]
+            },
+            "min": 0,
+            "max": 25
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "slider",
+              "bind": "qty"
+            }
+          ],
+          [
+            {
+              "type": "stat",
+              "bind": "total",
+              "label": "Total"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "textWhen": {
+                "if": {
+                  "op": "ge",
+                  "args": [
+                    {
+                      "ref": "total"
+                    },
+                    10
+                  ]
+                },
+                "then": "Bulk",
+                "else": "Regular"
+              },
+              "colorWhen": {
+                "if": {
+                  "op": "ge",
+                  "args": [
+                    {
+                      "ref": "total"
+                    },
+                    10
+                  ]
+                },
+                "then": "Green",
+                "else": "Amber"
+              }
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "label": "Bulk order",
+              "when": {
+                "op": "ge",
+                "args": [
+                  {
+                    "ref": "total"
+                  },
+                  10
+                ]
+              }
+            }
+          ],
+          [
+            {
+              "type": "button",
+              "op": "increment",
+              "bind": "qty",
+              "label": "Add One",
+              "enableWhen": {
+                "op": "and",
+                "args": [
+                  {
+                    "op": "ge",
+                    "args": [
+                      {
+                        "ref": "total"
+                      },
+                      10
+                    ]
+                  },
+                  {
+                    "op": "lt",
+                    "args": [
+                      {
+                        "ref": "qty"
+                      },
+                      10
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "type": "button",
+              "op": "reset-all",
+              "label": "Reset"
+            }
+          ]
+        ]
+      },
+      "invalid": {
+        "type": "interactive-panel",
+        "states": [
+          {
+            "id": "qty",
+            "kind": "number",
+            "value": 2,
+            "min": 0,
+            "max": 10,
+            "step": 1
+          }
+        ],
+        "derived": [
+          {
+            "id": "total",
+            "expr": {
+              "op": "multiply",
+              "args": [
+                {
+                  "ref": "qty"
+                },
+                2.5
+              ]
+            },
+            "min": 0,
+            "max": 25
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "slider",
+              "bind": "qty"
+            }
+          ],
+          [
+            {
+              "type": "stat",
+              "bind": "total",
+              "label": "Total"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "textWhen": {
+                "if": {
+                  "op": "ge",
+                  "args": [
+                    {
+                      "ref": "total"
+                    },
+                    10
+                  ]
+                },
+                "then": "Bulk",
+                "else": ""
+              },
+              "colorWhen": {
+                "if": {
+                  "op": "ge",
+                  "args": [
+                    {
+                      "ref": "total"
+                    },
+                    10
+                  ]
+                },
+                "then": "Green",
+                "else": "Amber"
+              }
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "label": "Bulk order",
+              "when": {
+                "op": "ge",
+                "args": [
+                  {
+                    "ref": "total"
+                  },
+                  10
+                ]
+              }
+            }
+          ],
+          [
+            {
+              "type": "button",
+              "op": "increment",
+              "bind": "qty",
+              "label": "Add One",
+              "enableWhen": {
+                "op": "and",
+                "args": [
+                  {
+                    "op": "ge",
+                    "args": [
+                      {
+                        "ref": "total"
+                      },
+                      10
+                    ]
+                  },
+                  {
+                    "op": "lt",
+                    "args": [
+                      {
+                        "ref": "qty"
+                      },
+                      10
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "type": "button",
+              "op": "reset-all",
+              "label": "Reset"
+            }
+          ]
+        ]
+      },
+      "expected": {
+        "stage": "Schema Validation",
+        "code": "CONDITION_BRANCH",
+        "path": "rows[3][1].textWhen.else"
+      },
+      "behavior": {
+        "qty2": "Regular; note hidden; Add One disabled",
+        "qty4": "Bulk; note visible; Add One enabled"
+      }
+    },
+    {
+      "id": 7,
+      "valid": {
+        "type": "interactive-panel",
+        "states": [
+          {
+            "id": "close",
+            "kind": "number",
+            "value": 6,
+            "min": 0,
+            "max": 10,
+            "step": 1
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "slider",
+              "bind": "close"
+            }
+          ],
+          [
+            {
+              "type": "chart",
+              "chartType": "candlestick",
+              "ohlc": [
+                {
+                  "label": "Sample",
+                  "open": 2,
+                  "high": 5,
+                  "low": 1,
+                  "close": {
+                    "ref": "close"
+                  }
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "type": "button",
+              "op": "reset-all",
+              "label": "Reset"
+            }
+          ]
+        ]
+      },
+      "invalidWire": "[[ARCSEN_NATIVE]]{\"type\":\"interactive-panel\",\"states\":[{\"id\":\"close\",\"kind\":\"number\",\"value\":6,\"min\":0,\"max\":10,\"step\":1}],\"rows\":[[{\"type\":\"slider\",\"bind\":\"close\"}],[{\"type\":\"chart\",\"chartType\":\"candlestick\",\"ohlc\":[{\"label\":\"Sample\",\"open\":2,\"high\":5,\"low\":1,\"close\":{\"ref\":\"close\"}]}],[{\"type\":\"button\",\"op\":\"reset-all\",\"label\":\"Reset\"}]]}[[/ARCSEN_NATIVE]]",
+      "expected": {
+        "stage": "JSON Extraction",
+        "code": "mismatched-brackets",
+        "path": "$"
+      },
+      "behavior": {
+        "initial": "Unavailable",
+        "close4": "Valid candle",
+        "reset": "Unavailable"
+      }
+    },
+    {
+      "id": 10,
+      "valid": {
+        "type": "interactive-panel",
+        "states": [
+          {
+            "id": "qty",
+            "kind": "number",
+            "value": 2,
+            "min": 0,
+            "max": 10,
+            "step": 1
+          }
+        ],
+        "derived": [
+          {
+            "id": "total",
+            "expr": {
+              "op": "multiply",
+              "args": [
+                {
+                  "ref": "qty"
+                },
+                2.5
+              ]
+            },
+            "min": 0,
+            "max": 25
+          }
+        ],
+        "layout": {
+          "type": "tabs",
+          "tabs": [
+            {
+              "label": "Control",
+              "content": {
+                "type": "stack",
+                "children": [
+                  {
+                    "type": "slider",
+                    "bind": "qty"
+                  },
+                  {
+                    "type": "stat",
+                    "bind": "total",
+                    "label": "Total"
+                  },
+                  {
+                    "type": "text",
+                    "textWhen": {
+                      "if": {
+                        "op": "ge",
+                        "args": [
+                          {
+                            "ref": "total"
+                          },
+                          10
+                        ]
+                      },
+                      "then": "Bulk",
+                      "else": "Regular"
+                    },
+                    "colorWhen": {
+                      "if": {
+                        "op": "ge",
+                        "args": [
+                          {
+                            "ref": "total"
+                          },
+                          10
+                        ]
+                      },
+                      "then": "Green",
+                      "else": "Amber"
+                    }
+                  },
+                  {
+                    "type": "chart",
+                    "chartType": "bar",
+                    "series": [
+                      {
+                        "label": "Total",
+                        "bind": "total"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "button",
+                    "op": "reset-all",
+                    "label": "Reset"
+                  }
+                ]
+              }
+            },
+            {
+              "label": "Inventory",
+              "content": {
+                "type": "interactive-table",
+                "headers": [
+                  "Item",
+                  "Units"
+                ],
+                "rows": [
+                  [
+                    "Cable",
+                    2
+                  ],
+                  [
+                    "Mouse",
+                    5
+                  ]
+                ],
+                "pageSize": 2
+              }
+            }
+          ]
+        }
+      },
+      "invalid": {
+        "type": "interactive-panel",
+        "states": [
+          {
+            "id": "qty",
+            "kind": "number",
+            "value": 2,
+            "min": 0,
+            "max": 10,
+            "step": 1
+          }
+        ],
+        "derived": [
+          {
+            "id": "total",
+            "expr": {
+              "op": "multiply",
+              "args": [
+                {
+                  "ref": "qty"
+                },
+                2.5
+              ]
+            }
+          }
+        ],
+        "layout": {
+          "type": "tabs",
+          "tabs": [
+            {
+              "label": "Control",
+              "content": {
+                "type": "stack",
+                "children": [
+                  {
+                    "type": "slider",
+                    "bind": "qty"
+                  },
+                  {
+                    "type": "stat",
+                    "bind": "total",
+                    "label": "Total"
+                  },
+                  {
+                    "type": "text",
+                    "textWhen": {
+                      "if": {
+                        "op": "ge",
+                        "args": [
+                          {
+                            "ref": "total"
+                          },
+                          10
+                        ]
+                      },
+                      "then": "Bulk",
+                      "else": "Regular"
+                    },
+                    "colorWhen": {
+                      "if": {
+                        "op": "ge",
+                        "args": [
+                          {
+                            "ref": "total"
+                          },
+                          10
+                        ]
+                      },
+                      "then": "Green",
+                      "else": "Amber"
+                    }
+                  },
+                  {
+                    "type": "chart",
+                    "chartType": "bar",
+                    "series": [
+                      {
+                        "label": "Total",
+                        "bind": "total"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "button",
+                    "op": "reset-all",
+                    "label": "Reset"
+                  }
+                ]
+              }
+            },
+            {
+              "label": "Inventory",
+              "content": {
+                "type": "interactive-table",
+                "headers": [
+                  "Item",
+                  "Units"
+                ],
+                "rows": [
+                  [
+                    "Cable",
+                    2
+                  ],
+                  [
+                    "Mouse",
+                    5
+                  ]
+                ],
+                "pageSize": 2
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "stage": "Schema Validation",
+        "code": "CHART_RANGE",
+        "path": "layout.tabs[1].content.children[4].series[1].bind"
+      },
+      "behavior": {
+        "qty2": 5,
+        "qty4": 10,
+        "tabSwitch": "Preserve panel state"
+      }
+    }
+  ]
+}
