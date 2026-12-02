@@ -1,0 +1,1033 @@
+[
+  {
+    "id": 1,
+    "scenario": "Calculated UI",
+    "valid": [
+      {
+        "type": "interactive-panel",
+        "states": [
+          {
+            "id": "x",
+            "kind": "number",
+            "min": 0,
+            "max": 10,
+            "step": 1,
+            "value": 2
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "stat",
+              "bind": "total"
+            }
+          ],
+          [
+            {
+              "type": "slider",
+              "bind": "x"
+            }
+          ]
+        ],
+        "derived": [
+          {
+            "id": "total",
+            "expr": {
+              "op": "multiply",
+              "args": [
+                {
+                  "ref": "x"
+                },
+                2.5
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "invalid": {
+      "type": "interactive-panel",
+      "states": [
+        {
+          "id": "x",
+          "kind": "number",
+          "min": 0,
+          "max": 10,
+          "step": 1,
+          "value": 2
+        }
+      ],
+      "rows": [
+        [
+          {
+            "type": "stat",
+            "bind": "total"
+          }
+        ],
+        [
+          {
+            "type": "slider",
+            "bind": "x"
+          }
+        ]
+      ],
+      "derived": [
+        {
+          "id": "total",
+          "expr": {
+            "op": "multiply",
+            "args": [
+              {
+                "ref": "missing"
+              },
+              2.5
+            ]
+          }
+        }
+      ]
+    },
+    "expected": {
+      "code": "NUMERIC_REFERENCE",
+      "path": "derived[1].expr.args[1].ref"
+    }
+  },
+  {
+    "id": 2,
+    "scenario": "Advanced Mathematics",
+    "valid": [
+      {
+        "type": "interactive-panel",
+        "states": [
+          {
+            "id": "x",
+            "kind": "number",
+            "value": 0,
+            "min": 0,
+            "max": 10,
+            "step": 1
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "slider",
+              "bind": "x"
+            }
+          ],
+          [
+            {
+              "type": "stat",
+              "bind": "quotient"
+            }
+          ],
+          [
+            {
+              "type": "stat",
+              "bind": "rounded"
+            }
+          ],
+          [
+            {
+              "type": "button",
+              "op": "reset-all"
+            }
+          ]
+        ],
+        "derived": [
+          {
+            "id": "quotient",
+            "expr": {
+              "op": "divide",
+              "args": [
+                5,
+                {
+                  "ref": "x"
+                }
+              ]
+            }
+          },
+          {
+            "id": "rounded",
+            "expr": {
+              "op": "round",
+              "args": [
+                {
+                  "ref": "quotient"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "invalid": {
+      "type": "interactive-panel",
+      "states": [
+        {
+          "id": "x",
+          "kind": "number",
+          "value": 0,
+          "min": 0,
+          "max": 10,
+          "step": 1
+        }
+      ],
+      "rows": [
+        [
+          {
+            "type": "slider",
+            "bind": "x"
+          }
+        ],
+        [
+          {
+            "type": "stat",
+            "bind": "quotient"
+          }
+        ],
+        [
+          {
+            "type": "stat",
+            "bind": "rounded"
+          }
+        ],
+        [
+          {
+            "type": "button",
+            "op": "reset-all"
+          }
+        ]
+      ],
+      "derived": [
+        {
+          "id": "quotient",
+          "expr": {
+            "op": "divide",
+            "args": [
+              5,
+              {
+                "ref": "x"
+              }
+            ]
+          }
+        },
+        {
+          "id": "rounded",
+          "expr": {
+            "op": "round",
+            "args": [
+              {
+                "ref": "quotient"
+              }
+            ]
+          }
+        },
+        {
+          "id": "secret",
+          "expr": {
+            "op": "unsupported-private-name",
+            "args": [
+              0
+            ]
+          }
+        }
+      ]
+    },
+    "expected": {
+      "code": "FORMULA_OPERATOR",
+      "path": "derived[3].expr.op"
+    }
+  },
+  {
+    "id": 3,
+    "scenario": "Conditional UI",
+    "valid": [
+      {
+        "type": "interactive-panel",
+        "states": [
+          {
+            "id": "x",
+            "kind": "number",
+            "value": 2,
+            "min": 0,
+            "max": 10,
+            "step": 1
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "slider",
+              "bind": "x"
+            }
+          ],
+          [
+            {
+              "type": "text",
+              "textWhen": {
+                "if": {
+                  "op": "ge",
+                  "args": [
+                    {
+                      "ref": "x"
+                    },
+                    5
+                  ]
+                },
+                "then": "Ready",
+                "else": "Waiting"
+              }
+            }
+          ],
+          [
+            {
+              "type": "button",
+              "bind": "x",
+              "op": "decrement",
+              "enableWhen": {
+                "op": "gt",
+                "args": [
+                  {
+                    "ref": "x"
+                  },
+                  0
+                ]
+              }
+            }
+          ]
+        ]
+      }
+    ],
+    "invalid": {
+      "type": "interactive-panel",
+      "states": [
+        {
+          "id": "x",
+          "kind": "number",
+          "value": 2,
+          "min": 0,
+          "max": 10,
+          "step": 1
+        }
+      ],
+      "rows": [
+        [
+          {
+            "type": "slider",
+            "bind": "x"
+          }
+        ],
+        [
+          {
+            "type": "text",
+            "textWhen": {
+              "if": {
+                "op": "gte",
+                "args": [
+                  {
+                    "ref": "x"
+                  },
+                  5
+                ]
+              },
+              "then": "Ready",
+              "else": "Waiting"
+            }
+          }
+        ],
+        [
+          {
+            "type": "button",
+            "bind": "x",
+            "op": "decrement",
+            "enableWhen": {
+              "op": "gt",
+              "args": [
+                {
+                  "ref": "x"
+                },
+                0
+              ]
+            }
+          }
+        ]
+      ]
+    },
+    "expected": {
+      "code": "CONDITION_OPERATOR",
+      "path": "rows[2][1].textWhen.if.op"
+    }
+  },
+  {
+    "id": 4,
+    "scenario": "Advanced Layout",
+    "valid": [
+      {
+        "type": "interactive-panel",
+        "states": [],
+        "layout": {
+          "type": "tabs",
+          "tabs": [
+            {
+              "label": "Grid",
+              "content": {
+                "type": "grid",
+                "children": [
+                  {
+                    "type": "icon",
+                    "name": "activity"
+                  },
+                  {
+                    "type": "text",
+                    "label": "Sample"
+                  }
+                ],
+                "columns": 2
+              }
+            },
+            {
+              "label": "More",
+              "content": {
+                "type": "collapse",
+                "children": [
+                  {
+                    "type": "divider"
+                  }
+                ],
+                "label": "Details"
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "invalid": {
+      "type": "interactive-panel",
+      "states": [],
+      "layout": {
+        "type": "tabs",
+        "tabs": [
+          {
+            "label": "Grid",
+            "content": {
+              "type": "grid",
+              "children": [
+                {
+                  "type": "icon",
+                  "name": "activity"
+                },
+                {
+                  "type": "text",
+                  "label": "Sample"
+                }
+              ],
+              "columns": 4
+            }
+          },
+          {
+            "label": "More",
+            "content": {
+              "type": "collapse",
+              "children": [
+                {
+                  "type": "divider"
+                }
+              ],
+              "label": "Details"
+            }
+          }
+        ]
+      }
+    },
+    "expected": {
+      "code": "GRID_COLUMNS",
+      "path": "layout.tabs[1].content.columns"
+    }
+  },
+  {
+    "id": 5,
+    "scenario": "Reactive Pie Chart",
+    "valid": [
+      {
+        "type": "interactive-panel",
+        "states": [
+          {
+            "id": "x",
+            "kind": "number",
+            "min": 0,
+            "max": 10,
+            "step": 1,
+            "value": 2
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "chart",
+              "chartType": "pie",
+              "series": [
+                {
+                  "label": "A",
+                  "bind": "x"
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "type": "slider",
+              "bind": "x"
+            }
+          ]
+        ]
+      }
+    ],
+    "invalid": {
+      "type": "interactive-panel",
+      "states": [
+        {
+          "id": "x",
+          "kind": "number",
+          "min": 0,
+          "max": 10,
+          "step": 1,
+          "value": 2
+        }
+      ],
+      "rows": [
+        [
+          {
+            "type": "chart",
+            "chartType": "pie",
+            "series": [
+              {
+                "label": "A",
+                "bind": "x"
+              },
+              {
+                "label": "B",
+                "bind": "x"
+              }
+            ]
+          }
+        ],
+        [
+          {
+            "type": "slider",
+            "bind": "x"
+          }
+        ]
+      ]
+    },
+    "expected": {
+      "code": "CHART_BIND",
+      "path": "rows[1][1].series[2].bind"
+    }
+  },
+  {
+    "id": 6,
+    "scenario": "Reactive Scatter Plot",
+    "valid": [
+      {
+        "type": "interactive-panel",
+        "states": [
+          {
+            "id": "x",
+            "kind": "number",
+            "min": 0,
+            "max": 10,
+            "step": 1,
+            "value": 2
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "chart",
+              "chartType": "scatter",
+              "points": [
+                {
+                  "label": "A",
+                  "x": {
+                    "ref": "x"
+                  },
+                  "y": 3
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "type": "slider",
+              "bind": "x"
+            }
+          ]
+        ]
+      }
+    ],
+    "invalid": {
+      "type": "interactive-panel",
+      "states": [
+        {
+          "id": "x",
+          "kind": "number",
+          "min": 0,
+          "max": 10,
+          "step": 1,
+          "value": 2
+        }
+      ],
+      "rows": [
+        [
+          {
+            "type": "chart",
+            "chartType": "scatter",
+            "points": [
+              {
+                "label": "A",
+                "x": "x",
+                "y": 3
+              }
+            ]
+          }
+        ],
+        [
+          {
+            "type": "slider",
+            "bind": "x"
+          }
+        ]
+      ]
+    },
+    "expected": {
+      "code": "CHART_COORDINATE",
+      "path": "rows[1][1].points[1].x"
+    }
+  },
+  {
+    "id": 7,
+    "scenario": "Reactive Candlestick",
+    "valid": [
+      {
+        "type": "interactive-panel",
+        "states": [
+          {
+            "id": "x",
+            "kind": "number",
+            "value": 6,
+            "min": 0,
+            "max": 10,
+            "step": 1
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "slider",
+              "bind": "x"
+            }
+          ],
+          [
+            {
+              "type": "chart",
+              "chartType": "candlestick",
+              "ohlc": [
+                {
+                  "label": "A",
+                  "open": 2,
+                  "high": 5,
+                  "low": 1,
+                  "close": {
+                    "ref": "x"
+                  }
+                }
+              ]
+            }
+          ],
+          [
+            {
+              "type": "button",
+              "op": "reset-all"
+            }
+          ]
+        ]
+      }
+    ],
+    "invalid": {
+      "type": "interactive-panel",
+      "states": [
+        {
+          "id": "x",
+          "kind": "number",
+          "value": 6,
+          "min": 0,
+          "max": 10,
+          "step": 1
+        }
+      ],
+      "rows": [
+        [
+          {
+            "type": "slider",
+            "bind": "x"
+          }
+        ],
+        [
+          {
+            "type": "chart",
+            "chartType": "candlestick",
+            "ohlc": [
+              {
+                "label": "A",
+                "open": 2,
+                "low": 1,
+                "close": {
+                  "ref": "x"
+                }
+              }
+            ]
+          }
+        ],
+        [
+          {
+            "type": "button",
+            "op": "reset-all"
+          }
+        ]
+      ]
+    },
+    "expected": {
+      "code": "CHART_COORDINATE",
+      "path": "rows[2][1].ohlc[1].high"
+    }
+  },
+  {
+    "id": 8,
+    "scenario": "Interactive Data Table",
+    "valid": [
+      {
+        "type": "interactive-table",
+        "headers": [
+          "Item",
+          "Units"
+        ],
+        "rows": [
+          [
+            "One",
+            2
+          ],
+          [
+            "Two",
+            10
+          ]
+        ],
+        "pageSize": 1
+      }
+    ],
+    "invalid": {
+      "type": "interactive-table",
+      "headers": [
+        "Item",
+        "Units"
+      ],
+      "rows": [
+        [
+          "One",
+          2,
+          "Extra"
+        ],
+        [
+          "Two",
+          10
+        ]
+      ],
+      "pageSize": 1
+    },
+    "expected": {
+      "code": "TABLE_ROW_WIDTH",
+      "path": "$.rows[1]"
+    }
+  },
+  {
+    "id": 9,
+    "scenario": "Independent State & Reset",
+    "valid": [
+      {
+        "type": "interactive-panel",
+        "states": [
+          {
+            "id": "x",
+            "kind": "number",
+            "min": 0,
+            "max": 10,
+            "step": 1,
+            "value": 2
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "slider",
+              "bind": "x"
+            }
+          ],
+          [
+            {
+              "type": "button",
+              "op": "reset-all"
+            }
+          ]
+        ]
+      },
+      {
+        "type": "interactive-panel",
+        "states": [
+          {
+            "id": "x",
+            "kind": "number",
+            "min": 0,
+            "max": 10,
+            "step": 1,
+            "value": 7
+          }
+        ],
+        "rows": [
+          [
+            {
+              "type": "slider",
+              "bind": "x"
+            }
+          ],
+          [
+            {
+              "type": "button",
+              "op": "reset-all"
+            }
+          ]
+        ]
+      }
+    ],
+    "invalid": {
+      "type": "interactive-panel",
+      "states": [
+        {
+          "id": "x",
+          "kind": "number",
+          "min": 0,
+          "max": 10,
+          "step": 1,
+          "value": 2
+        }
+      ],
+      "rows": [
+        [
+          {
+            "type": "slider",
+            "bind": "x"
+          }
+        ],
+        [
+          {
+            "type": "button",
+            "op": "reset-all",
+            "bind": "x"
+          }
+        ]
+      ]
+    },
+    "expected": {
+      "code": "RESET_ALL_BIND",
+      "path": "rows[2][1].bind"
+    }
+  },
+  {
+    "id": 10,
+    "scenario": "Intelligent UI Mega Test",
+    "valid": [
+      {
+        "type": "interactive-panel",
+        "states": [
+          {
+            "id": "x",
+            "kind": "number",
+            "value": 2,
+            "min": 0,
+            "max": 10,
+            "step": 1
+          }
+        ],
+        "derived": [
+          {
+            "id": "total",
+            "expr": {
+              "op": "multiply",
+              "args": [
+                {
+                  "ref": "x"
+                },
+                2.5
+              ]
+            }
+          }
+        ],
+        "layout": {
+          "type": "stack",
+          "children": [
+            {
+              "type": "card",
+              "children": [
+                {
+                  "type": "slider",
+                  "bind": "x"
+                },
+                {
+                  "type": "stat",
+                  "bind": "total",
+                  "when": {
+                    "op": "gt",
+                    "args": [
+                      {
+                        "ref": "total"
+                      },
+                      0
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "type": "chart",
+              "chartType": "pie",
+              "series": [
+                {
+                  "label": "Total",
+                  "bind": "total"
+                }
+              ]
+            },
+            {
+              "type": "interactive-table",
+              "headers": [
+                "Item",
+                "Units"
+              ],
+              "rows": [
+                [
+                  "Cable",
+                  2
+                ],
+                [
+                  "Mouse",
+                  5
+                ]
+              ]
+            },
+            {
+              "type": "button",
+              "op": "reset-all"
+            }
+          ]
+        }
+      }
+    ],
+    "invalid": {
+      "type": "interactive-panel",
+      "states": [
+        {
+          "id": "x",
+          "kind": "number",
+          "value": 2,
+          "min": 0,
+          "max": 10,
+          "step": 1
+        }
+      ],
+      "derived": [
+        {
+          "id": "total",
+          "expr": {
+            "op": "multiply",
+            "args": [
+              {
+                "ref": "x"
+              },
+              2.5
+            ]
+          }
+        }
+      ],
+      "layout": {
+        "type": "stack",
+        "children": [
+          {
+            "type": "card",
+            "children": [
+              {
+                "type": "slider",
+                "bind": "x"
+              },
+              {
+                "type": "stat",
+                "bind": "total",
+                "when": {
+                  "op": "gt",
+                  "args": [
+                    {
+                      "ref": "total"
+                    },
+                    0
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "type": "chart",
+            "chartType": "pie",
+            "series": [
+              {
+                "label": "Total",
+                "bind": "total"
+              }
+            ]
+          },
+          {
+            "type": "interactive-table",
+            "headers": [
+              "Item",
+              "Units"
+            ],
+            "rows": [
+              [
+                "Cable",
+                2
+              ],
+              [
+                "Mouse",
+                5
+              ]
+            ]
+          },
+          {
+            "type": "button",
+            "op": "reset-all"
+          },
+          {
+            "type": "chart",
+            "chartType": "pie",
+            "series": [
+              {
+                "label": "A",
+                "bind": "total"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "expected": {
+      "code": "PANEL_CHART_LIMIT",
+      "path": "layout.children[5]"
+    }
+  }
+]
