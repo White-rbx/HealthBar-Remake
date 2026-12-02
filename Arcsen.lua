@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.43.3 ",
+	sion = " UIs 7.3.52-pre.44 ",
 	logs = [[
+(QA: 02/12/2026) Pre.44: Render bounded 3D scene descriptors on demand in a protected viewport. Development only.
 (QA: 02/12/2026) Pre.43.3: Synchronize chat scrolling with committed layout and diagnose invalid Generative conditions. Development only.
 (QA: 02/12/2026) Pre.43.2: compact 25px variant controls, explicit message layout order, render ownership and stale UI mount guards. Development only.
 (QA: 02/12/2026) Pre.43.1: workspace category icons, unified message actions, opt-in draft persistence and clearer JSON delimiter diagnostics. Development only.
@@ -574,7 +575,10 @@ do
 
     gpt:GetPropertyChangedSignal("Position"):Connect(function()
         local isOpen = loc.IsArcsenChatOpen()
-        if not isOpen and loc.ChatWasOpen and loc.API.ChatScroll then loc.API.ChatScroll.cancel() end
+        if not isOpen and loc.ChatWasOpen then
+            if loc.API.ChatScroll then loc.API.ChatScroll.cancel() end
+            if loc.API.Scene3D then loc.API.Scene3D.close() end
+        end
         if isOpen then
             loc.ResetMessageCounter()
             -- Preserve unread dividers until they have actually been drawn.
@@ -2760,7 +2764,7 @@ ARCSEN MESSAGE OPTIONS:
 ]=],
     GenerativeUIPrompt = [=[
 CHAT UI GENERATOR — SINGLE WIRE CONTRACT:
-- For this Generative request use only the exact opening [[ARCSEN_UI: and closing ]] after the complete JSON object. The colon is part of the opening; never use [[ARCSEN_UI]] or a named closing tag. Do not emit Native blocks or replace a requested playable game with a data table. Do not say you are creating it later or ask the user to wait; deliver the complete descriptor in this response, or explain briefly why it cannot be delivered.
+- For viewport requests follow the separate 3D scene contract when it is present. For this Generative request use only the exact opening [[ARCSEN_UI: and closing ]] after the complete JSON object. The colon is part of the opening; never use [[ARCSEN_UI]] or a named closing tag. Do not emit Native blocks or replace a requested playable game with a data table. Do not say you are creating it later or ask the user to wait; deliver the complete descriptor in this response, or explain briefly why it cannot be delivered.
 - Only for a custom UI, game, interactive application, or a visual request not supported by the enabled Native renderer, and only when Chat UI Generator permission is Allow, return ONE complete UI marker immediately after the required state marker. When New AI Response is OFF, this also covers explicitly requested static graphs/charts. For "make a beautiful UI" and similar creation requests, choose sensible visual defaults and build a useful first version immediately. Do not ask about optional style, colors, layout or controls unless a missing detail is essential to the task. Use known data from the conversation; never invent factual data. If facts are missing, label sample data clearly or ask only for the essential fact. Ordinary explanation is not a UI request.
 - The marker contains one strict JSON object: title, integer height >=180 (no configured maximum), root with class Frame and visible children. Optional state, functions, rootOffsetY (-300..300) at top level. Root is an invisible protected clipping viewport, directly under CurrentChat. Root properties, Parent and ClassName are system controlled; never target Root in actions. Each child requires unique id and class; name, properties, children, bindings, events are optional. Children is an array. GuiObject containers: Frame, CanvasGroup, TextLabel, TextButton, TextBox, ImageLabel, ImageButton, ScrollingFrame. Decorations/layouts are leaves: UICorner, UIStroke, UIGradient, UIPadding, UIListLayout, UIGridLayout, UIPageLayout, UITableLayout, UIAspectRatioConstraint, UIScale, UITextSizeConstraint. Never create ScreenGui, Script, LocalScript or ModuleScript. Use valid writable Roblox properties for each class. UI Limit mode is supplied in the request: Limit allows 64 child Instances including decorators; Unlimited removes this configurable cap, not model token or safety limits.
 - Value types: Color3 [r,g,b], UDim2 [xScale,xOffset,yScale,yOffset], UDim [scale,offset], Vector2 [x,y], Vector3 [x,y,z], EnumItem item name, ColorSequence RGB points or {time,color} points, NumberSequence values or {time,value,envelope} points, Font {family,weight,style}, Instance reference {"$ref":"childId"}, nullable {"$type":"nil"}. Only TextLabel/TextButton/TextBox accept node-level textYAnchor (Top/Center/Bottom using TextBounds.Y) and textYOffset pixels. TextBox uses PlaceholderText for hints and empty/omitted Text for no initial value.
@@ -7615,6 +7619,11 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative)
     if useGenerativeGuide then
         sections.Generative=#loc.API.GenerativeUIPrompt
         loc.API.SystemPromptBase ..= "\n\n" .. loc.API.GenerativeUIPrompt
+        if loc.API.Wants3DScene(userText) then
+            local guide=loc.API.Scene3D.prompt()
+            sections.Generative+=#guide
+            loc.API.SystemPromptBase ..= "\n\n" .. guide
+        end
         if loc.API.GetAllowAIPolicy(loc.API.AllowAIMode or "Don't").enabled
             and tostring(loc.API.ChatLuaAccessMode or "Don't") ~= "Don't" then
             sections.Hybrid=#loc.API.HybridUIPrompt
@@ -9657,6 +9666,7 @@ loc.API.SandboxSettingsFrame = addset("ArcsenSandbox", "Arcsen's sandbox permiss
         function(value, source, ui)
             if source ~= "select" then return end
             loc.API.ChatUIMode = value == "Allow (Interactive UI)" and "Allow" or "Don't"
+            if loc.API.ChatUIMode~="Allow" and loc.API.Scene3D then loc.API.Scene3D.close() end
             if ui and ui.Button then ui.Button.Text = loc.API.ChatUIMode == "Allow" and "Allow (Interactive UI)" or "Don't" end
             ding("Chat UI Generator: " .. (loc.API.ChatUIMode == "Allow" and "Allow (Interactive UI)" or "Don't"), 4, 130, 190, 255)
         end
@@ -11502,6 +11512,13 @@ end
 -- Adaptive routing uses deterministic local cues, not a second model request.
 -- Route hints do not grant permissions. Explicit native visualization is not a
 -- failed Generative UI request, including when Chat UI Generator is disabled.
+loc.API.Wants3DScene=function(value)
+    local text=tostring(value or ""):lower()
+    return text:find("viewportframe",1,true)~=nil or text:find("3d model",1,true)~=nil
+        or text:find("3d scene",1,true)~=nil or text:find("3d viewport",1,true)~=nil
+        or text:find("โมเดล 3d",1,true)~=nil or text:find("สามมิติ",1,true)~=nil
+end
+
 loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
     local t = tostring(requestText or ""):lower()
     local nativeOn = loc.API.ChatPreferences and loc.API.ChatPreferences.NewAIResponse == true
@@ -11538,6 +11555,7 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
     if explanatory and not compare and (tutorial or not (nativeOn and asksForNative and action)) then
         return "Standard", false, false
     end
+    if (action or custom) and loc.API.Wants3DScene(t) then return "Generative",true,true end
     local interactive = any({"interactive","playable","clickable","กดได้","เล่นได้","โต้ตอบ"})
     local gameCreation = any({"create a game","make a game","build a game","create game","make game","create a mini game","make a mini game","make flappy bird","create flappy bird","build flappy bird","สร้างเกม","ทำเกม","สร้างมินิเกม","ทำมินิเกม"})
     local nativeInstead=explicitNative and any({"instead of","rather than","without custom ui","without custom gui","no custom ui","no custom gui","do not use custom","do not generate custom","do not create custom","do not generate lua or custom ui","not generative","ไม่ใช้ generative","ไม่สร้าง custom"})
@@ -12883,12 +12901,446 @@ loc.API.NormalizeChatUIJSONShape = function(descriptor)
     return descriptor
 end
 
+-- Scene fields and constructors are closed registries. Scene JSON never reaches the Lua sandbox.
+do
+    local scene={}
+    loc.API.Scene3D=scene
+    local function finite(value,min,max)
+        return type(value)=="number" and value==value and value>=min and value<=max
+    end
+    local function array(value,limit)
+        if type(value)~="table" or #value>limit then return nil end
+        local size=#value
+        for key in pairs(value) do
+            if not finite(key,1,size) or key%1~=0 then return nil end
+        end
+        for i=1,size do if value[i]==nil then return nil end end
+        return size
+    end
+    local function fields(value,registry)
+        if type(value)~="table" then return false end
+        for key in pairs(value) do if registry[key]==nil then return false end end
+        return true
+    end
+    local function text(value,limit)
+        return type(value)=="string" and #value<=limit and value:match("%S") and not value:find("%c") and utf8.len(value)~=nil
+    end
+    local function id(value)
+        return type(value)=="string" and #value<=32 and value:match("^[a-zA-Z_][a-zA-Z0-9_]*$")~=nil
+    end
+    local vector=function(value,n,min,max)
+        if array(value,n)~=n then return false end
+        for i=1,n do if not finite(value[i],min,max) then return false end end
+        return true
+    end
+    local enums={
+        Material={Plastic=true,SmoothPlastic=true,Metal=true,Wood=true,WoodPlanks=true,Concrete=true,Slate=true,
+            Brick=true,Glass=true,Neon=true,Granite=true,Marble=true,Sand=true,Grass=true,Fabric=true},
+        PartType={Block=true,Ball=true,Cylinder=true},
+        MeshType={Brick=true,Sphere=true,Cylinder=true,Wedge=true,FileMesh=true,Head=true,Torso=true},
+        NormalId={Top=true,Bottom=true,Left=true,Right=true,Front=true,Back=true}
+    }
+    local function valid(rule,value)
+        if rule=="ref" then return id(value)
+        elseif rule=="name" then return text(value,80)
+        elseif rule=="rgb" then return vector(value,3,0,255)
+        elseif rule=="vec" then return vector(value,3,-256,256)
+        elseif rule=="size" then return vector(value,3,0.05,128)
+        elseif rule=="pose" then
+            if array(value,6)~=6 then return false end
+            for i=1,6 do if not finite(value[i],i<=3 and -256 or -3600,i<=3 and 256 or 3600) then return false end end
+            return true
+        elseif rule=="alpha" then return finite(value,0,1)
+        elseif rule=="bool" then return type(value)=="boolean"
+        elseif rule=="asset" then return type(value)=="string" and #value<=34 and value:match("^rbxassetid://[1-9]%d*$")~=nil
+        elseif rule=="scale" then return finite(value,0.05,4)
+        elseif rule=="tile" then return finite(value,0.05,64)
+        elseif rule=="fov" then return finite(value,20,100)
+        elseif rule=="speed" then return finite(value,-90,90)
+        end
+        return enums[rule] and enums[rule][value]==true
+    end
+    local part={Size="size",CFrame="pose",Color="rgb",Material="Material",Transparency="alpha",Reflectance="alpha",PivotOffset="pose"}
+    local classes={
+        Model={Pivot="pose",Scale="scale"}, Folder={},
+        Part=table.clone(part), MeshPart=table.clone(part), WedgePart=part, CornerWedgePart=part,
+        SpecialMesh={MeshType="MeshType",MeshId="asset",TextureId="asset",Scale="size",Offset="vec"},
+        Attachment={CFrame="pose"}, Bone={CFrame="pose",Transform="pose"},
+        Motor6D={Part0="ref",Part1="ref",C0="pose",C1="pose",Transform="pose"},
+        Decal={Texture="asset",Face="NormalId",Transparency="alpha",Color3="rgb"},
+        Texture={Texture="asset",Face="NormalId",Transparency="alpha",Color3="rgb",StudsPerTileU="tile",StudsPerTileV="tile"},
+        AnimationController={}
+    }
+    classes.Part.Shape="PartType"
+    classes.MeshPart.TextureID="asset"
+    local parts={Part=true,MeshPart=true,WedgePart=true,CornerWedgePart=true}
+    local worldChildren={Model=true,Folder=true,Part=true,MeshPart=true,WedgePart=true,CornerWedgePart=true,AnimationController=true}
+    local partChildren={Attachment=true,Bone=true,SpecialMesh=true,Motor6D=true,Decal=true,Texture=true}
+    local sceneFields={nodes=true,height=true,camera=true,interaction=true,lighting=true}
+    local cameraFields={position="vec",focus="vec",fieldOfView="fov"}
+    local interactionFields={AllowRotation="bool",AllowZoom="bool",AllowPan="bool",AutoRotate="bool",RotationSpeed="speed",AutoFit="bool",ResetView="bool"}
+    local lightingFields={Ambient="rgb",LightColor="rgb",LightDirection="vec",BackgroundColor3="rgb"}
+    local nodeFields={id=true,parent=true,class=true,name=true,properties=true}
+    local function checked(value,registry)
+        if not fields(value,registry) then return false end
+        for key,item in pairs(value) do if not valid(registry[key],item) then return false end end
+        return true
+    end
+    function scene.validate(data,cap)
+        if not fields(data,{title=true,scene3d=true}) or not text(data.title,120) then return nil,"SCENE_HEADER · Supply a title and scene3d object only." end
+        local spec=data.scene3d
+        if not fields(spec,sceneFields) then return nil,"SCENE_FIELDS · Use nodes, height, camera, lighting and interaction." end
+        if spec.height~=nil and (not finite(spec.height,140,480) or spec.height%1~=0) then return nil,"SCENE_HEIGHT · Use 140–480 pixels." end
+        if spec.camera~=nil and not checked(spec.camera,cameraFields) then return nil,"SCENE_CAMERA · Check vector arrays and fieldOfView (20–100)." end
+        if spec.interaction~=nil and not checked(spec.interaction,interactionFields) then return nil,"SCENE_INTERACTION · Check boolean flags and rotation speed." end
+        if spec.lighting~=nil and not checked(spec.lighting,lightingFields) then return nil,"SCENE_LIGHTING · Check RGB and direction vectors." end
+        if spec.camera and spec.camera.position and spec.camera.focus then
+            local a,b=spec.camera.position,spec.camera.focus
+            if math.abs(a[1]-b[1])+math.abs(a[2]-b[2])+math.abs(a[3]-b[3])<0.05 then
+                return nil,"SCENE_CAMERA · Camera and focus must be distinct."
+            end
+        end
+        local count=array(spec.nodes,cap)
+        if not count or count==0 then return nil,"SCENE_BUDGET · Supply a bounded array of 1–"..tostring(cap).." nodes." end
+        local byID,depths={},{}
+        local visible,assets=0,0
+        for index,node in ipairs(spec.nodes) do
+            local prefix="SCENE_NODE_"..index.." · "
+            if not fields(node,nodeFields) or not id(node.id) or byID[node.id]
+                or type(node.class)~="string" or not classes[node.class] then return nil,prefix.."Check unique ID and supported class." end
+            if node.name~=nil and not text(node.name,80) then return nil,prefix.."Name must be 1–80 UTF-8 bytes." end
+            local parent=node.parent and byID[node.parent]
+            if node.parent~=nil and (not id(node.parent) or not parent) then return nil,prefix.."Declare the parent first." end
+            local parentClass=parent and parent.class or "WorldModel"
+            local allowed
+            if parentClass=="WorldModel" or parentClass=="Model" or parentClass=="Folder" then
+                allowed=worldChildren[node.class]
+            elseif parts[parentClass] then
+                allowed=partChildren[node.class]
+            elseif parentClass=="Bone" or parentClass=="Attachment" then
+                allowed=node.class=="Bone" or node.class=="Attachment"
+            end
+            if not allowed then return nil,prefix.."Class is not allowed under this parent." end
+            local depth=parent and depths[parent.id]+1 or 1
+            if depth>8 then return nil,prefix.."Maximum hierarchy depth is 8." end
+            local properties=node.properties==nil and {} or node.properties
+            local registry=classes[node.class]
+            if not fields(properties,registry) then return nil,prefix.."Unsupported property for this class." end
+            for key,value in pairs(properties) do
+                local rule=registry[key]
+                if not valid(rule,value) then return nil,prefix.."Invalid value for "..key.."." end
+                if rule=="asset" then assets+=1 end
+            end
+            if assets>8 then return nil,"SCENE_ASSETS · Maximum 8 Roblox asset references." end
+            if parts[node.class] then visible+=1 end
+            byID[node.id]=node
+            depths[node.id]=depth
+        end
+        if visible==0 then return nil,"SCENE_EMPTY · Include at least one visible BasePart." end
+        for index,node in ipairs(spec.nodes) do
+            if node.class=="Motor6D" then
+                local props=node.properties or {}
+                local a,b=byID[props.Part0],byID[props.Part1]
+                if not a or not b or a==b or not parts[a.class] or not parts[b.class] then
+                    return nil,"SCENE_NODE_"..index.." · Motor6D requires distinct local BasePart IDs for Part0 and Part1."
+                end
+            end
+        end
+        return data
+    end
+    function scene.prompt()
+        local listed={}
+        for class,properties in pairs(classes) do
+            local list={}
+            for property,rule in pairs(properties) do list[#list+1]=property..":"..rule end
+            table.sort(list)
+            listed[#listed+1]=class.."("..table.concat(list,",")..")"
+        end
+        table.sort(listed)
+        return ([=[
+3D VIEWPORT CONTRACT (only for requested spatial visualization). Use one [[ARCSEN_UI:{"title":"My scene","scene3d":{...}}]] in place of the regular root. Use plain text for prose or unsupported features. Never supply a sibling root, script or callback. The client creates its own ViewportFrame, Camera and WorldModel ONLY on Open, then disposes them on Close. Never instruct the user to run code.
+scene3d fields: nodes (required), height (140–480 pixels), camera {position:[x,y,z],focus:[x,y,z],fieldOfView:20–100}, lighting {Ambient:rgb,LightColor:rgb,LightDirection:vec,BackgroundColor3:rgb}, interaction {AllowRotation,AllowZoom,AllowPan,AutoRotate,AutoFit,ResetView (booleans),RotationSpeed (degrees/sec, -90 to 90)}. Use a free title and node names. AutoFit defaults on. Other interaction flags default off.
+nodes: ordered array of {id,class,parent?,name?,properties?}. Use unique ASCII IDs, parent ID already declared, or omit parent for WorldModel. Model and Folder can contain spatial parts, Model, Folder or AnimationController. Put SpecialMesh, Decal, Texture, Motor6D, Attachment or Bone under a part. Attachment and Bone can contain Attachment/Bone. Motor6D references two local BasePart IDs. Limits: 48 nodes (120 in Unlimited), depth 8, 8 numeric rbxassetid:// asset references. MeshPart mesh geometry cannot be assigned; use primitives or supported SpecialMesh. No imports, physics simulation, scripts, system cameras or Workspace access. Place objects via CFrame; the client owns Parent and current camera.
+Types: rgb [r,g,b] (0–255); vec [x,y,z] (-256–256); size [x,y,z] (0.05–128); pose [x,y,z,rx,ry,rz] with XYZ Euler angles in degrees; asset a Roblox asset URI; ref local node ID; scale 0.05–4; tile 0.05–64; alpha 0–1. Enums use Roblox item names from the scene allowlist. UDim2 is for ordinary 2D Generative UI only; scene height and layout are client-managed.
+Classes and properties: ]=])..table.concat(listed," ")..[=[
+.
+Complete static example:
+[[ARCSEN_UI:{"title":"Cube","scene3d":{"nodes":[{"id":"cube","class":"Part","properties":{"Size":[4,4,4],"Color":[115,184,255],"Material":"SmoothPlastic"}}]}}]]
+]=]
+    end
+    function scene.limit()
+        return loc.API.ChatUILimit=="Unlimited" and 120 or 48
+    end
+    local function vec(value)
+        return Vector3.new(value[1],value[2],value[3])
+    end
+    local function pose(value)
+        return CFrame.new(value[1],value[2],value[3])*CFrame.Angles(math.rad(value[4]),math.rad(value[5]),math.rad(value[6]))
+    end
+    local function converted(rule,value,objects)
+        if rule=="rgb" then return Color3.fromRGB(value[1],value[2],value[3])
+        elseif rule=="size" or rule=="vec" then return vec(value)
+        elseif rule=="pose" then return pose(value)
+        elseif rule=="ref" then return objects[value]
+        elseif enums[rule] then return Enum[rule][value]
+        end
+        return value
+    end
+    function scene.build(context,spec)
+        local viewport=Instance.new("ViewportFrame")
+        context.viewport=viewport
+        viewport.Size=UDim2.new(1,0,0,spec.height or 240)
+        viewport.BorderSizePixel=0
+        viewport.BackgroundColor3=Color3.fromRGB(27,34,46)
+        viewport.ClipsDescendants=true
+        viewport.Active=true
+        for key,value in pairs(spec.lighting or {}) do viewport[key]=converted(lightingFields[key],value) end
+        local camera=Instance.new("Camera")
+        camera.Parent=viewport
+        viewport.CurrentCamera=camera
+        local world=Instance.new("WorldModel")
+        world.Parent=viewport
+        local objects=context.objects
+        for _,node in ipairs(spec.nodes) do
+            local object=Instance.new(node.class)
+            object.Name=node.name or node.id
+            objects[node.id]=object
+            if parts[node.class] then
+                object.Anchored=true
+                object.CanCollide=false
+                object.CanTouch=false
+                object.Size=Vector3.new(2,2,2)
+            end
+            object.Parent=objects[node.parent] or world
+        end
+        for _,node in ipairs(spec.nodes) do
+            local object=objects[node.id]
+            for key,value in pairs(node.properties or {}) do
+                if node.class~="Model" then object[key]=converted(classes[node.class][key],value,objects) end
+            end
+        end
+        for index=#spec.nodes,1,-1 do
+            local node=spec.nodes[index]
+            if node.class=="Model" and node.properties then
+                local object,props=objects[node.id],node.properties
+                if props.Scale then object:ScaleTo(props.Scale) end
+                if props.Pivot then object:PivotTo(pose(props.Pivot)) end
+            end
+        end
+        return viewport,camera,world
+    end
+    function scene.camera(context,camera,world,spec)
+        local config,settings=spec.camera or {},spec.interaction or {}
+        camera.FieldOfView=config.fieldOfView or 50
+        local focus=config.focus and vec(config.focus) or Vector3.new(0,0,0)
+        local distance=10
+        if settings.AutoFit~=false then
+            local bounds,size=world:GetBoundingBox()
+            focus=config.focus and focus or bounds.Position
+            distance=math.max(4,size.Magnitude/(2*math.tan(math.rad(camera.FieldOfView/2)))*1.35)
+        end
+        local delta=config.position and vec(config.position)-focus or Vector3.new(1,0.62,1).Unit*distance
+        if delta.Magnitude<0.1 then delta=Vector3.new(0,0,10) end
+        local yaw,pitch,radius=math.atan2(delta.X,delta.Z),math.asin(delta.Y/delta.Magnitude),delta.Magnitude
+        local startFocus,startYaw,startPitch,startRadius=focus,yaw,pitch,radius
+        local function apply()
+            local cp=math.cos(pitch)
+            local dir=Vector3.new(math.sin(yaw)*cp,math.sin(pitch),math.cos(yaw)*cp)
+            camera.CFrame=CFrame.lookAt(focus+dir*radius,focus)
+            camera.Focus=CFrame.new(focus)
+        end
+        context.resetCamera=function()
+            focus,yaw,pitch,radius=startFocus,startYaw,startPitch,startRadius
+            apply()
+        end
+        local function orbit(x,y)
+            yaw-=x*0.009
+            pitch=math.clamp(pitch+y*0.009,-1.52,1.52)
+            apply()
+        end
+        local function zoom(factor)
+            radius=math.clamp(radius*factor,0.75,999)
+            apply()
+        end
+        local function pan(x,y)
+            focus+=(-camera.CFrame.RightVector*x+camera.CFrame.UpVector*y)*radius*0.002
+            apply()
+        end
+        apply()
+        return {orbit=orbit,zoom=zoom,pan=pan}
+    end
+    function scene.visible(context)
+        if scene.active~=context or not context.viewport or not context.viewport.Parent
+            or loc.API.ChatUIMode~="Allow" or loc.API.PolicyReadOnly or not loc.IsArcsenChatOpen()
+            or loc.API.ActiveChatID~=context.chatID then return false end
+        local view,scroller=context.viewport,c_scr
+        local top=view.AbsolutePosition.Y
+        return top+view.AbsoluteSize.Y>scroller.AbsolutePosition.Y
+            and top<scroller.AbsolutePosition.Y+scroller.AbsoluteWindowSize.Y
+    end
+    function scene.interact(context,settings,motion)
+        local viewport=context.viewport
+        local function connect(signal,fn) context.connections[#context.connections+1]=signal:Connect(fn) end
+        local interactive=settings.AllowRotation or settings.AllowZoom or settings.AllowPan
+        if interactive then
+            local touches,order={},{}
+            local mouseMode,mousePoint
+            local inputService=s.UserInputService
+            local function point(input) return Vector2.new(input.Position.X,input.Position.Y) end
+            connect(viewport.InputBegan,function(input)
+                if not scene.visible(context) then return end
+                local kind=input.UserInputType
+                if kind==Enum.UserInputType.Touch and #order<2 then
+                    touches[input]=point(input)
+                    order[#order+1]=input
+                elseif kind==Enum.UserInputType.MouseButton1 and settings.AllowRotation then
+                    mouseMode,mousePoint="orbit",point(input)
+                elseif kind==Enum.UserInputType.MouseButton2 and settings.AllowPan then
+                    mouseMode,mousePoint="pan",point(input)
+                end
+            end)
+            connect(viewport.InputChanged,function(input)
+                if settings.AllowZoom and input.UserInputType==Enum.UserInputType.MouseWheel and scene.visible(context) then
+                    motion.zoom(math.exp(-input.Position.Z*0.12))
+                end
+            end)
+            connect(inputService.InputChanged,function(input)
+                if not scene.visible(context) then return end
+                if touches[input] then
+                    local nextPoint,previous=point(input),touches[input]
+                    touches[input]=nextPoint
+                    local diff=nextPoint-previous
+                    if #order==2 then
+                        local other=touches[order[1]==input and order[2] or order[1]]
+                        if settings.AllowZoom then
+                            local distance=(nextPoint-other).Magnitude
+                            if distance>3 then motion.zoom(math.clamp((previous-other).Magnitude/distance,0.4,2.5)) end
+                        end
+                        if settings.AllowPan then motion.pan(diff.X/2,diff.Y/2) end
+                    elseif settings.AllowRotation then
+                        motion.orbit(diff.X,diff.Y)
+                    elseif settings.AllowPan then
+                        motion.pan(diff.X,diff.Y)
+                    end
+                elseif mouseMode and input.UserInputType==Enum.UserInputType.MouseMovement then
+                    local nextPoint=point(input)
+                    local diff=nextPoint-mousePoint
+                    mousePoint=nextPoint
+                    motion[mouseMode](diff.X,diff.Y)
+                end
+            end)
+            connect(inputService.InputEnded,function(input)
+                local index=table.find(order,input)
+                if index then touches[input]=nil; table.remove(order,index) end
+                local kind=input.UserInputType
+                if kind==Enum.UserInputType.MouseButton1 or kind==Enum.UserInputType.MouseButton2 then mouseMode=nil end
+            end)
+        end
+        if settings.AutoRotate then
+            local elapsed=0
+            connect(s.RunService.Heartbeat,function(dt)
+                if not scene.visible(context) then elapsed=0; return end
+                elapsed+=dt
+                if elapsed<1/30 then return end
+                motion.orbit(-math.rad(settings.RotationSpeed or 12)*math.min(0.1,elapsed)/0.009,0)
+                elapsed=0
+            end)
+        end
+    end
+    function scene.close()
+        local context=scene.active
+        if not context then return end
+        scene.active=nil
+        for _,connection in ipairs(context.connections) do connection:Disconnect() end
+        if context.surface then context.surface:Destroy() end
+        if context.viewport then context.viewport:Destroy() end
+        table.clear(context.objects)
+        if context.button.Parent then context.button.Text=context.caption end
+    end
+    function scene.mount(chatID,message,body)
+        local data=message.uiComponent
+        if not scene.validate(data,scene.limit()) then return end
+        local host=body:FindFirstChild("Direction") or body
+        -- The Direction frame uses a horizontal layout. Place the launcher in the
+        -- existing vertical message column so it cannot widen the message.
+        host=host:FindFirstChild("MessageOut") or host
+        host.Size=UDim2.fromScale(1,0)
+        host.AutomaticSize=Enum.AutomaticSize.Y
+        local holder=Instance.new("Frame")
+        holder.Name="Scene3DLauncher"
+        holder.Size=UDim2.new(1,0,0,0)
+        holder.AutomaticSize=Enum.AutomaticSize.Y
+        holder.BackgroundTransparency=1
+        holder.LayoutOrder=2
+        holder.Parent=host
+        ListLayout(holder,0,4,"HLeft","VTop","SLayout","FillV")
+        local caption="Open "..loc.API.Workspace.redact(data.title).." 3D model"
+        local button=Instance.new("TextButton")
+        button.Size=UDim2.new(1,0,0,38)
+        button.TextWrapped=true
+        button.TextSize=14
+        button.TextColor3=Color3.fromRGB(226,239,255)
+        button.BackgroundColor3=Color3.fromRGB(42,55,74)
+        button.BorderMode=Enum.BorderMode.Inset
+        button.BorderSizePixel=3
+        button.Text=caption
+        button.Parent=holder
+        Corner(0,5,button)
+        holder.Destroying:Connect(function()
+            if scene.active and scene.active.button==button then scene.close() end
+        end)
+        button.Activated:Connect(function()
+            if scene.active and scene.active.button==button then scene.close(); return end
+            local chat=loc.API.ChatData[chatID]
+            if loc.API.ChatUIMode~="Allow" or loc.API.PolicyReadOnly or not loc.IsArcsenChatOpen()
+                or loc.API.ActiveChatID~=chatID or not chat or not table.find(chat.Messages,message)
+                or body.Parent~=c_scr then
+                button.Text="3D model unavailable · check Chat UI Generator"
+                return
+            end
+            local validated=scene.validate(data,scene.limit())
+            if not validated then button.Text="3D model exceeds the current UI budget"; return end
+            scene.close()
+            button.Text="Loading 3D model…"
+            local context={chatID=chatID,button=button,caption=caption,connections={},objects={}}
+            scene.active=context
+            local ok=pcall(function()
+                local spec=validated.scene3d
+                local viewport,camera,world=scene.build(context,spec)
+                local settings=spec.interaction or {}
+                local motion=scene.camera(context,camera,world,spec)
+                local surface=Instance.new("Frame")
+                context.surface=surface
+                surface.Size=UDim2.new(1,0,0,0)
+                surface.AutomaticSize=Enum.AutomaticSize.Y
+                surface.BackgroundTransparency=1
+                surface.Parent=holder
+                ListLayout(surface,0,4,"HLeft","VTop","SLayout","FillV")
+                viewport.LayoutOrder=10
+                viewport.Parent=surface
+                if settings.ResetView then
+                    local reset=loc.WorkspaceButton(surface,"Reset View",button.BackgroundColor3,context.resetCamera)
+                    reset.LayoutOrder=20
+                end
+                scene.interact(context,settings,motion)
+            end)
+            if not ok then
+                scene.close()
+                button.Text="3D model could not open · tap to try again"
+                return
+            end
+            button.Text="Close 3D model"
+        end)
+    end
+end
+
 loc.API.ValidateChatUIComponent = function(rawJSON, responseInfo, freshResponse)
     local decoded, _, syntaxFixes = loc.API.DecodeChatUIJSON(rawJSON, true)
     if not decoded then
         return nil, "Invalid UI descriptor JSON: expected one valid JSON object with quoted keys, escaped strings and balanced delimiters."
             .. loc.API.GetProviderTruncationDiagnostic(responseInfo)
     end
+    if decoded.scene3d~=nil then return loc.API.Scene3D.validate(decoded,loc.API.Scene3D.limit()) end
     loc.API.ChatUIData = decoded
     loc.API.ChatUIData = loc.API.NormalizeChatUIJSONShape(loc.API.ChatUIData)
     loc.API.ChatUIRootInput = loc.API.ChatUIData.root
@@ -14588,7 +15040,9 @@ loc.API.DrawMessageCore = function(chatID, index, message)
         })
     if not drawnMessageBody or drawnMessageBody.Parent~=c_scr then return nil end
     message.AnimateReply = nil
-    if message.role == "assistant" and type(message.uiComponent) == "table" then
+    if message.role=="assistant" and type(message.uiComponent)=="table" and message.uiComponent.scene3d~=nil then
+        loc.API.Scene3D.mount(tostring(chatID),message,drawnMessageBody)
+    elseif message.role == "assistant" and type(message.uiComponent) == "table" then
         local body = drawnMessageBody
         local container = body and body:FindFirstChild("Direction")
         -- No automatic UI load: reserve its original location and wait for Restore UI.
@@ -14770,6 +15224,7 @@ end
 
 loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
     loc.CloseWorkspaceMenu()
+    loc.API.Scene3D.close()
     local w=loc.API.Workspace
     w.renderEpoch=(w.renderEpoch or 0)+1
     local epoch=w.renderEpoch
@@ -20771,7 +21226,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.43.3)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.44)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)
