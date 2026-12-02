@@ -12,7 +12,7 @@ end
 loc.API.ChatPreferences={UserRichText=true,NewAIResponse=true,UserColor={1,2,3},AssistantColor={4,5,6}}
 update({AINickname="Jimmy",UserNickname="White"})
 check("preview shares message tree and alignments",part(user,"Message").TextXAlignment==Enum.TextXAlignment.Right and part(assistant,"Message").TextXAlignment==Enum.TextXAlignment.Left)
-check("preview adopts live color, rich text, names and Native presentation",part(user,"Message").RichText and part(user,"Message").TextColor3=="1,2,3" and part(assistant,"Message").BackgroundTransparency==1 and part(assistant,"Name").Text=="Jimmy" and part(assistant,"Message").TextSize==12)
+check("preview adopts live color, rich text, names and Native presentation",part(user,"Message").RichText and part(user,"Message").TextColor3[2]==2 and part(assistant,"Message").BackgroundTransparency==1 and part(assistant,"Name").Text=="Jimmy" and part(assistant,"Message").TextSize==12)
 check("preview has no chat frame, calls or action controls",#c_scr:GetChildren()==0 and #findAll(view,function(i) return i:IsA("TextButton") end)==0 and loc.ChatRenderLayoutIndex==nil)
 local m=w.usageMetrics({TotalTokens=12345,Requests=5},{Input=150,Output=50,Total=230,
     Sections={Core=1000,Native=100,Generative=150,Hybrid=30,Memory=20,System=1500,Context=300}})

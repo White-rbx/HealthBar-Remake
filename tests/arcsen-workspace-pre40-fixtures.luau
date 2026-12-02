@@ -15,3 +15,33 @@ loc.WorkspaceMenu=overlayState
 loc.CloseWorkspaceMenu()
 loc.CloseWorkspaceMenu()
 check("overflow cleanup idempotent",not loc.WorkspaceMenu and not overlayState.connections[1].Connected and overlayState.overlay._dead)
+
+local body=Instance.new("Frame")
+body.Parent=c_scr
+local anchor=Instance.new("ImageButton")
+anchor.Parent=body
+anchor.AbsolutePosition=Vector2.new(180,130)
+anchor.AbsoluteSize=Vector2.new(34,34)
+local branchCount=0
+local valid=true
+local controls={branch=function() branchCount+=1 end,current=function() return valid end}
+loc.OpenWorkspaceMenu(anchor,body,controls,"theme")
+local opened=loc.WorkspaceMenu
+check("production opens one in-bounds menu",opened and s.UserInputService.InputBegan:Count()==1 and opened.overlay:FindFirstChild("WorkspaceOverflow").Position.X.Offset>=4)
+local second=Instance.new("ImageButton")
+second.Parent=body
+second.AbsolutePosition=anchor.AbsolutePosition
+second.AbsoluteSize=anchor.AbsoluteSize
+loc.OpenWorkspaceMenu(second,body,controls,"theme")
+check("second menu disposes the first",opened.overlay._dead and loc.WorkspaceMenu.anchor==second and s.UserInputService.InputBegan:Count()==1)
+s.UserInputService.InputBegan:Fire({UserInputType=Enum.UserInputType.Touch,Position=Vector2.new(-1,0)})
+check("outside touch removes temporary listeners",not loc.WorkspaceMenu and s.UserInputService.InputBegan:Count()==0)
+loc.OpenWorkspaceMenu(anchor,body,controls,"theme")
+local menu=loc.WorkspaceMenu.overlay:FindFirstChild("WorkspaceOverflow")
+valid=false
+menu:FindFirstChildOfClass("TextButton").Activated:Fire()
+check("invalidated message cannot trigger an action",not loc.WorkspaceMenu and branchCount==0)
+valid=true
+loc.OpenWorkspaceMenu(anchor,body,controls,"theme")
+body:Destroy()
+check("message destruction removes the menu",not loc.WorkspaceMenu and s.UserInputService.InputBegan:Count()==0)
