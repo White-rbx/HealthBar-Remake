@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.35 ",
+	sion = " UIs 7.3.52-pre.36 ",
 	logs = [[
+(QA: 02/12/2026) Pre.36: local title and message search with pinned chat management. Development only.
 (QA: 02/12/2026) Pre.35: non-destructive reply versions and local conversation branching. Development only.
 (QA: 02/12/2026) Pre.34: explicit local personalization and separate assistant display identity. Development only.
 (QA: 02/12/2026) Pre.33: offline native math typesetting, a default-on chat preference and original LaTeX copy. Development only.
@@ -3172,6 +3173,92 @@ do
                 message[key]=nil
             end
         end
+    end
+end
+
+do
+    local w=loc.API.Workspace
+    w.prefix=function(value,limit)
+        if #value<=limit then return value end
+        local cut=utf8.offset(value,0,limit+1) or limit+1
+        return value:sub(1,cut-1)
+    end
+    w.dates=function(chat)
+        local messages=chat.Messages or {}
+        local first=messages[1]
+        local last=messages[#messages]
+        local created=tonumber(chat.CreatedAt) or (first and tonumber(first.timestamp)) or 0
+        local updated=math.max(tonumber(chat.UpdatedAt) or 0,(last and (tonumber(last.editedAt) or tonumber(last.timestamp))) or 0,created)
+        return created,updated
+    end
+    w.rename=function(chat,value)
+        local title=w.clean(value,120)
+        if not title or title=="" then return false end
+        chat.Title=w.redact(title); chat.TitleGenerated=true
+        if chat.TitleRequestMeta then chat.TitleRequestMeta.Cancelled=true end
+        chat.UpdatedAt=os.time()
+        local titleBox=chat.Tab and chat.Tab:FindFirstChild("Name")
+        if titleBox then titleBox.Text=chat.Title end
+        return true
+    end
+    w.history=function(chats,query,sortBy,step)
+        local ordered={}
+        local loaded=0
+        for id,chat in pairs(chats) do
+            loaded+=1
+            if loaded>1000 then break end
+            if step and loaded%40==0 and not step() then return nil end
+            if not chat.IsHereChat and not chat.IsOpenChat then
+                local created,updated=w.dates(chat)
+                ordered[#ordered+1]={id=id,chat=chat,date=sortBy=="Creation Date" and created or updated}
+            end
+        end
+        table.sort(ordered,function(a,b)
+            if (a.chat.Pinned==true)~=(b.chat.Pinned==true) then return a.chat.Pinned==true end
+            if a.date~=b.date then return a.date>b.date end
+            return a.id<b.id
+        end)
+        local results,scanned={},0
+        local needle=(w.clean(query,160) or ""):lower()
+        for i,item in ipairs(ordered) do
+            if step and i%20==0 and not step() then return nil end
+            local title=w.redact(w.prefix(tostring(item.chat.Title or "New Chat"),160))
+            local hit=needle=="" or title:lower():find(needle,1,true)
+            local preview,messageID
+            if not hit then
+                local list=item.chat.Messages or {}
+                for position=#list,math.max(1,#list-199),-1 do
+                    if scanned>=3600 then break end
+                    scanned+=1
+                    if step and scanned%24==0 and not step() then return nil end
+                    local message=list[position]
+                    if message.role=="user" or message.role=="assistant" then
+                        local sample=w.redact(w.prefix(tostring(message.text or ""),8192)):gsub("%c"," ")
+                        local match=sample:lower():find(needle,1,true)
+                        if match then
+                            local start=math.max(1,match-36)
+                            start=utf8.offset(sample,0,start) or 1
+                            preview=(start>1 and "…" or "")..w.prefix(sample:sub(start),220)
+                            messageID=w.messageID(message)
+                            break
+                        end
+                    end
+                end
+            end
+            if hit or preview then
+                results[#results+1]={id=item.id,title=title,preview=preview,messageID=messageID,pinned=item.chat.Pinned==true}
+                if #results>=40 then break end
+            end
+        end
+        return results
+    end
+    w.highlight=function(text,query)
+        local needle=(w.clean(query,160) or ""):lower()
+        local at=needle~="" and text:lower():find(needle,1,true)
+        local escape=loc.API.EscapeRichText
+        if not at then return escape(text) end
+        return escape(text:sub(1,at-1))..'<font color="#FFD581">'..escape(text:sub(at,at+#needle-1))
+            .."</font>"..escape(text:sub(at+#needle))
     end
 end
 
@@ -13783,6 +13870,9 @@ loc.API.RenderChat = function(chatID, scrollToBottom)
     if loc.API.RenderChatWindowVisible and type(loc.API.AcknowledgeChatNotifications) == "function" then
         loc.API.AcknowledgeChatNotifications(loc.API.ActiveChatID)
     end
+    local jump=loc.API.Workspace.jump
+    loc.API.Workspace.jump=nil
+    local matchedBody
     for renderIndex, renderMessage in ipairs(loc.API.ChatData[loc.API.ActiveChatID].Messages) do
         loc.API.NewMessageMarkerState = loc.API.NewMessageMarkerStates[loc.API.ActiveChatID]
         loc.API.PendingMarkerIndex = loc.API.NewMessageMarkerState
@@ -13801,7 +13891,8 @@ loc.API.RenderChat = function(chatID, scrollToBottom)
                 {NoCounter = true, IsNewMessageMarker = true}
             )
         end
-        loc.API.DrawMessage(loc.API.ActiveChatID, renderIndex, renderMessage)
+        local body=loc.API.DrawMessage(loc.API.ActiveChatID, renderIndex, renderMessage)
+        if jump and jump.id==loc.API.ActiveChatID and renderMessage.WorkspaceID==jump.messageID then matchedBody=body end
         if type(loc.API.RenderTimeMarkersAt) == "function" then
             loc.API.RenderTimeMarkersAt(loc.API.ActiveChatID, renderIndex)
         end
@@ -13811,7 +13902,14 @@ loc.API.RenderChat = function(chatID, scrollToBottom)
     end
     -- Force scrolling only when requested, so rendering/editing an older message
     -- does not unexpectedly pull the user's viewport away from it.
-    if (scrollToBottom == true or hasNewMessages or activeTabChanged)
+    if matchedBody then
+        Stroke(matchedBody,ASMBorder,255,213,129,LJMRound,1,0)
+        task.defer(function()
+            if loc.API.ActiveChatID~=jump.id or not matchedBody.Parent then return end
+            local y=matchedBody.AbsolutePosition.Y-c_scr.AbsolutePosition.Y+c_scr.CanvasPosition.Y
+            c_scr.CanvasPosition=Vector2.new(c_scr.CanvasPosition.X,math.max(0,y))
+        end)
+    elseif (scrollToBottom == true or hasNewMessages or activeTabChanged)
         and type(loc.API.ScrollChatToBottom) == "function" then
         loc.API.ScrollChatToBottom(loc.API.ActiveChatID)
     end
@@ -16738,6 +16836,7 @@ loc.API.CreateChat = function(firstMessage)
     loc.API.GUIDOK = nil
     loc.API.ChatData[loc.API.NewChatID] = {
         ID = loc.API.NewChatID,
+        CreatedAt = os.time(), UpdatedAt=os.time(),
         Title = loc.API.DraftChatTitle(firstMessage),
         IsDraft = true,
         DraftText = tostring(firstMessage or ""),
@@ -17218,6 +17317,9 @@ loc.API.SaveChats = function()
             LastDisplayTimeAt = tonumber(chatData.LastDisplayTimeAt),
             TimeMarkers = {},
             BranchOrigin = loc.API.Workspace.cloneData(chatData.BranchOrigin),
+            Pinned = chatData.Pinned == true,
+            CreatedAt = select(1,loc.API.Workspace.dates(chatData)),
+            UpdatedAt = select(2,loc.API.Workspace.dates(chatData)),
             ResponseVariants = loc.API.Workspace.readVariants(chatData.ResponseVariants),
             Messages = {}
         }
@@ -19099,6 +19201,81 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
     refresh()
 end)
 
+loc.API.WorkspaceHistoryFrame=addset("WorkspaceHistory","Chat History",130,190,255,function(frame)
+    ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
+    local w=loc.API.Workspace
+    local query,sortBy="", "Recent Activity"
+    local refresh,version=nil,0
+    local search=o(frame,nil,"Search",false,false,"",false,true,"Search titles or messages",nil,function(value,source)
+        if source=="input" then query=value; if refresh then refresh() end end
+    end)
+    search.Input:GetPropertyChangedSignal("Text"):Connect(function()
+        query=search.Input.Text
+        if refresh then refresh() end
+    end)
+    o(frame,nil,"Clear Search",false,true,"Clear",false,false,nil,nil,function(_,source)
+        if source=="button" then query=""; search.Input.Text=""; refresh() end
+    end)
+    o(frame,nil,"Sort",false,false,sortBy,true,false,nil,function(ui)
+        ui.AddSelect("Recent Activity"); ui.AddSelect("Creation Date")
+    end,function(value,source)
+        if source=="select" then sortBy=value; refresh() end
+    end)
+    local rename=o(frame,nil,"Rename Open Chat",false,true,"Rename",false,true,"New chat title",nil,function(_,source,ui)
+        local chat=loc.API.ChatData[tostring(loc.API.ActiveChatID or "")]
+        if source=="button" and chat and not chat.IsHereChat and not chat.IsDraft and not loc.API.PolicyReadOnly then
+            if w.rename(chat,ui.Input.Text) then loc.API.SaveChats(); refresh()
+            else ding("Enter a valid title.",3,255,190,80) end
+        end
+    end)
+    local list=Instance.new("ScrollingFrame")
+    list.Size=UDim2.new(1,0,0,285); list.BackgroundTransparency=1; list.ScrollBarThickness=4
+    list.AutomaticCanvasSize=Enum.AutomaticSize.Y; list.CanvasSize=UDim2.fromOffset(0,0); list.Parent=frame
+    ListLayout(list,0,4,"HLeft","VTop","SLayout","FillV")
+    local status=Instance.new("TextLabel")
+    status.Size=UDim2.new(1,0,0,25); status.BackgroundTransparency=1
+    status.TextColor3=Color3.fromRGB(215,225,245); status.TextSize=12; status.Parent=list
+    local rows={}
+    refresh=function()
+        version+=1
+        local run=version
+        task.delay(0.16,function()
+            local function current() return run==version and frame.Parent and frame.Visible end
+            if not current() then return end
+            local results=w.history(loc.API.ChatData,query,sortBy,function() task.wait(); return current() end)
+            if not results or not current() then return end
+            for _,row in ipairs(rows) do row:Destroy() end
+            table.clear(rows)
+            status.Text=#results==0 and (query=="" and "No chats yet" or "No matching chats") or tostring(#results).." chats"
+            for _,item in ipairs(results) do
+                local row=Instance.new("Frame")
+                row.Size=UDim2.new(1,-6,0,item.preview and 64 or 34); row.BackgroundTransparency=1; row.Parent=list
+                rows[#rows+1]=row
+                local open=Instance.new("TextButton")
+                open.Size=UDim2.new(1,-59,1,0); open.TextWrapped=true; open.TextSize=12; open.RichText=true
+                open.BackgroundColor3=Color3.fromRGB(55,65,85); open.TextColor3=Color3.fromRGB(235,240,255)
+                open.Text=w.highlight(item.title,query)..(item.preview and "\n"..w.highlight(item.preview,query) or "")
+                open.Parent=row; Corner(0,4,open)
+                open.Activated:Connect(function()
+                    if loc.API.PolicyReadOnly or not loc.API.ChatData[item.id] then return end
+                    if loc.API.EditingMessage then loc.API.CancelMessageEdit(nil,nil,nil,true) end
+                    w.jump=item.messageID and {id=item.id,messageID=item.messageID} or nil
+                    loc.API.RenderChat(item.id)
+                end)
+                local pin=Instance.new("TextButton")
+                pin.Size=UDim2.fromOffset(55,30); pin.Position=UDim2.new(1,-55,0,0)
+                pin.Text=item.pinned and "Unpin" or "Pin"; pin.TextSize=12; pin.Parent=row
+                pin.Activated:Connect(function()
+                    local chat=loc.API.ChatData[item.id]
+                    if chat and not loc.API.PolicyReadOnly then chat.Pinned=not chat.Pinned; loc.API.SaveChats(); refresh() end
+                end)
+            end
+        end)
+    end
+    frame:GetPropertyChangedSignal("Visible"):Connect(function() if frame.Visible then refresh() else version+=1 end end)
+    refresh()
+end)
+
 loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 255, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     local rows = {}
@@ -19333,7 +19510,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.35)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.36)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)
