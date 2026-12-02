@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.43 ",
+	sion = " UIs 7.3.52-pre.43.1 ",
 	logs = [[
+(QA: 02/12/2026) Pre.43.1: workspace category icons, unified message actions, opt-in draft persistence and clearer JSON delimiter diagnostics. Development only.
 (QA: 02/12/2026) Pre.43: Clarify declarative motion and report actionable Generative UI binding errors. Development only.
 (QA: 02/12/2026) Pre.42: Share the message preview, refine history and saved replies, and group token metrics. Development only.
 (QA: 02/12/2026) Pre.41: Add history title search, synchronize selection and commit draft chats after a reply. Development only.
@@ -1830,11 +1831,11 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
 
   if not system and messageOptions.WorkspaceActions then
     local controls=messageOptions.WorkspaceActions
+    if controls.counter then
     local workspaceBar=Instance.new("Frame")
     workspaceBar.Size=UDim2.new(1,0,0,38); workspaceBar.BackgroundTransparency=1
     workspaceBar.LayoutOrder=math.huge-1; workspaceBar.Parent=meg1
     ListLayout(workspaceBar,0,4,"H"..dir,"VCenter","SLayout","FillH")
-    if controls.counter then
       loc.WorkspaceButton(workspaceBar,"‹",b_body.BackgroundColor3,controls.previous,34)
       local status=Instance.new("TextLabel")
       status.AutomaticSize=Enum.AutomaticSize.X
@@ -1843,30 +1844,6 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
       status.Parent=workspaceBar
       loc.WorkspaceButton(workspaceBar,"›",b_body.BackgroundColor3,controls.next,34)
     end
-    local overflow=Instance.new("ImageButton")
-    overflow.Name="MessageActions"
-    overflow.Size=UDim2.fromOffset(36,34)
-    overflow.BorderMode=Enum.BorderMode.Inset
-    overflow.BorderSizePixel=3
-    overflow.Image=loc.ResolveArcsenIcon("ellipsis") or ""
-    overflow.ImageColor3=Color3.fromRGB(245,245,250)
-    overflow.BackgroundColor3=b_body.BackgroundColor3
-    overflow.BackgroundTransparency=0.5
-    overflow.Parent=workspaceBar
-    Corner(0,5,overflow)
-    if overflow.Image=="" then
-      for i=-1,1 do
-        local dot=Instance.new("Frame")
-        dot.AnchorPoint=Vector2.new(0.5,0.5)
-        dot.Position=UDim2.new(0.5,i*6,0.5,0)
-        dot.Size=UDim2.fromOffset(3,3)
-        dot.BorderSizePixel=0
-        dot.BackgroundColor3=overflow.ImageColor3
-        dot.Parent=overflow
-        Corner(1,0,dot)
-      end
-    end
-    overflow.Activated:Connect(function() loc.OpenWorkspaceMenu(overflow,b_body,controls,b_body.BackgroundColor3) end)
   end
 
   local simpleNotice = system or messageOptions.IsStatus == true
@@ -2015,6 +1992,34 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
         (messageOptions.IsLatest == true and messageOptions.SpeakerType == "ai" and messageOptions.CanRetryAI == true)
         or (messageOptions.IsLatest == true and messageOptions.SpeakerType == "user" and messageOptions.CanRetry == true)
       ))
+
+    if not system and not simpleNotice and messageOptions.WorkspaceActions then
+      local controls=messageOptions.WorkspaceActions
+    local overflow=Instance.new("ImageButton")
+    overflow.Name="MessageActions"
+    overflow.Size=UDim2.fromOffset(25,25)
+    overflow.BorderMode=Enum.BorderMode.Inset
+    overflow.BorderSizePixel=0
+    overflow.Image=loc.ResolveArcsenIcon("ellipsis") or ""
+    overflow.ImageColor3=Color3.new(0,0,0)
+    overflow.BackgroundColor3=b_body.BackgroundColor3
+    overflow.BackgroundTransparency=0
+    overflow.Parent=btnbar
+    Corner(0,3,overflow)
+    if overflow.Image=="" then
+      for i=-1,1 do
+        local dot=Instance.new("Frame")
+        dot.AnchorPoint=Vector2.new(0.5,0.5)
+        dot.Position=UDim2.new(0.5,i*5,0.5,0)
+        dot.Size=UDim2.fromOffset(3,3)
+        dot.BorderSizePixel=0
+        dot.BackgroundColor3=overflow.ImageColor3
+        dot.Parent=overflow
+        Corner(1,0,dot)
+      end
+    end
+    overflow.Activated:Connect(function() loc.OpenWorkspaceMenu(overflow,b_body,controls,b_body.BackgroundColor3) end)
+    end
 
     -- Verification buttons are visible only for a live, pending AI-script message.
     if messageOptions.LuaScriptStatus == "pending"
@@ -2343,7 +2348,8 @@ local function addset(name, gname, r, g, b, uiandfunction)
   tp.Parent = Body_s
   local iconNames = {API="file-sliders", AllowAI="bot", ArcsenSandbox="lock",
       AllowAIFileDownloads="folder", Memory="brain", Updates="history",
-      Commands="command", ChatSettings="messages-square", ArcScriptCenter="shield-check", BetaFeatures="bug"}
+      Commands="command", ChatSettings="messages-square", ArcScriptCenter="shield-check", BetaFeatures="bug",
+      Personalization="user", WorkspaceHistory="history", SavedResponses="save", WorkspaceUsage="line-chart"}
   local iconAsset = loc.ResolveArcsenIcon(iconNames[name])
   if iconAsset then
     local icon = Instance.new("ImageLabel")
@@ -2712,7 +2718,7 @@ UI CONSTRUCTION WORKFLOW — follow these 8 steps for every requested UI within 
 3. BUILD THE TREE: Start with a descriptor object containing title, height and root. Root is a Frame with a children array. Plan each container, its children and decorations in parent-to-child order. Give each child a unique id; a decoration belongs under the GuiObject it affects.
 4. SET PROPERTIES: Add a properties object inside each child node. Use the exact Roblox property names and JSON value types below. Size and Position are four-number arrays; Color3 is a three-number array. Never put constructor syntax, math, unquoted enum names or percentages in the JSON.
 5. ADD INTERACTION IF NEEDED: Games, simulations and interactive tools REQUIRE working logic, not a static mockup. Define state and functions at descriptor level. Add bindings and events inside the relevant child. Each event is an array of action objects. Check every referenced ID, state key and function name. Omit these optional fields for static UI.
-6. SERIALIZE: Write ordinary, indented JSON. Multiline JSON is allowed and preferred for nested objects. Keep short numeric arrays on one line. Finish one child object (including all its nested properties and children) before starting its next sibling. Put commas BETWEEN fields and BETWEEN sibling objects, never after the last one. Escape line breaks, quotes and backslashes inside strings.
+6. SERIALIZE: Write ordinary, indented JSON. For games, define small named functions once, then keep event action arrays short; omit decorative nodes before reducing gameplay logic. Close each action object, action array, event object and node object separately. Multiline JSON is allowed and preferred for nested objects. Keep short numeric arrays on one line. Finish one child object (including all its nested properties and children) before starting its next sibling. Put commas BETWEEN fields and BETWEEN sibling objects, never after the last one. Escape line breaks, quotes and backslashes inside strings.
 7. PREFLIGHT: Mentally check delimiters in reverse nesting order: an opening { must close with }, and an opening [ must close with ]. Ignore delimiters inside quoted strings. For a node with children, first close the final child's object, then its children array, then the parent node's object. Check that every array and object ends in its own matching delimiter. Validate required root, unique IDs, types, hierarchy and event targets. Do not rely on the client to fix missing or mismatched brackets. If the output budget is tight, use compact JSON, one simple layout, short IDs, minimal styling, and reusable declared functions while retaining required interactions. Never emit a partial descriptor.
 8. OUTPUT: Emit the required state marker first, then exactly one complete UI marker. Write the prefix [[ARCSEN_UI: followed by the complete JSON object; after the final descriptor closing brace, append the two literal closing square brackets ]] belonging to the marker, not the JSON. No Markdown fence, planning text or second marker. A short explanation may follow. Do not claim the client has rendered it.
 
@@ -10079,13 +10085,97 @@ do
         return label
     end
     local draft=historyLabel(-2000000000,0.4)
-    local empty=historyLabel(-1999999999,1)
+    local padding=draft:FindFirstChildOfClass("UIPadding")
+    padding.PaddingRight=UDim.new(0,35)
+    local draftMore=Instance.new("TextButton")
+    draftMore.Name="DraftOptions"
+    draftMore.Text="•••"
+    draftMore.TextSize=15
+    draftMore.TextColor3=input.TextColor3
+    draftMore.BackgroundColor3=Color3.fromRGB(75,82,110)
+    draftMore.Size=UDim2.fromOffset(25,25)
+    draftMore.AnchorPoint=Vector2.new(1,0.5)
+    draftMore.Position=UDim2.new(1,30,0.5,0)
+    draftMore.BorderSizePixel=0
+    draftMore.Parent=draft
+    Corner(0,3,draftMore)
+    local options=Instance.new("Frame")
+    options.Name="DraftOptionsMenu"
+    options.Size=UDim2.new(1,-12,0,72)
+    options.BackgroundColor3=searchBar.BackgroundColor3
+    options.BackgroundTransparency=0.15
+    options.LayoutOrder=-1999999999
+    options.Visible=false
+    options.Parent=scr
+    Corner(0,5,options)
+    ListLayout(options,0,4,"HLeft","VTop","SLayout","FillV")
+    local target,confirm=nil,false
+    local save,remove
+    local function closeDraftOptions()
+        target=nil; confirm=false; options.Visible=false
+        if remove then remove.Text="Delete Draft" end
+    end
+    w.closeDraftOptions=closeDraftOptions
+    local function selectedDraft()
+        local id=tostring(loc.API.ActiveChatID or "")
+        local chat=loc.API.ChatData[id]
+        if id~=target or not chat or not chat.IsDraft or chat.Busy or loc.API.PolicyReadOnly then return nil end
+        return chat,id
+    end
+    save=loc.WorkspaceButton(options,"Save Draft",Color3.fromRGB(65,110,90),function()
+        local chat=selectedDraft()
+        if not chat then closeDraftOptions(); return end
+        local wasSaved=chat.DraftSaved
+        chat.DraftSaved=true
+        if type(loc.API.SaveChats)=="function" and loc.API.SaveChats() then
+            ding("Draft saved. Further edits will be saved locally.",3,120,220,180)
+        else
+            chat.DraftSaved=wasSaved
+            ding("Draft could not be saved. Kept for this session.",4,255,190,80)
+        end
+        closeDraftOptions()
+    end,34)
+    remove=loc.WorkspaceButton(options,"Delete Draft",Color3.fromRGB(125,65,75),function()
+        local chat,id=selectedDraft()
+        if not chat then closeDraftOptions(); return end
+        if not confirm then confirm=true; remove.Text="Confirm Delete"; return end
+        if chat.RequestMeta then chat.RequestMeta.Cancelled=true; w.stopWatchdog(chat.RequestMeta) end
+        if chat.TitleRequestMeta then chat.TitleRequestMeta.Cancelled=true end
+        chat.RequestGenerationId=(tonumber(chat.RequestGenerationId) or 0)+1
+        loc.API.ChatData[id]=nil
+        if loc.API.LastRenderedCounts then loc.API.LastRenderedCounts[id]=nil end
+        loc.API.RestoringDraft=true
+        c_box.Text=""
+        loc.API.PendingInputFiles={}
+        loc.API.RestoringDraft=false
+        closeDraftOptions()
+        if loc.API.RefreshPendingAttachmentUI then loc.API.RefreshPendingAttachmentUI() end
+        loc.API.RenderChat(nil)
+        if type(loc.API.SaveChats)=="function" and not loc.API.SaveChats() and chat.DraftSaved then
+            ding("Draft removed from this session; disk save failed.",4,255,190,80)
+        end
+    end,34)
+    draftMore.Activated:Connect(function()
+        local id=tostring(loc.API.ActiveChatID or "")
+        local chat=loc.API.ChatData[id]
+        if not chat or not chat.IsDraft or chat.Busy or loc.API.PolicyReadOnly then return end
+        if target==id and options.Visible then closeDraftOptions(); return end
+        closeDraftOptions()
+        target=id
+        save.Text="Save Draft"
+        options.Visible=true
+    end)
+    local empty=historyLabel(-1999999998,1)
     empty.Text="No matching chats"
     w.refreshDraft=function()
-        local chat=loc.API.ChatData[tostring(loc.API.ActiveChatID or "")]
-        local value=chat and chat.IsDraft and chat.DraftText or ""
-        draft.Visible=value:match("%S")~=nil
-        if draft.Visible then draft.Text=loc.API.DraftChatTitle(value) end
+        local id=tostring(loc.API.ActiveChatID or "")
+        local chat=loc.API.ChatData[id]
+        local value=chat and chat.IsDraft and tostring(chat.DraftText or "") or ""
+        local hasFiles=chat and chat.IsDraft and #(chat.DraftAttachments or {})>0
+        draft.Visible=value:match("%S")~=nil or hasFiles==true
+        if draft.Visible then draft.Text=value:match("%S") and loc.API.DraftChatTitle(value) or "Attachment draft" end
+        draftMore.Visible=draft.Visible and not chat.Busy
+        if not draft.Visible or target~=id or not chat.IsDraft or chat.Busy then closeDraftOptions() end
     end
     local revision,job=0,nil
     w.refreshTabs=function()
@@ -10117,6 +10207,7 @@ do
         if job then task.cancel(job); job=nil end
     end)
     w.syncTabs=function(id)
+        if w.closeDraftOptions then w.closeDraftOptions() end
         local chat=id and loc.API.ChatData[id]
         local tab=chat and chat.Tab
         if w.selectedTab~=tab then
@@ -10456,6 +10547,7 @@ loc.API.Workspace.promoteDraft=function(id,chat)
     for _,message in ipairs(chat.Messages) do
         if message.role=="assistant" then
             chat.IsDraft=false
+            chat.DraftSaved=nil
             chat.DraftText=nil
             chat.DraftAttachments=nil
             chat.Tab=chat.Tab or addchat(nil,chat.Title,id)
@@ -11525,7 +11617,9 @@ loc.API.ExtractChatUIMarker = function(textValue, responseInfo, allowAlternate)
         elseif ch == "}" or ch == "]" then
             local expected = ch == "}" and "{" or "["
             if stack[#stack] ~= expected then
-                return fail("Mismatched JSON delimiter at character " .. tostring(i-first+1) .. ".")
+                local opening=stack[#stack]
+                local required=opening=="{" and "}" or (opening=="[" and "]" or "none")
+                return fail("Mismatched JSON delimiter at character " .. tostring(i-first+1) .. ". Expected "..required..", received "..ch..".")
             end
             stack[#stack] = nil
             if #stack == 0 then last = i; break end
@@ -17577,6 +17671,7 @@ loc.API.CreateChat = function(firstMessage)
         CreatedAt = os.time(), UpdatedAt=os.time(),
         Title = loc.API.DraftChatTitle(firstMessage),
         IsDraft = true,
+        DraftSaved = false,
         DraftText = tostring(firstMessage or ""),
         Messages = {},
         State = "Normal",
@@ -17874,6 +17969,8 @@ loc.API.RefreshPendingAttachmentUI = function()
     local draft=loc.API.ChatData[tostring(loc.API.ActiveChatID or "")]
     if draft and draft.IsDraft and not draft.Busy and not loc.API.RestoringDraft then
         draft.DraftAttachments=table.clone(loc.API.PendingInputFiles)
+        loc.API.Workspace.refreshDraft()
+        if draft.DraftSaved and type(loc.API.SaveChats)=="function" then loc.API.SaveChats() end
     end
     c_attach.Visible = loc.API.PendingCount > 0
     if loc.API.PendingCount > 0 then
@@ -18041,12 +18138,12 @@ loc.API.SaveChats = function()
     }
     for chatID, chatData in pairs(loc.API.ChatData) do
         if chatData.IsOpenChat ~= true and tostring(chatData.Title or "") ~= "OpenChat"
-            and (not chatData.IsDraft or #chatData.Messages>0 or #(chatData.DraftAttachments or {})>0
-                or tostring(chatData.DraftText or ""):match("%S")) then
+            and (not chatData.IsDraft or chatData.DraftSaved==true) then
         saveData.Chats[chatID] = {
             ID = chatID,
             Title = w.shareText(chatData.Title or "New Chat"),
             IsDraft = chatData.IsDraft == true,
+            DraftSaved = chatData.IsDraft and chatData.DraftSaved==true or nil,
             DraftText = chatData.IsDraft and w.shareText(chatData.DraftText) or nil,
             DraftAttachments = chatData.IsDraft and w.storageData(chatData.DraftAttachments) or nil,
             State = tostring(chatData.State or "Normal"),
@@ -18125,6 +18222,7 @@ loc.API.SaveChats = function()
         end
         end -- skip retired OpenChat chats
     end
+    if saveData.ActiveChatID and not saveData.Chats[tostring(saveData.ActiveChatID)] then saveData.ActiveChatID=nil end
     local ok=pcall(function()
         loc.API.EnsureArcsenStorage()
         if version~=w.saveSerial then return end
@@ -18192,9 +18290,12 @@ loc.API.LoadChats = function()
             savedChat.IsDraft = savedChat.IsDraft == true and not savedChat.IsHereChat and (#savedChat.Messages==0
                 or (#savedChat.Messages==1 and savedChat.Messages[1].role=="user"))
             if savedChat.IsDraft then
+                -- Legacy drafts were automatically persisted; retain them as saved.
+                savedChat.DraftSaved=true
                 loc.API.Workspace.restoreDraft(savedID,savedChat)
                 savedChat.DraftText=tostring(savedChat.DraftText or "")
             else
+                savedChat.DraftSaved=nil
                 savedChat.DraftText=nil
                 savedChat.DraftAttachments=nil
             end
@@ -18280,6 +18381,7 @@ c_box:GetPropertyChangedSignal("Text"):Connect(function()
     chat.UpdatedAt=os.time()
     chat.Title = loc.API.DraftChatTitle(chat.DraftText)
     loc.API.Workspace.refreshDraft()
+    if not chat.DraftSaved then return end
     loc.API.DraftSaveRevision = (loc.API.DraftSaveRevision or 0) + 1
     local revision = loc.API.DraftSaveRevision
     task.delay(0.5, function()
@@ -20473,7 +20575,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.43)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.43.1)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)
