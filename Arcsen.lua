@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.39 ",
+	sion = " UIs 7.3.52-pre.40 ",
 	logs = [[
+(QA: 02/12/2026) Pre.40: theme-aligned message actions and one bounded overflow menu. Development only.
 (QA: 02/12/2026) Pre.39: harden request ownership, local persistence and long-history rendering. Development only.
 (QA: 02/12/2026) Pre.38: adaptive schema sections, bounded context and usage analytics. Development only.
 (QA: 02/12/2026) Pre.37: saved response snapshots and explicit local conversation export. Development only.
@@ -1191,6 +1192,138 @@ end
     scriptFn, callback, state
 ]]
 
+-- Workspace presentation follows the existing inset buttons and local icon set.
+loc.WorkspaceButton=function(parent,caption,color,callback,height)
+    local button=Instance.new("TextButton")
+    button.AutomaticSize=Enum.AutomaticSize.X
+    button.Size=UDim2.fromOffset(0,height or 34)
+    button.BorderMode=Enum.BorderMode.Inset
+    button.BorderSizePixel=3
+    button.TextScaled=false
+    button.TextSize=13
+    button.RichText=false
+    button.Text=caption
+    button.TextColor3=Color3.fromRGB(245,245,250)
+    button.BackgroundColor3=color
+    button.BackgroundTransparency=0.5
+    local padding=Instance.new("UIPadding")
+    padding.PaddingLeft=UDim.new(0,9)
+    padding.PaddingRight=UDim.new(0,9)
+    padding.Parent=button
+    button.Active=callback~=nil
+    button.Interactable=callback~=nil
+    button.AutoButtonColor=callback~=nil
+    button.TextTransparency=callback and 0 or 0.5
+    button.Parent=parent
+    Corner(0,5,button)
+    if callback then button.Activated:Connect(callback) end
+    return button,padding
+end
+
+loc.WorkspaceMenuPosition=function(viewWidth,viewHeight,x,y,anchorHeight,width,height)
+    if width+8>viewWidth or height+8>viewHeight or y>=viewHeight or y+anchorHeight<=0 or x<0 or x>viewWidth then
+        return nil
+    end
+    local below=y+anchorHeight+4
+    local top=below+height<=viewHeight-4 and below or y-height-4
+    return math.clamp(x-width,4,viewWidth-width-4),math.clamp(top,4,viewHeight-height-4)
+end
+
+loc.CloseWorkspaceMenu=function()
+    local state=loc.WorkspaceMenu
+    if not state then return end
+    loc.WorkspaceMenu=nil
+    for _,connection in ipairs(state.connections) do connection:Disconnect() end
+    state.overlay:Destroy()
+end
+
+loc.OpenWorkspaceMenu=function(anchor,body,controls,color)
+    if loc.WorkspaceMenu and loc.WorkspaceMenu.anchor==anchor then loc.CloseWorkspaceMenu(); return end
+    loc.CloseWorkspaceMenu()
+    if not controls.current() or not anchor.Parent or not c_scr.Parent then return end
+    local options={}
+    if controls.bookmark then
+        local saved=controls.saved()
+        options[#options+1]={saved and "Remove Bookmark" or "Bookmark",saved and "badge-check" or "save",controls.bookmark}
+    end
+    if controls.export then options[#options+1]={"Export Response","file-text",controls.export} end
+    options[#options+1]={"Branch Conversation","link",controls.branch}
+    local width=0
+    for _,option in ipairs(options) do
+        width=math.max(width,math.ceil(s.TextService:GetTextSize(option[1],13,Enum.Font.Legacy,Vector2.new(512,44)).X)+50)
+    end
+    local height=#options*37+8
+    local overlay=Instance.new("ImageButton")
+    overlay.Name="WorkspaceOverflowOverlay"
+    overlay.BackgroundTransparency=1
+    overlay.Image=""
+    overlay.AutoButtonColor=false
+    overlay.Size=UDim2.fromScale(1,1)
+    overlay.ZIndex=80
+    overlay.Parent=c_fr
+    local menu=Instance.new("Frame")
+    menu.Name="WorkspaceOverflow"
+    menu.Active=true
+    menu.ZIndex=81
+    menu.Size=UDim2.fromOffset(width,height)
+    menu.BorderMode=Enum.BorderMode.Inset
+    menu.BorderSizePixel=3
+    menu.BackgroundColor3=Color3.fromRGB(28,30,39)
+    menu.Parent=overlay
+    Corner(0,5,menu)
+    Stroke(menu,ASMBorder,190,195,220,LJMRound,1,0)
+    local state={anchor=anchor,overlay=overlay,connections={}}
+    loc.WorkspaceMenu=state
+    local function close()
+        if loc.WorkspaceMenu==state then loc.CloseWorkspaceMenu() end
+    end
+    local function move()
+        if loc.WorkspaceMenu~=state then return end
+        if not anchor.Parent or not controls.current() then close(); return end
+        local relative=anchor.AbsolutePosition-c_scr.AbsolutePosition
+        local x,y=loc.WorkspaceMenuPosition(c_scr.AbsoluteSize.X,c_scr.AbsoluteSize.Y,
+            relative.X+anchor.AbsoluteSize.X,relative.Y,anchor.AbsoluteSize.Y,width,height)
+        if not x then close(); return end
+        menu.Position=UDim2.fromOffset(x,y)
+    end
+    for index,option in ipairs(options) do
+        local button,padding=loc.WorkspaceButton(menu,option[1],color,function()
+            if loc.WorkspaceMenu~=state then return end
+            close()
+            if controls.current() then option[3]() end
+        end,34)
+        button.Position=UDim2.fromOffset(4,4+(index-1)*37)
+        button.Font=Enum.Font.Legacy
+        button.TextXAlignment=Enum.TextXAlignment.Left
+        button.ZIndex=82
+        padding.PaddingLeft=UDim.new(0,29)
+        local icon=Instance.new("ImageLabel")
+        icon.BackgroundTransparency=1
+        icon.Size=UDim2.fromOffset(16,16)
+        icon.Position=UDim2.fromOffset(10,13+(index-1)*37)
+        icon.Image=loc.ResolveArcsenIcon(option[2]) or ""
+        icon.ImageColor3=button.TextColor3
+        icon.ZIndex=83
+        icon.Parent=menu
+    end
+    local function connect(signal,handler)
+        state.connections[#state.connections+1]=signal:Connect(handler)
+    end
+    connect(overlay.Activated,close)
+    connect(body.Destroying,close)
+    connect(c_fr.Destroying,close)
+    connect(c_scr:GetPropertyChangedSignal("CanvasPosition"),move)
+    connect(c_scr:GetPropertyChangedSignal("AbsoluteSize"),move)
+    connect(anchor:GetPropertyChangedSignal("AbsolutePosition"),move)
+    connect(s.UserInputService.InputBegan,function(input)
+        if input.UserInputType~=Enum.UserInputType.Touch and input.UserInputType~=Enum.UserInputType.MouseButton1 then return end
+        local at=input.Position
+        local origin,size=overlay.AbsolutePosition,overlay.AbsoluteSize
+        if at.X<origin.X or at.Y<origin.Y or at.X>=origin.X+size.X or at.Y>=origin.Y+size.Y then close() end
+    end)
+    move()
+end
+
 -- meg() message rendering uses native Roblox AutomaticSize.XY.
 -- Keep TextBounds-based anchoring isolated to Generated UI; do not use it to size chat messages.
 local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOptions)
@@ -1678,31 +1811,44 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
   end
 
   if not system and messageOptions.WorkspaceActions then
+    local controls=messageOptions.WorkspaceActions
     local workspaceBar=Instance.new("Frame")
-    workspaceBar.Size=UDim2.new(1,0,0,30); workspaceBar.BackgroundTransparency=1
+    workspaceBar.Size=UDim2.new(1,0,0,38); workspaceBar.BackgroundTransparency=1
     workspaceBar.LayoutOrder=math.huge-1; workspaceBar.Parent=meg1
     ListLayout(workspaceBar,0,4,"H"..dir,"VCenter","SLayout","FillH")
-    local function action(caption,width,callback)
-      local button=Instance.new("TextButton")
-      button.Size=UDim2.fromOffset(width,28); button.Text=caption; button.RichText=false
-      button.TextSize=12; button.BackgroundColor3=b_body.BackgroundColor3; button.Parent=workspaceBar
-      Corner(0,4,button)
-      button.Activated:Connect(function() callback(button) end)
-      return button
-    end
-    local controls=messageOptions.WorkspaceActions
-    if controls.bookmark then
-      local bookmark=action(controls.saved and "★" or "☆",30,controls.bookmark); bookmark.Name="Bookmark"
-    end
-    if controls.export then action("Export",46,controls.export) end
-    action("Branch",45,controls.branch)
-    if controls.previous then action("‹",24,controls.previous) end
     if controls.counter then
+      loc.WorkspaceButton(workspaceBar,"‹",b_body.BackgroundColor3,controls.previous,34)
       local status=Instance.new("TextLabel")
-      status.Size=UDim2.fromOffset(35,28); status.Text=controls.counter
-      status.TextSize=11; status.TextColor3=b_body.BackgroundColor3; status.BackgroundTransparency=1; status.Parent=workspaceBar
+      status.AutomaticSize=Enum.AutomaticSize.X
+      status.Size=UDim2.fromOffset(0,34); status.Text=controls.counter
+      status.TextSize=13; status.TextColor3=b_body.BackgroundColor3; status.BackgroundTransparency=1
+      status.Parent=workspaceBar
+      loc.WorkspaceButton(workspaceBar,"›",b_body.BackgroundColor3,controls.next,34)
     end
-    if controls.next then action("›",24,controls.next) end
+    local overflow=Instance.new("ImageButton")
+    overflow.Name="MessageActions"
+    overflow.Size=UDim2.fromOffset(36,34)
+    overflow.BorderMode=Enum.BorderMode.Inset
+    overflow.BorderSizePixel=3
+    overflow.Image=loc.ResolveArcsenIcon("ellipsis") or ""
+    overflow.ImageColor3=Color3.fromRGB(245,245,250)
+    overflow.BackgroundColor3=b_body.BackgroundColor3
+    overflow.BackgroundTransparency=0.5
+    overflow.Parent=workspaceBar
+    Corner(0,5,overflow)
+    if overflow.Image=="" then
+      for i=-1,1 do
+        local dot=Instance.new("Frame")
+        dot.AnchorPoint=Vector2.new(0.5,0.5)
+        dot.Position=UDim2.new(0.5,i*6,0.5,0)
+        dot.Size=UDim2.fromOffset(3,3)
+        dot.BorderSizePixel=0
+        dot.BackgroundColor3=overflow.ImageColor3
+        dot.Parent=overflow
+        Corner(1,0,dot)
+      end
+    end
+    overflow.Activated:Connect(function() loc.OpenWorkspaceMenu(overflow,b_body,controls,b_body.BackgroundColor3) end)
   end
 
   local simpleNotice = system or messageOptions.IsStatus == true
@@ -13993,14 +14139,17 @@ loc.API.DrawMessage = function(chatID, index, message)
         loc.API.SaveChats()
         loc.API.RenderChat(child.ID,true)
     end
-    local controls={branch=function() branch() end}
+    local function currentMessage()
+        return not loc.API.PolicyReadOnly and tostring(loc.API.ActiveChatID or "")==tostring(chatID)
+            and loc.API.ChatData[tostring(chatID)]==chat and chat.Messages[index]==message
+    end
+    local controls={branch=function() branch() end,current=currentMessage}
     if message.role=="assistant" then
-        controls.saved=w.findSaved(chat.ID,displayedID)~=nil
-        controls.bookmark=function(button)
-            if loc.API.PolicyReadOnly or chat.Messages[index]~=message then return end
-            local ok,saved,marked=w.toggleSaved(chat,message)
+        controls.saved=function() return w.findSaved(chat.ID,displayedID)~=nil end
+        controls.bookmark=function()
+            if not currentMessage() then return end
+            local ok,saved=w.toggleSaved(chat,message)
             if not ok then ding("Saved Responses is full or this reply is too long.",3,255,190,80); return end
-            button.Text=marked and "★" or "☆"
             if not saved then ding("Bookmark changed for this session.",3,255,190,80) end
             if w.refreshSaved then w.refreshSaved() end
         end
@@ -14187,6 +14336,7 @@ loc.API.MaybeDisplayTime = function(chatID)
 end
 
 loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
+    loc.CloseWorkspaceMenu()
     local w=loc.API.Workspace
     w.renderEpoch=(w.renderEpoch or 0)+1
     local epoch=w.renderEpoch
@@ -20056,7 +20206,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.39)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.40)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)
