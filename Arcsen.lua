@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.34 ",
+	sion = " UIs 7.3.52-pre.35 ",
 	logs = [[
+(QA: 02/12/2026) Pre.35: non-destructive reply versions and local conversation branching. Development only.
 (QA: 02/12/2026) Pre.34: explicit local personalization and separate assistant display identity. Development only.
 (QA: 02/12/2026) Pre.33: offline native math typesetting, a default-on chat preference and original LaTeX copy. Development only.
 (QA: 02/12/2026) Pre.32: isolate Generative wire guidance, preserve short UI retries, bounded alternate wrapper recovery and safe diagnostics. Development only.
@@ -1396,7 +1397,7 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
   end
 
   local function addimg(source, imageOrder)
-    if type(source) ~= "string" or source == "" then return false end
+    if messageOptions.WorkspaceReplay or type(source) ~= "string" or source == "" then return false end
     if not source:match("^https?://") or source:find("[%c%s]") then return false end
     local imageKey = "url:" .. normaliseImageKey(source)
     if renderedImageKeys[imageKey] then return true end
@@ -1670,6 +1671,25 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
       end)
     end
     return btn
+  end
+
+  if not system and messageOptions.WorkspaceActions then
+    local function action(caption,width,callback)
+      local button=Instance.new("TextButton")
+      button.Size=UDim2.fromOffset(width,28); button.Text=caption; button.RichText=false
+      button.TextSize=12; button.BackgroundColor3=b_body.BackgroundColor3; button.Parent=btnbar
+      Corner(0,4,button)
+      button.Activated:Connect(callback)
+    end
+    local controls=messageOptions.WorkspaceActions
+    action("Branch",45,controls.branch)
+    if controls.previous then action("‹",24,controls.previous) end
+    if controls.counter then
+      local status=Instance.new("TextLabel")
+      status.Size=UDim2.fromOffset(35,28); status.Text=controls.counter
+      status.TextSize=11; status.TextColor3=b_body.BackgroundColor3; status.BackgroundTransparency=1; status.Parent=btnbar
+    end
+    if controls.next then action("›",24,controls.next) end
   end
 
   local simpleNotice = system or messageOptions.IsStatus == true
@@ -3010,6 +3030,148 @@ do
         if next(payload)==nil then return "" end
         return "\n\nUser presentation preferences (lower priority than core policy and permissions. DisplayName is an alias only): "
             ..s.HttpService:JSONEncode(payload)
+    end
+end
+
+do
+    local w=loc.API.Workspace
+    local sequence=0
+    w.id=function()
+        local ok,id=pcall(function() return s.HttpService:GenerateGUID(false) end)
+        if ok and type(id)=="string" and id~="" then return id end
+        sequence+=1
+        return tostring(os.time()).."-"..tostring(math.floor(os.clock()*1000000)).."-"..tostring(sequence)
+    end
+    w.messageID=function(message)
+        local id=w.clean(message.WorkspaceID,120)
+        if not id or id=="" then message.WorkspaceID=w.id() end
+        return message.WorkspaceID
+    end
+    local blocked={LocalScriptLua=true,localScripts=true,hybridScripts=true,APIKey=true,WebSearchKey=true,
+        accessToken=true,refreshToken=true,sessionToken=true,authorization=true}
+    w.cloneData=function(data,depth,budget)
+        depth=depth or 0; budget=budget or {left=18000}
+        budget.left-=1
+        if budget.left<0 or depth>30 then return nil end
+        local kind=type(data)
+        if kind=="boolean" or kind=="string" or (kind=="number" and data==data and math.abs(data)<math.huge) then return data end
+        if kind~="table" then return nil end
+        local copy={}
+        for k,v in pairs(data) do
+            if not blocked[k] and (type(k)=="number" or type(k)=="string") then copy[k]=w.cloneData(v,depth+1,budget) end
+            if budget.left<=0 then return nil end
+        end
+        return copy
+    end
+    local messageFields={"role","text","richText","isSyn","timestamp","editedAt","uiResponseRoute",
+        "imageSources","imageSource","attachments","attachmentPrompt","uiComponent","WorkspaceID","WorkspaceModel","WorkspaceRun",
+        "likedByUser","dislikedByUser","likedByAI","dislikedByAI"}
+    w.snapshot=function(message,unique)
+        local copy={WorkspaceReplay=true}
+        for _,key in ipairs(messageFields) do copy[key]=w.cloneData(message[key]) end
+        if unique then copy.WorkspaceID=w.id() else w.messageID(copy) end
+        return copy
+    end
+    w.turn=function(chat,index)
+        if not chat or chat.IsHereChat or not chat.Messages[index] or chat.Messages[index].role~="assistant" then return nil end
+        local list=chat.Messages
+        local first,last=index,index
+        while first>1 and list[first-1].role=="assistant" do first-=1 end
+        while last<#list and list[last+1].role=="assistant" do last+=1 end
+        local user=list[first-1]
+        if not user or user.role~="user" then return nil end
+        return first-1,last,w.messageID(user)
+    end
+    local function tail(chat,after)
+        local list={}
+        for i=after+1,#chat.Messages do list[#list+1]=w.snapshot(chat.Messages[i]) end
+        return list
+    end
+    local function replaceTail(chat,after,messages)
+        for i=#chat.Messages,after+1,-1 do chat.Messages[i]=nil end
+        for _,message in ipairs(messages) do chat.Messages[#chat.Messages+1]=w.snapshot(message) end
+        local markers=chat.TimeMarkers or {}
+        for i=#markers,1,-1 do
+            if (tonumber(markers[i].AfterIndex) or 0)>after then table.remove(markers,i) end
+        end
+    end
+    w.captureVariant=function(chat,userIndex,messages,model,run)
+        if #messages==0 or #messages>32 or #chat.Messages-userIndex>32 then return false end
+        local user=chat.Messages[userIndex]
+        if not user or user.role~="user" then return false end
+        for i=userIndex+1,#chat.Messages do if chat.Messages[i].role~="assistant" then return false end end
+        local key=w.messageID(user)
+        chat.ResponseVariants=chat.ResponseVariants or {}
+        local group=chat.ResponseVariants[key]
+        if not group then group={Selected=1,Entries={{Messages=tail(chat,userIndex)}}} end
+        if #group.Entries>=8 then return false end
+        group.Entries[group.Selected].Messages=tail(chat,userIndex)
+        group.Entries[#group.Entries+1]={Messages=messages,Model=model,Timestamp=os.time(),Run=run}
+        group.Selected=#group.Entries
+        chat.ResponseVariants[key]=group
+        replaceTail(chat,userIndex,messages)
+        return true
+    end
+    w.selectVariant=function(chat,userIndex,target)
+        local user=chat.Messages[userIndex]
+        local group=user and chat.ResponseVariants and chat.ResponseVariants[user.WorkspaceID]
+        if not group or not group.Entries[target] or chat.Busy then return false end
+        for i=userIndex+1,#chat.Messages do if chat.Messages[i].role~="assistant" then return false end end
+        group.Entries[group.Selected].Messages=tail(chat,userIndex)
+        group.Selected=target
+        replaceTail(chat,userIndex,group.Entries[target].Messages)
+        return true
+    end
+    w.branchData=function(chat,index,alternative)
+        local message=chat.Messages[index]
+        if chat.IsHereChat or not message or index>2000 then return nil end
+        local base=w.clean(chat.Title,120)
+        if not base or base=="" then base="Chat" end
+        local now=os.time()
+        local child={ID=w.id(),Title="Branch • "..base,Busy=false,TitleGenerated=true,State="Normal",Messages={},TimeMarkers={},
+            CreatedAt=now,UpdatedAt=now,
+            BranchOrigin={ChatID=chat.ID,MessageID=w.messageID(message),Variant=alternative and alternative.index}}
+        local last=alternative and alternative.userIndex or index
+        for i=1,last do child.Messages[i]=w.snapshot(chat.Messages[i],true) end
+        if alternative then
+            for _,item in ipairs(alternative.messages) do child.Messages[#child.Messages+1]=w.snapshot(item,true) end
+        end
+        for _,marker in ipairs(chat.TimeMarkers or {}) do
+            if (tonumber(marker.AfterIndex) or 0)<=last then child.TimeMarkers[#child.TimeMarkers+1]=w.cloneData(marker) end
+        end
+        return child
+    end
+    w.readVariants=function(raw)
+        local result,groups={},0
+        if type(raw)~="table" then return result end
+        for key,group in pairs(raw) do
+            if groups>=128 then break end
+            if w.clean(key,120) and type(group)=="table" and type(group.Entries)=="table" and #group.Entries>=2 and #group.Entries<=8 then
+                local entries={}
+                for _,entry in ipairs(group.Entries) do
+                    if type(entry)~="table" or type(entry.Messages)~="table" or #entry.Messages<1 or #entry.Messages>32 then break end
+                    local list={}
+                    for _,msg in ipairs(entry.Messages) do
+                        if type(msg)~="table" or msg.role~="assistant" or type(msg.text)~="string" then break end
+                        list[#list+1]=w.snapshot(msg)
+                    end
+                    if #list~=#entry.Messages then break end
+                    entries[#entries+1]={Messages=list,Model=w.clean(entry.Model,120),Timestamp=tonumber(entry.Timestamp),Run=tonumber(entry.Run)}
+                end
+                local selected=tonumber(group.Selected)
+                if #entries==#group.Entries and selected and entries[selected] then
+                    result[key]={Selected=selected,Entries=entries}; groups+=1
+                end
+            end
+        end
+        return result
+    end
+    w.safeReplayFields=function(message)
+        if message.WorkspaceReplay then
+            for _,key in ipairs({"luaScriptCode","luaScriptStatus","characterActionStatus","fileEditStatus","fileDownloads","downloadStatus"}) do
+                message[key]=nil
+            end
+        end
     end
 end
 
@@ -13381,6 +13543,36 @@ loc.API.DrawMessage = function(chatID, index, message)
         )
     end
 
+    local w=loc.API.Workspace
+    local chat=loc.API.ChatData[tostring(chatID)]
+    local userIndex,last,key=w.turn(chat,index)
+    local group=key and chat.ResponseVariants and chat.ResponseVariants[key]
+    local displayedID=w.messageID(message)
+    local function branch(alternative)
+        if loc.API.PolicyReadOnly or chat.Busy or loc.API.ChatData[tostring(chatID)]~=chat or chat.Messages[index]~=message then return end
+        local child=w.branchData(chat,index,alternative)
+        if not child then ding("This chat cannot be branched here.",3,255,190,80); return end
+        loc.API.ChatData[child.ID]=child
+        child.Tab=addchat(nil,child.Title,child.ID)
+        loc.API.SaveChats()
+        loc.API.RenderChat(child.ID,true)
+    end
+    local controls={branch=function() branch() end}
+    if group and index==last then
+        controls.counter=tostring(group.Selected).."/"..tostring(#group.Entries)
+        local function switch(target)
+            if loc.API.PolicyReadOnly or chat.Busy or not chat.Messages[index] or chat.Messages[index].WorkspaceID~=displayedID then return end
+            if last<#chat.Messages then
+                branch({index=target,userIndex=userIndex,messages=group.Entries[target].Messages})
+            elseif w.selectVariant(chat,userIndex,target) then
+                loc.API.SaveChats()
+                loc.API.RenderChat(chatID,true)
+            end
+        end
+        if group.Selected>1 then controls.previous=function() switch(group.Selected-1) end end
+        if group.Selected<#group.Entries then controls.next=function() switch(group.Selected+1) end end
+    end
+
     loc.API.DrawSpeaker = message.role == "assistant" and loc.API.Workspace.personal.AINickname or loc.API.Workspace.personal.UserNickname
     if message.role == "assistant" or message.role == "user" then
         local stamp = loc.API.FormatChatTimestamp(message.timestamp, message.editedAt)
@@ -13394,6 +13586,8 @@ loc.API.DrawMessage = function(chatID, index, message)
         message.imageSources or message.imageSource,
         {
             SpeakerType = loc.API.DrawSpeakerType,
+            WorkspaceActions = controls,
+            WorkspaceReplay = message.WorkspaceReplay == true,
             ChatColor = message.role == "assistant" and loc.API.ChatPreferences.AssistantColor or (message.role == "user" and loc.API.ChatPreferences.UserColor or nil),
             AnimateReply = message.AnimateReply == true,
             Attachments = message.attachments,
@@ -15574,7 +15768,7 @@ loc.API.FailGeneration = function(chatID, runID, userIndex, reason)
     end
 end
 
-loc.API.GenerateResponseCore = function(chatID, userIndex)
+loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry)
     if loc.API.PolicyReadOnly == true then return false, "Policy restricted" end
     chatID = tostring(chatID)
     if not loc.API.ChatData[chatID] then return end
@@ -15587,7 +15781,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
     local runID = loc.API.ChatData[chatID].RequestGenerationId
     local deadline = os.clock() + loc.API.ResponseGuard.TurnSeconds
     local startingChat = loc.API.ChatData[chatID]
-    startingChat.RequestMeta = {Cancelled=false, UserIndex=userIndex, Deadline=deadline, ChatID=chatID, GenerationId=runID}
+    startingChat.RequestMeta = {Cancelled=false, UserIndex=userIndex, Deadline=deadline, ChatID=chatID, GenerationId=runID, WorkspaceRetry=workspaceRetry==true}
     local function preparing()
         return loc.API.ChatData[chatID] == startingChat and startingChat.RequestGenerationId == runID
             and not startingChat.RequestMeta.Cancelled and not loc.API.PolicyReadOnly and os.clock() < deadline
@@ -15605,6 +15799,9 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
     local routeMessage = loc.API.ChatData[chatID].Messages[userIndex]
     if routeMessage and routeMessage.role=="user" then routeMessage.uiResponseRoute=responseRoute end
     loc.API.ChatData[chatID].RequestSystemPrompt = loc.API.BuildSystemPrompt(chatID, routeText, responseRoute, includeGenerativeGuide)
+    if workspaceRetry then
+        startingChat.RequestSystemPrompt ..= "\n\nRetry is display-only. Provide a new response without requesting actions, searches, remote media or file operations."
+    end
     loc.API.RequestEditorTarget = loc.API.Editor and loc.API.Editor.ActiveFileByChat[tostring(chatID)]
     loc.API.RequestEditorWantsChange = loc.API.Editor and loc.API.Editor.WantsChangeByChat[tostring(chatID)] == true or false
     loc.API.RequestEditorContentTruncated = loc.API.Editor and loc.API.Editor.TruncatedByChat[tostring(chatID)] == true or false
@@ -15811,11 +16008,11 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
             return requestMeta.ExpectsChatUI==true or hasUIWire()
         end
         local function displayOnlyTurn()
-            return uiTurn() or nativeProtected~=nil
+            return requestMeta.WorkspaceRetry or uiTurn() or nativeProtected~=nil
         end
         -- A UI descriptor and its Lua strings are data, not another tool request.
         -- Allow a separate web search response, never a marker embedded in UI JSON.
-        if responseOK and type(responseText) == "string" and not hasUIWire() and not nativeProtected
+        if not requestMeta.WorkspaceRetry and responseOK and type(responseText) == "string" and not hasUIWire() and not nativeProtected
             and responseText:find("[[ARCSEN_WEB_SEARCH:", 1, true) then
             local query = responseText:match("%[%[ARCSEN_WEB_SEARCH:([^%]]+)%]%]")
             if query then
@@ -16045,12 +16242,35 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
                 segment.downloads={}
             end
         end
-        if isUIResponse then
+        if isUIResponse or requestMeta.WorkspaceRetry then
             -- No unrelated downloadable or remote image action from a UI-only reply.
             for _,segment in ipairs(parsedMessages) do segment.downloads={}; segment.imageSources={} end
         end
         if loc.API.ParsedUIComponent and parsedMessages[1] then
             parsedMessages[1].uiComponent = loc.API.ParsedUIComponent
+        end
+        if requestMeta.WorkspaceRetry then
+            local w=loc.API.Workspace
+            local target=loc.API.ChatData[chatID]
+            if not current() or (responseInfo and responseInfo.truncated) or loc.API.ChatUIMarkerError
+                or (requestMeta.ExpectsChatUI and not loc.API.ParsedUIComponent) then
+                loc.API.FailGeneration(chatID,runID,userIndex,"Retry did not complete. The previous response is still available.")
+                return
+            end
+            local messages={}
+            for _,segment in ipairs(parsedMessages) do
+                messages[#messages+1]=w.snapshot({role="assistant",text=tostring(segment.text or ""),
+                    timestamp=os.time(),richText=segment.richText,isSyn=segment.isSyn,uiComponent=segment.uiComponent,
+                    WorkspaceModel=target.RequestConfig.Model,WorkspaceRun=runID})
+            end
+            if not w.captureVariant(target,userIndex,messages,target.RequestConfig.Model,runID) then
+                loc.API.FailGeneration(chatID,runID,userIndex,"Could not save another version. The previous response is still available.")
+                return
+            end
+            loc.API.SaveChats()
+            if current() and loc.API.ActiveChatID==chatID then loc.API.RenderChat(chatID,true) end
+            if current() then loc.API.ClearThinkingStatus(0) end
+            return
         end
         local parsedState, parsedStateBG, parsedStateText = loc.API.ParsedState, loc.API.ParsedStateBackground, loc.API.ParsedStateText
         local liked, disliked = loc.API.ParsedLikeLastUser, loc.API.ParsedDislikeLastUser
@@ -16135,6 +16355,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
             table.insert(loc.API.ChatData[chatID].Messages, {
                 role = "assistant",
                 timestamp = os.time(),
+                WorkspaceModel = startingChat.RequestConfig.Model, WorkspaceRun = runID,
                 text = tostring(assistantSegment.text or ""),
                 AnimateReply = tostring(loc.API.ActiveChatID or "") == tostring(chatID),
                 richText = assistantSegment.richText == true,
@@ -16212,12 +16433,12 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
     end, runID, startingChat.RequestMeta)
 end
 
-loc.API.GenerateResponse = function(chatID, userIndex)
+loc.API.GenerateResponse = function(chatID, userIndex, workspaceRetry)
     chatID = tostring(chatID)
     local chat = loc.API.ChatData[chatID]
     if not chat or chat.Busy or loc.API.PolicyReadOnly then return false end
     local expectedRun = (tonumber(chat.RequestGenerationId) or 0) + 1
-    local ok, result = pcall(loc.API.GenerateResponseCore, chatID, userIndex)
+    local ok, result = pcall(loc.API.GenerateResponseCore, chatID, userIndex, workspaceRetry)
     if not ok or result == false then
         loc.API.FailGeneration(chatID, expectedRun, userIndex, "Request preparation failed. Retry manually.")
         return false
@@ -16231,33 +16452,26 @@ loc.API.RetryUserMessage = function(chatID, userIndex)
     if not loc.API.ChatData[chatID] or loc.API.ChatData[chatID].Busy then return end
     loc.API.RetryUser = loc.API.ChatData[chatID].Messages[tonumber(userIndex) or -1]
     if not loc.API.RetryUser or loc.API.RetryUser.role ~= "user" or loc.API.RetryUser.canRetry ~= true then return end
-    for removeIndex = #loc.API.ChatData[chatID].Messages, userIndex + 1, -1 do
-        table.remove(loc.API.ChatData[chatID].Messages, removeIndex)
-    end
+    if tonumber(userIndex)~=#loc.API.ChatData[chatID].Messages then return false end
     loc.API.RetryUser.canRetry = false
     loc.API.RetryUser.requestError = nil
     -- Reserve the new generation before any render or storage yield.
     loc.API.GenerateResponse(chatID, userIndex)
 end
 
-loc.API.RetryFrom = function(chatID, assistantIndex)
-    if loc.API.PolicyReadOnly == true then return false, "Policy restricted" end
-    chatID = tostring(chatID)
-    if not loc.API.ChatData[chatID] then return end
-    loc.API.RetryUserIndex = nil
-    for findIndex = assistantIndex - 1, 1, -1 do
-        if loc.API.ChatData[chatID].Messages[findIndex] and loc.API.ChatData[chatID].Messages[findIndex].role == "user" then
-            loc.API.RetryUserIndex = findIndex
-            break
-        end
+loc.API.RetryFrom = function(chatID,assistantIndex)
+    if loc.API.PolicyReadOnly then return false end
+    local chat=loc.API.ChatData[tostring(chatID)]
+    if not chat or chat.Busy then return false end
+    local w=loc.API.Workspace
+    local userIndex,last,key=w.turn(chat,assistantIndex)
+    if not userIndex or last~=#chat.Messages then return false end
+    local group=chat.ResponseVariants and chat.ResponseVariants[key]
+    if group and #group.Entries>=8 then
+        ding("This reply has 8 versions. Branch to continue separately.",3,255,190,80)
+        return false
     end
-    if not loc.API.RetryUserIndex then return end
-    if loc.API.ChatData[chatID].Busy then return end
-    for removeIndex = #loc.API.ChatData[chatID].Messages, loc.API.RetryUserIndex + 1, -1 do
-        table.remove(loc.API.ChatData[chatID].Messages, removeIndex)
-    end
-    local retryIndex = loc.API.RetryUserIndex
-    loc.API.GenerateResponse(chatID, retryIndex)
+    return loc.API.GenerateResponse(chatID,userIndex,true)
 end
 
 -- Chat preferences are UI-only and contain no API credentials.
@@ -16978,7 +17192,7 @@ end
 loc.API.SaveChats = function()
     if type(writefile) ~= "function" then return false end
     loc.API.SaveData = {
-        Version = 1,
+        Version = 2,
         ActiveChatID = loc.API.ActiveChatID,
         Model = tostring(loc.API.Active.Model or loc.API.Default.Model),
         DisplayTimeFormat = tostring(loc.API.DisplayTimeFormat or "24Hours"),
@@ -17003,6 +17217,8 @@ loc.API.SaveChats = function()
             HereChatPaused = chatData.HereChatPaused == true,
             LastDisplayTimeAt = tonumber(chatData.LastDisplayTimeAt),
             TimeMarkers = {},
+            BranchOrigin = loc.API.Workspace.cloneData(chatData.BranchOrigin),
+            ResponseVariants = loc.API.Workspace.readVariants(chatData.ResponseVariants),
             Messages = {}
         }
         for _, savedTimeMarker in ipairs(chatData.TimeMarkers or {}) do
@@ -17017,6 +17233,10 @@ loc.API.SaveChats = function()
         for _, savedMessage in ipairs(chatData.Messages or {}) do
             table.insert(loc.API.SaveData.Chats[chatID].Messages, {
                 role = savedMessage.role,
+                WorkspaceID = loc.API.Workspace.messageID(savedMessage),
+                WorkspaceModel = loc.API.Workspace.clean(savedMessage.WorkspaceModel,120),
+                WorkspaceRun = tonumber(savedMessage.WorkspaceRun),
+                WorkspaceReplay = savedMessage.WorkspaceReplay == true,
                 chatSafetyKind = (savedMessage.role == "chat-safety") and savedMessage.chatSafetyKind or nil,
                 uiResponseRoute = savedMessage.role=="user" and (savedMessage.uiResponseRoute=="Generative" or savedMessage.uiResponseRoute=="Native" or savedMessage.uiResponseRoute=="Standard") and savedMessage.uiResponseRoute or nil,
                 text = tostring(savedMessage.text or ""),
@@ -17114,6 +17334,7 @@ loc.API.LoadChats = function()
         if type(savedChat) == "table" and type(savedChat.Messages) == "table"
             and savedChat.IsOpenChat ~= true and tostring(savedChat.Title or "") ~= "OpenChat" then
             savedChat.ID = tostring(savedID)
+            savedChat.ResponseVariants=loc.API.Workspace.readVariants(savedChat.ResponseVariants)
             savedChat.IsDraft = savedChat.IsDraft == true and #savedChat.Messages == 0 and not savedChat.IsHereChat
             savedChat.DraftText = savedChat.IsDraft and tostring(savedChat.DraftText or "") or nil
             savedChat.Title = savedChat.IsDraft and loc.API.DraftChatTitle(savedChat.DraftText) or tostring(savedChat.Title or "New Chat")
@@ -17130,6 +17351,8 @@ loc.API.LoadChats = function()
             -- AI script code/status is session-only; a reload must never resurrect an executable approval button.
             for _, loadedMessage in ipairs(savedChat.Messages) do
                 if type(loadedMessage) == "table" then
+                    loc.API.Workspace.messageID(loadedMessage)
+                    loc.API.Workspace.safeReplayFields(loadedMessage)
                     loadedMessage.luaScriptCode = nil
                     loadedMessage.luaScriptDescription = nil
                     loadedMessage.luaScriptStatus = nil
@@ -19110,7 +19333,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.34)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.35)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)
