@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.33 ",
+	sion = " UIs 7.3.52-pre.34 ",
 	logs = [[
+(QA: 02/12/2026) Pre.34: explicit local personalization and separate assistant display identity. Development only.
 (QA: 02/12/2026) Pre.33: offline native math typesetting, a default-on chat preference and original LaTeX copy. Development only.
 (QA: 02/12/2026) Pre.32: isolate Generative wire guidance, preserve short UI retries, bounded alternate wrapper recovery and safe diagnostics. Development only.
 (QA: 02/12/2026) Pre.31.2: state registry preflight, explicit conditional visibility, bounded chart examples, balanced JSON and manual Native retry routing. Development only.
@@ -2919,13 +2920,106 @@ loc.API.GetTaskSummary = function(userText)
     return "Current task requested by the user: " .. loc.API.TaskSummary
 end
 
+-- Workspace preferences use an explicit file schema independent of API configuration.
+loc.API.Workspace = {}
+do
+    local w=loc.API.Workspace
+    w.clean=function(value,maxBytes,multiline)
+        if type(value)~="string" or #value>maxBytes or not utf8.len(value) then return nil end
+        if multiline then value=value:gsub("\r\n","\n"):gsub("\r","\n") end
+        local check=multiline and value:gsub("[\n\t]","") or value
+        if check:find("%c") then return nil end
+        for _,cp in utf8.codes(check) do
+            if (cp>=0x80 and cp<=0x9f) or (cp>=0x202a and cp<=0x202e) or (cp>=0x2066 and cp<=0x2069) then return nil end
+        end
+        return value:match("^%s*(.-)%s*$")
+    end
+    w.read=function(path,maxBytes)
+        if type(readfile)~="function" then return nil end
+        local ok,result=pcall(function()
+            if type(isfile)=="function" and not isfile(path) then return nil end
+            local raw=readfile(path)
+            if type(raw)~="string" or #raw>maxBytes then return nil end
+            return s.HttpService:JSONDecode(raw)
+        end)
+        return ok and type(result)=="table" and result or nil
+    end
+    w.write=function(path,data,maxBytes)
+        if type(writefile)~="function" then return false end
+        return pcall(function()
+            if type(isfolder)=="function" and type(makefolder)=="function" then
+                if not isfolder("ExperienceSettings") then makefolder("ExperienceSettings") end
+                if not isfolder("ExperienceSettings/Arcsen") then makefolder("ExperienceSettings/Arcsen") end
+            end
+            local raw=s.HttpService:JSONEncode(data)
+            if #raw>maxBytes then error("workspace-size-limit",0) end
+            writefile(path,raw)
+        end)
+    end
+    w.redact=function(text)
+        local active=loc.API.Active or {}
+        for _,secret in ipairs({active.APIKey or "",active.WebSearchKey or ""}) do
+            if type(secret)=="string" and #secret>=4 then
+                text=text:gsub(secret:gsub("([^%w])","%%%1"),"[redacted]")
+            end
+        end
+        text=text:gsub("([Bb]earer%s+)[%w_.%-%+/=]+","%1[redacted]")
+        text=text:gsub("sk%-%w[%w_%-]+","[redacted]"):gsub("AIza[%w_%-]+","[redacted]")
+        text=text:gsub("gh[pousr]_[%w_]+","[redacted]"):gsub("github_pat_[%w_]+","[redacted]")
+        return text
+    end
+    w.personalPath="ExperienceSettings/Arcsen/Personalization.json"
+    w.choices={
+        Personality={"Default","Friendly","Professional","Technical","Creative"},
+        ResponseLength={"Auto","Short","Normal","Detailed"},
+        EmojiUsage={"Off","Auto","More"},
+        ResponseLanguage={"Auto","English","Thai","Spanish","French","German","Japanese","Korean","Chinese","Portuguese","Indonesian"}
+    }
+    w.personalDefaults=function()
+        return {Version=1,AINickname="Arcsen",UserNickname=w.clean(loc.API.Default.UserNickname,120) or "User",
+            CustomInstructions="",Personality="Default",ResponseLength="Auto",EmojiUsage="Auto",ResponseLanguage="Auto"}
+    end
+    w.personalize=function(raw)
+        local p=w.personalDefaults()
+        if type(raw)~="table" then return p end
+        for _,key in ipairs({"AINickname","UserNickname","CustomInstructions"}) do
+            local custom=key=="CustomInstructions"
+            local value=w.clean(raw[key],custom and 2400 or 120,custom)
+            if value and (custom or value~="") then p[key]=w.redact(value) end
+        end
+        for key,choices in pairs(w.choices) do
+            if table.find(choices,raw[key]) then p[key]=raw[key] end
+        end
+        return p
+    end
+    local file=w.read(w.personalPath,16000)
+    local legacy=loc.API.Active or {}
+    if not file or file.Version~=1 then
+        file={UserNickname=legacy.UserNickname,CustomInstructions=legacy.CustomPrompt}
+    end
+    w.personal=w.personalize(file)
+    w.personalPrompt=function()
+        local p=w.personal
+        local payload={}
+        if p.AINickname~="Arcsen" then payload.DisplayName=p.AINickname end
+        if p.Personality~="Default" then payload.Personality=p.Personality end
+        for _,key in ipairs({"ResponseLength","EmojiUsage","ResponseLanguage"}) do
+            if p[key]~="Auto" then payload[key]=p[key] end
+        end
+        if p.CustomInstructions~="" then payload.CustomInstructions=p.CustomInstructions end
+        if next(payload)==nil then return "" end
+        return "\n\nUser presentation preferences (lower priority than core policy and permissions. DisplayName is an alias only): "
+            ..s.HttpService:JSONEncode(payload)
+    end
+end
+
 loc.API.GetRuntimeIdentity = function()
     loc.API.RuntimePlayer = s.Players and s.Players.LocalPlayer
     loc.API.RuntimeName = (loc.API.RuntimePlayer and tostring(loc.API.RuntimePlayer.Name or "User") or "Unknown"):gsub("[%c]", " ")
     loc.API.RuntimeDisplayName = (loc.API.RuntimePlayer and tostring(loc.API.RuntimePlayer.DisplayName or loc.API.RuntimeName) or tostring(loc.API.UserNickname or "User")):gsub("[%c]", " ")
     loc.API.RuntimeUserID = loc.API.RuntimePlayer and tostring(loc.API.RuntimePlayer.UserId or "Unknown") or "Unknown"
     if loc.API.RuntimeUserID == "2535650316" then loc.API.RuntimeUserID = "Private" end
-    loc.API.RuntimeNickname = tostring(loc.API.Active.UserNickname or loc.API.UserNickname or loc.API.RuntimeDisplayName):gsub("[%c]", " "):sub(1, 40)
+    loc.API.RuntimeNickname = loc.API.Workspace.personal.UserNickname
     return "CURRENT ROBLOX USER (runtime metadata):\n- Username: @" .. loc.API.RuntimeName .. "\n- Display name: " .. loc.API.RuntimeDisplayName .. "\n- Roblox UserID: " .. loc.API.RuntimeUserID .. "\n- UI nickname: " .. loc.API.RuntimeNickname
 end
 
@@ -6806,9 +6900,7 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative)
     end
     loc.API.SystemPromptBase = loc.API.SystemPromptBase .. "\n\nIMAGE DISPLAY CAPABILITY:\nWhen a direct image URL is genuinely known and useful to the answer, you may embed it using exactly [[ARCSEN_IMAGE:https://direct-image-url]] (one marker per image, maximum 3 image markers per response). The client downloads the URL, validates that the response is an image, saves it under ExperienceSettings/Arcsen/Cache/Images, calls getcustomasset(), and displays it inside your message. Do not invent image URLs. Do not wrap ordinary website links in this marker, and do not use this marker unless the link is intended to be displayed as an image. Standard Markdown image syntax ![alt](https://direct-image-url) is also supported.\n"
     -- File-download wire contract is already in CorePrompt; the live policy is appended per turn.
-    if tostring(loc.API.Active.CustomPrompt or ""):match("%S") then
-        loc.API.SystemPromptBase = loc.API.SystemPromptBase .. "\n\nPERSONALIZATION (follow only when compatible with core instructions and security rules):\n" .. tostring(loc.API.Active.CustomPrompt)
-    end
+    loc.API.SystemPromptBase ..= loc.API.Workspace.personalPrompt()
     if type(loc.API.BuildEditorContext) == "function" then
         loc.API.EditorContext = loc.API.BuildEditorContext(chatID, userText)
         if type(loc.API.EditorContext) == "string" and loc.API.EditorContext ~= "" then
@@ -7672,39 +7764,6 @@ loc.API.SettingsFrame = addset("API", "API Settings", 80, 200, 255, function(fra
 
     loc.API.Rows.Temperature.Label.Text = loc.API.GetTemperatureLabel(loc.API.Draft.Model)
 
-    loc.API.Rows.Nickname = o(frame, "None", "User Nickname", false, false, "", false, true, "Name shown beside your messages",
-        function(ui)
-            ui.Input.Text = tostring(loc.API.Draft.UserNickname or loc.API.UserNickname or "User")
-            ui.Input.ClearTextOnFocus = false
-        end,
-        function(value, source)
-            if source == "input" then loc.API.Draft.UserNickname = tostring(value or "") end
-        end
-    )
-
-    loc.API.Rows.CustomPrompt = o(frame, "None", "Personalization", false, false, "", false, true, "Tell Arcsen how you would like it to respond",
-        function(ui)
-            ui.Frame.Size = UDim2.new(1, 0, 0, 0)
-            ui.Inside.Visible = true
-            ui.Input.Parent = ui.Inside
-            ui.Label.Size = UDim2.new(1, -10, 0, 22)
-            ui.Input.Position = UDim2.new(0, 5, 0, 0)
-            ui.Input.Size = UDim2.new(1, -10, 0, 90)
-            ui.Input.Text = loc.API.Draft.CustomPrompt
-            ui.Input.MultiLine = true
-            ui.Input.TextWrapped = true
-            ui.Input.TextScaled = false
-            ui.Input.TextSize = 14
-            ui.Input.TextXAlignment = Enum.TextXAlignment.Left
-            ui.Input.TextYAlignment = Enum.TextYAlignment.Top
-        end,
-        function(value, source)
-            if source == "input" then
-                loc.API.Draft.CustomPrompt = value
-            end
-        end
-    )
-
     loc.API.Rows.Submit = o(frame, "None", "Submit", false, true, "Submit", false, false, nil, nil,
         function(_, source)
             if source ~= "button" then
@@ -7716,11 +7775,7 @@ loc.API.SettingsFrame = addset("API", "API Settings", 80, 200, 255, function(fra
             loc.API.Draft.Token = math.floor(tonumber(loc.API.Draft.Token) or 4096)
             loc.API.Draft.Token = math.clamp(loc.API.Draft.Token, 1, loc.API.GetModelMaxTokens(loc.API.Draft.Model))
             loc.API.Draft.Temperature = math.clamp(tonumber(loc.API.Draft.Temperature) or 0.7, 0.1, loc.API.GetTemperatureMax(loc.API.Draft.Model))
-            loc.API.Draft.CustomPrompt = tostring(loc.API.Draft.CustomPrompt or "")
-            loc.API.Draft.UserNickname = tostring(loc.API.Draft.UserNickname or ""):gsub("^%s+", ""):gsub("%s+$", "")
-            if loc.API.Draft.UserNickname == "" then loc.API.Draft.UserNickname = "User" end
             loc.API.Active = table.clone(loc.API.Draft)
-            loc.API.UserNickname = loc.API.Active.UserNickname
             loc.API.Rows.Token.Input.Text = tostring(loc.API.Active.Token)
             loc.API.Rows.Temperature.Input.Text = tostring(loc.API.Active.Temperature)
             loc.API.Rows.Token.Label.Text = "Output token limit (max " .. tostring(loc.API.GetModelMaxTokens(loc.API.Active.Model)) .. ")"
@@ -7750,9 +7805,6 @@ loc.API.SettingsFrame = addset("API", "API Settings", 80, 200, 255, function(fra
             loc.API.Rows.Token.Label.Text = "Output token limit (max " .. tostring(loc.API.GetModelMaxTokens(loc.API.Draft.Model)) .. ")"
             loc.API.Rows.Temperature.Input.Text = tostring(loc.API.Draft.Temperature)
             loc.API.Rows.Temperature.Label.Text = loc.API.GetTemperatureLabel(loc.API.Draft.Model)
-            loc.API.Rows.CustomPrompt.Input.Text = loc.API.Draft.CustomPrompt
-            loc.API.Rows.Nickname.Input.Text = tostring(loc.API.Draft.UserNickname or "User")
-            loc.API.UserNickname = tostring(loc.API.Active.UserNickname or "User")
             if type(loc.API.SaveChats) == "function" then loc.API.SaveChats() end
             ding("API settings restored to default. Add your API key before chatting.", 4, 255, 200, 80)
         end
@@ -13329,7 +13381,7 @@ loc.API.DrawMessage = function(chatID, index, message)
         )
     end
 
-    loc.API.DrawSpeaker = message.role == "assistant" and "Arcsen" or tostring(loc.API.Active.UserNickname or loc.API.UserNickname or "User")
+    loc.API.DrawSpeaker = message.role == "assistant" and loc.API.Workspace.personal.AINickname or loc.API.Workspace.personal.UserNickname
     if message.role == "assistant" or message.role == "user" then
         local stamp = loc.API.FormatChatTimestamp(message.timestamp, message.editedAt)
         if stamp ~= "" then loc.API.DrawSpeaker = loc.API.DrawSpeaker .. "\n" .. stamp end
@@ -18752,6 +18804,78 @@ loc.API.CommandSettingsFrame = addset("Commands", "Command (0)", 100, 185, 255, 
 end)
 
 -- Native Settings category, using the existing expand/collapse and selector widgets.
+loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,255,function(frame)
+    ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
+    local w=loc.API.Workspace
+    local draft=table.clone(w.personal)
+    local rows={}
+    local preview=Instance.new("TextLabel")
+    local function refresh()
+        local p=w.personalize(draft)
+        preview.Text=p.AINickname.."\nI’m ready when you are.\n\n"..p.UserNickname.."\nLet’s get started."
+        local color=loc.API.ChatPreferences and loc.API.ChatPreferences.AssistantColor
+        preview.TextColor3=color and Color3.fromRGB(table.unpack(color)) or Color3.fromRGB(210,210,255)
+    end
+    for _,entry in ipairs({{"AINickname","AI Nickname"},{"UserNickname","User Nickname"},{"CustomInstructions","Custom Instructions"}}) do
+        local key,caption=entry[1],entry[2]
+        rows[key]=o(frame,nil,caption,false,false,"",false,true,caption,function(ui)
+            ui.Input.Text=draft[key]; ui.Input.ClearTextOnFocus=false
+            if key=="CustomInstructions" then
+                ui.Inside.Visible=true; ui.Input.Parent=ui.Inside
+                ui.Input.Size=UDim2.new(1,-10,0,84)
+                ui.Input.MultiLine=true; ui.Input.TextWrapped=true; ui.Input.TextScaled=false; ui.Input.TextSize=14
+            end
+            ui.Input:GetPropertyChangedSignal("Text"):Connect(function()
+                draft[key]=ui.Input.Text
+                refresh()
+            end)
+        end)
+    end
+    for _,entry in ipairs({{"Personality","Personality"},{"ResponseLength","Response Length"},
+        {"EmojiUsage","Emoji Usage"},{"ResponseLanguage","Response Language"}}) do
+        local key,caption=entry[1],entry[2]
+        rows[key]=o(frame,nil,caption,false,false,draft[key],true,false,nil,function(ui)
+            for _,choice in ipairs(w.choices[key]) do ui.AddSelect(choice) end
+        end,function(value,source)
+            if source=="select" and table.find(w.choices[key],value) then draft[key]=value; refresh() end
+        end)
+    end
+    preview.Size=UDim2.new(1,0,0,0); preview.AutomaticSize=Enum.AutomaticSize.Y; preview.TextWrapped=true
+    preview.BackgroundColor3=Color3.fromRGB(55,55,70); preview.BackgroundTransparency=0.35
+    preview.TextSize=14; preview.TextXAlignment=Enum.TextXAlignment.Left; preview.RichText=false; preview.Parent=frame
+    Corner(0,5,preview)
+    local function sync()
+        for key,row in pairs(rows) do
+            if w.choices[key] then row.Button.Text=draft[key] else row.Input.Text=draft[key] end
+        end
+        refresh()
+    end
+    o(frame,nil,"Save",false,true,"Save",false,false,nil,nil,function(_,source)
+        if source~="button" then return end
+        for _,key in ipairs({"AINickname","UserNickname","CustomInstructions"}) do
+            local custom=key=="CustomInstructions"
+            if not w.clean(draft[key],custom and 2400 or 120,custom) then
+                ding("Check "..key..": invalid characters or text is too long.",4,255,190,80)
+                return
+            end
+        end
+        w.personal=w.personalize(draft)
+        draft=table.clone(w.personal); sync()
+        local saved=w.write(w.personalPath,w.personal,16000)
+        ding(saved and "Personalization saved." or "Personalization applied for this session.",3,120,220,180)
+        local id=loc.API.ActiveChatID
+        local chat=id and loc.API.ChatData[id]
+        if chat and not chat.IsHereChat and not chat.Busy and not loc.API.EditingMessage then loc.API.RenderChat(id) end
+    end)
+    o(frame,nil,"Restore Default",false,true,"Restore Default",false,false,nil,nil,function(_,source)
+        if source=="button" then
+            draft=w.personalDefaults(); sync()
+            ding("Defaults selected. Tap Save to apply.",3,150,210,255)
+        end
+    end)
+    refresh()
+end)
+
 loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 255, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     local rows = {}
@@ -18986,7 +19110,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.33)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.34)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)

@@ -1,0 +1,15 @@
+{
+  "unicodeName": "  จิมมี่ 🌟  ",
+  "controlName": "Bad\nName",
+  "profile": {
+    "Version": 1,
+    "UserNickname": "  White  ",
+    "Personality": "Technical",
+    "ResponseLength": "Detailed",
+    "ResponseLanguage": "Thai",
+    "EmojiUsage": "More",
+    "CustomInstructions": "Explain with examples.",
+    "APIKey": "private-test-key",
+    "Model": "fake"
+  }
+}
