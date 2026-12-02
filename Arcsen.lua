@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.31.2 ",
+	sion = " UIs 7.3.52-pre.32 ",
 	logs = [[
+(QA: 02/12/2026) Pre.32: isolate Generative wire guidance, preserve short UI retries, bounded alternate wrapper recovery and safe diagnostics. Development only.
 (QA: 02/12/2026) Pre.31.2: state registry preflight, explicit conditional visibility, bounded chart examples, balanced JSON and manual Native retry routing. Development only.
 (QA: 02/12/2026) Pre.31.1: clarify Native wire rules, report safe schema diagnostics, and isolate unavailable reactive candle samples. Development only.
 (QA: 02/12/2026) Pre.31: local interactive Native tables, dashboard routing and response recovery. Development only.
@@ -2452,6 +2453,7 @@ ARCSEN MESSAGE OPTIONS:
 ]=],
     GenerativeUIPrompt = [=[
 CHAT UI GENERATOR — SINGLE WIRE CONTRACT:
+- For this Generative request use only the exact opening [[ARCSEN_UI: and closing ]] after the complete JSON object. The colon is part of the opening; never use [[ARCSEN_UI]] or a named closing tag. Do not emit Native blocks or replace a requested playable game with a data table. Do not say you are creating it later or ask the user to wait; deliver the complete descriptor in this response, or explain briefly why it cannot be delivered.
 - Only for a custom UI, game, interactive application, or a visual request not supported by the enabled Native renderer, and only when Chat UI Generator permission is Allow, return ONE complete UI marker immediately after the required state marker. When New AI Response is OFF, this also covers explicitly requested static graphs/charts. For "make a beautiful UI" and similar creation requests, choose sensible visual defaults and build a useful first version immediately. Do not ask about optional style, colors, layout or controls unless a missing detail is essential to the task. Use known data from the conversation; never invent factual data. If facts are missing, label sample data clearly or ask only for the essential fact. Ordinary explanation is not a UI request.
 - The marker contains one strict JSON object: title, integer height >=180 (no configured maximum), root with class Frame and visible children. Optional state, functions, rootOffsetY (-300..300) at top level. Root is an invisible protected clipping viewport, directly under CurrentChat. Root properties, Parent and ClassName are system controlled; never target Root in actions. Each child requires unique id and class; name, properties, children, bindings, events are optional. Children is an array. GuiObject containers: Frame, CanvasGroup, TextLabel, TextButton, TextBox, ImageLabel, ImageButton, ScrollingFrame. Decorations/layouts are leaves: UICorner, UIStroke, UIGradient, UIPadding, UIListLayout, UIGridLayout, UIPageLayout, UITableLayout, UIAspectRatioConstraint, UIScale, UITextSizeConstraint. Never create ScreenGui, Script, LocalScript or ModuleScript. Use valid writable Roblox properties for each class. UI Limit mode is supplied in the request: Limit allows 64 child Instances including decorators; Unlimited removes this configurable cap, not model token or safety limits.
 - Value types: Color3 [r,g,b], UDim2 [xScale,xOffset,yScale,yOffset], UDim [scale,offset], Vector2 [x,y], Vector3 [x,y,z], EnumItem item name, ColorSequence RGB points or {time,color} points, NumberSequence values or {time,value,envelope} points, Font {family,weight,style}, Instance reference {"$ref":"childId"}, nullable {"$type":"nil"}. Only TextLabel/TextButton/TextBox accept node-level textYAnchor (Top/Center/Bottom using TextBounds.Y) and textYOffset pixels. TextBox uses PlaceholderText for hints and empty/omitted Text for no initial value.
@@ -2462,7 +2464,7 @@ UI CONSTRUCTION WORKFLOW — follow these 8 steps for every requested UI within 
 4. SET PROPERTIES: Add a properties object inside each child node. Use the exact Roblox property names and JSON value types below. Size and Position are four-number arrays; Color3 is a three-number array. Never put constructor syntax, math, unquoted enum names or percentages in the JSON.
 5. ADD INTERACTION IF NEEDED: Games, simulations and interactive tools REQUIRE working logic, not a static mockup. Define state and functions at descriptor level. Add bindings and events inside the relevant child. Each event is an array of action objects. Check every referenced ID, state key and function name. Omit these optional fields for static UI.
 6. SERIALIZE: Write ordinary, indented JSON. Multiline JSON is allowed and preferred for nested objects. Keep short numeric arrays on one line. Finish one child object (including all its nested properties and children) before starting its next sibling. Put commas BETWEEN fields and BETWEEN sibling objects, never after the last one. Escape line breaks, quotes and backslashes inside strings.
-7. PREFLIGHT: Mentally check delimiters in reverse nesting order: an opening { must close with }, and an opening [ must close with ]. Ignore delimiters inside quoted strings. For a node with children, first close the final child's object, then its children array, then the parent node's object. Check that every array and object ends in its own matching delimiter. Validate required root, unique IDs, types, hierarchy and event targets. Do not rely on the client to fix missing or mismatched brackets. If the output budget is tight, omit only redundant or optional styling while retaining required content; never emit a partial descriptor.
+7. PREFLIGHT: Mentally check delimiters in reverse nesting order: an opening { must close with }, and an opening [ must close with ]. Ignore delimiters inside quoted strings. For a node with children, first close the final child's object, then its children array, then the parent node's object. Check that every array and object ends in its own matching delimiter. Validate required root, unique IDs, types, hierarchy and event targets. Do not rely on the client to fix missing or mismatched brackets. If the output budget is tight, use compact JSON, one simple layout, short IDs, minimal styling, and reusable declared functions while retaining required interactions. Never emit a partial descriptor.
 8. OUTPUT: Emit the required state marker first, then exactly one complete UI marker. Write the prefix [[ARCSEN_UI: followed by the complete JSON object; after the final descriptor closing brace, append the two literal closing square brackets ]] belonging to the marker, not the JSON. No Markdown fence, planning text or second marker. A short explanation may follow. Do not claim the client has rendered it.
 
 - Worked static example (illustrative data only): plan Root > panel > label A, bar A, label B, bar B. Each leaf has its own complete properties object. Notice the closing order of the nested children array, the panel, root children, root and descriptor:
@@ -5789,7 +5791,8 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative)
         .. ". New AI Response: " .. (nativeOn and "ON" or "OFF")
         .. ". Chat UI Generator: " .. (uiAllowed and "Allow" or "Don't")
         .. ". The hint is not permission and does not override the user's actual request."
-    if uiAllowed and (route == "Generative" or includeGenerative == true) then
+    local useGenerativeGuide = uiAllowed and route ~= "Native" and (route == "Generative" or includeGenerative == true)
+    if useGenerativeGuide then
         loc.API.SystemPromptBase ..= "\n\n" .. loc.API.GenerativeUIPrompt
         if loc.API.GetAllowAIPolicy(loc.API.AllowAIMode or "Don't").enabled
             and tostring(loc.API.ChatLuaAccessMode or "Don't") ~= "Don't" then
@@ -5812,7 +5815,9 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative)
             loc.API.SystemPromptBase = loc.API.SystemPromptBase .. "\n\n" .. loc.API.EditorContext
         end
     end
-    if nativeOn then
+    if route == "Generative" or useGenerativeGuide then
+        loc.API.SystemPromptBase ..= uiAllowed and "\n\nFor this request use the Generative wire only; no Native blocks. If creation is impossible, explain without a substitute UI." or "\n\nChat UI Generator is disabled. Do not emit Generative or Native blocks as a replacement for the requested custom UI."
+    elseif nativeOn then
         loc.API.SystemPromptBase ..= loc.API.NativeResponsePrompt
         if route == "Native" then
             loc.API.SystemPromptBase ..= loc.API.NativeResponseFullPrompt
@@ -9449,7 +9454,7 @@ end
 -- Adaptive routing uses deterministic local cues, not a second model request.
 -- Route hints do not grant permissions. Explicit native visualization is not a
 -- failed Generative UI request, including when Chat UI Generator is disabled.
-loc.API.GetResponseRoute = function(chatID, requestText)
+loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
     local t = tostring(requestText or ""):lower()
     local nativeOn = loc.API.ChatPreferences and loc.API.ChatPreferences.NewAIResponse == true
     local function any(list, value)
@@ -9487,7 +9492,8 @@ loc.API.GetResponseRoute = function(chatID, requestText)
     end
     local interactive = any({"interactive","playable","clickable","กดได้","เล่นได้","โต้ตอบ"})
     local gameCreation = any({"create a game","make a game","build a game","create game","make game","create a mini game","make a mini game","make flappy bird","create flappy bird","build flappy bird","สร้างเกม","ทำเกม","สร้างมินิเกม","ทำมินิเกม"})
-    local nativeInstead=explicitNative and any({"instead of","rather than","without custom ui","without custom gui","no custom ui","no custom gui","do not use custom","do not generate custom","do not create custom","not generative","ไม่ใช้ generative","ไม่สร้าง custom"})
+    local nativeInstead=explicitNative and any({"instead of","rather than","without custom ui","without custom gui","no custom ui","no custom gui","do not use custom","do not generate custom","do not create custom","do not generate lua or custom ui","not generative","ไม่ใช้ generative","ไม่สร้าง custom"})
+    if gameCreation and not nativeInstead then return "Generative", true, true end
     if nativeOn and nativeInstead and not gameCreation then return "Native", false, false end
     if nativeOn and asksForNative and not gameCreation and (not explicitGenerative or explicitNative) then
         return "Native", false, false
@@ -9502,19 +9508,40 @@ loc.API.GetResponseRoute = function(chatID, requestText)
         if dashboard and stateful then return "Native", false, false end
     end
     if action and explicitGenerative then return "Generative", true, true end
-    -- A short revision can refer to an already-rendered UI. Supply the relevant
-    -- guide, but avoid forcing a new UI marker when the reference is ambiguous.
+    -- Resolve a brief retry/confirmation against the nearest substantive user turn.
+    -- Persisted route is only an intent hint; current permission checks still apply.
+    local function normalizeShort(value)
+        return tostring(value or ""):lower():gsub("^%s+",""):gsub("[%s%.!%?]+$","")
+    end
+    local retryWords={["retry"]=true,["try again"]=true,["again"]=true,["retry ui"]=true,["create again"]=true,["try creating it again"]=true,["ลองใหม่"]=true,["อีกครั้ง"]=true,["ลองสร้างอีกครั้ง"]=true,["สร้างใหม่"]=true,["ลองอีกครั้ง"]=true}
+    local ackWords={["ok"]=true,["okay"]=true,["yes"]=true,["sure"]=true,["ได้เลย"]=true,["โอเค"]=true,["ตกลง"]=true,["ใช่"]=true}
     local revision = any({"retry","again","continue","change","update","fix","add","switch","make it","use that","sort it","filter it","try that","same data","try again","next","ปรับ","แก้","ต่อ","เพิ่ม","อีกครั้ง","ลองใหม่"})
-    if revision and #t<=300 and not gameCreation and not explicitGenerative then
+    local short=normalizeShort(t)
+    if (retryWords[short] or revision) and #t<=300 and not gameCreation and not explicitGenerative and not explicitNative and not namedChart and not data then
         local chat = loc.API.ChatData and loc.API.ChatData[tostring(chatID or "")]
         local messages = chat and chat.Messages or {}
-        for i = #messages, math.max(1,#messages-6), -1 do
+        local last=tonumber(userIndex) and math.min(#messages,math.floor(userIndex)-1) or #messages
+        if not userIndex and messages[last] and messages[last].role=="user" and normalizeShort(messages[last].text)==short then last-=1 end
+        local observedRoute
+        for i=last,math.max(1,last-16),-1 do
             local m=messages[i]
             if m and m.role=="assistant" then
-                local previous = tostring(m.text or "")
-                if type(m.uiComponent)=="table" or previous:find("[Chat UI not created:",1,true) or previous:find("[Chat UI was not created.",1,true) then return "Generative", false, true end
-                if nativeOn and (previous:find("[[ARCSEN_NATIVE]]",1,true) or previous:find("[[ICON:",1,true) or previous:find("Native UI unavailable",1,true)) then return "Native", false, false end
-                break
+                local previous=tostring(m.text or "")
+                if type(m.uiComponent)=="table" or previous:find("[Chat UI not created:",1,true) or previous:find("[Chat UI was not created.",1,true) then observedRoute=observedRoute or "Generative"
+                elseif previous:find("[[ARCSEN_NATIVE]]",1,true) or previous:find("Native UI unavailable",1,true) then observedRoute=observedRoute or "Native" end
+            elseif m and m.role=="user" then
+                local p=normalizeShort(m.text)
+                if not ackWords[p] and not retryWords[p] then
+                    local remembered=m.uiResponseRoute
+                    if remembered==nil then
+                        if any({"flappy bird","generative ui","custom ui","สร้างเกม","ทำเกม","มินิเกม","mini game","minigame"},p) then remembered="Generative"
+                        else remembered=observedRoute end
+                    end
+                    if remembered=="Generative" then return "Generative", true, true end
+                    if nativeOn and remembered=="Native" then return "Native", false, false end
+                    break -- a substantive new topic is a barrier
+                end
+                if ackWords[p] then observedRoute=nil end
             end
         end
     end
@@ -9553,19 +9580,31 @@ end
 
 -- Scan only a single JSON object. Quotes and both delimiter types are tracked;
 -- the closing wrapper must directly follow the object (apart from whitespace).
-loc.API.ExtractChatUIMarker = function(textValue, responseInfo)
+loc.API.ExtractChatUIMarker = function(textValue, responseInfo, allowAlternate)
     textValue = tostring(textValue or "")
-    local prefix = "[[ARCSEN_UI:"
-    local start = string.find(textValue, prefix, 1, true)
-    local partial = not start
-    if partial then start = string.find(textValue, "[[ARCSEN_UI", 1, true) end
+    local marker = "[[ARCSEN_UI"
+    local start = string.find(textValue, marker, 1, true)
     if not start then return nil, textValue, nil end
     local before = textValue:sub(1, start - 1)
     local function fail(reason)
         return nil, before, reason .. loc.API.GetProviderTruncationDiagnostic(responseInfo)
     end
-    if partial then return fail("Incomplete UI marker prefix.") end
-    local first = start + #prefix
+    local offset=start+#marker
+    local first, paired
+    if textValue:sub(offset,offset)==":" then
+        first=offset+1
+    elseif allowAlternate==true and not (type(responseInfo)=="table" and responseInfo.truncated) then
+        -- Only the explicitly requested, currently permitted Generative turn
+        -- may normalize an exact alternate wrapper around a complete object.
+        if textValue:sub(offset,offset+1)=="]]" then
+            first=offset+2; paired=true
+        else
+            local _, ending=textValue:sub(offset):find("^%s+:")
+            if ending then first=offset+ending end
+        end
+    end
+    if not first then return fail("Incomplete UI marker prefix. Expected [[ARCSEN_UI: followed by a JSON object.") end
+    if #textValue-start+1>500000 then return fail("UI marker exceeds the extraction size limit.") end
     while first <= #textValue and textValue:sub(first,first):match("%s") do first += 1 end
     if textValue:sub(first,first) ~= "{" then return fail("Expected a JSON object immediately after the UI marker prefix.") end
     local stack, quoted, escaped = {}, false, false
@@ -9590,13 +9629,15 @@ loc.API.ExtractChatUIMarker = function(textValue, responseInfo)
     end
     if not last then return fail("UI JSON was incomplete or truncated.") end
     local tail = textValue:sub(last+1)
-    local suffixStart, suffixEnd = tail:find("^%s*%]%]")
+    local suffixStart, suffixEnd
+    if paired then suffixStart,suffixEnd=tail:find("^%s*%[%[/ARCSEN_UI%]%]")
+    else suffixStart,suffixEnd=tail:find("^%s*%]%]") end
     if not suffixStart then
-        if tail:match("^%s*$") then return textValue:sub(first,last), before, nil end
-        return fail("Expected the closing UI marker immediately after the JSON object.")
+        if not paired and textValue:sub(offset,offset)==":" and tail:match("^%s*$") and not (type(responseInfo)=="table" and responseInfo.truncated) then return textValue:sub(first,last), before, nil end
+        return fail("Expected the matching closing UI marker immediately after the JSON object.")
     end
     local after = tail:sub(suffixEnd+1)
-    if after:find("[[ARCSEN_UI",1,true) then return fail("More than one UI marker was returned.") end
+    if after:find("[[ARCSEN_UI",1,true) or after:find("[[/ARCSEN_UI",1,true) then return fail("More than one UI marker was returned.") end
     return textValue:sub(first,last), before .. after, nil
 end
 
@@ -14508,7 +14549,9 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
     loc.API.ChatData[chatID].ThinkHarderInstruction = tostring(loc.API.ThinkHarderNext or "")
     loc.API.ThinkHarderNext = nil
     local routeText = loc.API.ChatData[chatID].Messages[userIndex] and loc.API.ChatData[chatID].Messages[userIndex].text or ""
-    local responseRoute, expectsGenerativeUI, includeGenerativeGuide = loc.API.GetResponseRoute(chatID, routeText)
+    local responseRoute, expectsGenerativeUI, includeGenerativeGuide = loc.API.GetResponseRoute(chatID, routeText, userIndex)
+    local routeMessage = loc.API.ChatData[chatID].Messages[userIndex]
+    if routeMessage and routeMessage.role=="user" then routeMessage.uiResponseRoute=responseRoute end
     loc.API.ChatData[chatID].RequestSystemPrompt = loc.API.BuildSystemPrompt(chatID, routeText, responseRoute, includeGenerativeGuide)
     loc.API.RequestEditorTarget = loc.API.Editor and loc.API.Editor.ActiveFileByChat[tostring(chatID)]
     loc.API.RequestEditorWantsChange = loc.API.Editor and loc.API.Editor.WantsChangeByChat[tostring(chatID)] == true or false
@@ -14647,7 +14690,8 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
     if loc.API.ChatData[chatID].RequestMeta.ExpectsChatUI
         and loc.API.ChatUIModeForRequest == "Allow" then
         loc.API.ChatData[chatID].RequestSystemPrompt = loc.API.ChatData[chatID].RequestSystemPrompt
-            .. "\n\nCURRENT REQUEST: Create the requested custom/interactive UI now. Follow the included Generative UI workflow, especially tree construction, complete JSON and delimiter preflight. Use sensible defaults. Output the state marker followed by the complete UI marker, not the planning steps. Do not claim rendering success."
+            .. "\n\nCURRENT REQUEST: Create the requested custom/interactive UI in this response, including for a retry. Use exactly the state marker then [[ARCSEN_UI: followed by one complete JSON object and ]]. No Native blocks, alternate wrappers, waiting messages, or static mockups for playable games. Keep the descriptor within the configured output limit of "
+            .. tostring(loc.API.ChatData[chatID].RequestConfig.Token or 4096) .. " tokens by reducing optional decoration and using compact JSON. If a complete working UI cannot fit, explain rather than emit a partial marker. Do not claim rendering success."
     end
     if responseRoute == "Native" then
         loc.API.ChatData[chatID].RequestSystemPrompt ..= "\n\nCURRENT REQUEST: Use the supplied Native schema for requested local controls, charts and tables. Before output, verify every bind/ref against the panel registry, check nonempty condition branches and numeric chart bounds, and balance every bracket and brace. For a retry emit a complete corrected block; never claim success before validation. Respect the requested chart type. No custom UI or Lua permission is needed for Native. Keep prose outside the markers."
@@ -14899,7 +14943,8 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
             return
         end
         loc.API.ParsedUIComponent = nil
-        loc.API.ChatUIMarkerJSON, responseText, loc.API.ChatUIMarkerError = loc.API.ExtractChatUIMarker(responseText, responseInfo)
+        local alternateAllowed=requestMeta and requestMeta.ExpectsChatUI==true and requestMeta.ResponseRoute=="Generative" and requestMeta.ChatUIMode=="Allow" and loc.API.ChatUIMode=="Allow"
+        loc.API.ChatUIMarkerJSON, responseText, loc.API.ChatUIMarkerError = loc.API.ExtractChatUIMarker(responseText, responseInfo, alternateAllowed)
         if not loc.API.ChatUIMarkerJSON and not loc.API.ChatUIMarkerError
             and requestMeta and requestMeta.ExpectsChatUI == true
             and requestMeta.ChatUIMode == "Allow" and loc.API.ChatUIMode == "Allow" then
@@ -14936,6 +14981,13 @@ loc.API.GenerateResponseCore = function(chatID, userIndex)
         end
         local parsedMessages = loc.API.ParseAssistantMessages(responseText)
         if nativeProtected then
+            -- Explicit Generative requests may not silently fall back to a Native UI.
+            -- Preserve surrounding prose; never reintroduce a Native block here.
+            if requestMeta and requestMeta.ExpectsChatUI==true and requestMeta.ResponseRoute=="Generative" then
+                for _,replacement in ipairs(nativeProtected) do
+                    if tostring(replacement.text or ""):find("[[ARCSEN_NATIVE]]",1,true) then replacement.text="" end
+                end
+            end
             for _,segment in ipairs(parsedMessages) do
                 segment.text=loc.API.RestoreNativeResponse(segment.text,nativeProtected)
                 segment.downloads={}
@@ -15914,6 +15966,7 @@ loc.API.SaveChats = function()
             table.insert(loc.API.SaveData.Chats[chatID].Messages, {
                 role = savedMessage.role,
                 chatSafetyKind = (savedMessage.role == "chat-safety") and savedMessage.chatSafetyKind or nil,
+                uiResponseRoute = savedMessage.role=="user" and (savedMessage.uiResponseRoute=="Generative" or savedMessage.uiResponseRoute=="Native" or savedMessage.uiResponseRoute=="Standard") and savedMessage.uiResponseRoute or nil,
                 text = tostring(savedMessage.text or ""),
                 richText = savedMessage.richText == true,
                 isSyn = savedMessage.isSyn == true,
@@ -17920,7 +17973,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.31.2)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.32)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)

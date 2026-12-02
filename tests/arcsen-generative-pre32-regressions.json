@@ -1,0 +1,137 @@
+{
+  "version": "Pre.32",
+  "scope": "Synthetic regression inputs; JS wire subset checks only, production Luau and real Mobile UAT pending",
+  "markerCases": [
+    {
+      "id": "canonical",
+      "wire": "[[ARCSEN_UI:{\"title\":\"Counter\",\"height\":180,\"root\":{\"class\":\"Frame\",\"children\":[{\"id\":\"label\",\"class\":\"TextLabel\",\"properties\":{\"Size\":[1,0,0,32],\"Text\":\"Ready\"}}]}}]]",
+      "allowAlternate": false,
+      "expected": "accept"
+    },
+    {
+      "id": "paired-authorized",
+      "wire": "[[ARCSEN_UI]]{\"title\":\"Counter\",\"height\":180,\"root\":{\"class\":\"Frame\",\"children\":[{\"id\":\"label\",\"class\":\"TextLabel\",\"properties\":{\"Size\":[1,0,0,32],\"Text\":\"Ready\"}}]}}[[/ARCSEN_UI]]",
+      "allowAlternate": true,
+      "expected": "accept"
+    },
+    {
+      "id": "paired-not-authorized",
+      "wire": "[[ARCSEN_UI]]{\"title\":\"Counter\",\"height\":180,\"root\":{\"class\":\"Frame\",\"children\":[{\"id\":\"label\",\"class\":\"TextLabel\",\"properties\":{\"Size\":[1,0,0,32],\"Text\":\"Ready\"}}]}}[[/ARCSEN_UI]]",
+      "allowAlternate": false,
+      "expected": "reject"
+    },
+    {
+      "id": "spaced-colon",
+      "wire": "[[ARCSEN_UI :{\"title\":\"Counter\",\"height\":180,\"root\":{\"class\":\"Frame\",\"children\":[{\"id\":\"label\",\"class\":\"TextLabel\",\"properties\":{\"Size\":[1,0,0,32],\"Text\":\"Ready\"}}]}}]]",
+      "allowAlternate": true,
+      "expected": "accept"
+    },
+    {
+      "id": "paired-truncated",
+      "wire": "[[ARCSEN_UI]]{\"title\":\"Counter\",\"height\":180,\"root\":{\"class\":\"Frame\",\"children\":[{\"id\":\"label\",\"class\":\"TextLabel\",\"properties\":{\"Size\":[1,0,0,32],\"Text\":\"Ready\"}}]}}[[/ARCSEN_UI]]",
+      "allowAlternate": true,
+      "truncated": true,
+      "expected": "reject"
+    },
+    {
+      "id": "partial-prefix",
+      "wire": "[[ARCSEN_UI",
+      "allowAlternate": true,
+      "expected": "reject"
+    },
+    {
+      "id": "paired-no-close",
+      "wire": "[[ARCSEN_UI]]{\"title\":\"Counter\",\"height\":180,\"root\":{\"class\":\"Frame\",\"children\":[{\"id\":\"label\",\"class\":\"TextLabel\",\"properties\":{\"Size\":[1,0,0,32],\"Text\":\"Ready\"}}]}}",
+      "allowAlternate": true,
+      "expected": "reject"
+    },
+    {
+      "id": "duplicate",
+      "wire": "[[ARCSEN_UI:{\"title\":\"Counter\",\"height\":180,\"root\":{\"class\":\"Frame\",\"children\":[{\"id\":\"label\",\"class\":\"TextLabel\",\"properties\":{\"Size\":[1,0,0,32],\"Text\":\"Ready\"}}]}}]][[ARCSEN_UI:{\"title\":\"Counter\",\"height\":180,\"root\":{\"class\":\"Frame\",\"children\":[{\"id\":\"label\",\"class\":\"TextLabel\",\"properties\":{\"Size\":[1,0,0,32],\"Text\":\"Ready\"}}]}}]]",
+      "allowAlternate": true,
+      "expected": "reject"
+    },
+    {
+      "id": "mismatched-json",
+      "wire": "[[ARCSEN_UI:{\"root\":[}]]",
+      "allowAlternate": true,
+      "expected": "reject"
+    }
+  ],
+  "routeCases": [
+    {
+      "id": "retry-after-ack",
+      "history": [
+        {
+          "role": "user",
+          "text": "สร้าง Flappy Bird",
+          "uiResponseRoute": "Generative"
+        },
+        {
+          "role": "assistant",
+          "text": "[Chat UI was not created. Stage: marker extraction.]"
+        },
+        {
+          "role": "user",
+          "text": "โอเค",
+          "uiResponseRoute": "Standard"
+        },
+        {
+          "role": "assistant",
+          "text": "รับทราบ"
+        }
+      ],
+      "request": "ลองสร้างอีกครั้ง",
+      "expected": "Generative"
+    },
+    {
+      "id": "topic-barrier",
+      "history": [
+        {
+          "role": "user",
+          "text": "Create Flappy Bird",
+          "uiResponseRoute": "Generative"
+        },
+        {
+          "role": "assistant",
+          "text": "[Chat UI was not created.]"
+        },
+        {
+          "role": "user",
+          "text": "What is gravity?",
+          "uiResponseRoute": "Standard"
+        },
+        {
+          "role": "assistant",
+          "text": "Gravity explanation"
+        }
+      ],
+      "request": "try again",
+      "expected": "Standard"
+    },
+    {
+      "id": "native-retry",
+      "history": [
+        {
+          "role": "user",
+          "text": "Build a Native panel",
+          "uiResponseRoute": "Native"
+        },
+        {
+          "role": "assistant",
+          "text": "Native UI unavailable"
+        }
+      ],
+      "request": "retry",
+      "expected": "Native"
+    }
+  ],
+  "manual": [
+    "Native ten-case regression on existing suite",
+    "Generative counter",
+    "Playable local Flappy Bird, start/jump/score/loss/restart",
+    "Retry after acknowledgement",
+    "Chat UI Generator Don't: no creation",
+    "Stop Generation/History regression"
+  ]
+}
