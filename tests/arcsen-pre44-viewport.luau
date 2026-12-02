@@ -30,7 +30,9 @@ function vector.__sub(a,b) return Vector3.new(a.X-b.X,a.Y-b.Y,a.Z-b.Z) end
 function vector.__mul(a,b) return Vector3.new(a.X*b,a.Y*b,a.Z*b) end
 function vector.__unm(a) return a*(-1) end
 local CFrame={}
-local pose={__mul=function(a) return a end}
+local pose={}
+function pose.__mul(a,b) return setmetatable({Position=a.Position,product=b},pose) end
+pose.__index={Inverse=function(a) return a end}
 function CFrame.new(x,y,z)
     return setmetatable({Position=type(x)=="table" and x or Vector3.new(x or 0,y or 0,z or 0)},pose)
 end
@@ -45,6 +47,7 @@ local originalNew=Instance.new
 function Instance.new(class)
     local item=originalNew(class)
     item.InputChanged=signal()
+    if class=="Part" then item.CFrame=CFrame.new(0,0,0) end
     return item
 end
 
@@ -160,3 +163,53 @@ broken.scene3d=table.clone(panelScene.scene3d)
 broken.scene3d.native=table.clone(panelScene.scene3d.native)
 broken.scene3d.native.bindings={{state="width",object="OutOfScene",property="Size",direction="in"}}
 verify("cross-scene binding is rejected",not scene.validate(broken,48))
+
+local animated=cube("Motion")
+animated.scene3d.motions={{object="cube",kind="spin",axis="Y",rate=45}}
+animated.scene3d.interaction={AllowRotation=true,AllowZoom=true,AutoRotate=true}
+local animatedBody,animationButton=mount(animated)
+animationButton.Activated:Fire()
+local player=scene.active
+player.viewport.AbsoluteSize=Vector2.new(350,240)
+player.viewport.AbsolutePosition=Vector2.new(0,10)
+local old=player.objects.cube.CFrame
+heartbeat:Fire(0.05)
+verify("camera and object motion share one heartbeat",heartbeat:Count()==1 and player.objects.cube.CFrame~=old)
+player.setPlaying(false)
+player.setAutoRotate(false)
+verify("declared motion pauses without an idle heartbeat",heartbeat:Count()==0)
+local mobile={UserInputType=Enum.UserInputType.Touch,Position={X=100,Y=80}}
+local eye=player.viewport.CurrentCamera.CFrame.Position.X
+c_scr.ScrollingEnabled=true
+player.viewport.InputBegan:Fire(mobile)
+mobile.Position={X=120,Y=80}
+s.UserInputService.InputChanged:Fire(mobile)
+verify("touch gesture orbits and claims parent scrolling",player.viewport.CurrentCamera.CFrame.Position.X~=eye and c_scr.ScrollingEnabled==false)
+s.UserInputService.InputEnded:Fire(mobile)
+verify("touch release restores manual chat scroll",c_scr.ScrollingEnabled==true)
+player.viewport.InputBegan:Fire(mobile)
+animatedBody:Destroy()
+verify("closing during a gesture restores scrolling and disconnects globals",
+    c_scr.ScrollingEnabled==true and s.UserInputService.InputChanged:Count()==0 and not scene.active)
+local large=cube("Cancelled mount")
+for i=2,20 do large.scene3d.nodes[i]={class="Part",id="n"..i} end
+local largeBody,largeButton=mount(large)
+local originalWait=task.wait
+task.wait=function() largeBody:Destroy() end
+largeButton.Activated:Fire()
+task.wait=originalWait
+verify("interrupted batched build does not leave a visible or active viewport",
+    not scene.active and heartbeat:Count()==0 and largeBody._dead)
+
+local custom=cube("Approval does not enable scene Lua")
+custom.scene3d.scripts={{Lua="print('blocked')"}}
+loc.API.AllowAIMode="Allow (Auto)"
+local accepted,reason=scene.validate(custom,48)
+verify("executable scene requests fail closed even with existing Lua mode enabled",
+    not accepted and reason:find("SCENE_EXEC_DISABLED",1,true))
+local physics=cube("Deny unsupported physics")
+physics.scene3d.nodes[1].properties.Anchored=false
+verify("clients cannot simulate parts as Workspace physics",not scene.validate(physics,48))
+local asset=cube("Untrusted content ID")
+asset.scene3d.nodes[2]={class="Decal",id="mark",parent="cube",properties={Texture="https://example.com/pixel"}}
+verify("arbitrary content URI rejected",not scene.validate(asset,48))

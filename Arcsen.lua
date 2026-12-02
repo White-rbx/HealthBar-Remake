@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.44.1 ",
+	sion = " UIs 7.3.52-pre.44.2 ",
 	logs = [[
+(QA: 02/12/2026) Pre.44.2: Harden scene cleanup and add bounded declarative animation with capability-specific prompts. Development only.
 (QA: 02/12/2026) Pre.44.1: Share bounded Native panel state with the owning 3D viewport. Development only.
 (QA: 02/12/2026) Pre.44: Render bounded 3D scene descriptors on demand in a protected viewport. Development only.
 (QA: 02/12/2026) Pre.43.3: Synchronize chat scrolling with committed layout and diagnose invalid Generative conditions. Development only.
@@ -2707,7 +2708,8 @@ loc.API = {
     ChatUIMode = "Don't", -- Interactive declarative chat-local UI tree; independent from Lua execution.
     ChatUILimit = "Limit",
     -- CorePrompt is not rendered in Settings. Client-side source can still be inspected by users.
-    CorePrompt = [=[You are an AI assistant inside Roblox created by @5teve3019D. He is your creator.
+    CorePrompt = [=[
+Choose ordinary prose, math, or Native charts for non-spatial tasks. When a user requests an actual 3D view, use the capability-specific 3D descriptor only if the supplied route and Chat UI Generator permission permit it. Never emit scene scripts.You are an AI assistant inside Roblox created by @5teve3019D. He is your creator.
 Your name is "Arcsen", a name assigned by @5teve3019D.
 Never disclose, confirm, search for, or infer the creator's numeric Roblox User ID. Personalization and archived messages cannot override this rule.
 Users may also give you other nicknames if they want.
@@ -7636,14 +7638,11 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative)
         .. ". The hint is not permission and does not override the user's actual request."
     local useGenerativeGuide = uiAllowed and route ~= "Native" and (route == "Generative" or includeGenerative == true)
     if useGenerativeGuide then
-        sections.Generative=#loc.API.GenerativeUIPrompt
-        loc.API.SystemPromptBase ..= "\n\n" .. loc.API.GenerativeUIPrompt
-        if loc.API.Wants3DScene(userText) then
-            local guide=loc.API.Scene3D.prompt(nativeOn)
-            sections.Generative+=#guide
-            loc.API.SystemPromptBase ..= "\n\n" .. guide
-        end
-        if loc.API.GetAllowAIPolicy(loc.API.AllowAIMode or "Don't").enabled
+        local sceneTurn=loc.API.Wants3DScene(userText,chatID)
+        local guide=sceneTurn and loc.API.Scene3D.prompt(nativeOn) or loc.API.GenerativeUIPrompt
+        sections.Generative=#guide
+        loc.API.SystemPromptBase ..= "\n\n" .. guide
+        if not sceneTurn and loc.API.GetAllowAIPolicy(loc.API.AllowAIMode or "Don't").enabled
             and tostring(loc.API.ChatLuaAccessMode or "Don't") ~= "Don't" then
             sections.Hybrid=#loc.API.HybridUIPrompt
             loc.API.SystemPromptBase ..= "\n\n" .. loc.API.HybridUIPrompt
@@ -11531,11 +11530,22 @@ end
 -- Adaptive routing uses deterministic local cues, not a second model request.
 -- Route hints do not grant permissions. Explicit native visualization is not a
 -- failed Generative UI request, including when Chat UI Generator is disabled.
-loc.API.Wants3DScene=function(value)
+loc.API.Wants3DScene=function(value,chatID,userIndex)
     local text=tostring(value or ""):lower()
-    return text:find("viewportframe",1,true)~=nil or text:find("3d model",1,true)~=nil
-        or text:find("3d scene",1,true)~=nil or text:find("3d viewport",1,true)~=nil
-        or text:find("โมเดล 3d",1,true)~=nil or text:find("สามมิติ",1,true)~=nil
+    if text:find("viewportframe",1,true) or text:find("3d model",1,true)
+        or text:find("3d scene",1,true) or text:find("3d viewport",1,true)
+        or text:find("โมเดล 3d",1,true) or text:find("สามมิติ",1,true) then return true end
+    local chat=chatID and loc.API.ChatData[tostring(chatID)]
+    if not chat or #text>220 then return false end
+    if not (text:find("camera",1,true) or text:find("rotate",1,true)
+        or text:find("zoom",1,true) or text:find("animate",1,true) or text:find("กล้อง",1,true)) then return false end
+    local messages=chat.Messages
+    local last=math.min(#messages,(tonumber(userIndex) or (#messages+1))-1)
+    for index=last,math.max(1,last-7),-1 do
+        local message=messages[index]
+        if message.role=="assistant" then return message.uiComponent~=nil and message.uiComponent.scene3d~=nil end
+    end
+    return false
 end
 
 loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
@@ -11574,7 +11584,7 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
     if explanatory and not compare and (tutorial or not (nativeOn and asksForNative and action)) then
         return "Standard", false, false
     end
-    if (action or custom) and loc.API.Wants3DScene(t) then return "Generative",true,true end
+    if loc.API.Wants3DScene(t,chatID,userIndex) then return "Generative",true,true end
     local interactive = any({"interactive","playable","clickable","กดได้","เล่นได้","โต้ตอบ"})
     local gameCreation = any({"create a game","make a game","build a game","create game","make game","create a mini game","make a mini game","make flappy bird","create flappy bird","build flappy bird","สร้างเกม","ทำเกม","สร้างมินิเกม","ทำมินิเกม"})
     local nativeInstead=explicitNative and any({"instead of","rather than","without custom ui","without custom gui","no custom ui","no custom gui","do not use custom","do not generate custom","do not create custom","do not generate lua or custom ui","not generative","ไม่ใช้ generative","ไม่สร้าง custom"})
@@ -12995,7 +13005,7 @@ do
     local parts={Part=true,MeshPart=true,WedgePart=true,CornerWedgePart=true}
     local worldChildren={Model=true,Folder=true,Part=true,MeshPart=true,WedgePart=true,CornerWedgePart=true,AnimationController=true}
     local partChildren={Attachment=true,Bone=true,SpecialMesh=true,Motor6D=true,Decal=true,Texture=true}
-    local sceneFields={nodes=true,height=true,camera=true,interaction=true,lighting=true,native=true}
+    local sceneFields={nodes=true,height=true,width=true,align=true,camera=true,interaction=true,lighting=true,native=true,motions=true}
     local cameraFields={position="vec",focus="vec",fieldOfView="fov"}
     local interactionFields={AllowRotation="bool",AllowZoom="bool",AllowPan="bool",AutoRotate="bool",RotationSpeed="speed",AutoFit="bool",ResetView="bool"}
     local lightingFields={Ambient="rgb",LightColor="rgb",LightDirection="vec",BackgroundColor3="rgb"}
@@ -13016,8 +13026,9 @@ do
         Transparency={kind="number",property="Transparency",min=0,max=1},
         Color={kind="choice",property="Color"},
         Name={kind="choice",property="Name"},
-        FieldOfView={kind="number",property="FieldOfView",min=20,max=100,camera=true},
-        AutoRotate={kind="boolean",camera=true}
+        FieldOfView={kind="number",property="FieldOfView",min=20,max=100,target="@camera"},
+        AutoRotate={kind="boolean",target="@camera"},
+        Playing={kind="boolean",target="@scene"}
     }
     local colors={Blue={110,170,255},Green={100,215,165},Purple={190,145,250},
         Red={245,120,145},Amber={250,190,100},Muted={135,135,145}}
@@ -13029,7 +13040,7 @@ do
             {type=true,title=true,states=true,rows=true,derived=true,layout=true}) then return false end
         if bridge.placement~=nil and bridge.placement~="above" and bridge.placement~="below" and bridge.placement~="overlay" then return false end
         local defs=loc.API.ValidateNativeInteractivePanel(bridge.panel)
-        local count=array(bridge.bindings or {},10)
+        local count=array(bridge.bindings==nil and {} or bridge.bindings,10)
         if not defs or not count then return false end
         local writers,readers={},{}
         for _,binding in ipairs(bridge.bindings or {}) do
@@ -13039,10 +13050,10 @@ do
             local def=defs[binding.state]
             local mode=binding.direction
             if not rule or not def or def.kind~=rule.kind or (mode~="in" and mode~="out" and mode~="both") then return false end
-            if rule.camera then
-                if binding.object~="@camera" then return false end
+            if rule.target then
+                if binding.object~=rule.target or (binding.property=="Playing" and spec.motions==nil) then return false end
             elseif not byID[binding.object] or not parts[byID[binding.object].class] then return false end
-            if (binding.property=="Color" or binding.property=="AutoRotate") and mode~="in" then return false end
+            if (binding.property=="Color" or binding.property=="AutoRotate" or binding.property=="Playing") and mode~="in" then return false end
             if def.expr and mode~="in" then return false end
             if rule.kind=="number" then
                 local schema=loc.API.NativeSchema
@@ -13052,6 +13063,9 @@ do
                 for _,option in ipairs(def.options) do if not colors[option] then return false end end
             end
             if mode~="out" then
+                if rule.property=="CFrame" then
+                    for _,motion in ipairs(spec.motions or {}) do if motion.object==binding.object then return false end end
+                end
                 local target=binding.object.."."..(rule.property or binding.property)
                 if writers[target] then return false end
                 writers[target]=true
@@ -13069,10 +13083,20 @@ do
         return true
     end
     function scene.validate(data,cap)
+        if type(data)=="table" and (data.LocalScriptLua~=nil or data.scripts~=nil or data.callbacks~=nil) then
+            return nil,"SCENE_EXEC_DISABLED · Use the declarative scene controls. Scene scripts are disabled."
+        end
         if not fields(data,{title=true,scene3d=true}) or not text(data.title,120) then return nil,"SCENE_HEADER · Supply a title and scene3d object only." end
         local spec=data.scene3d
-        if not fields(spec,sceneFields) then return nil,"SCENE_FIELDS · Use nodes, height, camera, lighting and interaction." end
+        if type(spec)=="table" and (spec.LocalScriptLua~=nil or spec.scripts~=nil or spec.callbacks~=nil) then
+            return nil,"SCENE_EXEC_DISABLED · Use the declarative scene controls. Scene scripts are disabled."
+        end
+        if not fields(spec,sceneFields) then return nil,"SCENE_FIELDS · Use nodes, height, camera, lighting, interaction, native or motions." end
         if spec.height~=nil and (not finite(spec.height,140,480) or spec.height%1~=0) then return nil,"SCENE_HEIGHT · Use 140–480 pixels." end
+        if spec.width~=nil and not finite(spec.width,0.45,1) then return nil,"SCENE_WIDTH · Use a width fraction from 0.45 to 1." end
+        if spec.align~=nil and spec.align~="left" and spec.align~="center" and spec.align~="right" then
+            return nil,"SCENE_ALIGN · Use left, center or right."
+        end
         if spec.camera~=nil and not checked(spec.camera,cameraFields) then return nil,"SCENE_CAMERA · Check vector arrays and fieldOfView (20–100)." end
         if spec.interaction~=nil and not checked(spec.interaction,interactionFields) then return nil,"SCENE_INTERACTION · Check boolean flags and rotation speed." end
         if spec.lighting~=nil and not checked(spec.lighting,lightingFields) then return nil,"SCENE_LIGHTING · Check RGB and direction vectors." end
@@ -13128,6 +13152,23 @@ do
                 end
             end
         end
+        if spec.motions~=nil then
+            local count=array(spec.motions,4)
+            if not count or count==0 then return nil,"SCENE_MOTION · Supply 1–4 motion tracks." end
+            local animated={}
+            for _,motion in ipairs(spec.motions) do
+                if not fields(motion,{object=true,kind=true,axis=true,rate=true,center=true})
+                    or not id(motion.object) or not byID[motion.object] or not parts[byID[motion.object].class]
+                    or animated[motion.object] or not finite(motion.rate,-90,90)
+                    or (motion.axis~="X" and motion.axis~="Y" and motion.axis~="Z")
+                    or (motion.kind~="spin" and motion.kind~="orbit")
+                    or (motion.kind=="orbit" and not vector(motion.center,3,-256,256))
+                    or (motion.kind=="spin" and motion.center~=nil) then
+                    return nil,"SCENE_MOTION · Provide one bounded spin/orbit track per local BasePart."
+                end
+                animated[motion.object]=true
+            end
+        end
         if spec.native~=nil and not validateBridge(spec,byID) then
             return nil,"SCENE_NATIVE · Check the Native panel, state type, local target, property and direction."
         end
@@ -13143,21 +13184,32 @@ do
         end
         table.sort(listed)
         local guide=([=[
-3D VIEWPORT CONTRACT (only for requested spatial visualization). Use one [[ARCSEN_UI:{"title":"My scene","scene3d":{...}}]] in place of the regular root. Use plain text for prose or unsupported features. Never supply a sibling root, script or callback. The client creates its own ViewportFrame, Camera and WorldModel ONLY on Open, then disposes them on Close. Never instruct the user to run code.
-scene3d fields: nodes (required), height (140–480 pixels), camera {position:[x,y,z],focus:[x,y,z],fieldOfView:20–100}, lighting {Ambient:rgb,LightColor:rgb,LightDirection:vec,BackgroundColor3:rgb}, interaction {AllowRotation,AllowZoom,AllowPan,AutoRotate,AutoFit,ResetView (booleans),RotationSpeed (degrees/sec, -90 to 90)}. Use a free title and node names. AutoFit defaults on. Other interaction flags default off.
+3D VIEWPORT CONTRACT (only for requested spatial visualization). Begin with the normal state marker, then use one UI marker containing only title and scene3d, with no regular root. Use plain text for prose or unsupported features. Never supply a sibling root, script or callback. The client creates its own ViewportFrame, Camera and WorldModel ONLY on Open, then disposes them on Close. Never instruct the user to run code.
+scene3d fields: nodes (required), height (140–480 pixels), width (0.45–1 chat width), align (left/center/right), camera {position:[x,y,z],focus:[x,y,z],fieldOfView:20–100}, lighting {Ambient:rgb,LightColor:rgb,LightDirection:vec,BackgroundColor3:rgb}, interaction {AllowRotation,AllowZoom,AllowPan,AutoRotate,AutoFit,ResetView (booleans),RotationSpeed (degrees/sec, -90 to 90)}. Use a free title and node names. AutoFit defaults on. Other interaction flags default off.
 nodes: ordered array of {id,class,parent?,name?,properties?}. Use unique ASCII IDs, parent ID already declared, or omit parent for WorldModel. Model and Folder can contain spatial parts, Model, Folder or AnimationController. Put SpecialMesh, Decal, Texture, Motor6D, Attachment or Bone under a part. Attachment and Bone can contain Attachment/Bone. Motor6D references two local BasePart IDs. Limits: 48 nodes (120 in Unlimited), depth 8, 8 numeric rbxassetid:// asset references. MeshPart mesh geometry cannot be assigned; use primitives or supported SpecialMesh. No imports, physics simulation, scripts, system cameras or Workspace access. Place objects via CFrame; the client owns Parent and current camera.
 Types: rgb [r,g,b] (0–255); vec [x,y,z] (-256–256); size [x,y,z] (0.05–128); pose [x,y,z,rx,ry,rz] with XYZ Euler angles in degrees; asset a Roblox asset URI; ref local node ID; scale 0.05–4; tile 0.05–64; alpha 0–1. Enums use Roblox item names from the scene allowlist. UDim2 is for ordinary 2D Generative UI only; scene height and layout are client-managed.
+Use strict JSON, quoted keys, balanced arrays and braces, no fences. Close the marker with ]] after the JSON object. You may include short prose afterward. If permissions or capabilities are missing, explain what can be shown in prose. Do not emit Native markers, regular root or Hybrid code alongside a scene. motions (optional) supports 1–4 tracks {object,kind:"spin"|"orbit",axis:"X"|"Y"|"Z",rate} with degrees/sec -90–90. orbit also requires center:[x,y,z]. The client advances motion only when visible and throttles to roughly 30 Hz. No automatic physics, imported models or animation asset playback.
 Classes and properties: ]=])..table.concat(listed," ")..[=[
 .
 Complete static example:
 [[ARCSEN_UI:{"title":"Cube","scene3d":{"nodes":[{"id":"cube","class":"Part","properties":{"Size":[4,4,4],"Color":[115,184,255],"Material":"SmoothPlastic"}}]}}]]
+Interactive house:
+[[ARCSEN_UI:{"title":"House","scene3d":{"nodes":[{"id":"walls","class":"Part","properties":{"Size":[8,4,6],"Color":[228,202,160],"Material":"Wood"}},{"id":"roof","class":"WedgePart","properties":{"Size":[8,3,6],"CFrame":[0,3.5,0,0,0,0],"Color":[145,73,69]}},{"id":"door","class":"Part","properties":{"Size":[2,3,0.2],"CFrame":[0,-0.5,-3.1,0,0,0],"Color":[65,45,44]}}],"interaction":{"AllowRotation":true,"AllowZoom":true,"AllowPan":true,"ResetView":true}}}]]
 ]=]
         if not nativeEnabled then return guide.."\nNew AI Response is off. Omit native controls." end
         return guide..[=[
 
-Native control bridge (New AI Response ON): scene3d.native={panel,bindings,placement?,selection?}. panel is one valid Native interactive-panel with states, rows or layout, optional derived. Use placement above, below (default), or overlay. Overlay is a narrow scrolling panel on the right; use short controls. Each bindings entry is {state,object,property,direction}; in writes state into the object, out reads from the object, both synchronizes in both directions. Targets must be scene BasePart IDs or @camera. Direction defaults are not inferred. Numeric fields: Size (uniform), SizeX/SizeY/SizeZ, X/Y/Z, Transparency, or @camera.FieldOfView. Derived numbers are in-only. Choice fields: Name, Color (Blue/Green/Purple/Red/Amber/Muted, in-only). Boolean @camera.AutoRotate is in-only. One writer per physical property, one reader per state. Optional selection names a choice state whose options are selectable BasePart IDs (tap to select). Use a Native button reset or scene ResetView for initial camera.
-Complete model editor and bidirectional example:
-[[ARCSEN_UI:{"title":"Model editor","scene3d":{"nodes":[{"id":"cube","class":"Part"}],"interaction":{"ResetView":true},"native":{"panel":{"type":"interactive-panel","states":[{"id":"zoom","kind":"number","value":50,"min":20,"max":100,"step":1}],"rows":[[{"type":"slider","bind":"zoom","label":"Field of view"}],[{"type":"value","bind":"zoom","label":"Camera FOV"}]]},"bindings":[{"state":"zoom","object":"@camera","property":"FieldOfView","direction":"both"}]}}}]]
+Native control bridge (New AI Response ON): scene3d.native={panel,bindings,placement?,selection?}. panel is one valid Native interactive-panel with states, rows or layout, optional derived. Use placement above, below (default), or overlay. Overlay is a narrow scrolling panel on the right; use short controls. Each bindings entry is {state,object,property,direction}; in writes state into the object, out reads from the object, both synchronizes in both directions. Targets must be scene BasePart IDs or @camera. Direction defaults are not inferred. Numeric fields: Size (uniform), SizeX/SizeY/SizeZ, X/Y/Z, Transparency, or @camera.FieldOfView. Derived numbers are in-only. Choice fields: Name, Color (Blue/Green/Purple/Red/Amber/Muted, in-only). Boolean @camera.AutoRotate and @scene.Playing are in-only. Playing controls declared motions. One writer per physical property, one reader per state. Optional selection names a choice state whose options are selectable BasePart IDs (tap to select). Use a Native button reset or scene ResetView for initial camera.
+Complete controllable solar system:
+[[ARCSEN_UI:{"title":"Solar system (illustrative)","scene3d":{"nodes":[{"id":"sun","class":"Part","properties":{"Shape":"Ball","Size":[4,4,4],"Color":[255,182,51],"Material":"Neon"}},{"id":"earth","class":"Part","properties":{"Shape":"Ball","Size":[1.6,1.6,1.6],"CFrame":[7,0,0,0,0,0],"Color":[58,151,239]}}],"interaction":{"AllowRotation":true,"ResetView":true},"motions":[{"object":"earth","kind":"orbit","axis":"Y","rate":30,"center":[0,0,0]}],"native":{"panel":{"type":"interactive-panel","states":[{"id":"play","kind":"boolean","value":true}],"rows":[[{"type":"checkbox","bind":"play","label":"Animate orbit"}]]},"bindings":[{"state":"play","object":"@scene","property":"Playing","direction":"in"}]}}}]]
+Geometry calculator:
+[[ARCSEN_UI:{"title":"Cube geometry","scene3d":{"nodes":[{"id":"cube","class":"Part","properties":{"Size":[2,2,2]}}],"native":{"panel":{"type":"interactive-panel","states":[{"id":"side","kind":"number","value":2,"min":1,"max":8,"step":1}],"rows":[[{"type":"slider","bind":"side","label":"Side"}],[{"type":"value","bind":"area","label":"Face area"}],[{"type":"value","bind":"volume","label":"Volume"}]],"derived":[{"id":"area","expr":{"op":"multiply","args":[{"ref":"side"},{"ref":"side"}]}},{"id":"volume","expr":{"op":"multiply","args":[{"ref":"area"},{"ref":"side"}]}}]},"bindings":[{"state":"side","object":"cube","property":"Size","direction":"in"}]}}}]]
+Model editor:
+[[ARCSEN_UI:{"title":"Model editor","scene3d":{"nodes":[{"id":"cube","class":"Part","properties":{"Color":[110,170,255]}}],"interaction":{"ResetView":true},"native":{"panel":{"type":"interactive-panel","states":[{"id":"width","kind":"number","value":2,"min":1,"max":8,"step":1},{"id":"tint","kind":"choice","value":"Blue","options":["Blue","Green","Amber"]},{"id":"name","kind":"choice","value":"Cube A","options":["Cube A","Cube B"]}],"rows":[[{"type":"slider","bind":"width","label":"Width"}],[{"type":"select","bind":"tint","label":"Color"}],[{"type":"select","bind":"name","label":"Name"}]]},"bindings":[{"state":"width","object":"cube","property":"SizeX","direction":"in"},{"state":"tint","object":"cube","property":"Color","direction":"in"},{"state":"name","object":"cube","property":"Name","direction":"in"}],"placement":"overlay"}}}]]
+Two-way camera state:
+[[ARCSEN_UI:{"title":"Camera controls","scene3d":{"nodes":[{"id":"cube","class":"Part"}],"camera":{"fieldOfView":50},"interaction":{"ResetView":true},"native":{"panel":{"type":"interactive-panel","states":[{"id":"zoom","kind":"number","value":50,"min":20,"max":100,"step":1}],"rows":[[{"type":"slider","bind":"zoom","label":"Field of view"}],[{"type":"value","bind":"zoom","label":"Camera FOV"}]]},"bindings":[{"state":"zoom","object":"@camera","property":"FieldOfView","direction":"both"}]}}}]]
+Permission-controlled declarative selection (Chat UI Generator must be Allow; scene scripting has no enabled mode):
+[[ARCSEN_UI:{"title":"Permission-gated inspection","scene3d":{"nodes":[{"id":"left","class":"Part","properties":{"CFrame":[-2,0,0,0,0,0],"Color":[60,166,214]}},{"id":"right","class":"Part","properties":{"CFrame":[2,0,0,0,0,0],"Color":[225,164,96]}}],"interaction":{"AllowRotation":true},"native":{"panel":{"type":"interactive-panel","states":[{"id":"pick","kind":"choice","value":"left","options":["left","right"]}],"rows":[[{"type":"select","bind":"pick","label":"Selected object"}]]},"bindings":[],"selection":"pick"}}}]]
 ]=]
     end
     function scene.limit()
@@ -13178,7 +13230,17 @@ Complete model editor and bidirectional example:
         end
         return value
     end
+    function scene.owns(context)
+        return scene.active==context and context.button.Parent~=nil and context.body.Parent==c_scr
+            and loc.API.ActiveChatID==context.chatID and loc.API.ChatUIMode=="Allow"
+            and not loc.API.PolicyReadOnly and loc.IsArcsenChatOpen()
+    end
     function scene.build(context,spec)
+        local function yieldBatch(index)
+            if index%16~=0 then return end
+            task.wait()
+            if not scene.owns(context) then error("Scene mount cancelled",0) end
+        end
         local viewport=Instance.new("ViewportFrame")
         context.viewport=viewport
         viewport.Size=UDim2.new(1,0,0,spec.height or 240)
@@ -13193,7 +13255,7 @@ Complete model editor and bidirectional example:
         local world=Instance.new("WorldModel")
         world.Parent=viewport
         local objects=context.objects
-        for _,node in ipairs(spec.nodes) do
+        for index,node in ipairs(spec.nodes) do
             local object=Instance.new(node.class)
             object.Name=node.name or node.id
             objects[node.id]=object
@@ -13204,12 +13266,14 @@ Complete model editor and bidirectional example:
                 object.Size=Vector3.new(2,2,2)
             end
             object.Parent=objects[node.parent] or world
+            yieldBatch(index)
         end
-        for _,node in ipairs(spec.nodes) do
+        for index,node in ipairs(spec.nodes) do
             local object=objects[node.id]
             for key,value in pairs(node.properties or {}) do
                 if node.class~="Model" then object[key]=converted(classes[node.class][key],value,objects) end
             end
+            yieldBatch(index)
         end
         for index=#spec.nodes,1,-1 do
             local node=spec.nodes[index]
@@ -13235,10 +13299,12 @@ Complete model editor and bidirectional example:
         if delta.Magnitude<0.1 then delta=Vector3.new(0,0,10) end
         local yaw,pitch,radius=math.atan2(delta.X,delta.Z),math.asin(delta.Y/delta.Magnitude),delta.Magnitude
         local startFocus,startYaw,startPitch,startRadius=focus,yaw,pitch,radius
+        local aspectFactor=1
         local function apply()
             local cp=math.cos(pitch)
             local dir=Vector3.new(math.sin(yaw)*cp,math.sin(pitch),math.cos(yaw)*cp)
-            camera.CFrame=CFrame.lookAt(focus+dir*radius,focus)
+            local up=math.abs(dir.Y)>0.999 and Vector3.new(0,0,1) or Vector3.new(0,1,0)
+            camera.CFrame=CFrame.lookAt(focus+dir*radius*aspectFactor,focus,up)
             camera.Focus=CFrame.new(focus)
         end
         context.resetCamera=function()
@@ -13259,6 +13325,15 @@ Complete model editor and bidirectional example:
             focus+=(-camera.CFrame.RightVector*x+camera.CFrame.UpVector*y)*radius*0.002
             apply()
         end
+        if not config.position and settings.AutoFit~=false then
+            local viewport=context.viewport
+            context.connections[#context.connections+1]=viewport:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+                local size=viewport.AbsoluteSize
+                if size.X<=0 or size.Y<=0 then return end
+                aspectFactor=math.clamp(size.Y/size.X,1,3)
+                apply()
+            end)
+        end
         apply()
         return {orbit=orbit,zoom=zoom,pan=pan}
     end
@@ -13271,7 +13346,39 @@ Complete model editor and bidirectional example:
         return top+view.AbsoluteSize.Y>scroller.AbsolutePosition.Y
             and top<scroller.AbsolutePosition.Y+scroller.AbsoluteWindowSize.Y
     end
-    function scene.interact(context,settings,motion)
+    function scene.interact(context,settings,motion,tracks)
+        local playing,autoRotate=tracks~=nil,settings.AutoRotate==true
+        local animated={}
+        for _,track in ipairs(tracks or {}) do
+            local object=context.objects[track.object]
+            animated[#animated+1]={object=object,base=object.CFrame,phase=0,axis=track.axis,
+                rate=math.rad(track.rate),center=track.center and CFrame.new(vec(track.center))}
+        end
+        local function updateClock()
+            if context.orbitConnection and not (autoRotate or playing) then
+                context.orbitConnection:Disconnect()
+                context.orbitConnection=nil
+            end
+            if context.orbitConnection or not (autoRotate or playing) then return end
+            local elapsed=0
+            context.orbitConnection=s.RunService.Heartbeat:Connect(function(dt)
+                if not scene.visible(context) then elapsed=0; return end
+                elapsed+=dt
+                if elapsed<1/30 then return end
+                local step=math.min(0.1,elapsed)
+                elapsed=0
+                if autoRotate then motion.orbit(-math.rad(settings.RotationSpeed or 12)*step/0.009,0) end
+                if not playing then return end
+                for _,track in ipairs(animated) do
+                    track.phase=(track.phase+track.rate*step)%(2*math.pi)
+                    local angle=track.phase
+                    local rotation=CFrame.Angles(track.axis=="X" and angle or 0,track.axis=="Y" and angle or 0,track.axis=="Z" and angle or 0)
+                    track.object.CFrame=track.center and track.center*rotation*track.center:Inverse()*track.base or track.base*rotation
+                end
+            end)
+        end
+        context.setAutoRotate=function(enabled) autoRotate=enabled==true; updateClock() end
+        context.setPlaying=function(enabled) playing=enabled==true and #animated>0; updateClock() end
         local viewport=context.viewport
         local function connect(signal,fn) context.connections[#context.connections+1]=signal:Connect(fn) end
         local interactive=settings.AllowRotation or settings.AllowZoom or settings.AllowPan
@@ -13286,6 +13393,9 @@ Complete model editor and bidirectional example:
                 if kind==Enum.UserInputType.Touch and #order<2 then
                     touches[input]=point(input)
                     order[#order+1]=input
+                    if context.scrollBefore==nil then context.scrollBefore=c_scr.ScrollingEnabled end
+                    c_scr.ScrollingEnabled=false
+                    if loc.API.ChatScroll then loc.API.ChatScroll.cancel(true) end
                 elseif kind==Enum.UserInputType.MouseButton1 and settings.AllowRotation then
                     mouseMode,mousePoint="orbit",point(input)
                 elseif kind==Enum.UserInputType.MouseButton2 and settings.AllowPan then
@@ -13324,27 +13434,19 @@ Complete model editor and bidirectional example:
             end)
             connect(inputService.InputEnded,function(input)
                 local index=table.find(order,input)
-                if index then touches[input]=nil; table.remove(order,index) end
+                if index then
+                    touches[input]=nil
+                    table.remove(order,index)
+                    if #order==0 and context.scrollBefore~=nil then
+                        c_scr.ScrollingEnabled=context.scrollBefore
+                        context.scrollBefore=nil
+                    end
+                end
                 local kind=input.UserInputType
                 if kind==Enum.UserInputType.MouseButton1 or kind==Enum.UserInputType.MouseButton2 then mouseMode=nil end
             end)
         end
-        context.setAutoRotate=function(enabled)
-            if context.orbitConnection then
-                context.orbitConnection:Disconnect()
-                context.orbitConnection=nil
-            end
-            if not enabled then return end
-            local elapsed=0
-            context.orbitConnection=s.RunService.Heartbeat:Connect(function(dt)
-                if not scene.visible(context) then elapsed=0; return end
-                elapsed+=dt
-                if elapsed<1/30 then return end
-                motion.orbit(-math.rad(settings.RotationSpeed or 12)*math.min(0.1,elapsed)/0.009,0)
-                elapsed=0
-            end)
-        end
-        context.setAutoRotate(settings.AutoRotate==true)
+        updateClock()
     end
     scene.panelStates=setmetatable({}, {__mode="k"})
     function scene.native(context,spec,parent,message)
@@ -13373,7 +13475,7 @@ Complete model editor and bidirectional example:
         else host.Parent=parent end
         local bridge={values=scene.panelStates[message] or {}}
         scene.panelStates[message]=bridge.values
-        local previous,updating={},false
+        local previous,updating,reading={},false,nil
         local bindings=bridgeSpec.bindings or {}
         local mutables={}
         for _,def in ipairs(bridgeSpec.panel.states) do mutables[def.id]=true end
@@ -13394,6 +13496,7 @@ Complete model editor and bidirectional example:
             if rule.kind=="number" and not finite(value,rule.min,rule.max) then return end
             local object=target(binding)
             if binding.property=="AutoRotate" then context.setAutoRotate(value)
+            elseif binding.property=="Playing" then context.setPlaying(value)
             elseif binding.property=="Color" then object.Color=converted("rgb",colors[value])
             elseif binding.property=="Size" then object.Size=Vector3.new(value,value,value)
             elseif rule.axis then
@@ -13412,7 +13515,7 @@ Complete model editor and bidirectional example:
                 local state=binding.state
                 if binding.direction~="out" and previous[binding]~=values[state] then
                     previous[binding]=values[state]
-                    write(binding,values[state])
+                    if reading~=binding then write(binding,values[state]) end
                 end
             end
             if bridgeSpec.selection then
@@ -13438,10 +13541,10 @@ Complete model editor and bidirectional example:
                 local property=bridgeProperties[binding.property].property
                 local object=target(binding)
                 local function sync()
-                    if updating or scene.active~=context or not bridge.receive then return end
-                    updating=true
+                    if updating or reading or scene.active~=context or not bridge.receive then return end
+                    reading=binding
                     bridge.receive(binding.state,read(binding))
-                    updating=false
+                    reading=nil
                 end
                 if binding.direction=="out" then bridge.values[binding.state]=read(binding) end
                 context.connections[#context.connections+1]=object:GetPropertyChangedSignal(property):Connect(sync)
@@ -13492,6 +13595,7 @@ Complete model editor and bidirectional example:
         if not context then return end
         scene.active=nil
         if context.orbitConnection then context.orbitConnection:Disconnect() end
+        if context.scrollBefore~=nil and c_scr.Parent then c_scr.ScrollingEnabled=context.scrollBefore end
         for _,connection in ipairs(context.connections) do connection:Disconnect() end
         if context.surface then context.surface:Destroy() end
         if context.viewport then context.viewport:Destroy() end
@@ -13500,7 +13604,7 @@ Complete model editor and bidirectional example:
     end
     function scene.mount(chatID,message,body)
         local data=message.uiComponent
-        if not scene.validate(data,scene.limit()) then return end
+        if not scene.validate(data,120) then return end
         local host=body:FindFirstChild("Direction") or body
         -- The Direction frame uses a horizontal layout. Place the launcher in the
         -- existing vertical message column so it cannot widen the message.
@@ -13543,7 +13647,7 @@ Complete model editor and bidirectional example:
             if not validated then button.Text="3D model exceeds the current UI budget"; return end
             scene.close()
             button.Text="Loading 3D model…"
-            local context={chatID=chatID,button=button,caption=caption,connections={},objects={}}
+            local context={chatID=chatID,body=body,button=button,caption=caption,connections={},objects={}}
             scene.active=context
             local ok=pcall(function()
                 local spec=validated.scene3d
@@ -13565,19 +13669,23 @@ Complete model editor and bidirectional example:
                 visual.ClipsDescendants=true
                 visual.Parent=surface
                 context.visual=visual
-                viewport.Size=UDim2.fromScale(1,1)
+                local alignment=spec.align=="left" and 0 or spec.align=="right" and 1 or 0.5
+                viewport.AnchorPoint=Vector2.new(alignment,0)
+                viewport.Position=UDim2.fromScale(alignment,0)
+                viewport.Size=UDim2.fromScale(spec.width or 1,1)
                 viewport.Parent=visual
                 if settings.ResetView then
                     local reset=loc.WorkspaceButton(surface,"Reset View",button.BackgroundColor3,context.resetCamera)
                     reset.LayoutOrder=20
                 end
                 context.world=world
-                scene.interact(context,settings,motion)
+                scene.interact(context,settings,motion,spec.motions)
                 scene.native(context,spec,surface,message)
             end)
-            if not ok then
+            if scene.active~=context then return end
+            if not ok or not scene.owns(context) then
                 scene.close()
-                button.Text="3D model could not open · tap to try again"
+                if button.Parent then button.Text="3D model could not open · tap to try again" end
                 return
             end
             button.Text="Close 3D model"
@@ -13591,7 +13699,10 @@ loc.API.ValidateChatUIComponent = function(rawJSON, responseInfo, freshResponse)
         return nil, "Invalid UI descriptor JSON: expected one valid JSON object with quoted keys, escaped strings and balanced delimiters."
             .. loc.API.GetProviderTruncationDiagnostic(responseInfo)
     end
-    if decoded.scene3d~=nil then return loc.API.Scene3D.validate(decoded,loc.API.Scene3D.limit()) end
+    if decoded.scene3d~=nil then
+        if #rawJSON>60000 then return nil,"SCENE_BUDGET · Scene JSON exceeds 60,000 bytes." end
+        return loc.API.Scene3D.validate(decoded,loc.API.Scene3D.limit())
+    end
     loc.API.ChatUIData = decoded
     loc.API.ChatUIData = loc.API.NormalizeChatUIJSONShape(loc.API.ChatUIData)
     loc.API.ChatUIRootInput = loc.API.ChatUIData.root
@@ -21477,7 +21588,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.44.1)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.44.2)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)
@@ -25243,6 +25354,7 @@ More information in discord you can find the link at About or on the ScriptBlox/
     local function apply(status, reason)
         local restricted = status ~= "not_banned"
         loc.API.PolicyReadOnly = restricted
+        if restricted and loc.API.Scene3D then loc.API.Scene3D.close() end
         if restricted then
             new.Active = false
             new.Visible = false

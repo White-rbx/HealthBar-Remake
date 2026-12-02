@@ -31,7 +31,10 @@ function UDim2.fromScale(x,y) return UDim2.new(x,0,y,0) end
 function UDim2.fromOffset(x,y) return UDim2.new(0,x,0,y) end
 local UDim={new=pair}
 local Vector2={}
-local vectorType={__sub=function(a,b) return Vector2.new(a.X-b.X,a.Y-b.Y) end}
+local vectorType={
+    __sub=function(a,b) return Vector2.new(a.X-b.X,a.Y-b.Y) end,
+    __index=function(value,key) if key=="Magnitude" then return math.sqrt(value.X^2+value.Y^2) end end
+}
 function Vector2.new(x,y) return setmetatable({X=x,Y=y},vectorType) end
 local function rgb(...) return setmetatable({...},{__simType="Color3"}) end
 local Color3={fromRGB=rgb,fromHSV=rgb,new=rgb}

@@ -117,3 +117,12 @@ end
 local interrupted=loc.API.CreateChatUIComponent(motion,"fixture")
 loc.API.ConnectChatUIEvents=connect
 check("failed mount after connecting events also cleans Heartbeat",not interrupted and tick:Count()==0)
+
+local conditionOk,conditionWhy=loc.API.ValidateChatUICondition({state="score",op="gte",value=10})
+check("synthetic model condition rejected with schema reason",not conditionOk and conditionWhy:find("unknown condition field",1,true))
+check("nested compound If matches exact comparator wire",
+    loc.API.ValidateChatUICondition({["and"]={{state="score",greaterThanOrEqual=1},{["not"]={state="phase",equals="Done"}}}}))
+check("If cannot accept multiple selectors",
+    not loc.API.ValidateChatUICondition({state="phase",event="text",truthy=true}))
+check("If cannot accept an expression in place of a leaf",
+    not loc.API.ValidateChatUICondition({["$expr"]={op="eq",args={1,1}}}))

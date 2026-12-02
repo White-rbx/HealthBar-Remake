@@ -36,9 +36,32 @@ for marker in re.finditer(r"\[\[ARCSEN_UI:(?=\{)", production):
         continue
     document, stop=json.JSONDecoder().raw_decode(tail)
     assert tail[stop:stop+2]=="]]", document.get("title")
-    examples.append(document)
+    examples.append((tail[:stop], document))
 assert examples, "Viewport prompt must include complete examples"
-fixture += "\nfor _,doc in ipairs(" + luau(examples) + ') do assert(scene.validate(doc,48)); print("PASS prompt: "..doc.title) end'
+fixture += "\n" + clip("loc.API.RepairChatUIJSONSyntax =", "-- Some models return valid UI JSON")
+fixture += "\n" + clip("loc.API.ValidateChatUIComponent =", "loc.API.ChatUIApplyBinding =")
+fixture += "\n" + clip("loc.API.IsChatUICreationRequest =", "-- Scan only a single JSON object.")
+fixture += "\n" + clip("loc.API.ExtractChatUIMarker =", "-- Repair only unambiguous JSON")
+fixture += "\n" + clip("loc.API.GetProviderTruncationDiagnostic =", "loc.API.PerformRequest =")
+fixture += "\nlocal promptExamples=" + luau(dict(examples))
+fixture += """
+s.HttpService.JSONDecode=function(_,raw) return assert(promptExamples[raw],"Expected a prompt fixture") end
+for raw,doc in pairs(promptExamples) do
+    local extracted,prose=loc.API.ExtractChatUIMarker("A [[ARCSEN_UI:"..raw.."]] B")
+    assert(extracted==raw and prose=="A  B")
+    local validated,reason=loc.API.ValidateChatUIComponent(extracted,nil,true)
+    assert(validated and validated.title==doc.title,reason)
+    print("PASS prompt wire: "..doc.title)
+end
+assert(loc.API.GetResponseRoute("A","Create a 3D model with Native UI sliders")=="Generative")
+assert(loc.API.GetResponseRoute("A","Explain how a ViewportFrame works")=="Standard")
+local prefs=loc.API.ChatPreferences
+loc.API.ChatPreferences={NewAIResponse=true}
+assert(loc.API.GetResponseRoute("A","Create a Native chart")=="Native")
+loc.API.ChatPreferences=prefs
+print("PASS 3 route checks")
+print("PROMPT_BYTES",#scene.prompt(false),#scene.prompt(true))
+"""
 scroll_production = clip("loc.API.CreateChatScrollController=", "\ndo\n    local controller=loc.API.CreateChatScrollController")
 scroll = scroll_production + "\nlocal createController=loc.API.CreateChatScrollController\n" + (tests / "arcsen-pre433-scroll.luau").read_text()
 parser = argparse.ArgumentParser(description=__doc__)
