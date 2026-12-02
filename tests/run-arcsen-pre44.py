@@ -27,11 +27,16 @@ def luau(value):
 
 simulation = (tests / "arcsen-pre43-sim-gui.luau").read_text()
 production = clip("-- Scene fields and constructors", "loc.API.ValidateChatUIComponent =")
-fixture = (tests / "arcsen-pre44-viewport.luau").read_text().replace("-- PRODUCTION", production)
+native = clip("loc.API.ValidateNativeRecoveryObject =", "loc.API.BuildSystemPrompt =")
+fixture = (tests / "arcsen-pre44-viewport.luau").read_text().replace("-- PRODUCTION", native+"\n"+production)
 examples = []
-for section in re.findall(r"\[\[ARCSEN_UI:(\{.*?\})\]\]", production):
-    if '"title":"My scene"' not in section:
-        examples.append(json.loads(section))
+for marker in re.finditer(r"\[\[ARCSEN_UI:(?=\{)", production):
+    tail=production[marker.end():]
+    if tail.startswith('{"title":"My scene"'):
+        continue
+    document, stop=json.JSONDecoder().raw_decode(tail)
+    assert tail[stop:stop+2]=="]]", document.get("title")
+    examples.append(document)
 assert examples, "Viewport prompt must include complete examples"
 fixture += "\nfor _,doc in ipairs(" + luau(examples) + ') do assert(scene.validate(doc,48)); print("PASS prompt: "..doc.title) end'
 scroll_production = clip("loc.API.CreateChatScrollController=", "\ndo\n    local controller=loc.API.CreateChatScrollController")

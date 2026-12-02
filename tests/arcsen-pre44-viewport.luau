@@ -114,3 +114,49 @@ verify("hybrid executable sidecar rejected",not scene.validate(wrong,48))
 wrong=cube("Wrong")
 for i=2,49 do wrong.scene3d.nodes[i]={class="Part",id="node"..i} end
 verify("mobile budget strict and Unlimited stays bounded",not scene.validate(wrong,48) and scene.validate(wrong,120))
+
+loc.API.ChatPreferences={NewAIResponse=true}
+local panelScene=cube("Bidirectional")
+panelScene.scene3d.camera={fieldOfView=50}
+panelScene.scene3d.interaction={ResetView=true}
+panelScene.scene3d.native={
+    panel={type="interactive-panel",states={
+        {id="fov",kind="number",value=50,min=20,max=100,step=1},
+        {id="width",kind="number",value=2,min=1,max=8,step=1}
+    },rows={
+        {{type="button",bind="width",op="increment",label="Grow"}},
+        {{type="value",bind="fov",label="Camera FOV"}}
+    }},
+    bindings={
+        {state="fov",object="@camera",property="FieldOfView",direction="both"},
+        {state="width",object="cube",property="Size",direction="in"}
+    }
+}
+verify("integrated panel schema validates",scene.validate(panelScene,48))
+local integrated,openBridge=mount(panelScene)
+openBridge.Activated:Fire()
+local ctx=scene.active
+verify("mounted Native panel and state bridge",ctx and ctx.bridge and ctx.bridge.receive)
+local grow=findAll(integrated,function(i) return i.Name=="NativePanelButton" end)[1]
+grow.Activated:Fire()
+verify("production Native button updates part dimensions",ctx.objects.cube.Size.X==3)
+ctx.viewport.CurrentCamera.FieldOfView=71
+local fov=findAll(integrated,function(i) return i:IsA("TextLabel") and i.Text=="Camera FOV: 71" end)[1]
+verify("scene property updates production Native state and label",ctx.bridge.values.fov==71 and fov)
+ctx.resetCamera()
+verify("camera reset notifies the Native panel without recursion",ctx.viewport.CurrentCamera.FieldOfView==50 and ctx.bridge.values.fov==50)
+local oldBridge=ctx.bridge
+openBridge.Activated:Fire()
+verify("Native controls and subscriptions released on close",oldBridge.receive==nil and heartbeat:Count()==0)
+openBridge.Activated:Fire()
+verify("scene-local lightweight state persists across reopen",scene.active and scene.active.objects.cube.Size.X==3)
+scene.close()
+loc.API.ChatUIMode="Don't"
+openBridge.Activated:Fire()
+verify("revoked Chat UI permission blocks reopen",not scene.active)
+loc.API.ChatUIMode="Allow"
+local broken=table.clone(panelScene)
+broken.scene3d=table.clone(panelScene.scene3d)
+broken.scene3d.native=table.clone(panelScene.scene3d.native)
+broken.scene3d.native.bindings={{state="width",object="OutOfScene",property="Size",direction="in"}}
+verify("cross-scene binding is rejected",not scene.validate(broken,48))

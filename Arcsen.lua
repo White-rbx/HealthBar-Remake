@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.44 ",
+	sion = " UIs 7.3.52-pre.44.1 ",
 	logs = [[
+(QA: 02/12/2026) Pre.44.1: Share bounded Native panel state with the owning 3D viewport. Development only.
 (QA: 02/12/2026) Pre.44: Render bounded 3D scene descriptors on demand in a protected viewport. Development only.
 (QA: 02/12/2026) Pre.43.3: Synchronize chat scrolling with committed layout and diagnose invalid Generative conditions. Development only.
 (QA: 02/12/2026) Pre.43.2: compact 25px variant controls, explicit message layout order, render ownership and stale UI mount guards. Development only.
@@ -6484,11 +6485,27 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
         if not defs then return false end
         local schema=loc.API.NativeSchema
         local values=schema.initial(defs,derivedOrder)
+        local bridge=mathOptions.sceneBridge
+        if bridge then
+            for id,value in pairs(bridge.values) do
+                local def=defs[id]
+                if def and not def.expr then
+                    if def.kind=="number" and finite(value) then
+                        values[id]=math.clamp(def.min+math.floor((value-def.min)/def.step+0.5)*def.step,def.min,def.max)
+                    elseif def.kind=="boolean" and type(value)=="boolean" then
+                        values[id]=value
+                    elseif def.kind=="choice" and table.find(def.options,value) then
+                        values[id]=value
+                    end
+                end
+            end
+        end
         local watchers,connections,cleanups,tableResets={},{},{},{}
         local destroyed=false
         local dragInput,dragMouse,dragRail,dragId,dragAllowed=nil,false,nil,nil,nil
         p.Destroying:Connect(function()
             destroyed=true
+            if bridge then bridge.receive=nil end
             dragInput=nil; dragMouse=false; dragRail=nil; dragId=nil; dragAllowed=nil
             for _,conn in ipairs(connections) do conn:Disconnect() end
             for _,cleanup in ipairs(cleanups) do cleanup() end
@@ -6498,6 +6515,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             if destroyed then return end
             schema.recompute(values,defs,derivedOrder)
             for _,fn in ipairs(watchers) do fn() end
+            if bridge then bridge.publish(values) end
         end
         local function set(id,v)
             if destroyed then return end
@@ -6515,6 +6533,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             values[id]=v
             update()
         end
+        if bridge then bridge.receive=set end
         local function watch(fn)
             watchers[#watchers+1]=fn
             fn()
@@ -7620,7 +7639,7 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative)
         sections.Generative=#loc.API.GenerativeUIPrompt
         loc.API.SystemPromptBase ..= "\n\n" .. loc.API.GenerativeUIPrompt
         if loc.API.Wants3DScene(userText) then
-            local guide=loc.API.Scene3D.prompt()
+            local guide=loc.API.Scene3D.prompt(nativeOn)
             sections.Generative+=#guide
             loc.API.SystemPromptBase ..= "\n\n" .. guide
         end
@@ -12976,7 +12995,7 @@ do
     local parts={Part=true,MeshPart=true,WedgePart=true,CornerWedgePart=true}
     local worldChildren={Model=true,Folder=true,Part=true,MeshPart=true,WedgePart=true,CornerWedgePart=true,AnimationController=true}
     local partChildren={Attachment=true,Bone=true,SpecialMesh=true,Motor6D=true,Decal=true,Texture=true}
-    local sceneFields={nodes=true,height=true,camera=true,interaction=true,lighting=true}
+    local sceneFields={nodes=true,height=true,camera=true,interaction=true,lighting=true,native=true}
     local cameraFields={position="vec",focus="vec",fieldOfView="fov"}
     local interactionFields={AllowRotation="bool",AllowZoom="bool",AllowPan="bool",AutoRotate="bool",RotationSpeed="speed",AutoFit="bool",ResetView="bool"}
     local lightingFields={Ambient="rgb",LightColor="rgb",LightDirection="vec",BackgroundColor3="rgb"}
@@ -12984,6 +13003,69 @@ do
     local function checked(value,registry)
         if not fields(value,registry) then return false end
         for key,item in pairs(value) do if not valid(registry[key],item) then return false end end
+        return true
+    end
+    local bridgeProperties={
+        Size={kind="number",property="Size",min=0.05,max=128},
+        SizeX={kind="number",property="Size",axis="X",min=0.05,max=128},
+        SizeY={kind="number",property="Size",axis="Y",min=0.05,max=128},
+        SizeZ={kind="number",property="Size",axis="Z",min=0.05,max=128},
+        X={kind="number",property="CFrame",axis="X",min=-256,max=256},
+        Y={kind="number",property="CFrame",axis="Y",min=-256,max=256},
+        Z={kind="number",property="CFrame",axis="Z",min=-256,max=256},
+        Transparency={kind="number",property="Transparency",min=0,max=1},
+        Color={kind="choice",property="Color"},
+        Name={kind="choice",property="Name"},
+        FieldOfView={kind="number",property="FieldOfView",min=20,max=100,camera=true},
+        AutoRotate={kind="boolean",camera=true}
+    }
+    local colors={Blue={110,170,255},Green={100,215,165},Purple={190,145,250},
+        Red={245,120,145},Amber={250,190,100},Muted={135,135,145}}
+    local bridgeFields={panel=true,bindings=true,placement=true,selection=true}
+    local bridgeEntry={state=true,object=true,property=true,direction=true}
+    local function validateBridge(spec,byID)
+        local bridge=spec.native
+        if not fields(bridge,bridgeFields) or not fields(bridge.panel,
+            {type=true,title=true,states=true,rows=true,derived=true,layout=true}) then return false end
+        if bridge.placement~=nil and bridge.placement~="above" and bridge.placement~="below" and bridge.placement~="overlay" then return false end
+        local defs=loc.API.ValidateNativeInteractivePanel(bridge.panel)
+        local count=array(bridge.bindings or {},10)
+        if not defs or not count then return false end
+        local writers,readers={},{}
+        for _,binding in ipairs(bridge.bindings or {}) do
+            if not fields(binding,bridgeEntry) or not id(binding.state) or type(binding.property)~="string"
+                or type(binding.object)~="string" then return false end
+            local rule=bridgeProperties[binding.property]
+            local def=defs[binding.state]
+            local mode=binding.direction
+            if not rule or not def or def.kind~=rule.kind or (mode~="in" and mode~="out" and mode~="both") then return false end
+            if rule.camera then
+                if binding.object~="@camera" then return false end
+            elseif not byID[binding.object] or not parts[byID[binding.object].class] then return false end
+            if (binding.property=="Color" or binding.property=="AutoRotate") and mode~="in" then return false end
+            if def.expr and mode~="in" then return false end
+            if rule.kind=="number" then
+                local schema=loc.API.NativeSchema
+                local initial=schema.initial(defs,{})
+                if not def.expr and (def.min<rule.min or def.max>rule.max or not finite(initial[binding.state],rule.min,rule.max)) then return false end
+            elseif binding.property=="Color" then
+                for _,option in ipairs(def.options) do if not colors[option] then return false end end
+            end
+            if mode~="out" then
+                local target=binding.object.."."..(rule.property or binding.property)
+                if writers[target] then return false end
+                writers[target]=true
+            end
+            if mode~="in" then
+                if readers[binding.state] then return false end
+                readers[binding.state]=true
+            end
+        end
+        if bridge.selection~=nil then
+            local def=id(bridge.selection) and defs[bridge.selection]
+            if not def or def.kind~="choice" or readers[bridge.selection] then return false end
+            for _,option in ipairs(def.options) do if not byID[option] or not parts[byID[option].class] then return false end end
+        end
         return true
     end
     function scene.validate(data,cap)
@@ -13046,9 +13128,12 @@ do
                 end
             end
         end
+        if spec.native~=nil and not validateBridge(spec,byID) then
+            return nil,"SCENE_NATIVE · Check the Native panel, state type, local target, property and direction."
+        end
         return data
     end
-    function scene.prompt()
+    function scene.prompt(nativeEnabled)
         local listed={}
         for class,properties in pairs(classes) do
             local list={}
@@ -13057,7 +13142,7 @@ do
             listed[#listed+1]=class.."("..table.concat(list,",")..")"
         end
         table.sort(listed)
-        return ([=[
+        local guide=([=[
 3D VIEWPORT CONTRACT (only for requested spatial visualization). Use one [[ARCSEN_UI:{"title":"My scene","scene3d":{...}}]] in place of the regular root. Use plain text for prose or unsupported features. Never supply a sibling root, script or callback. The client creates its own ViewportFrame, Camera and WorldModel ONLY on Open, then disposes them on Close. Never instruct the user to run code.
 scene3d fields: nodes (required), height (140–480 pixels), camera {position:[x,y,z],focus:[x,y,z],fieldOfView:20–100}, lighting {Ambient:rgb,LightColor:rgb,LightDirection:vec,BackgroundColor3:rgb}, interaction {AllowRotation,AllowZoom,AllowPan,AutoRotate,AutoFit,ResetView (booleans),RotationSpeed (degrees/sec, -90 to 90)}. Use a free title and node names. AutoFit defaults on. Other interaction flags default off.
 nodes: ordered array of {id,class,parent?,name?,properties?}. Use unique ASCII IDs, parent ID already declared, or omit parent for WorldModel. Model and Folder can contain spatial parts, Model, Folder or AnimationController. Put SpecialMesh, Decal, Texture, Motor6D, Attachment or Bone under a part. Attachment and Bone can contain Attachment/Bone. Motor6D references two local BasePart IDs. Limits: 48 nodes (120 in Unlimited), depth 8, 8 numeric rbxassetid:// asset references. MeshPart mesh geometry cannot be assigned; use primitives or supported SpecialMesh. No imports, physics simulation, scripts, system cameras or Workspace access. Place objects via CFrame; the client owns Parent and current camera.
@@ -13066,6 +13151,13 @@ Classes and properties: ]=])..table.concat(listed," ")..[=[
 .
 Complete static example:
 [[ARCSEN_UI:{"title":"Cube","scene3d":{"nodes":[{"id":"cube","class":"Part","properties":{"Size":[4,4,4],"Color":[115,184,255],"Material":"SmoothPlastic"}}]}}]]
+]=]
+        if not nativeEnabled then return guide.."\nNew AI Response is off. Omit native controls." end
+        return guide..[=[
+
+Native control bridge (New AI Response ON): scene3d.native={panel,bindings,placement?,selection?}. panel is one valid Native interactive-panel with states, rows or layout, optional derived. Use placement above, below (default), or overlay. Overlay is a narrow scrolling panel on the right; use short controls. Each bindings entry is {state,object,property,direction}; in writes state into the object, out reads from the object, both synchronizes in both directions. Targets must be scene BasePart IDs or @camera. Direction defaults are not inferred. Numeric fields: Size (uniform), SizeX/SizeY/SizeZ, X/Y/Z, Transparency, or @camera.FieldOfView. Derived numbers are in-only. Choice fields: Name, Color (Blue/Green/Purple/Red/Amber/Muted, in-only). Boolean @camera.AutoRotate is in-only. One writer per physical property, one reader per state. Optional selection names a choice state whose options are selectable BasePart IDs (tap to select). Use a Native button reset or scene ResetView for initial camera.
+Complete model editor and bidirectional example:
+[[ARCSEN_UI:{"title":"Model editor","scene3d":{"nodes":[{"id":"cube","class":"Part"}],"interaction":{"ResetView":true},"native":{"panel":{"type":"interactive-panel","states":[{"id":"zoom","kind":"number","value":50,"min":20,"max":100,"step":1}],"rows":[[{"type":"slider","bind":"zoom","label":"Field of view"}],[{"type":"value","bind":"zoom","label":"Camera FOV"}]]},"bindings":[{"state":"zoom","object":"@camera","property":"FieldOfView","direction":"both"}]}}}]]
 ]=]
     end
     function scene.limit()
@@ -13150,6 +13242,7 @@ Complete static example:
             camera.Focus=CFrame.new(focus)
         end
         context.resetCamera=function()
+            camera.FieldOfView=config.fieldOfView or 50
             focus,yaw,pitch,radius=startFocus,startYaw,startPitch,startRadius
             apply()
         end
@@ -13236,9 +13329,14 @@ Complete static example:
                 if kind==Enum.UserInputType.MouseButton1 or kind==Enum.UserInputType.MouseButton2 then mouseMode=nil end
             end)
         end
-        if settings.AutoRotate then
+        context.setAutoRotate=function(enabled)
+            if context.orbitConnection then
+                context.orbitConnection:Disconnect()
+                context.orbitConnection=nil
+            end
+            if not enabled then return end
             local elapsed=0
-            connect(s.RunService.Heartbeat,function(dt)
+            context.orbitConnection=s.RunService.Heartbeat:Connect(function(dt)
                 if not scene.visible(context) then elapsed=0; return end
                 elapsed+=dt
                 if elapsed<1/30 then return end
@@ -13246,11 +13344,154 @@ Complete static example:
                 elapsed=0
             end)
         end
+        context.setAutoRotate(settings.AutoRotate==true)
+    end
+    scene.panelStates=setmetatable({}, {__mode="k"})
+    function scene.native(context,spec,parent,message)
+        local bridgeSpec=spec.native
+        if not bridgeSpec or not loc.API.ChatPreferences or not loc.API.ChatPreferences.NewAIResponse then return end
+        local host=Instance.new("Frame")
+        host.LayoutOrder=bridgeSpec.placement=="above" and 5 or 30
+        host.Size=UDim2.fromScale(1,0)
+        host.AutomaticSize=Enum.AutomaticSize.Y
+        host.BackgroundTransparency=1
+        if bridgeSpec.placement=="overlay" then
+            local overlay=Instance.new("ScrollingFrame")
+            overlay.Name="SceneNativeOverlay"
+            overlay.Size=UDim2.new(0.48,-8,0,math.min(136,(spec.height or 240)-24))
+            overlay.Position=UDim2.new(0.52,2,0,6)
+            overlay.BackgroundColor3=Color3.fromRGB(24,32,44)
+            overlay.BorderSizePixel=0
+            overlay.ScrollBarThickness=3
+            overlay.AutomaticCanvasSize=Enum.AutomaticSize.Y
+            overlay.CanvasSize=UDim2.fromOffset(0,0)
+            overlay.ScrollingDirection=Enum.ScrollingDirection.Y
+            overlay.ZIndex=3
+            overlay.Parent=context.visual
+            Corner(0,5,overlay)
+            host.Parent=overlay
+        else host.Parent=parent end
+        local bridge={values=scene.panelStates[message] or {}}
+        scene.panelStates[message]=bridge.values
+        local previous,updating={},false
+        local bindings=bridgeSpec.bindings or {}
+        local mutables={}
+        for _,def in ipairs(bridgeSpec.panel.states) do mutables[def.id]=true end
+        local function target(binding)
+            return binding.object=="@camera" and context.viewport.CurrentCamera or context.objects[binding.object]
+        end
+        local function read(binding)
+            local rule=bridgeProperties[binding.property]
+            local object=target(binding)
+            local value=object[rule.property]
+            if rule.property=="CFrame" then value=value.Position end
+            if rule.axis then return value[rule.axis] end
+            if binding.property=="Size" then return value.X end
+            return value
+        end
+        local function write(binding,value)
+            local rule=bridgeProperties[binding.property]
+            if rule.kind=="number" and not finite(value,rule.min,rule.max) then return end
+            local object=target(binding)
+            if binding.property=="AutoRotate" then context.setAutoRotate(value)
+            elseif binding.property=="Color" then object.Color=converted("rgb",colors[value])
+            elseif binding.property=="Size" then object.Size=Vector3.new(value,value,value)
+            elseif rule.axis then
+                local vector=object[rule.property]
+                local position=rule.property=="CFrame" and vector.Position or vector
+                local new=Vector3.new(rule.axis=="X" and value or position.X,
+                    rule.axis=="Y" and value or position.Y,rule.axis=="Z" and value or position.Z)
+                object[rule.property]=rule.property=="CFrame" and (vector+(new-position)) or new
+            else object[rule.property]=value end
+        end
+        bridge.publish=function(values)
+            for state in pairs(mutables) do bridge.values[state]=values[state] end
+            if updating then return end
+            updating=true
+            for _,binding in ipairs(bindings) do
+                local state=binding.state
+                if binding.direction~="out" and previous[binding]~=values[state] then
+                    previous[binding]=values[state]
+                    write(binding,values[state])
+                end
+            end
+            if bridgeSpec.selection then
+                local selected=context.objects[values[bridgeSpec.selection]]
+                if selected~=context.selected then
+                    if context.selectionBox then context.selectionBox:Destroy(); context.selectionBox=nil end
+                    if selected then
+                        local marker=Instance.new("SelectionBox")
+                        marker.Name="ArcsenSelection"
+                        marker.Color3=Color3.fromRGB(245,215,120)
+                        marker.LineThickness=0.04
+                        marker.Adornee=selected
+                        marker.Parent=selected
+                        context.selectionBox=marker
+                    end
+                    context.selected=selected
+                end
+            end
+            updating=false
+        end
+        for _,binding in ipairs(bindings) do
+            if binding.direction~="in" then
+                local property=bridgeProperties[binding.property].property
+                local object=target(binding)
+                local function sync()
+                    if updating or scene.active~=context or not bridge.receive then return end
+                    updating=true
+                    bridge.receive(binding.state,read(binding))
+                    updating=false
+                end
+                if binding.direction=="out" then bridge.values[binding.state]=read(binding) end
+                context.connections[#context.connections+1]=object:GetPropertyChangedSignal(property):Connect(sync)
+            end
+        end
+        local defs,order=loc.API.ValidateNativeInteractivePanel(bridgeSpec.panel)
+        loc.API.RenderNativeResponse(host,{{kind="block",validated=true,data=bridgeSpec.panel,
+            defs=defs,order=order}},Color3.fromRGB(224,237,255),14,Enum.Font.SourceSans,{sceneBridge=bridge})
+        context.bridge=bridge
+        if bridgeSpec.selection then
+            local viewport=context.viewport
+            local selectable={}
+            for _,def in ipairs(bridgeSpec.panel.states) do
+                if def.id==bridgeSpec.selection then
+                    for _,name in ipairs(def.options) do selectable[context.objects[name]]=name end
+                end
+            end
+            local held,origin
+            context.connections[#context.connections+1]=viewport.InputBegan:Connect(function(input)
+                if held or not scene.visible(context) then return end
+                local kind=input.UserInputType
+                if kind==Enum.UserInputType.Touch or kind==Enum.UserInputType.MouseButton1 then
+                    held=input
+                    origin=Vector2.new(input.Position.X,input.Position.Y)
+                end
+            end)
+            context.connections[#context.connections+1]=s.UserInputService.InputEnded:Connect(function(input)
+                if input~=held then return end
+                held=nil
+                if not scene.visible(context) then return end
+                local point=Vector2.new(input.Position.X,input.Position.Y)
+                if (point-origin).Magnitude>10 then return end
+                local size,position=viewport.AbsoluteSize,viewport.AbsolutePosition
+                if size.X<=0 or size.Y<=0 or point.X<position.X or point.Y<position.Y
+                    or point.X>position.X+size.X or point.Y>position.Y+size.Y then return end
+                local camera=context.viewport.CurrentCamera
+                local halfHeight=math.tan(math.rad(camera.FieldOfView/2))
+                local direction=Vector3.new((2*(point.X-position.X)/size.X-1)*halfHeight*size.X/size.Y,
+                    (1-2*(point.Y-position.Y)/size.Y)*halfHeight,-1)
+                local result=context.world:Raycast(camera.CFrame.Position,camera.CFrame:VectorToWorldSpace(direction.Unit)*1300)
+                local picked=result and selectable[result.Instance]
+                if picked and bridge.receive then bridge.receive(bridgeSpec.selection,picked) end
+            end)
+        end
     end
     function scene.close()
         local context=scene.active
         if not context then return end
         scene.active=nil
+        if context.orbitConnection then context.orbitConnection:Disconnect() end
         for _,connection in ipairs(context.connections) do connection:Disconnect() end
         if context.surface then context.surface:Destroy() end
         if context.viewport then context.viewport:Destroy() end
@@ -13316,13 +13557,23 @@ Complete static example:
                 surface.BackgroundTransparency=1
                 surface.Parent=holder
                 ListLayout(surface,0,4,"HLeft","VTop","SLayout","FillV")
-                viewport.LayoutOrder=10
-                viewport.Parent=surface
+                local visual=Instance.new("Frame")
+                visual.Name="SceneVisual"
+                visual.Size=viewport.Size
+                visual.BackgroundTransparency=1
+                visual.LayoutOrder=10
+                visual.ClipsDescendants=true
+                visual.Parent=surface
+                context.visual=visual
+                viewport.Size=UDim2.fromScale(1,1)
+                viewport.Parent=visual
                 if settings.ResetView then
                     local reset=loc.WorkspaceButton(surface,"Reset View",button.BackgroundColor3,context.resetCamera)
                     reset.LayoutOrder=20
                 end
+                context.world=world
                 scene.interact(context,settings,motion)
+                scene.native(context,spec,surface,message)
             end)
             if not ok then
                 scene.close()
@@ -21226,7 +21477,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.44)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.44.1)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)
