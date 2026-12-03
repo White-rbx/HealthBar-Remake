@@ -38,7 +38,8 @@ function CFrame.new(x,y,z)
 end
 CFrame.Angles=CFrame.new
 function CFrame.lookAt(position,focus)
-    return {Position=position,Focus=focus,RightVector=Vector3.new(1,0,0),UpVector=Vector3.new(0,1,0),PointToObjectSpace=function(_,v) return v-position end}
+    return setmetatable({Position=position,Focus=focus,RightVector=Vector3.new(1,0,0),
+        UpVector=Vector3.new(0,1,0),PointToObjectSpace=function(_,v) return v-position end},pose)
 end
 function methods:Raycast() return self.hit end
 function methods:GetBoundingBox() return CFrame.new(0,0,0),Vector3.new(4,4,4) end

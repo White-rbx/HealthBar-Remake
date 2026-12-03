@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.45.15 ",
+	sion = " UIs 7.3.52-pre.45.16 ",
 	logs = [[
 (QA: 03/12/2026) Pre.45.11: Adapt composer height to text and attachment-adjusted chat space. Development only.
 (QA: 03/12/2026) Pre.45.10: Add a local composer toolbar with structured formatting. Development only.
@@ -2781,6 +2781,7 @@ ARCSEN MESSAGE OPTIONS:
 - These markers are control tokens and must not appear in the displayed answer.
 For palettes or theme controls, use Native color swatches, gradients, or a local RGB/HEX picker. Bind multiple leaves to the same declared color state for synchronized previews. Use table color cells to make a palette readable alongside labels.
 Use an existing Native chart for its supported preset; use a Native graph leaf for custom coordinates, polar charts, vectors, and annotated series. Plot functions with a bounded expression and explicit domain; bind numeric parameters to existing sliders. Use exact ranges and units and label illustrative data.
+Use scene-local Native 3D plots for spatial scatter, curves, vectors, and wireframe surfaces when the user asks for 3D exploration. Label axes, bound samples, and expose supported parameters through the scene's Native panel.
 ]=],
     GenerativeUIPrompt = [=[
 CHAT UI GENERATOR — SINGLE WIRE CONTRACT:
@@ -9242,6 +9243,7 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
         .. ". The hint is not permission and does not override the user's actual request."
     if sceneIntent then
         local requirements={"one complete ARCSEN_UI scene3d descriptor"}
+        if sceneIntent.graph then requirements[#requirements+1]="scene3d.graph with finite axes and bounded samples" end
         if sceneIntent.native then requirements[#requirements+1]="scene3d.native (panel and working bindings or selection)" end
         if sceneIntent.move then requirements[#requirements+1]="a scene-local camera with interaction.AllowMove, AllowRotation, and ResetView" end
         if sceneIntent.projected then requirements[#requirements+1]="scene3d.native.placement set to anchor with a local BasePart anchor" end
@@ -13355,6 +13357,7 @@ loc.API.GetSceneIntent=function(value,chatID,userIndex)
         "source code","in lua","in luau","in roblox studio","story","poem","อธิบาย","วิธี","คืออะไร","เปรียบเทียบ","เขียนโค้ด","เขียนสคริปต์","นิทาน","เล่าเรื่อง"}) then return nil end
     local creation=has({"create","build","make","generate","show","render","design","display","draw",
         "สร้าง","ทำ","แสดง","วาด","ออกแบบ","ขอ"})
+    local graph=has({"surface plot","3d graph","3d plot","3d scatter","wireframe plot","กราฟสามมิติ"})
     local explicit=has({"3d","3-d","three-dimensional","viewportframe","viewport","สามมิติ"})
     local spatial=has({"castle","house","city","solar system","cube","sphere","pyramid","virtual world","ปราสาท","บ้าน","เมือง","ระบบสุริยะ","ลูกบาศก์","โลกจำลอง"})
     local twoD=has({"using shapes","image by layout","ภาพวาด","ด้วยรูปทรง","2d","2-d","chart","table","blueprint","diagram","floor plan","text only","สองมิติ","กราฟ","ตาราง","แปลน"})
@@ -13373,11 +13376,11 @@ loc.API.GetSceneIntent=function(value,chatID,userIndex)
     local hud=has({"hud","heads-up display","แผง hud"})
     local motion=has({"animate","animated","animation","motion tracks","orbiting","orbits","orbit","playback","หมุนอัตโนมัติ","โคจร","แอนิเมชัน","เคลื่อนไหว"})
         and not has({"no animation","without animation","do not animate","ไม่ต้องเคลื่อนไหว"})
-    if creation and (explicit or (spatial and not twoD)) then
+    if (creation or graph) and (explicit or graph or (spatial and not twoD)) then
         local unsupported=has({"import the model","import a model","import an asset","use physics simulation","run a scene script",
             "execute lua","นำเข้าโมเดล","จำลองฟิสิกส์จริง"})
             and not has({"without scripts","do not execute lua","ไม่ต้องนำเข้า","ไม่ใช้ฟิสิกส์จริง"})
-        return {native=native or cameraBinding or projected or hud or beside,motion=motion,unsupported=unsupported,cameraBinding=cameraBinding,playback=native and playback,move=move,projected=projected,labels=labels,hud=hud,beside=beside,vertical=vertical,boost=boost,zoom=zoom,combinedSpatial=projected and hud}
+        return {graph=graph,native=native or cameraBinding or projected or hud or beside,motion=motion,unsupported=unsupported,cameraBinding=cameraBinding,playback=native and playback,move=move,projected=projected,labels=labels,hud=hud,beside=beside,vertical=vertical,boost=boost,zoom=zoom,combinedSpatial=projected and hud}
     end
     local revision=move or projected or labels or hud or has({"retry","try again","add controls","previous model","make it","rotate faster","rotate slower","zoom",
         "camera","change the color","ลองใหม่","อีกครั้ง","หมุนเร็วขึ้น","หมุนช้าลง","ปรับกล้อง","เพิ่มปุ่ม","เพิ่มตัวควบคุม","โมเดลก่อนหน้า","โมเดลเมื่อกี้"})
@@ -13392,7 +13395,7 @@ loc.API.GetSceneIntent=function(value,chatID,userIndex)
             local component=message.uiComponent
             if type(component)=="table" and type(component.scene3d)=="table" then
                 local scene=component.scene3d
-                previous={native=scene.native~=nil,motion=scene.motions~=nil,move=scene.interaction and scene.interaction.AllowMove,
+                previous={graph=scene.graph~=nil,native=scene.native~=nil,motion=scene.motions~=nil,move=scene.interaction and scene.interaction.AllowMove,
                     projected=scene.native and scene.native.placement=="anchor",labels=scene.labels~=nil,hud=scene.native and scene.native.placement=="hud",
                     beside=scene.native and scene.native.placement=="beside",vertical=scene.interaction and scene.interaction.AllowVertical,
                     boost=scene.interaction and scene.interaction.AllowBoost,zoom=scene.interaction and scene.interaction.AllowZoom}
@@ -14942,7 +14945,7 @@ do
     local parts={Part=true,MeshPart=true,WedgePart=true,CornerWedgePart=true}
     local worldChildren={Model=true,Folder=true,Part=true,MeshPart=true,WedgePart=true,CornerWedgePart=true,AnimationController=true}
     local partChildren={Attachment=true,Bone=true,SpecialMesh=true,Motor6D=true,Decal=true,Texture=true}
-    local sceneFields={nodes=true,height=true,width=true,align=true,camera=true,interaction=true,lighting=true,native=true,motions=true,labels=true}
+    local sceneFields={nodes=true,graph=true,height=true,width=true,align=true,camera=true,interaction=true,lighting=true,native=true,motions=true,labels=true}
     local cameraFields={position="vec",focus="vec",fieldOfView="fov"}
     local cameraModes={static=true,orbit=true,free=true,["first-person"]=true,["top-down"]=true,custom=true}
     local movementKeys={forward="W",back="S",left="A",right="D",up="E",down="Q",boost="LeftShift"}
@@ -15175,6 +15178,171 @@ do
             end
         end
     end
+    local function plotIssue(spec,cap,objects)
+        local g=spec.graph
+        local function fail(code,path,expected)
+            return sceneIssue("SCENE_GRAPH_"..code,"scene3d.graph"..path,expected,nil,"Use the documented bounded 3D plot schema.")
+        end
+        if not fields(g,{kind=true,x=true,y=true,z=true,resolution=true,expr=true,points=true,color=true,legend=true}) then
+            return fail("FIELDS","","3D plot object")
+        end
+        for _,key in ipairs({"x","y","z"}) do
+            local axis=g[key]
+            if not fields(axis,{min=true,max=true,label=true,unit=true})
+                or not finite(axis.min,-10000,10000) or not finite(axis.max,-10000,10000) or axis.max-axis.min<0.0001
+                or (axis.label~=nil and not text(axis.label,28)) or (axis.unit~=nil and not text(axis.unit,16)) then
+                return fail("AXIS","."..key,"Increasing finite range within ±10000 and optional label and unit")
+            end
+        end
+        if (g.color~=nil and not loc.API.NativeSchema.rgb(g.color)) or (g.legend~=nil and not text(g.legend,100)) then
+            return fail("STYLE","","Optional RGB color and 1–100 byte legend")
+        end
+        local defs=spec.native and loc.API.ValidateNativeInteractivePanel(spec.native.panel) or {}
+        local cost=3
+        if g.kind=="surface" then
+            local n=g.resolution or 4
+            if not finite(n,3,5) or n%1~=0 or g.points~=nil then return fail("SURFACE","",".surface uses resolution 3–5 and a height expression") end
+            local issue
+            local function expressionError(path,code,reason)
+                issue=fail("EXPRESSION",path,reason)
+                return false
+            end
+            if not loc.API.NativeFunctions.check(g.expr,defs,{x=true,y=true},{left=48},".expr",expressionError) then return issue end
+            cost+=n*(n-1)*2
+        elseif g.kind=="scatter" or g.kind=="curve" or g.kind=="vectors" then
+            local n=array(g.points,24)
+            if not n or n<(g.kind=="scatter" and 1 or 2) or g.expr~=nil or g.resolution~=nil or (g.kind=="vectors" and n%2~=0) then
+                return fail("POINTS",".points","1–24 xyz samples, with endpoint pairs for vectors and at least two for a curve")
+            end
+            for i,point in ipairs(g.points) do
+                if not loc.API.NativeSchema.array(point,3,3) then return fail("POINT",".points["..i.."]","A triple [x,y,z]") end
+                for _,source in ipairs(point) do
+                    if not loc.API.NativeGraph.numeric(source,defs) then return fail("POINT",".points["..i.."]","Finite numbers or declared numeric references") end
+                end
+            end
+            cost+=g.kind=="scatter" and n or g.kind=="curve" and n-1 or n/2*3
+        else return fail("KIND",".kind","scatter, curve, vectors or surface") end
+        if objects+cost>math.min(cap,120) then return fail("BUDGET","","3D plot and nodes within the scene part limit") end
+    end
+
+    function scene.mountGraph(context,spec,world)
+        local g=spec.graph
+        if not g then return end
+        local schema,calc=loc.API.NativeSchema,loc.API.NativeFunctions
+        local owned={}
+        local function makePart(name,color)
+            local part=Instance.new("Part")
+            part.Name=name; part.Anchored=true; part.CanCollide=false
+            part.CanTouch=false; part.CanQuery=false
+            part.Color=Color3.fromRGB(table.unpack(color))
+            part.Parent=world
+            return part
+        end
+        local function project(x,y,z)
+            local coordinates={x,y,z}
+            local axes={g.x,g.y,g.z}
+            local p={}
+            for i=1,3 do
+                local axis,value=axes[i],coordinates[i]
+                if not schema.number(value) or value<axis.min or value>axis.max then return nil end
+                p[i]=16*(value-axis.min)/(axis.max-axis.min)-8
+            end
+            return Vector3.new(p[1],p[3],-p[2])
+        end
+        local function bar(part,a,b)
+            if not a or not b then part.Transparency=1; return end
+            local distance=(b-a).Magnitude
+            if distance<0.05 then part.Transparency=1; return end
+            part.Transparency=0
+            part.Size=Vector3.new(0.09,0.09,distance)
+            local delta=b-a
+            local up=math.abs(delta.Y)/distance>0.999 and Vector3.new(1,0,0) or Vector3.new(0,1,0)
+            part.CFrame=CFrame.lookAt((a+b)*0.5,b,up)
+        end
+        local axes={{"x",g.x,Vector3.new(8,-8,8),{246,134,114}},{"y",g.y,Vector3.new(-8,-8,-8),{100,221,158}},
+            {"z",g.z,Vector3.new(-8,8,8),{110,168,251}}}
+        context.graphLabels={}
+        for _,axis in ipairs(axes) do
+            local key,range,ending,color=table.unpack(axis)
+            local name="__plotAxis"..key
+            local part=makePart(name,color)
+            bar(part,Vector3.new(-8,-8,8),ending)
+            context.objects[name]=part
+            -- Front selects the endpoint facing positive data direction.
+            context.graphLabels[#context.graphLabels+1]={object=name,face="Front",
+                text=(range.label or key)..(range.unit and " ("..range.unit..")" or "").."  "..string.format("%.3g–%.3g",range.min,range.max)}
+        end
+        local accent=g.color or {113,200,247}
+        local current,snapshot=0,{}
+        local function nextPart()
+            current+=1
+            if not owned[current] then owned[current]=makePart("ArcsenPlotMark",accent) end
+            return owned[current]
+        end
+        local function repaint(values)
+            current=0
+            if g.kind=="surface" then
+                local n=g.resolution or 4
+                local vertices={}
+                for i=1,n do
+                    vertices[i]={}
+                    for j=1,n do
+                        local x=g.x.min+(g.x.max-g.x.min)*(i-1)/(n-1)
+                        local y=g.y.min+(g.y.max-g.y.min)*(j-1)/(n-1)
+                        vertices[i][j]={x,y,project(x,y,calc.evaluate(g.expr,{x=x,y=y},values))}
+                    end
+                end
+                local function edge(a,b)
+                    local part=nextPart()
+                    if not a[3] or not b[3] or not calc.interval(g.expr,{x={a[1],b[1]},y={a[2],b[2]}},values) then
+                        part.Transparency=1
+                    else bar(part,a[3],b[3]) end
+                end
+                for i=1,n do
+                    for j=1,n do
+                        if i>1 then edge(vertices[i-1][j],vertices[i][j]) end
+                        if j>1 then edge(vertices[i][j-1],vertices[i][j]) end
+                    end
+                end
+            else
+                local last
+                for i,point in ipairs(g.points) do
+                    local p=project(loc.API.NativeGraph.scalar(point[1],values),loc.API.NativeGraph.scalar(point[2],values),
+                        loc.API.NativeGraph.scalar(point[3],values))
+                    if g.kind=="scatter" then
+                        local dot=nextPart()
+                        dot.Shape=Enum.PartType.Ball; dot.Size=Vector3.new(0.35,0.35,0.35)
+                        dot.Transparency=p and 0 or 1
+                        if p then dot.CFrame=CFrame.new(p) end
+                    elseif g.kind=="curve" and i>1 then bar(nextPart(),last,p)
+                    elseif g.kind=="vectors" and i%2==0 then
+                        bar(nextPart(),last,p)
+                        local headA,headB=nextPart(),nextPart()
+                        if last and p and (p-last).Magnitude>0.1 then
+                            local heading=(p-last).Unit
+                            local side=Vector3.new(-heading.Z,0,heading.X)
+                            if side.Magnitude<0.01 then side=Vector3.new(1,0,0) end
+                            bar(headA,p,p-heading*0.5+side.Unit*0.2)
+                            bar(headB,p,p-heading*0.5-side.Unit*0.2)
+                        else headA.Transparency=1; headB.Transparency=1 end
+                    end
+                    last=p
+                end
+            end
+        end
+        local defs,order
+        if spec.native then defs,order=loc.API.ValidateNativeInteractivePanel(spec.native.panel) end
+        if defs then snapshot=schema.initial(defs,order) end
+        repaint(snapshot)
+        context.updateGraph=function(values)
+            if not scene.owns(context) then return end
+            local changed=false
+            for key in pairs(defs or {}) do
+                if type(values[key])~="table" and snapshot[key]~=values[key] then snapshot[key]=values[key]; changed=true end
+            end
+            if changed then repaint(snapshot) end
+        end
+    end
     function scene.validate(data,cap)
         if type(data)=="table" and (data.LocalScriptLua~=nil or data.scripts~=nil or data.callbacks~=nil) then
             return nil,"SCENE_EXEC_DISABLED · Use the declarative scene controls. Scene scripts are disabled."
@@ -15184,7 +15352,7 @@ do
         if type(spec)=="table" and (spec.LocalScriptLua~=nil or spec.scripts~=nil or spec.callbacks~=nil) then
             return nil,"SCENE_EXEC_DISABLED · Use the declarative scene controls. Scene scripts are disabled."
         end
-        if not fields(spec,sceneFields) then return nil,"SCENE_FIELDS · Use nodes, height, camera, lighting, interaction, native or motions." end
+        if not fields(spec,sceneFields) then return nil,"SCENE_FIELDS · Use nodes or graph, height, camera, lighting, interaction, native or motions." end
         if spec.height~=nil and (not finite(spec.height,140,480) or spec.height%1~=0) then return nil,"SCENE_HEIGHT · Use 140–480 pixels." end
         if spec.width~=nil and not finite(spec.width,0.45,1) then return nil,"SCENE_WIDTH · Use a width fraction from 0.45 to 1." end
         if spec.align~=nil and spec.align~="left" and spec.align~="center" and spec.align~="right" then
@@ -15228,11 +15396,11 @@ do
             end
         end
         if spec.lighting~=nil and not checked(spec.lighting,lightingFields) then return nil,"SCENE_LIGHTING · Check RGB and direction vectors." end
-        local count=array(spec.nodes,cap)
-        if not count or count==0 then return nil,"SCENE_BUDGET · Supply a bounded array of 1–"..tostring(cap).." nodes." end
+        local count=spec.graph and spec.nodes==nil and 0 or array(spec.nodes,cap)
+        if not count or (count==0 and not spec.graph) then return nil,"SCENE_BUDGET · Supply a bounded array of 1–"..tostring(cap).." nodes." end
         local byID,depths={},{}
         local visible,assets=0,0
-        for index,node in ipairs(spec.nodes) do
+        for index,node in ipairs(spec.nodes or {}) do
             local prefix="SCENE_NODE_"..index.." · "
             if not fields(node,nodeFields) or not id(node.id) or byID[node.id]
                 or type(node.class)~="string" or not classes[node.class] then return nil,prefix.."Check unique ID and supported class." end
@@ -15264,8 +15432,8 @@ do
             byID[node.id]=node
             depths[node.id]=depth
         end
-        if visible==0 then return nil,"SCENE_EMPTY · Include at least one visible BasePart." end
-        for index,node in ipairs(spec.nodes) do
+        if visible==0 and not spec.graph then return nil,"SCENE_EMPTY · Include at least one visible BasePart." end
+        for index,node in ipairs(spec.nodes or {}) do
             if node.class=="Motor6D" then
                 local props=node.properties or {}
                 local a,b=byID[props.Part0],byID[props.Part1]
@@ -15303,6 +15471,10 @@ do
             local issue=validateBridge(spec,byID)
             if issue then return rejected(issue) end
         end
+        if spec.graph~=nil then
+            local issue=plotIssue(spec,cap,count)
+            if issue then return rejected(issue) end
+        end
         return data
     end
     function scene.prompt(nativeEnabled)
@@ -15316,8 +15488,11 @@ do
         table.sort(listed)
         local guide=([=[
 3D VIEWPORT CONTRACT (only for requested spatial visualization). Begin with the normal state marker, then use one UI marker containing only title and scene3d, with no regular root. Use plain text for prose or unsupported features. Never supply a sibling root, script or callback. The client creates its own ViewportFrame, Camera and WorldModel ONLY on Open, then disposes them on Close. Never instruct the user to run code.
-scene3d fields: nodes (required), height (140–480 pixels), width (0.45–1 chat width), align (left/center/right), camera {position:[x,y,z],focus:[x,y,z],fieldOfView:20–100}, lighting {Ambient:rgb,LightColor:rgb,LightDirection:vec,BackgroundColor3:rgb}, interaction {AllowRotation,AllowZoom,AllowPan,AutoRotate,AutoFit,ResetView (booleans),RotationSpeed (degrees/sec, -90 to 90)}. Use a free title and node names. AutoFit defaults on. Other interaction flags default off.
+scene3d fields: nodes (required unless graph is supplied), graph (optional), height (140–480 pixels), width (0.45–1 chat width), align (left/center/right), camera {position:[x,y,z],focus:[x,y,z],fieldOfView:20–100}, lighting {Ambient:rgb,LightColor:rgb,LightDirection:vec,BackgroundColor3:rgb}, interaction {AllowRotation,AllowZoom,AllowPan,AutoRotate,AutoFit,ResetView (booleans),RotationSpeed (degrees/sec, -90 to 90)}. Use a free title and node names. AutoFit defaults on. Other interaction flags default off.
 nodes: ordered array of {id,class,parent?,name?,properties?}. Use unique ASCII IDs, parent ID already declared, or omit parent for WorldModel. Model and Folder can contain spatial parts, Model, Folder or AnimationController. Put SpecialMesh, Decal, Texture, Motor6D, Attachment or Bone under a part. Attachment and Bone can contain Attachment/Bone. Motor6D references two local BasePart IDs. Limits: 48 nodes (120 in Unlimited), depth 8, 8 numeric rbxassetid:// asset references. MeshPart mesh geometry cannot be assigned; use primitives or supported SpecialMesh. No imports, physics simulation, scripts, system cameras or Workspace access. Place objects via CFrame; the client owns Parent and current camera.
+3D graph: graph:{kind,x,y,z,color?,legend?}. Axes each {min,max,label?,unit?}, increasing in ±10000; z is height. kind scatter or curve uses points of 1–24 ordered [x,y,z] triples (curve ≥2); vectors uses consecutive start/end pairs. Each coordinate may reference a Native numeric state with {"ref":"id"}. kind surface uses expr with {"var":"x"} and {"var":"y"} and optional resolution 3–5 (default 4). Supported expression binary ops: add, subtract, multiply, divide, pow; unary sin, cos, tan, exp, ln, log10, sqrt, abs. A surface is a bounded wireframe. Reuse the Native panel for parameters; plot references need no separate physical bindings. Default graph interaction enables rotation, zoom and Reset View if interaction is omitted. Graph pieces share the scene node budget and are constructed only on Open. Example:
+[[ARCSEN_UI:{"title":"Wave surface","scene3d":{"graph":{"kind":"surface","x":{"min":-3,"max":3,"unit":"rad"},"y":{"min":-3,"max":3,"unit":"rad"},"z":{"min":-1,"max":1},"legend":"Illustrative surface z = sin(x) × cos(y)","expr":{"op":"multiply","args":[{"op":"sin","args":[{"var":"x"}]},{"op":"cos","args":[{"var":"y"}]}]}}}}]]
+
 Types: rgb [r,g,b] (0–255); vec [x,y,z] (-256–256); size [x,y,z] (0.05–128); pose [x,y,z,rx,ry,rz] with XYZ Euler angles in degrees; asset a Roblox asset URI; ref local node ID; scale 0.05–4; tile 0.05–64; alpha 0–1. Enums use Roblox item names from the scene allowlist. UDim2 is for ordinary 2D Generative UI only; scene height and layout are client-managed.
 Use strict JSON, quoted keys, balanced arrays and braces, no fences. Close the marker with ]] after the JSON object. You may include short prose afterward. If permissions or capabilities are missing, explain what can be shown in prose. Do not emit Native markers, regular root or Hybrid code alongside a scene. motions (optional) supports 1–4 tracks {object,kind:"spin"|"orbit",axis:"X"|"Y"|"Z",rate} with degrees/sec -90–90. orbit also requires center:[x,y,z]. The client advances motion only when visible and throttles to roughly 30 Hz. No automatic physics, imported models or animation asset playback.
 Camera modes: camera.mode static, orbit (default), free, first-person, top-down, or custom. Free/first-person/custom use a scene-local moving camera; top-down maintains its overhead angle. Movement needs interaction.AllowMove; optionally AllowVertical/AllowBoost. Optional camera options: speed 1–40, sensitivity 0.25–3, joystickSize 36–88, joystickColor RGB, bounds:{min:[x,y,z],max:[x,y,z]} only for free/first-person/custom. Omit keybinds unless explicitly requested. The built-in Auto/Mobile/PC selector, joysticks, and W/S/A/D/E/Q/LeftShift need no descriptor. Custom keybind names: forward/back/left/right/up/down/boost. Supported keys: W A S D Q E I J K L U O Up Down Left Right LeftShift RightShift LeftControl RightControl. Use distinct keys including defaults. Auto, Mobile and PC input modes are client controls; PC movement requires Focus Camera and Escape exits. Mobile offers Move/Look joysticks as allowed, drag/pinch, and optional Up/Down/Boost.
@@ -15394,7 +15569,8 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
         local world=Instance.new("WorldModel")
         world.Parent=viewport
         local objects=context.objects
-        for index,node in ipairs(spec.nodes) do
+        local nodes=spec.nodes or {}
+        for index,node in ipairs(nodes) do
             local object=Instance.new(node.class)
             object.Name=node.name or node.id
             objects[node.id]=object
@@ -15407,21 +15583,22 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
             object.Parent=objects[node.parent] or world
             yieldBatch(index)
         end
-        for index,node in ipairs(spec.nodes) do
+        for index,node in ipairs(nodes) do
             local object=objects[node.id]
             for key,value in pairs(node.properties or {}) do
                 if node.class~="Model" then object[key]=converted(classes[node.class][key],value,objects) end
             end
             yieldBatch(index)
         end
-        for index=#spec.nodes,1,-1 do
-            local node=spec.nodes[index]
+        for index=#nodes,1,-1 do
+            local node=nodes[index]
             if node.class=="Model" and node.properties then
                 local object,props=objects[node.id],node.properties
                 if props.Scale then object:ScaleTo(props.Scale) end
                 if props.Pivot then object:PivotTo(pose(props.Pivot)) end
             end
         end
+        scene.mountGraph(context,spec,world)
         return viewport,camera,world
     end
     function scene.camera(context,camera,world,spec)
@@ -15862,8 +16039,12 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
         context.projections[#context.projections+1]={widget=widget,part=part,spec=anchor,width=w,height=h}
     end
     function scene.spatial(context,spec)
-        if loc.API.ChatPreferences and loc.API.ChatPreferences.NewAIResponse then
-            for _,entry in ipairs(spec.labels or {}) do
+        if context.graphLabels or (loc.API.ChatPreferences and loc.API.ChatPreferences.NewAIResponse) then
+            local labels=table.clone(context.graphLabels or {})
+            if loc.API.ChatPreferences and loc.API.ChatPreferences.NewAIResponse then
+                for _,entry in ipairs(spec.labels or {}) do labels[#labels+1]=entry end
+            end
+            for _,entry in ipairs(labels) do
                 local label=Instance.new("TextLabel")
                 label.Name="SceneSpatialLabel"
                 label.Text=entry.text
@@ -16036,6 +16217,7 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
             else object[rule.property]=value end
         end
         bridge.publish=function(values)
+            if context.updateGraph then context.updateGraph(values) end
             for state in pairs(mutables) do bridge.values[state]=values[state] end
             if updating then return end
             updating=true
@@ -16183,6 +16365,10 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
             scene.active=context
             local ok=pcall(function()
                 local spec=validated.scene3d
+                if spec.graph and not spec.interaction then
+                    spec=table.clone(spec)
+                    spec.interaction={AllowRotation=true,AllowZoom=true,ResetView=true}
+                end
                 local viewport,camera,world=scene.build(context,spec)
                 local settings=spec.interaction or {}
                 local motion=scene.camera(context,camera,world,spec)
@@ -16206,6 +16392,14 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
                 viewport.Position=UDim2.fromScale(alignment,0)
                 viewport.Size=UDim2.fromScale(spec.width or 1,1)
                 viewport.Parent=visual
+                if spec.graph and spec.graph.legend then
+                    local legend=Instance.new("TextLabel")
+                    legend.Name="SceneGraphLegend"
+                    legend.Size=UDim2.fromScale(1,0); legend.AutomaticSize=Enum.AutomaticSize.Y
+                    legend.BackgroundTransparency=1; legend.TextWrapped=true
+                    legend.TextColor3=Color3.fromRGB(230,237,249); legend.Text=spec.graph.legend
+                    legend.LayoutOrder=12; legend.Parent=surface
+                end
                 if settings.ResetView then
                     local reset=loc.WorkspaceButton(surface,"Reset View",button.BackgroundColor3,context.resetCamera)
                     reset.LayoutOrder=20
@@ -21295,10 +21489,11 @@ function loc.API.ValidateRequestedUI(spec,meta,info,markerError,descriptorError,
         end
         local scene=spec and spec.scene3d
         if not scene then return "Output contract · SCENE_REQUIRED · Expected an ARCSEN_UI scene3d descriptor." end
+        if intent.graph and not scene.graph then return "Output contract · SCENE_GRAPH_REQUIRED · Include the requested scene3d.graph." end
         if (intent.native or intent.labels or intent.projected or intent.hud) and (not loc.API.ChatPreferences or not loc.API.ChatPreferences.NewAIResponse) then
             return "Permission · Enable New AI Response for the requested Native controls."
         end
-        if intent.native and (not scene.native or #(scene.native.bindings or {})==0 and not scene.native.selection) then
+        if intent.native and (not scene.native or #(scene.native.bindings or {})==0 and not scene.native.selection and not scene.graph) then
             return "Output contract · BRIDGE_REQUIRED · Add scene3d.native with a panel and local bindings or selection."
         end
         if intent.move and (not scene.interaction or not scene.interaction.AllowMove or not scene.interaction.AllowRotation or not scene.interaction.ResetView) then

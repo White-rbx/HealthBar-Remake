@@ -153,6 +153,28 @@ do
         assert(not scene.active)
         print("PASS scene prompt example render",doc.title,#raw)
     end
+    local graphMeta=turn("fresh","Create an interactive 3D plot of a surface")
+    verify("3D graph intent is explicit and no longer matches the plain Native preset",
+        graphMeta.SceneIntent.graph and graphMeta.ResponseRoute=="Generative")
+    local sceneAxis={min=-2,max=2}
+    local plotScene={title="Reactive specimen",scene3d={
+        graph={kind="scatter",x=sceneAxis,y=sceneAxis,z=sceneAxis,points={{0,0,{ref="level"}}}},
+        native={panel={type="interactive-panel",states={{id="level",kind="number",min=-2,max=2,step=1,value=0}},
+            layout={type="group",children={{type="slider",bind="level"}}}},bindings={}},
+    }}
+    verify("scene graph references validated panel state and counts its shared geometry budget",
+        scene.validate(plotScene,48) and not scene.validate(plotScene,3))
+    local plotBody,plotOpen=mount(plotScene)
+    verify("an unopened reactive plot owns no 3D parts",not scene.active)
+    plotOpen.Activated:Fire()
+    local mounted=scene.active
+    local marker=mounted.world:FindFirstChild("ArcsenPlotMark")
+    verify("3D plot mounts a bounded mark and projected axis labels",
+        marker.CFrame.Position.Y==0 and #mounted.graphLabels==3)
+    mounted.updateGraph({level=1})
+    verify("updating a parameter moves the same 3D mark",marker.CFrame.Position.Y==4 and marker.Parent==mounted.world)
+    plotBody:Destroy()
+    verify("closing a graph destroys the mark and the camera",marker._dead and mounted.viewport._dead and not scene.active)
     local cleaned,protected=loc.API.ProtectNativeResponse(sample,{finishReason="STOP"})
     local _,_,failure=loc.API.ResolveUIResponse(cleaned,nil,drawing,protected)
     verify("illustration output contract accepts the requested feature",not failure)
