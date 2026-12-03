@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.45.8 ",
+	sion = " UIs 7.3.52-pre.45.9 ",
 	logs = [[
+(QA: 03/12/2026) Pre.45.9: Vary local Welcome messages and add cancellable reveal styles. Development only.
 (QA: 03/12/2026) Pre.45.8: Validate outbound payloads and record field-level generation diagnostics. Development only.
 (QA: 03/12/2026) Pre.45.7: Open a local Welcome screen and archive existing saved drafts. Development only.
 (QA: 03/12/2026) Pre.45.6: Project scene-local labels and Native panels into a validated overlay. Development only.
@@ -3145,9 +3146,11 @@ do
         EmojiUsage={"Off","Auto","More"},
         ResponseLanguage={"Auto","English","Thai","Spanish","French","German","Japanese","Korean","Chinese","Portuguese","Indonesian"}
     }
+    w.welcomeStyles={"Instant","Fade In","Each Text","Each Line","Bouncy","Gradient Sweep","Smooth Reveal","Random"}
     w.personalDefaults=function()
         return {Version=1,AINickname="Arcsen",UserNickname=w.clean(loc.API.Default.UserNickname,120) or "User",
-            CustomInstructions="",WelcomePrompt="What's on your list?",Personality="Default",ResponseLength="Auto",EmojiUsage="Auto",ResponseLanguage="Auto"}
+            CustomInstructions="",WelcomePrompt="What's on your list?",WelcomePromptCustom=false,
+            DynamicGreeting=true,DynamicSubtitle=true,WelcomeAnimation=true,WelcomeAnimationStyle="Smooth Reveal",Personality="Default",ResponseLength="Auto",EmojiUsage="Auto",ResponseLanguage="Auto"}
     end
     w.personalize=function(raw)
         local p=w.personalDefaults()
@@ -3157,6 +3160,11 @@ do
             local value=w.clean(raw[key],custom and 2400 or 120,custom)
             if value and (custom or value~="") then p[key]=w.redact(value) end
         end
+        local subtitle=w.clean(raw.WelcomePrompt,120)
+        p.WelcomePromptCustom=subtitle~=nil and subtitle~="" and (raw.WelcomePromptCustom==true
+            or (raw.WelcomePromptCustom==nil and subtitle~=w.personalDefaults().WelcomePrompt))
+        for _,key in ipairs({"DynamicGreeting","DynamicSubtitle","WelcomeAnimation"}) do p[key]=raw[key]~=false end
+        if table.find(w.welcomeStyles,raw.WelcomeAnimationStyle) then p.WelcomeAnimationStyle=raw.WelcomeAnimationStyle end
         for key,choices in pairs(w.choices) do
             if table.find(choices,raw[key]) then p[key]=raw[key] end
         end
@@ -17374,15 +17382,63 @@ end
 -- Welcome is a local sibling of the message scroller, outside message layout/canvas sizing.
 do
     local w=loc.API.Workspace
-    w.welcomeCopy=function(hour,personal,displayName)
+    local library={
+        Morning={
+            {"Morning","Ready for a fresh start?"},{"Good morning","What's first today?"},
+            {"Morning","What shall we try today?"},{"Good morning","Have something in mind?"},
+            {"Morning","What are you curious about?"},{"Good morning","Let's get started."},
+            {"Morning","Any ideas for today?"}
+        },
+        Afternoon={
+            {"Afternoon","What's on your list?"},{"Good afternoon","What are we making today?"},
+            {"Afternoon","Where would you like to start?"},{"Good afternoon","Ready to pick up an idea?"},
+            {"Afternoon","What could use a fresh look?"},{"Good afternoon","What would you like to explore?"},
+            {"Afternoon","What are you working on?"}
+        },
+        Evening={
+            {"Evening","What are we creating today?"},{"Good evening","What's on your mind?"},
+            {"Evening","Have an idea to try?"},{"Good evening","How can I help?"},
+            {"Evening","What would you like to learn?"},{"Good evening","What are you thinking about?"},
+            {"Evening","Want to work through something?"}
+        },
+        Night={
+            {"Night","What would you like to talk about?"},{"Hello","Anything on your mind tonight?"},
+            {"Good to see you","What are you curious about tonight?"},{"Hey","What would you like to make?"},
+            {"Welcome back","Have a thought to explore?"},{"Night","Where should we begin?"},
+            {"Hello","What would you like to figure out?"}
+        },
+        General={
+            {"Welcome back","What's on your mind?"},{"Hello","Every idea starts somewhere."},
+            {"Hey","What would you like to build?"},{"Good to see you","Ready to explore something new?"},
+            {"Welcome","What shall we work on?"},{"Hello there","What are we trying today?"},
+            {"Hey there","Want to try a new idea?"},{"Glad you're here","What would you like to do?"},
+            {"Hello","Want to pick up a project?"},{"Welcome back","What can I help with?"}
+        }
+    }
+    local function period(hour)
+        return hour<5 and "Night" or hour<12 and "Morning" or hour<17 and "Afternoon" or hour<21 and "Evening" or "Night"
+    end
+    function w.chooseWelcome(hour,previous,random)
+        local choices={}
+        for _,group in ipairs({library[period(hour)],library.General}) do
+            for _,pair in ipairs(group) do
+                if not previous or (pair[1]~=previous[1] and pair[2]~=previous[2]) then choices[#choices+1]=pair end
+            end
+        end
+        return choices[(random or math.random)(1,#choices)]
+    end
+    w.welcomeCopy=function(hour,personal,displayName,chosen)
         personal=personal or {}
-        local time=hour<5 and "Night" or hour<12 and "Morning" or hour<17 and "Afternoon" or hour<21 and "Evening" or "Night"
         local name=w.clean(personal.UserNickname,120)
         if not name or name=="" then name=w.clean(displayName,120) end
         if not name or name=="" then name="User" end
-        local subtitle=w.clean(personal.WelcomePrompt,120)
-        if not subtitle or subtitle=="" then subtitle="What's on your list?" end
-        return time..", "..name,subtitle
+        local fallback="What's on your list?"
+        local custom=w.clean(personal.WelcomePrompt,120)
+        local customActive=personal.WelcomePromptCustom==true or (personal.WelcomePromptCustom==nil and custom~=fallback)
+        local title=chosen and personal.DynamicGreeting~=false and chosen[1] or period(hour)
+        local subtitle=customActive and custom and custom~="" and custom
+            or (chosen and personal.DynamicSubtitle~=false and chosen[2]) or fallback
+        return title..", "..name,subtitle
     end
     local frame=Instance.new("Frame")
     frame.Name="ArcsenWelcome"
@@ -17401,7 +17457,7 @@ do
         label.TextSize=size
         label.TextColor3=c_box.TextColor3
         label.TextWrapped=true
-        label.RichText=false
+        label.RichText=true
         label.Active=false
         label.ZIndex=2
         label.Parent=frame
@@ -17409,24 +17465,149 @@ do
     end
     local title=line("Greeting",-52,55,25,Enum.Font.SourceSansSemibold)
     local subtitle=line("WelcomePrompt",3,48,18,Enum.Font.SourceSans)
-    subtitle.TextTransparency=0.20
-    function w.refreshWelcome()
+    local labels={title,subtitle}
+    local targets={0,0.20}
+    local positions={title.Position,subtitle.Position}
+    local selected,previous,sessionHour,style,playing
+    local epoch=0
+    local jobs,tweens,gradients={},{},{}
+    local destroyed=false
+    local function settle()
+        for i,label in ipairs(labels) do
+            label.TextTransparency=targets[i]
+            label.Position=positions[i]
+            pcall(function() label.MaxVisibleGraphemes=-1 end)
+        end
+    end
+    local function stop()
+        epoch+=1
+        for job in pairs(jobs) do pcall(task.cancel,job) end
+        table.clear(jobs)
+        for _,tween in ipairs(tweens) do tween:Cancel() end
+        table.clear(tweens)
+        for _,gradient in ipairs(gradients) do gradient:Destroy() end
+        table.clear(gradients)
+        if not destroyed then settle() end
+        playing=false
+    end
+    local function animate(name,plain)
+        stop()
+        if name=="Random" then
+            local styles=w.welcomeStyles
+            name=styles[math.random(1,#styles-1)]
+        end
+        if name=="Instant" then return end
+        playing=true
+        local owner=epoch
+        local function later(delay,fn)
+            local job
+            job=task.delay(delay,function()
+                jobs[job]=nil
+                if owner~=epoch or not frame.Visible or destroyed then return end
+                if not pcall(fn) then stop() end
+            end)
+            jobs[job]=true
+        end
+        local function tween(object,duration,goal,easing)
+            local motion=s.TweenService:Create(object,TweenInfo.new(duration,easing or Enum.EasingStyle.Sine,Enum.EasingDirection.Out),goal)
+            tweens[#tweens+1]=motion
+            motion:Play()
+        end
+        local function reveal(label,value,duration)
+            local total=0
+            if utf8.graphemes then
+                for _ in utf8.graphemes(value) do total+=1 end
+            else
+                total=utf8.len(value) or 0
+            end
+            label.MaxVisibleGraphemes=0
+            local steps=math.max(1,math.min(total,18))
+            for step=1,steps do
+                later(duration*step/steps,function()
+                    label.MaxVisibleGraphemes=math.floor(total*step/steps)
+                end)
+            end
+        end
+        local ok=pcall(function()
+            for i,label in ipairs(labels) do
+                local delay=i==2 and (name=="Each Line" and 0.19 or 0.12) or 0
+                label.TextTransparency=1
+                if name=="Each Text" or name=="Smooth Reveal" then label.MaxVisibleGraphemes=0 end
+                if name=="Bouncy" then
+                    local position=positions[i]
+                    label.Position=UDim2.new(position.X.Scale,position.X.Offset,position.Y.Scale,position.Y.Offset+8)
+                end
+                later(delay,function()
+                    tween(label,0.24,{TextTransparency=targets[i]})
+                    if name=="Each Text" or name=="Smooth Reveal" then
+                        reveal(label,plain[i],name=="Each Text" and 0.40 or 0.26)
+                    elseif name=="Bouncy" then
+                        tween(label,0.34,{Position=positions[i]},Enum.EasingStyle.Back)
+                    elseif name=="Gradient Sweep" then
+                        local gradient=Instance.new("UIGradient")
+                        gradient.Color=ColorSequence.new({ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),
+                            ColorSequenceKeypoint.new(0.5,Color3.fromRGB(140,188,255)),
+                            ColorSequenceKeypoint.new(1,Color3.new(1,1,1))})
+                        gradient.Offset=Vector2.new(-1,0)
+                        gradient.Parent=label
+                        gradients[#gradients+1]=gradient
+                        tween(gradient,0.48,{Offset=Vector2.new(1,0)})
+                    end
+                end)
+            end
+            later(0.68,stop)
+        end)
+        if not ok then stop() end
+    end
+    local function deviceHour()
+        local ok,hour=pcall(function() return DateTime.now():ToLocalTime().Hour end)
+        return ok and hour or tonumber(os.date("%H")) or 12
+    end
+    function w.refreshWelcome(preferencesChanged)
+        if destroyed then return end
         frame.Position=c_scr.Position
         frame.Size=c_scr.Size
-        frame.Visible=c_scr.Visible and loc.API.ActiveChatID==nil and not loc.API.PolicyReadOnly
-        if not frame.Visible then return end
-        local ok,hour=pcall(function() return DateTime.now():ToLocalTime().Hour end)
-        if not ok then hour=tonumber(os.date("%H")) or 12 end
+        local visible=c_scr.Visible and loc.API.ActiveChatID==nil and not loc.API.PolicyReadOnly
+            and (not loc.IsArcsenChatOpen or loc.IsArcsenChatOpen())
+        if not visible then
+            if frame.Visible or playing then stop() end
+            frame.Visible=false
+            selected=nil
+            return
+        end
+        local fresh=selected==nil
+        if fresh then
+            sessionHour=deviceHour()
+            selected=w.chooseWelcome(sessionHour,previous)
+            previous=selected
+        end
+        local justOpened=not frame.Visible or fresh
+        frame.Visible=true
         local player=s.Players and s.Players.LocalPlayer
-        title.Text,subtitle.Text=w.welcomeCopy(hour,w.personal,player and player.DisplayName or "User")
+        local greeting,caption=w.welcomeCopy(sessionHour,w.personal,player and player.DisplayName or "User",selected)
+        title.Text=loc.API.EscapeRichText(greeting)
+        subtitle.Text=loc.API.EscapeRichText(caption)
         title.TextColor3=c_box.TextColor3
         subtitle.TextColor3=c_box.TextColor3
+        local prefs=w.personal or {}
+        local nextStyle=prefs.WelcomeAnimation==false and "Instant" or prefs.WelcomeAnimationStyle or "Smooth Reveal"
+        if justOpened then animate(nextStyle,{greeting,caption})
+        elseif preferencesChanged==true and (nextStyle~=style or playing) then stop() end
+        style=nextStyle
     end
+    local connections={}
     for _,property in ipairs({"Position","Size","Visible"}) do
-        c_scr:GetPropertyChangedSignal(property):Connect(w.refreshWelcome)
+        connections[#connections+1]=c_scr:GetPropertyChangedSignal(property):Connect(w.refreshWelcome)
     end
-    c_box:GetPropertyChangedSignal("TextColor3"):Connect(w.refreshWelcome)
+    connections[#connections+1]=c_box:GetPropertyChangedSignal("TextColor3"):Connect(w.refreshWelcome)
+    frame.Destroying:Connect(function()
+        destroyed=true
+        stop()
+        for _,connection in ipairs(connections) do connection:Disconnect() end
+    end)
     function w.startWelcome()
+        selected=nil
+        stop()
         if loc.API.EditingMessage then loc.API.CancelMessageEdit(nil,nil,nil,true) end
         c_box.Text=""
         loc.API.PendingInputFiles={}
@@ -21259,6 +21440,7 @@ loc.API.SendMessage = function(rawText)
     local sentChatID = loc.API.NewChatID
     local sentIndex = #draft.Messages
     loc.API.ActiveChatID = sentChatID
+    loc.API.Workspace.refreshWelcome()
     loc.API.RestoringDraft=true
     c_box.Text = ""
     loc.API.PendingInputFiles = {}
@@ -23220,6 +23402,7 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
     local w=loc.API.Workspace
     local draft=table.clone(w.personal)
     local rows={}
+    local syncing=false
     local function refresh()
         if w.personalPreview then w.personalPreview(w.personalize(draft)) end
     end
@@ -23228,7 +23411,9 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         rows[key]=o(frame,nil,caption,false,false,"",false,true,caption,function(ui)
             ui.Input.Text=draft[key]; ui.Input.ClearTextOnFocus=false
             ui.Input:GetPropertyChangedSignal("Text"):Connect(function()
+                if syncing then return end
                 draft[key]=ui.Input.Text
+                if key=="WelcomePrompt" then draft.WelcomePromptCustom=ui.Input.Text:match("%S")~=nil end
                 refresh()
             end)
         end)
@@ -23258,14 +23443,33 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
             if source=="select" and table.find(w.choices[key],value) then draft[key]=value; refresh() end
         end)
     end
+    local welcomeChoices={}
+    for _,entry in ipairs({{"DynamicGreeting","Dynamic Greeting Messages"},{"DynamicSubtitle","Dynamic Subtitle Messages"},{"WelcomeAnimation","Welcome Animation"}}) do
+        local key,caption=entry[1],entry[2]
+        welcomeChoices[key]=o(frame,nil,caption,false,true,draft[key] and "On" or "Off",false,false,nil,nil,function(_,source,ui)
+            if source=="button" then
+                draft[key]=not draft[key]
+                ui.Button.Text=draft[key] and "On" or "Off"
+            end
+        end)
+    end
+    local animation=o(frame,nil,"Animation Style",false,false,draft.WelcomeAnimationStyle,true,false,nil,function(ui)
+        for _,choice in ipairs(w.welcomeStyles) do ui.AddSelect(choice) end
+    end,function(value,source)
+        if source=="select" and table.find(w.welcomeStyles,value) then draft.WelcomeAnimationStyle=value end
+    end)
     local _,updatePreview=w.buildPreview(frame)
     w.personalPreview=updatePreview
     w.refreshPersonalPreview=refresh
     frame:GetPropertyChangedSignal("Visible"):Connect(function() if frame.Visible then refresh() end end)
     local function sync()
+        syncing=true
         for key,row in pairs(rows) do
             if w.choices[key] then row.Button.Text=draft[key] else row.Input.Text=draft[key] end
         end
+        for key,row in pairs(welcomeChoices) do row.Button.Text=draft[key] and "On" or "Off" end
+        animation.Button.Text=draft.WelcomeAnimationStyle
+        syncing=false
         refresh()
     end
     o(frame,nil,"Save",false,true,"Save",false,false,nil,nil,function(_,source)
@@ -23279,7 +23483,7 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         end
         w.personal=w.personalize(draft)
         draft=table.clone(w.personal); sync()
-        w.refreshWelcome()
+        w.refreshWelcome(true)
         if loc.API.RefreshChatPreferencesUI then loc.API.RefreshChatPreferencesUI() end
         local saved=w.write(w.personalPath,w.personal,16000)
         ding(saved and "Personalization saved." or "Personalization applied for this session.",3,120,220,180)
@@ -23713,7 +23917,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.45.8)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.45.9)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)

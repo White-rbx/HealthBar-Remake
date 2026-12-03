@@ -64,9 +64,19 @@ test_sections = {
     "457-welcome": [
         """local c_box=Instance.new("TextBox")
 local DateTime={now=function() return {ToLocalTime=function() return {Hour=15} end} end}
-loc.API.Workspace={clean=function(value) return value end}
+loc.API.Default={UserNickname="User"}
+local clipboard,stored=nil,nil
+local function writefile(_,value) stored=value end
+local function readfile() return stored end
+local function isfile() return stored~=nil end
+local encoded
+s.HttpService.JSONEncode=function(_,value) encoded=table.clone(value); return "fixture" end
+s.HttpService.JSONDecode=function() return table.clone(encoded) end
+local ColorSequenceKeypoint={new=function(...) return {...} end}
 loc.API.RenderChat=function(id) loc.API.ActiveChatID=id; loc.API.Workspace.refreshWelcome() end
 """,
+        clip("loc.API.EscapeRichText =", "loc.API.FormatSyntax ="),
+        clip("loc.API.Workspace = {}", "\ndo\n    local w=loc.API.Workspace\n    local sequence=0"),
         clip("-- Welcome is a local sibling", "loc.API.RenderChat = function"),
     ],
     42: [
