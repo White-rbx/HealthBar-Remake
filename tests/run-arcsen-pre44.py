@@ -27,7 +27,7 @@ def luau(value):
 
 simulation = (tests / "arcsen-pre43-sim-gui.luau").read_text()
 production = clip("-- Scene fields and constructors", "loc.API.ValidateChatUIComponent =")
-native = clip("loc.API.ValidateNativeRecoveryObject =", "loc.API.BuildSystemPrompt =")
+native = clip("loc.API.RenderPolicy=", "loc.API.BuildSystemPrompt =")
 diagnostics = clip("-- Generation diagnostics and outbound JSON validation.", "-- ===== API backend")
 fixture = (tests / "arcsen-pre44-viewport.luau").read_text().replace("-- PRODUCTION", diagnostics+"\n"+native+"\n"+production)
 examples = []

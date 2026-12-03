@@ -1,0 +1,13 @@
+# Pre.45.18 — Intelligent and Native UI
+
+The new category owns the existing Intelligent UI and Native Math settings. Their saved keys and defaults carry forward. Additional switches control chart display, Image by Layout, Native 3D rendering, animation, smooth curves and supported decorations. Chart and illustration switches retain a text fallback. Restore Rendering Defaults restores the display configuration without removing presets, History or other chat preferences.
+
+Auto starts at Medium. Three consecutive two-second windows at or above 28 ms lower presentation to Low. Six consecutive windows at or below 19 ms raise it one step, up to High. Medium, High, Ultra and Custom adjust supported sampling, illustration tessellation and animation cadence. Graph and scene quality settings preserve numeric evaluation and stored descriptors. Existing views can require reopening for new geometry detail. Measurement uses callback timing and is not a displayed-frame measurement.
+
+Lite, Balanced and Extended cap each Generative UI mount at 128, 384 and 512 child Instances respectively. Limit still caps fresh generation at 64. Unlimited bypasses the 64 setting and retains both current budget and the 512 hard ceiling. Native plots, illustrations and scenes retain their own stricter safety limits. The monitor periodically counts registered renderer Instances and estimates visible GUI from instance properties. It excludes unrelated experience UI and does not measure pixels, GPU work or refresh frequency.
+
+Presets use version 1 JSON and a bounded eight-entry list. Export can populate the Import field when clipboard access is unavailable. Invalid ranges, unsupported fields and versions are rejected on import.
+
+The benchmark captures a baseline and separate local workloads for static GUI, Native layout, text/RichText, graph, illustration, reactive text writes, animation and a small 3D viewport. Each stage samples approximately 0.65 seconds, reports callback rate, mean interval, synchronous setup time and instance count, and cleans its owned resources. Stop, closing the UI and three consecutive intervals over 120 ms end the run. Workload sizes are intentionally modest.
+
+The mock tests exercised hysteresis, capped Custom settings, preset validation, cancellation and slow-frame stopping. No actual Roblox callback or GPU benchmark measurements are available for this build. The owner's earlier RustStudio/Roblox numbers used different test scenes and remain reference-only. Run the benchmark twice per quality on the same device, in the same place and camera position, with the same settings and background load. Record callback rate, mean interval, reported instance count and observed responsiveness separately.

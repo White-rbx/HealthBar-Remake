@@ -198,3 +198,41 @@ do
     verify("permission denies requested art with actionable explanation",failure and failure:find("New AI Response",1,true) and not prompt:find("IMAGE BY LAYOUT",1,true))
     print("PRE45_PROMPT_SYSTEM_BYTES",#guide,#prompt)
 end
+
+do
+    local policy=loc.API.RenderPolicy
+    local saved=loc.API.ChatPreferences
+    loc.API.ChatPreferences={Rendering=policy.normalize()}
+    local settings=policy.effective()
+    verify("default Auto retains Medium presentation with a Balanced renderer budget",
+        settings.mode=="Medium" and settings.gui==384 and settings.curve==48)
+    for _=1,2 do verify("Auto ignores a short slow window",policy.observe(34)=="Medium") end
+    verify("Auto lowers quality after three slow windows",policy.observe(34)=="Low")
+    for _=1,5 do policy.observe(16) end
+    verify("Auto requires six fast windows before restoring Medium",policy.effective().mode=="Low" and policy.observe(16)=="Medium")
+    loc.API.ChatPreferences.Rendering=policy.normalize({Quality="Custom",Budget="Lite",ActiveGUIBudget=512,CurveResolution=12})
+    verify("Custom presentation fits the selected resource budget",policy.effective().gui==128 and policy.effective().curve==12)
+    verify("strict presets reject unknown properties, NaN and oversized budgets",
+        not policy.normalize({Shell=true},true) and not policy.normalize({AnimationFPS=0/0},true)
+        and not policy.normalize({ActiveGUIBudget=513},true))
+    local entry={name="Mobile",version=1,settings={Quality="Low"}}
+    local list=policy.presets({entry,entry,{name="Invalid",version=2,settings={}}})
+    verify("preset loading deduplicates names and rejects unknown versions",#list==1 and list[1].settings.Quality=="Low")
+    local container=Instance.new("Frame")
+    local built,done=nil,nil
+    local originalCount=heartbeat:Count()
+    policy.benchmark(function(stage)
+        if stage=="Baseline" then return end
+        built=Instance.new("Frame"); built.Parent=container
+        return built
+    end,function(report,finished) if finished then done=report[#report] end end)
+    heartbeat:Fire(0.05)
+    for _=1,15 do heartbeat:Fire(0.05) end
+    policy.stopBenchmark("Stopped")
+    verify("benchmark stop releases the current workload and the sole subscription",
+        built and built._dead and not policy.stopBenchmark and done=="Stopped" and heartbeat:Count()==originalCount)
+    policy.benchmark(function() end,function(report,finished) if finished then done=report[#report] end end)
+    for _=1,3 do heartbeat:Fire(0.14) end
+    verify("benchmark halts automatically on three slow callbacks",done:find("slow frames",1,true) and not policy.stopBenchmark)
+    loc.API.ChatPreferences=saved
+end

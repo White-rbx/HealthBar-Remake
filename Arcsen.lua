@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.45.17 ",
+	sion = " UIs 7.3.52-pre.45.18 ",
 	logs = [[
 (QA: 03/12/2026) Pre.45.11: Adapt composer height to text and attachment-adjusted chat space. Development only.
 (QA: 03/12/2026) Pre.45.10: Add a local composer toolbar with structured formatting. Development only.
@@ -593,6 +593,7 @@ do
         local isOpen = loc.IsArcsenChatOpen()
         local wasOpen=loc.ChatWasOpen
         loc.ChatWasOpen=isOpen
+        if isOpen~=wasOpen and loc.API.RenderPolicy and loc.API.RenderPolicy.monitor then loc.API.RenderPolicy.monitor(isOpen) end
         if not isOpen and wasOpen then
             if loc.API.ComposerEditor then loc.API.ComposerEditor.close() end
             if loc.API.ChatScroll then loc.API.ChatScroll.cancel() end
@@ -2418,7 +2419,7 @@ local function addset(name, gname, r, g, b, uiandfunction)
   tp.Parent = Body_s
   local iconNames = {API="file-sliders", AllowAI="bot", ArcsenSandbox="lock",
       AllowAIFileDownloads="folder", Memory="brain", Updates="history",
-      Commands="command", ChatSettings="messages-square", ArcScriptCenter="shield-check", BetaFeatures="bug",
+      Commands="command", ChatSettings="messages-square", NativeRendering="layout-grid", ArcScriptCenter="shield-check", BetaFeatures="bug",
       Personalization="user", WorkspaceHistory="history", SavedResponses="save", WorkspaceUsage="line-chart"}
   local iconAsset = loc.ResolveArcsenIcon(iconNames[name])
   if iconAsset then
@@ -2788,7 +2789,7 @@ Use scientific graphs for educational models, state their assumptions and units,
 CHAT UI GENERATOR — SINGLE WIRE CONTRACT:
 - For viewport requests follow the separate 3D scene contract when it is present. For this Generative request use only the exact opening [[ARCSEN_UI: and closing ]] after the complete JSON object. The colon is part of the opening; never use [[ARCSEN_UI]] or a named closing tag. Do not emit Native blocks or replace a requested playable game with a data table. Do not say you are creating it later or ask the user to wait; deliver the complete descriptor in this response, or explain briefly why it cannot be delivered.
 - Only for a custom UI, game, interactive application, or a visual request not supported by the enabled Native renderer, and only when Chat UI Generator permission is Allow, return ONE complete UI marker immediately after the required state marker. When New AI Response is OFF, this also covers explicitly requested static graphs/charts. For "make a beautiful UI" and similar creation requests, choose sensible visual defaults and build a useful first version immediately. Do not ask about optional style, colors, layout or controls unless a missing detail is essential to the task. Use known data from the conversation; never invent factual data. If facts are missing, label sample data clearly or ask only for the essential fact. Ordinary explanation is not a UI request.
-- The marker contains one strict JSON object: title, integer height >=180 (no configured maximum), root with class Frame and visible children. Optional state, functions, rootOffsetY (-300..300) at top level. Root is an invisible protected clipping viewport, directly under CurrentChat. Root properties, Parent and ClassName are system controlled; never target Root in actions. Each child requires unique id and class; name, properties, children, bindings, events are optional. Children is an array. GuiObject containers: Frame, CanvasGroup, TextLabel, TextButton, TextBox, ImageLabel, ImageButton, ScrollingFrame. Decorations/layouts are leaves: UICorner, UIStroke, UIGradient, UIPadding, UIListLayout, UIGridLayout, UIPageLayout, UITableLayout, UIAspectRatioConstraint, UIScale, UITextSizeConstraint. Never create ScreenGui, Script, LocalScript or ModuleScript. Use valid writable Roblox properties for each class. UI Limit mode is supplied in the request: Limit allows 64 child Instances including decorators; Unlimited removes this configurable cap, not model token or safety limits.
+- The marker contains one strict JSON object: title, integer height >=180 (no configured maximum), root with class Frame and visible children. Optional state, functions, rootOffsetY (-300..300) at top level. Root is an invisible protected clipping viewport, directly under CurrentChat. Root properties, Parent and ClassName are system controlled; never target Root in actions. Each child requires unique id and class; name, properties, children, bindings, events are optional. Children is an array. GuiObject containers: Frame, CanvasGroup, TextLabel, TextButton, TextBox, ImageLabel, ImageButton, ScrollingFrame. Decorations/layouts are leaves: UICorner, UIStroke, UIGradient, UIPadding, UIListLayout, UIGridLayout, UIPageLayout, UITableLayout, UIAspectRatioConstraint, UIScale, UITextSizeConstraint. Never create ScreenGui, Script, LocalScript or ModuleScript. Use valid writable Roblox properties for each class. UI Limit mode is supplied in the request: Limit allows 64 child Instances including decorators; Unlimited bypasses the 64-child option but remains subject to the active renderer budget and hard ceiling of 512 child Instances.
 - Value types: Color3 [r,g,b], UDim2 [xScale,xOffset,yScale,yOffset], UDim [scale,offset], Vector2 [x,y], Vector3 [x,y,z], EnumItem item name, ColorSequence RGB points or {time,color} points, NumberSequence values or {time,value,envelope} points, Font {family,weight,style}, Instance reference {"$ref":"childId"}, nullable {"$type":"nil"}. Only TextLabel/TextButton/TextBox accept node-level textYAnchor (Top/Center/Bottom using TextBounds.Y) and textYOffset pixels. TextBox uses PlaceholderText for hints and empty/omitted Text for no initial value.
 UI CONSTRUCTION WORKFLOW — follow these 8 steps for every requested UI within the same response; do not output the planning steps to the user.
 1. UNDERSTAND: Identify the requested visual, data, interactions and essential constraints. Reuse conversation data. Choose defaults for optional design preferences; ask only for essential missing facts.
@@ -4241,6 +4242,171 @@ Sample composition with a bounded derived total, conditional text/color, tabs, a
 ]=]
 -- Extra validation applies ONLY to missing-marker recovery. The normal wire
 -- and renderer validators retain their original behavior.
+-- Rendering preferences affect presentation, while validators retain hard ceilings.
+loc.API.RenderPolicy={}
+do
+    local policy=loc.API.RenderPolicy
+    policy.version=1
+    policy.qualities={"Auto","Low","Medium","High","Ultra","Custom"}
+    policy.budgets={"Lite","Balanced","Extended"}
+    policy.numbers={
+        CurveResolution={8,64,48},ActiveGUIBudget={64,512,384},IllustrationDetail={8,16,16},
+        AnimationFPS={8,30,24},Detail3D={3,5,5},
+    }
+    policy.switches={Charts=true,Illustrations=true,Scene3D=true,Animations=true,SmoothCurves=true,
+        Gradients=true,Strokes=true,Adaptive=true,Monitor=false}
+    local tiers={
+        Low={CurveResolution=16,IllustrationDetail=8,AnimationFPS=12,Detail3D=3,SmoothCurves=false},
+        Medium={CurveResolution=48,IllustrationDetail=16,AnimationFPS=24,Detail3D=5,SmoothCurves=true},
+        High={CurveResolution=56,IllustrationDetail=16,AnimationFPS=27,Detail3D=5,SmoothCurves=true},
+        Ultra={CurveResolution=64,IllustrationDetail=16,AnimationFPS=30,Detail3D=5,SmoothCurves=true},
+    }
+    local caps={Lite=128,Balanced=384,Extended=512}
+    function policy.normalize(raw,strict)
+        if strict and type(raw)~="table" then return nil end
+        raw=type(raw)=="table" and raw or {}
+        local result={Quality="Auto",Budget="Balanced"}
+        if table.find(policy.qualities,raw.Quality) then result.Quality=raw.Quality
+        elseif strict and raw.Quality~=nil then return nil end
+        if table.find(policy.budgets,raw.Budget) then result.Budget=raw.Budget
+        elseif strict and raw.Budget~=nil then return nil end
+        for key,rule in pairs(policy.numbers) do
+            local value=raw[key]
+            if type(value)=="number" and value%1==0 and value>=rule[1] and value<=rule[2] then result[key]=value
+            elseif strict and value~=nil then return nil
+            else result[key]=rule[3] end
+        end
+        for key,default in pairs(policy.switches) do
+            if type(raw[key])=="boolean" then result[key]=raw[key]
+            elseif strict and raw[key]~=nil then return nil
+            else result[key]=default end
+        end
+        if strict then
+            for key in pairs(raw) do if result[key]==nil then return nil end end
+        end
+        return result
+    end
+    function policy.name(value)
+        if type(value)=="string" and #value>0 and #value<=40 and utf8.len(value) and not value:find("%c") then
+            local clean=value:match("^%s*(.-)%s*$")
+            return clean~="" and clean or nil
+        end
+    end
+    function policy.presets(raw)
+        local presets,names={},{}
+        if type(raw)~="table" then return presets end
+        for i=1,math.min(#raw,8) do
+            local entry=raw[i]
+            local name=type(entry)=="table" and policy.name(entry.name)
+            local settings=name and entry.version==policy.version and policy.normalize(entry.settings,true)
+            if settings and not names[name] then
+                names[name]=true; presets[#presets+1]={version=policy.version,name=name,settings=settings}
+            end
+        end
+        return presets
+    end
+    function policy.import(raw)
+        if type(raw)~="string" or #raw>4096 then return nil end
+        local ok,entry=pcall(function() return s.HttpService:JSONDecode(raw) end)
+        if not ok or type(entry)~="table" then return nil end
+        for key in pairs(entry) do
+            if key~="version" and key~="name" and key~="settings" then return nil end
+        end
+        return policy.presets({entry})[1]
+    end
+    function policy.settings()
+        return (loc.API.ChatPreferences or {}).Rendering or policy.normalize()
+    end
+    function policy.enabled(key)
+        return policy.settings()[key]~=false
+    end
+    local adaptive,slow,fast="Medium",0,0
+    function policy.observe(ms)
+        if ms>=28 then slow+=1 else slow=0 end
+        if ms<=19 then fast+=1 else fast=0 end
+        if slow>=3 then adaptive="Low"; slow=0
+        elseif fast>=6 then adaptive=adaptive=="Low" and "Medium" or "High"; fast=0 end
+        return adaptive
+    end
+    function policy.effective()
+        local p=policy.settings()
+        local mode=p.Quality=="Auto" and (p.Adaptive and adaptive or "Medium") or p.Quality
+        local tier=mode=="Custom" and p or tiers[mode]
+        return {mode=mode,curve=tier.CurveResolution,detail=tier.IllustrationDetail,fps=tier.AnimationFPS,
+            detail3D=tier.Detail3D,smooth=p.SmoothCurves and tier.SmoothCurves,
+            gui=math.min(p.Quality=="Custom" and p.ActiveGUIBudget or 512,caps[p.Budget])}
+    end
+    policy.roots=setmetatable({},{__mode="k"})
+    function policy.record(root,started)
+        policy.roots[root]=true
+        policy.lastRenderMs=math.max(0,(os.clock()-started)*1000)
+        root.Destroying:Connect(function() policy.roots[root]=nil end)
+    end
+    function policy.counts()
+        local gui,total=0,0
+        local seen={}
+        local function count(item)
+            if seen[item] then return end
+            seen[item]=true
+            total+=1
+            if item:IsA("GuiObject") and item.Visible then gui+=1 end
+        end
+        for root in pairs(policy.roots) do
+            if root.Parent then
+                count(root)
+                for _,item in ipairs(root:GetDescendants()) do count(item) end
+            end
+        end
+        return gui,total
+    end
+    function policy.benchmark(build,publish)
+        if policy.stopBenchmark then return end
+        local workloads={"Baseline","Static GUI","Native layout","Text and RichText","Graph","Image by Layout","Reactive updates","Animation","Native 3D"}
+        local connection,root,update
+        local index,time,frames,slow=0,0,0,0
+        local duration=0
+        local output={}
+        local function stop(reason)
+            if not policy.stopBenchmark then return end
+            policy.stopBenchmark=nil
+            if connection then connection:Disconnect() end
+            if root then root:Destroy(); root=nil end
+            output[#output+1]=reason
+            publish(output,true)
+        end
+        policy.stopBenchmark=stop
+        local function nextStage()
+            if root then root:Destroy(); root=nil end
+            index+=1
+            if index>#workloads then stop("Completed · local callback samples"); return end
+            time,frames=0,0
+            publish({workloads[index].."…"},false)
+            local started=os.clock()
+            local ok,mounted,tick=pcall(build,workloads[index])
+            duration=(os.clock()-started)*1000
+            if not ok then stop("Stopped · workload could not mount"); return end
+            root,update=mounted,tick
+        end
+        connection=s.RunService.Heartbeat:Connect(function(dt)
+            if dt>0.12 then slow+=1 else slow=0 end
+            if slow>=3 then stop("Stopped · three slow frames"); return end
+            if index==0 then nextStage(); return end
+            time+=dt; frames+=1
+            if update and frames%3==0 then
+                local ok=pcall(update,frames)
+                if not ok then stop("Stopped · workload update failed"); return end
+            end
+            if time>=0.65 then
+                local total=root and (#root:GetDescendants()+1) or 0
+                output[#output+1]=string.format("%s: ~%.0f/s • %.1f ms • build %.1f ms • %d instances",
+                    workloads[index],frames/time,time*1000/frames,duration,total)
+                nextStage()
+            end
+        end)
+    end
+
+end
+
 loc.API.ValidateNativeRecoveryObject = function(d)
     if type(d)~="table" then return false end
     if d.type=="numeric-demo" then return loc.API.ValidateNativeNumericDemo(d)==true end
@@ -5447,13 +5613,14 @@ do
     end
 
     -- Fixed-cost scan strips fill closed polygonal paths using an even/odd rule.
-    function art.fillStrips(points)
+    function art.fillStrips(points,detail)
         local low,high=math.huge,-math.huge
         for _,point in ipairs(points) do low=math.min(low,point[2]); high=math.max(high,point[2]) end
-        local step=(high-low)/12
+        local bands=math.min(detail or 12,12)
+        local step=(high-low)/bands
         local strips={}
         if step==0 then return strips end
-        for band=0,11 do
+        for band=0,bands-1 do
             local y=low+(band+0.5)*step
             local crossings={}
             for i,p in ipairs(points) do
@@ -5483,6 +5650,10 @@ do
         canvas.ClipsDescendants=true
         canvas.Size=UDim2.fromScale(1,0)
         canvas.Parent=host
+        local policy=loc.API.RenderPolicy
+        local detail=policy and policy.effective().detail or 16
+        local strokes=not policy or policy.enabled("Strokes")
+        local gradients=not policy or policy.enabled("Gradients")
         local drawing=Instance.new("Frame")
         drawing.BackgroundTransparency=1
         drawing.BorderSizePixel=0
@@ -5533,7 +5704,7 @@ do
                         geometry[#geometry+1]={segment,x,y,w,h}
                     end
                     if shape.fill then
-                        for _,strip in ipairs(art.fillStrips(shape.points)) do
+                        for _,strip in ipairs(art.fillStrips(shape.points,detail)) do
                             piece(strip[1],strip[2],strip[3],strip[4],0,shape.fill)
                         end
                     end
@@ -5560,13 +5731,13 @@ do
                     local oval
                     if kind=="ellipse" then
                         oval={}
-                        for i=1,16 do
+                        for i=1,detail do
                             local strip=Instance.new("Frame")
                             strip.BorderSizePixel=0; strip.ZIndex=object.ZIndex
                             strip.BackgroundColor3=tint(shape.fill); strip.BackgroundTransparency=1-opacity
                             strip.Parent=object
                             oval[i]={fill=strip}
-                            if shape.stroke then
+                            if shape.stroke and strokes then
                                 local outline=Instance.new("Frame")
                                 outline.BorderSizePixel=0; outline.ZIndex=object.ZIndex+1
                                 outline.AnchorPoint=Vector2.new(0.5,0.5)
@@ -5575,21 +5746,21 @@ do
                                 oval[i].outline=outline
                             end
                         end
-                        if shape.stroke then drawOrder+=1 end
+                        if shape.stroke and strokes then drawOrder+=1 end
                     elseif colored[kind] then
                         object.BackgroundTransparency=1-opacity
-                        object.BackgroundColor3=kind=="gradient" and Color3.new(1,1,1) or tint(shape.fill)
+                        object.BackgroundColor3=kind=="gradient" and gradients and Color3.new(1,1,1) or tint(shape.fill)
                         if kind=="circle" or kind=="rounded-rectangle" then
                             corner=Instance.new("UICorner"); corner.Parent=object
                             corner.CornerRadius=UDim.new(1,0)
                         end
-                        if shape.stroke then
+                        if shape.stroke and strokes then
                             edge=Instance.new("UIStroke")
                             edge.Color=tint(shape.stroke); edge.Transparency=1-opacity
                             edge.ApplyStrokeMode=Enum.ApplyStrokeMode.Border
                             edge.Parent=object
                         end
-                        if kind=="gradient" then
+                        if kind=="gradient" and gradients then
                             local gradient=Instance.new("UIGradient")
                             gradient.Color=ColorSequence.new(tint(shape.fill),tint(shape.endColor))
                             gradient.Parent=object
@@ -5617,11 +5788,11 @@ do
                         if oval then
                             local w,h=width*scale*size,height*scale*size
                             for i,band in ipairs(oval) do
-                                local ratio=math.sqrt(1-((i-0.5)/8-1)^2)
-                                band.fill.Position=UDim2.fromScale((1-ratio)/2,(i-1)/16)
-                                band.fill.Size=UDim2.new(ratio,0,1/16,0.3)
+                                local ratio=math.sqrt(1-(2*(i-0.5)/detail-1)^2)
+                                band.fill.Position=UDim2.fromScale((1-ratio)/2,(i-1)/detail)
+                                band.fill.Size=UDim2.new(ratio,0,1/detail,0.3)
                                 if band.outline then
-                                    local a,b=(i-1)*math.pi/8,i*math.pi/8
+                                    local a,b=(i-1)*2*math.pi/detail,i*2*math.pi/detail
                                     local x1,y1=math.cos(a)*w/2,math.sin(a)*h/2
                                     local x2,y2=math.cos(b)*w/2,math.sin(b)*h/2
                                     band.outline.Position=UDim2.fromOffset(w/2+(x1+x2)/2,h/2+(y1+y2)/2)
@@ -6126,6 +6297,8 @@ do
                 end
                 for i,legend in ipairs(legends) do legend.Visible=seriesList[i]~=nil end
             end
+            local policy=loc.API.RenderPolicy
+            local quality=policy and policy.effective()
             for i,series in ipairs(seriesList) do
                 legends[i].Text=series.label
                 local rgb=series.color or (series.colorBind and values[series.colorBind])
@@ -6139,7 +6312,7 @@ do
                 local baseline=normalize(node.y,base)
                 local points=series.points
                 if kind=="function" then
-                    local resolution=series.samples or 40
+                    local resolution=math.min(series.samples or 40,quality and quality.curve or 64)
                     points=loc.API.NativeFunctions.sample(series.expr,series.domain[1],series.domain[2],resolution,values)
                     kind="line"
                 end
@@ -6176,7 +6349,7 @@ do
                                 mark.Position=UDim2.fromScale((left+right)/2,(top+bottom)/2); mark.Rotation=0
                             end
                         elseif px and (kind=="line" or ((kind=="vectors" or kind=="segments") and j%2==0)) then
-                            if series.smooth then
+                            if series.smooth and (not quality or quality.smooth) then
                                 local fromX,fromY=px,py
                                 for step=1,3 do
                                     local t=step/3
@@ -7484,6 +7657,8 @@ end
 loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOptions)
     mathOptions=mathOptions or {}
     font=font or Enum.Font.SourceSans
+    local started=os.clock()
+    local policy=loc.API.RenderPolicy
     local detailSize=math.max(11,textSize-1)
     local axisSize=math.max(11,textSize-1)
     local root=Instance.new("Frame")
@@ -8156,7 +8331,10 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             end
             watch(function() host.Visible=schema.condition(c.when,values) end)
             if c.type=="graph" then
-                loc.API.NativeGraph.render(host,c,values,watch,connect,frame,label,palette,detailSize,font,color,mathOptions)
+                if not policy or policy.enabled("Charts") then
+                    loc.API.NativeGraph.render(host,c,values,watch,connect,frame,label,palette,detailSize,font,color,mathOptions)
+                else label(host,loc.API.NativeResponsePlain({{data={type="interactive-panel",states=d.states,derived=d.derived,
+                    layout={type="group",children={c}}}}}),detailSize) end
             elseif c.type=="color-swatch" or c.type=="gradient-swatch" or c.type=="color-picker" then
                 if c.label then label(host,c.label,detailSize) end
                 local size=c.size or 24
@@ -8172,7 +8350,8 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                     local gradient=Instance.new("UIGradient")
                     gradient.Color=ColorSequence.new(stops)
                     gradient.Rotation=c.rotation or 0
-                    gradient.Parent=swatch
+                    if not policy or policy.enabled("Gradients") then gradient.Parent=swatch
+                    else swatch.BackgroundColor3=Color3.fromRGB(table.unpack(c.stops[1].color)); gradient:Destroy() end
                 else
                     local function selectedColor() return c.color or values[c.bind] end
                     watch(function() swatch.BackgroundColor3=Color3.fromRGB(table.unpack(selectedColor())) end)
@@ -8216,6 +8395,8 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                         end
                     end
                 end
+            elseif c.type=="illustration" and policy and not policy.enabled("Illustrations") then
+                label(host,c.label or "Illustration",detailSize)
             elseif c.type=="illustration" then
                 loc.API.NativeIllustration.render(host,c,font,color,connect,watch,function(id) return values[id] end,colors,function(action)
                     if not canAct() then return end
@@ -8268,7 +8449,13 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                         or tint(c.colorBind and colors[values[c.colorBind]] or palette[1])
                 end)
             elseif c.type=="chart" then
-                reactiveChart(host,c)
+                if not policy or policy.enabled("Charts") then reactiveChart(host,c)
+                else
+                    for _,item in ipairs(schema.chartItems(c)) do
+                        local itemLabel=label(host,"",detailSize)
+                        watch(function() itemLabel.Text=item.label..": "..schema.chartDisplay(c.chartType,schema.chartSample(c.chartType,item,values)) end)
+                    end
+                end
             elseif c.type=="slider" then
                 hasSlider=true
                 local sliderLabel=alignText(label(host,"",detailSize))
@@ -8622,7 +8809,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             local schedule
             local function tick()
                 pending=nil
-                if not inView() then lastTime=nil; return end
+                if not inView() or (policy and not policy.enabled("Animations")) then lastTime=nil; return end
                 local now=os.clock()
                 local dt=math.min(0.15,math.max(0,now-(lastTime or now)))
                 lastTime=now
@@ -8650,10 +8837,10 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                         if ended[i] then elapsed[i]=nil; ended[i]=nil end
                     elseif not ended[i] then playing=true end
                 end
-                if not playing or not inView() then stop(); return end
+                if not playing or not inView() or (policy and not policy.enabled("Animations")) then stop(); return end
                 if not pending then
                     lastTime=lastTime or os.clock()
-                    pending=task.delay(1/24,tick)
+                    pending=task.delay(1/(policy and policy.effective().fps or 24),tick)
                 end
             end
             resetAnimation=function() stop(); table.clear(elapsed); table.clear(ended) end
@@ -9212,7 +9399,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                     tableRow(headers,true)
                     for _,row in ipairs(rows) do tableRow(row,false) end
                 end
-            elseif d.type=="chart" then success=chart(p,d)
+            elseif d.type=="chart" then success=(not policy or policy.enabled("Charts")) and chart(p,d)
             elseif d.type=="interactive-table" then
                 if not part.validated and not loc.API.NativeSchema.validateTable(d,false) then success=false
                 else
@@ -9263,6 +9450,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
     end
     flushStats()
     flushParagraph()
+    if policy then policy.record(root,started) end
     return root
 end
 
@@ -9304,6 +9492,8 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
     end
     route = route or "Standard"
     local nativeOn = loc.API.ChatPreferences and loc.API.ChatPreferences.NewAIResponse == true
+    local policy=loc.API.RenderPolicy
+    local sceneEnabled=not policy or policy.enabled("Scene3D")
     local mathOn = loc.API.NativeMath.enabled(loc.API.ChatPreferences)
     local uiAllowed = tostring(loc.API.ChatUIMode or "Don't") == "Allow"
     loc.API.SystemPromptBase ..= "\n\nRESPONSE ROUTE HINT: " .. route
@@ -9311,6 +9501,10 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
         .. ". Chat UI Generator: " .. (uiAllowed and "Allow" or "Don't")
         .. ". Math Rendering: " .. (mathOn and "ON" or "OFF")
         .. ". The hint is not permission and does not override the user's actual request."
+    if nativeOn and policy then
+        if not policy.enabled("Charts") then loc.API.SystemPromptBase..="\nNative chart display is off. Offer readable text data." end
+        if not policy.enabled("Illustrations") then loc.API.SystemPromptBase..="\nImage by Layout is off. Describe the illustration if requested." end
+    end
     if sceneIntent then
         local requirements={"one complete ARCSEN_UI scene3d descriptor"}
         if sceneIntent.graph then requirements[#requirements+1]="scene3d.graph with finite axes and bounded samples" end
@@ -9326,7 +9520,9 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
         if sceneIntent.motion then requirements[#requirements+1]="scene3d.motions (declarative tracks)" end
         if sceneIntent.cameraBinding then requirements[#requirements+1]="a both-direction @camera.FieldOfView binding" end
         if sceneIntent.playback then requirements[#requirements+1]="a Native checkbox bound to @scene.Playing" end
-        if sceneIntent.combinedSpatial then
+        if not sceneEnabled then
+            loc.API.SystemPromptBase..="\nNative 3D rendering is off. Explain the setting without emitting a scene marker."
+        elseif sceneIntent.combinedSpatial then
             loc.API.SystemPromptBase ..= "\nOnly one scene3d.native placement is supported. Offer separate anchored and HUD scenes."
         elseif sceneIntent.unsupported then
             loc.API.SystemPromptBase ..= "\nThe requested capability is unavailable in the scene renderer. Explain the limitation; omit UI markers."
@@ -9340,6 +9536,9 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
         loc.API.SystemPromptBase ..= "\nLayout With Script is disabled. Explain declarative alternatives in prose without emitting an executable action or descriptor."
     elseif nativeIntent and not nativeOn then
         loc.API.SystemPromptBase ..= "\nEnable New AI Response for this Native creation; explain the prerequisite without sending a substitute component."
+    elseif nativeIntent and policy and (((nativeIntent=="graph" or nativeIntent=="plot" or nativeIntent=="science") and not policy.enabled("Charts"))
+        or ((nativeIntent=="illustration" or nativeIntent=="animation") and not policy.enabled("Illustrations"))) then
+        loc.API.SystemPromptBase..="\nThis visual is disabled in Intelligent and Native UI. Provide a prose description or readable data."
     elseif nativeIntent then
         local deliverable={composition="an interactive-panel with a complete layout",illustration="an illustration leaf in an interactive-panel layout",
             animation="an interactive-panel layout with a complete animations array",
@@ -9347,7 +9546,7 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
             science="an appropriately labeled scientific graph or conceptual energy profile"}
         loc.API.SystemPromptBase ..= "\nNATIVE OUTPUT REQUIRED: "..deliverable[nativeIntent]..". Use only local declarative behavior."
     end
-    local useGenerativeGuide = uiAllowed and not (sceneIntent and (sceneIntent.unsupported or sceneIntent.combinedSpatial))
+    local useGenerativeGuide = uiAllowed and not (sceneIntent and (not sceneEnabled or sceneIntent.unsupported or sceneIntent.combinedSpatial))
         and route ~= "Native" and (route == "Generative" or includeGenerative == true)
     if useGenerativeGuide then
         local sceneTurn=sceneIntent~=nil
@@ -11408,7 +11607,7 @@ loc.API.SandboxSettingsFrame = addset("ArcsenSandbox", "Arcsen's sandbox permiss
     chatUIDescription.TextWrapped = true
     chatUIDescription.TextXAlignment = Enum.TextXAlignment.Left
     chatUIDescription.TextYAlignment = Enum.TextYAlignment.Top
-    chatUIDescription.Text = "Chat UI Generator builds interactive UI Instance trees inside the current Arcsen chat. Declarative logic supports expressions, nested conditions, state bindings, parameterized reusable functions, events and Tween actions. Root Frame and Parent are system-controlled. ScreenGui and script Instances are forbidden. UI Limit caps new UI at 64 child Instances or Unlimited; permissions are unchanged. Lua is optional and requires the separate Create Lua Script permission plus its Sandbox/Verification rules; UI Lua is controlled by Create Lua Script In The Chat: Don't (default), Allow (Root Only) for UI.ID access without game/workspace, or Allow (All Instance access) for guarded client-visible Instances excluding CoreGui.ExperienceSettings and all descendants. General Allow AI permissions still apply. Raw sUNC is not installed for chat-generated Luau in either mode."
+    chatUIDescription.Text = "Chat UI Generator builds interactive UI Instance trees inside the current Arcsen chat. Declarative logic supports expressions, nested conditions, state bindings, parameterized reusable functions, events and Tween actions. Root Frame and Parent are system-controlled. ScreenGui and script Instances are forbidden. UI Limit caps new UI at 64 child Instances or the selected resource budget in Unlimited. The absolute ceiling is 512 child Instances. Lua is optional and requires the separate Create Lua Script permission plus its Sandbox/Verification rules; UI Lua is controlled by Create Lua Script In The Chat: Don't (default), Allow (Root Only) for UI.ID access without game/workspace, or Allow (All Instance access) for guarded client-visible Instances excluding CoreGui.ExperienceSettings and all descendants. General Allow AI permissions still apply. Raw sUNC is not installed for chat-generated Luau in either mode."
     chatUIDescription.Parent = frame
 
     loc.API.ChatUIModeRow = o(frame, "None", "Chat UI Generator", false, false, "Don't", true, false, nil,
@@ -14702,13 +14901,15 @@ loc.API.ValidateSingleChatUINode = function(node, isRoot, generatedID)
     }
 end
 
--- Iterative validation/building: no artificial Instance count or hierarchy-depth cap.
+-- Iterative validation keeps hard resource ceilings even in Unlimited mode.
 loc.API.ValidateChatUINode = function(rootInput, enforceLimit)
     loc.API.ChatUIValidatedRoot, loc.API.ChatUIRootError = loc.API.ValidateSingleChatUINode(rootInput, true, "__root")
     if not loc.API.ChatUIValidatedRoot then return nil, loc.API.ChatUIRootError end
     loc.API.ChatUIQueue = {{source = rootInput, target = loc.API.ChatUIValidatedRoot}}
     loc.API.ChatUINodeMap = {__root = loc.API.ChatUIValidatedRoot}
     loc.API.ChatUINodeCounter = 0
+    local policy=loc.API.RenderPolicy
+    local cap=policy and policy.effective().gui or 512
     loc.API.ChatUIQueueCursor = 1
     while loc.API.ChatUIQueueCursor <= #loc.API.ChatUIQueue do
         loc.API.ChatUIQueueEntry = loc.API.ChatUIQueue[loc.API.ChatUIQueueCursor]
@@ -14719,6 +14920,9 @@ loc.API.ValidateChatUINode = function(rootInput, enforceLimit)
         end
         for _, childInput in ipairs(loc.API.ChatUIQueueEntry.source.children or {}) do
             loc.API.ChatUINodeCounter = loc.API.ChatUINodeCounter + 1
+            if loc.API.ChatUINodeCounter>cap then
+                return nil,"Renderer resource budget: at most "..tostring(cap).." child Instances. Simplify this component."
+            end
             if enforceLimit and loc.API.ChatUILimit ~= "Unlimited" and loc.API.ChatUINodeCounter > 64 then
                 return nil, "UI Limit: maximum 64 child Instances. Simplify the UI or select Unlimited."
             end
@@ -15357,7 +15561,8 @@ do
         local function repaint(values)
             current=0
             if g.kind=="surface" then
-                local n=g.resolution or 4
+                local policy=loc.API.RenderPolicy
+                local n=math.min(g.resolution or 4,policy and policy.effective().detail3D or 5)
                 local vertices={}
                 for i=1,n do
                     vertices[i]={}
@@ -15984,7 +16189,9 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
             context.orbitConnection=s.RunService.Heartbeat:Connect(function(dt)
                 if not scene.visible(context) then updateClock(); return end
                 elapsed+=dt
-                if elapsed<1/30 then return end
+                local policy=loc.API.RenderPolicy
+                if policy and not policy.enabled("Animations") then return end
+                if elapsed<1/(policy and policy.effective().fps or 30) then return end
                 local step=math.min(0.1,elapsed)
                 elapsed=0
                 if autoRotate then motion.orbit(-math.rad(settings.RotationSpeed or 12)*step/0.009,0) end
@@ -16393,6 +16600,10 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
     function scene.mount(chatID,message,body)
         local data=message.uiComponent
         if not scene.validate(data,120) then return end
+        if loc.API.RenderPolicy and not loc.API.RenderPolicy.enabled("Scene3D") then
+            loc.WorkspaceButton(body,"Native 3D Rendering is off",Color3.fromRGB(80,90,110),function() end)
+            return
+        end
         local host=body:FindFirstChild("Direction") or body
         -- The Direction frame uses a horizontal layout. Place the launcher in the
         -- existing vertical message column so it cannot widen the message.
@@ -16426,6 +16637,7 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
             if scene.active and scene.active.button==button then scene.close(); return end
             local chat=loc.API.ChatData[chatID]
             if loc.API.ChatUIMode~="Allow" or loc.API.PolicyReadOnly or not loc.IsArcsenChatOpen()
+                or (loc.API.RenderPolicy and not loc.API.RenderPolicy.enabled("Scene3D"))
                 or loc.API.ActiveChatID~=chatID or not chat or not table.find(chat.Messages,message)
                 or body.Parent~=c_scr then
                 button.Text="3D model unavailable · check Chat UI Generator"
@@ -16444,7 +16656,9 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
                     spec=table.clone(spec)
                     spec.interaction={AllowRotation=true,AllowZoom=true,ResetView=true}
                 end
+                local started=os.clock()
                 local viewport,camera,world=scene.build(context,spec)
+                if loc.API.RenderPolicy then loc.API.RenderPolicy.record(viewport,started) end
                 local settings=spec.interaction or {}
                 local motion=scene.camera(context,camera,world,spec)
                 local surface=Instance.new("Frame")
@@ -17852,6 +18066,7 @@ loc.API.CreateChatUIComponent = function(spec, chatID, message, existingBody, ex
         if not isReusingBody and body.Parent then body:Destroy() end
         return false
     end
+    local mountStarted=os.clock()
     loc.API.ChatUIBuilderBusy = true
     loc.API.ChatUIBuildError = nil
     loc.API.ChatUIBuildCallOK, loc.API.ChatUIRootBuilt = pcall(
@@ -17876,6 +18091,7 @@ loc.API.CreateChatUIComponent = function(spec, chatID, message, existingBody, ex
             context.message.uiBuildWarnings = table.concat(context.propertyErrors, ", ")
         end
     end
+    if loc.API.RenderPolicy then loc.API.RenderPolicy.record(context.root,mountStarted) end
     loc.API.ChatUIContextByChat[context.chatID] = context
     if context.message then
         loc.API.ChatUIContextByMessage[context.message] = context
@@ -19375,7 +19591,8 @@ do
         title.TextColor3=c_box.TextColor3
         subtitle.TextColor3=c_box.TextColor3
         local prefs=w.personal or {}
-        local nextStyle=prefs.WelcomeAnimation==false and "Instant" or prefs.WelcomeAnimationStyle or "Smooth Reveal"
+        local motion=not loc.API.RenderPolicy or loc.API.RenderPolicy.enabled("Animations")
+        local nextStyle=(prefs.WelcomeAnimation==false or not motion) and "Instant" or prefs.WelcomeAnimationStyle or "Smooth Reveal"
         if justOpened then animate(nextStyle,{greeting,caption})
         elseif preferencesChanged==true and (nextStyle~=style or playing) then stop() end
         style=nextStyle
@@ -21550,6 +21767,9 @@ function loc.API.ValidateRequestedUI(spec,meta,info,markerError,descriptorError,
     if descriptorError then return "Descriptor validation · "..descriptorError end
     local intent=meta.SceneIntent
     if intent then
+        if loc.API.RenderPolicy and not loc.API.RenderPolicy.enabled("Scene3D") then
+            return "Permission · Enable Native 3D Rendering in Intelligent and Native UI."
+        end
         if intent.combinedSpatial then
             return "Output contract · SCENE_NATIVE_SINGLE_PANEL · This build supports either an anchored panel or a fixed HUD in one scene. Request separate scenes."
         end
@@ -21657,6 +21877,9 @@ function loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeP
     local unknown=loc.API.UnknownResponseProtocol(prose,requestMeta.ExpectsChatUI)
     local failure=loc.API.ValidateRequestedUI(spec,requestMeta,responseInfo,markerError or unknown,descriptorError,standaloneNative)
     local kind=requestMeta.NativeIntent
+    local policy=loc.API.RenderPolicy
+    if policy and (((kind=="graph" or kind=="plot" or kind=="science") and not policy.enabled("Charts"))
+        or ((kind=="illustration" or kind=="animation") and not policy.enabled("Illustrations"))) then kind=nil end
     if not failure and kind then
         if standaloneNative then loc.API.RequestStage(requestMeta,"Descriptor validation") end
         local _,luaMarker=loc.API.UnknownResponseProtocol(responseText,false,"LUA_SCRIPT")
@@ -22576,7 +22799,9 @@ loc.API.NormalizeChatPreferences = function(value)
         end
         return {math.floor(a[1]), math.floor(a[2]), math.floor(a[3])}
     end
+    local render=loc.API.RenderPolicy
     return {Style=style, StyleType=effect, UserRichText=v.UserRichText == true,
+        Rendering=render and render.normalize(v.Rendering), RenderPresets=render and render.presets(v.RenderPresets),
         CopyRichText=v.CopyRichText == true, NewAIResponse=v.NewAIResponse == true, MathRendering=v.MathRendering~=false,
         AutoResizeInput=v.AutoResizeInput~=false, InputTextSize=loc.API.NormalizeInputTextSize(v.InputTextSize), AssistantColor=rgb(v.AssistantColor), UserColor=rgb(v.UserColor)}
 end
@@ -22610,6 +22835,7 @@ end
 -- rebuild interactive controls. All hidden nodes are restored on failure/timeout.
 loc.API.ChatAnimationRuns = setmetatable({}, {__mode="k"})
 loc.API.AnimateChatReply = function(target, options)
+    if loc.API.RenderPolicy and not loc.API.RenderPolicy.enabled("Animations") then return end
     local prefs=loc.API.ChatPreferences or {}
     local style=prefs.Style or "Instant"
     local effect=prefs.StyleType or "Normal"
@@ -25679,18 +25905,6 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
             saved()
         end
     end)
-    rows.MathRendering = o(frame, nil, "Math Rendering", false, true, "On", false, false, nil, nil,
-        function(_,source)
-            if source~="button" then return end
-            local active=loc.API.ChatData[tostring(loc.API.ActiveChatID or "")]
-            if (active and active.Busy) or loc.API.EditingMessage then
-                ding("Finish the current response or edit before changing Math Rendering.",3,255,190,80)
-                return
-            end
-            loc.API.ChatPreferences.MathRendering=not loc.API.NativeMath.enabled(loc.API.ChatPreferences)
-            saved()
-            if active and not active.IsHereChat then loc.API.RenderChat(active.ID) end
-        end)
     local preview,refresh,assistant=loc.API.Workspace.buildPreview(frame)
     preview.LayoutOrder=1000
     local play=loc.WorkspaceButton(preview,"Play Preview",Color3.fromRGB(45,45,55),function()
@@ -25724,7 +25938,6 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
         rows.AutoResizeInput.Button.Text = p.AutoResizeInput~=false and "On" or "Off"
         rows.InputTextSize.Input.Text=tostring(p.InputTextSize)
         if loc.ComposerLayout then loc.ComposerLayout.apply() end
-        rows.MathRendering.Button.Text = loc.API.NativeMath.enabled(p) and "On" or "Off"
         for _, key in ipairs({"AssistantColor","UserColor"}) do
             local v = p[key]
             if not v then
@@ -25744,21 +25957,267 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.45.11)", 196, 160, 245, function(frame)
-    ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
-    loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
-        function(_, source)
-            if source ~= "button" then return end
-            local active = loc.API.ChatData[tostring(loc.API.ActiveChatID or "")]
-            if (active and active.Busy) or loc.API.EditingMessage then
-                ding("Finish the current response or edit before changing Beta Features.", 3, 255, 190, 80)
+loc.API.NativeRenderingFrame=addset("NativeRendering","Intelligent and Native UI",130,197,247,function(frame)
+    ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
+    local policy=loc.API.RenderPolicy
+    local rows={}
+    local function preferences()
+        local p=loc.API.ChatPreferences
+        p.Rendering=p.Rendering or policy.normalize()
+        p.RenderPresets=p.RenderPresets or {}
+        return p
+    end
+    local function refresh()
+        local p=preferences()
+        for key,row in pairs(rows) do
+            local value=p.Rendering[key]
+            if value==nil then value=p[key] end
+            if policy.numbers[key] then
+                row.Input.Text=tostring(value)
+                row.Input.TextEditable=p.Rendering.Quality=="Custom"
+                row.Button.Active=p.Rendering.Quality=="Custom"
+                row.Button.Text=p.Rendering.Quality=="Custom" and "Set" or "Custom only"
+            else
+                row.Button.Text=type(value)=="boolean" and (value and "On" or "Off") or value
+            end
+        end
+    end
+    local function save(remount)
+        refresh()
+        if loc.API.RefreshChatPreferencesUI then loc.API.RefreshChatPreferencesUI() end
+        if loc.API.SaveChats then loc.API.SaveChats() end
+        if not policy.enabled("Scene3D") then loc.API.Scene3D.close() end
+        if remount then
+            local active=loc.API.ChatData[tostring(loc.API.ActiveChatID or "")]
+            if active and not active.Busy and not active.IsHereChat and not loc.API.EditingMessage then loc.API.RenderChat(active.ID) end
+        end
+    end
+    local function switch(key,caption,legacy,remount)
+        rows[key]=o(frame,nil,caption,false,true,"On",false,false,nil,nil,function(_,source)
+            if source~="button" then return end
+            local p=preferences()
+            local parent=legacy and p or p.Rendering
+            parent[key]=not parent[key]
+            save(remount)
+        end)
+    end
+    switch("NewAIResponse","Intelligent UI (New AI Response)",true,true)
+    switch("MathRendering","Native Math Rendering",true,true)
+    switch("Charts","Native Charts",false,true)
+    switch("Illustrations","Image by Layout",false,true)
+    switch("Scene3D","Native 3D Rendering",false,true)
+    switch("Animations","UI Animations",false,false)
+    switch("SmoothCurves","Smooth Curves",false,false)
+    switch("Gradients","UI Gradients",false,true)
+    switch("Strokes","UI Strokes",false,true)
+    switch("Adaptive","Adaptive Performance",false,false)
+    switch("Monitor","Performance Monitor",false,false)
+    local function choose(key,caption,choices)
+        rows[key]=o(frame,nil,caption,false,false,choices[1],true,false,nil,function(ui)
+            for _,choice in ipairs(choices) do ui.AddSelect(choice) end
+        end,function(value,source)
+            if source=="select" and table.find(choices,value) then
+                preferences().Rendering[key]=value; save(false)
+            end
+        end)
+    end
+    choose("Quality","Rendering Quality",policy.qualities)
+    choose("Budget","Resource Budget",policy.budgets)
+    for _,entry in ipairs({{"CurveResolution","Curve Resolution"},{"ActiveGUIBudget","Active GUI Budget"},
+        {"IllustrationDetail","Illustration Detail"},{"AnimationFPS","Animation FPS Cap"},{"Detail3D","3D Detail"}}) do
+        local key,caption=entry[1],entry[2]
+        local rule=policy.numbers[key]
+        rows[key]=o(frame,nil,caption,false,true,"Set",false,true,rule[1].."–"..rule[2],nil,function(_,source,ui)
+            if source~="button" or preferences().Rendering.Quality~="Custom" then return end
+            local value=tonumber(ui.Input.Text)
+            if not value or value%1~=0 or value<rule[1] or value>rule[2] then
+                ding("Enter a whole number from "..rule[1].." to "..rule[2]..".",3,255,190,100)
                 return
             end
-            loc.API.ChatPreferences.NewAIResponse = not loc.API.ChatPreferences.NewAIResponse
-            loc.API.RefreshNativeResponsePreference()
-            if type(loc.API.SaveChats) == "function" then loc.API.SaveChats() end
-            if active and not active.IsHereChat then loc.API.RenderChat(active.ID) end
+            preferences().Rendering[key]=value; save(false)
         end)
+    end
+    o(frame,nil,"Restore Rendering Defaults",false,true,"Restore",false,false,nil,nil,function(_,source)
+        if source=="button" then preferences().Rendering=policy.normalize(); save(true) end
+    end)
+    local nameRow=o(frame,nil,"Preset name",false,false,"",false,true,"Name",nil,nil)
+    local function preset(name)
+        for i,entry in ipairs(preferences().RenderPresets) do if entry.name==name then return entry,i end end
+    end
+    local function presetAction(caption,fn)
+        o(frame,nil,caption,false,true,caption,false,false,nil,nil,function(_,source)
+            if source~="button" then return end
+            local name=policy.name(nameRow.Input.Text)
+            if not name then ding("Enter a preset name of up to 40 bytes.",3,255,190,100); return end
+            local entry,index=preset(name)
+            fn(name,entry,index)
+        end)
+    end
+    local function report(text)
+        ding(text,3,160,212,250)
+    end
+    presetAction("Save Preset",function(name,entry,index)
+        local list=preferences().RenderPresets
+        if not entry and #list>=8 then report("The eight preset slots are full."); return end
+        list[index or #list+1]={version=policy.version,name=name,settings=policy.normalize(preferences().Rendering)}
+        save(false); report("Preset saved.")
+    end)
+    presetAction("Load Preset",function(_,entry)
+        if not entry then report("Preset not found."); return end
+        preferences().Rendering=policy.normalize(entry.settings); save(true); report("Preset loaded.")
+    end)
+    presetAction("Delete Preset",function(_,entry,index)
+        if not entry then report("Preset not found."); return end
+        table.remove(preferences().RenderPresets,index); save(false); report("Preset deleted.")
+    end)
+    o(frame,nil,"Rename Preset",false,true,"Rename",false,true,"New name",nil,function(_,source,ui)
+        if source~="button" then return end
+        local entry=preset(policy.name(nameRow.Input.Text))
+        local newName=policy.name(ui.Input.Text)
+        if not entry or not newName or preset(newName) then report("Use an existing name and a new unique name."); return end
+        entry.name=newName; nameRow.Input.Text=newName; save(false); report("Preset renamed.")
+    end)
+    local exchange=o(frame,nil,"Import Preset JSON",false,true,"Import",false,true,"Preset JSON",nil,function(_,source,ui)
+        if source~="button" then return end
+        local entry=policy.import(ui.Input.Text)
+        local p=preferences()
+        if not entry or #p.RenderPresets>=8 or preset(entry.name) then report("Import needs a valid unique preset and a free slot."); return end
+        table.insert(p.RenderPresets,entry); nameRow.Input.Text=entry.name; save(false); report("Preset imported.")
+    end)
+    presetAction("Export Preset",function(_,entry)
+        if not entry then report("Preset not found."); return end
+        local ok,value=pcall(function() return s.HttpService:JSONEncode(entry) end)
+        if not ok then report("Preset could not be encoded."); return end
+        exchange.Input.Text=value
+        local copy=setclipboard or toclipboard or set_clipboard
+        if type(copy)=="function" and pcall(copy,value) then report("Preset copied.")
+        else report("Preset JSON is in the Import field.") end
+    end)
+    local status=loc.API.Workspace.settingsText(frame,"TextLabel",UDim2.new(1,-8,0,112),Color3.fromRGB(38,53,70))
+    status.AutomaticSize=Enum.AutomaticSize.Y
+    status.Size=UDim2.new(1,-8,0,0)
+    status.Text="Benchmark: ready. Runs local samples and makes no provider requests."
+    local surface=Instance.new("Frame")
+    surface.Name="RenderBenchmark"; surface.ClipsDescendants=true; surface.Visible=false
+    surface.Size=UDim2.new(1,-8,0,124); surface.Parent=frame
+    local function benchWork(kind)
+        if kind=="Baseline" then return nil end
+        local root=Instance.new("Frame")
+        root.Name=kind; root.Size=UDim2.fromScale(1,1); root.Parent=surface
+        local update
+        if kind=="Native 3D" then
+            local viewport=Instance.new("ViewportFrame")
+            viewport.Size=UDim2.fromScale(1,1); viewport.Parent=root
+            local camera=Instance.new("Camera")
+            camera.CFrame=CFrame.lookAt(Vector3.new(7,6,9),Vector3.new(0,0,0))
+            camera.Parent=viewport; viewport.CurrentCamera=camera
+            local world=Instance.new("WorldModel"); world.Parent=viewport
+            for i=0,11 do
+                local part=Instance.new("Part")
+                part.Anchored=true; part.CanCollide=false; part.Size=Vector3.new(0.9,0.9,0.9)
+                part.CFrame=CFrame.new(i%4-1.5,0,math.floor(i/4)-1)
+                part.Color=Color3.fromRGB(100+i*8,150,215); part.Parent=world
+            end
+        elseif kind=="Native layout" or kind=="Graph" or kind=="Image by Layout" then
+            local leaf
+            if kind=="Graph" then
+                leaf={type="graph",x={min=0,max=10},y={min=0,max=100},series={{kind="line",label="x²",points={}}}}
+                for i=0,10 do leaf.series[1].points[i+1]={i,i*i} end
+            elseif kind=="Image by Layout" then
+                leaf={type="illustration",viewBox={100,48},shapes={{type="rectangle",x=4,y=4,width=50,height=34,fill={70,140,220}},
+                    {type="ellipse",x=48,y=10,width=40,height=26,fill={255,175,120}}}}
+            else
+                leaf={type="grid",columns=2,children={{type="text",label="Layout sample"},{type="text",label="Responsive cell"},
+                    {type="card",label="Card",children={{type="text",label="Nested layout"}}}}}
+            end
+            local descriptor={type="interactive-panel",states={},layout={type="group",children={leaf}}}
+            loc.API.RenderNativeResponse(root,{{kind="block",data=descriptor}},Color3.fromRGB(230,240,255),14,Enum.Font.SourceSans)
+        else
+            local labels={}
+            for i=1,(kind=="Static GUI" and 56 or 18) do
+                local item=Instance.new(kind=="Static GUI" and "Frame" or "TextLabel")
+                item.Size=UDim2.fromOffset(72,16)
+                item.Position=UDim2.fromOffset((i%7)*34,(i%6)*17)
+                item.BackgroundColor3=Color3.fromRGB(40+i*3,110,175)
+                if item:IsA("TextLabel") then
+                    item.TextSize=11; item.RichText=kind=="Text and RichText"
+                    item.Text=item.RichText and "<b>Styled</b> <i>text</i>" or "Sample"
+                end
+                item.Parent=root
+                labels[i]=item
+            end
+            if kind=="Reactive updates" then
+                update=function(n) for i,item in ipairs(labels) do item.Text=tostring(n*i) end end
+            elseif kind=="Animation" then
+                update=function(n) for i,item in ipairs(labels) do item.Rotation=(n*5+i)%40 end end
+            end
+        end
+        return root,update
+    end
+    o(frame,nil,"Rendering Benchmark",false,true,"Start",false,false,nil,nil,function(_,source)
+        if source~="button" or policy.stopBenchmark then return end
+        surface.Visible=true
+        policy.benchmark(benchWork,function(results,finished)
+            status.Text=table.concat(results,"\n")
+            if finished then
+                surface.Visible=false
+                for _,child in ipairs(surface:GetChildren()) do child:Destroy() end
+            end
+        end)
+    end)
+    o(frame,nil,"Stop Benchmark",false,true,"Stop",false,false,nil,nil,function(_,source)
+        if source=="button" and policy.stopBenchmark then policy.stopBenchmark("Stopped") end
+    end)
+    frame:GetPropertyChangedSignal("Visible"):Connect(function()
+        if frame.Visible then refresh()
+        elseif policy.stopBenchmark then policy.stopBenchmark("Closed") end
+    end)
+    frame.Destroying:Connect(function() if policy.stopBenchmark then policy.stopBenchmark("Closed") end end)
+    loc.API.RefreshNativeResponsePreference=refresh
+    refresh()
+end)
+
+do
+    local policy=loc.API.RenderPolicy
+    local monitor=Instance.new("TextLabel")
+    monitor.Name="RenderPerformanceMonitor"; monitor.ZIndex=2000
+    monitor.Size=UDim2.new(0,216,0,54); monitor.Position=UDim2.new(1,-221,0,4)
+    monitor.TextSize=12; monitor.TextWrapped=true; monitor.BackgroundColor3=Color3.fromRGB(26,36,53)
+    monitor.TextColor3=Color3.fromRGB(230,239,249); monitor.Active=false; monitor.Interactable=false
+    monitor.Visible=false; monitor.Parent=chat
+    Corner(0,5,monitor)
+    local conn
+    function policy.monitor(open)
+        if conn then conn:Disconnect(); conn=nil end
+        monitor.Visible=false
+        if not open then
+            if policy.stopBenchmark then policy.stopBenchmark("Closed") end
+            return
+        end
+        local time,frames=0,0
+        conn=s.RunService.Heartbeat:Connect(function(dt)
+            time+=dt; frames+=1
+            if time<2 then return end
+            local ms=1000*time/frames
+            local p=policy.settings()
+            if p.Quality=="Auto" and p.Adaptive then policy.observe(ms) end
+            monitor.Visible=p.Monitor==true and c_scr.Visible
+            if monitor.Visible then
+                local gui,total=policy.counts()
+                local quality=policy.effective()
+                monitor.Text=string.format("Frame callbacks ~%.0f/s • %.1f ms\nVisible renderer GUI ~%d • Instances %d\nBuild %s • %s • cap %d",
+                    1000/ms,ms,gui,total,policy.lastRenderMs and string.format("%.1f ms",policy.lastRenderMs) or "—",
+                    quality.mode,quality.gui)
+            end
+            time,frames=0,0
+        end)
+    end
+    monitor.Destroying:Connect(function() policy.monitor(false) end)
+    policy.monitor(loc.IsArcsenChatOpen())
+end
+
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features", 196, 160, 245, function(frame)
+    ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     local generation=loc.API.GenerationTrace
     o(frame,nil,"Generation Debug Mode",false,true,"OFF",false,false,nil,nil,function(_,source,ui)
         if source~="button" then return end
@@ -25792,12 +26251,6 @@ loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.45.11)", 
         else ding("Clipboard is unavailable in this client.",3,230,180,100) end
     end)
 end)
-loc.API.RefreshNativeResponsePreference = function()
-    if loc.API.NewAIResponseRow then
-        loc.API.NewAIResponseRow.Button.Text = loc.API.ChatPreferences.NewAIResponse == true and "ON" or "OFF"
-    end
-end
-
 loc.API.EnsureArcsenStorage()
 loc.API.LoadAttachmentQuota()
 loc.API.LoadGlobalMemory()
