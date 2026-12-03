@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.45.3 ",
+	sion = " UIs 7.3.52-pre.45.4 ",
 	logs = [[
+(QA: 03/12/2026) Pre.45.4: Share composable controls with lazy viewports and add a responsive side panel. Development only.
 (QA: 03/12/2026) Pre.45.3: Keep Native and scene scripting fail-closed under every permission mode. Development only.
 (QA: 03/12/2026) Pre.45.2: Bind geometry and declarative animation to Native panel state. Development only.
 (QA: 03/12/2026) Pre.45.1: Render declarative illustrations with bounded Native graphics primitives. Development only.
@@ -13885,9 +13886,8 @@ do
     local bridgeEntry={state=true,object=true,property=true,direction=true}
     local function validateBridge(spec,byID)
         local bridge=spec.native
-        if not fields(bridge,bridgeFields) or not fields(bridge.panel,
-            {type=true,title=true,states=true,rows=true,derived=true,layout=true}) then return false end
-        if bridge.placement~=nil and bridge.placement~="above" and bridge.placement~="below" and bridge.placement~="overlay" then return false end
+        if not fields(bridge,bridgeFields) then return false end
+        if bridge.placement~=nil and bridge.placement~="above" and bridge.placement~="below" and bridge.placement~="overlay" and bridge.placement~="beside" then return false end
         local defs=loc.API.ValidateNativeInteractivePanel(bridge.panel)
         local count=array(bridge.bindings==nil and {} or bridge.bindings,10)
         if not defs or not count then return false end
@@ -14046,9 +14046,10 @@ Interactive house:
 [[ARCSEN_UI:{"title":"House","scene3d":{"nodes":[{"id":"walls","class":"Part","properties":{"Size":[8,4,6],"Color":[228,202,160],"Material":"Wood"}},{"id":"roof","class":"WedgePart","properties":{"Size":[8,3,6],"CFrame":[0,3.5,0,0,0,0],"Color":[145,73,69]}},{"id":"door","class":"Part","properties":{"Size":[2,3,0.2],"CFrame":[0,-0.5,-3.1,0,0,0],"Color":[65,45,44]}}],"interaction":{"AllowRotation":true,"AllowZoom":true,"AllowPan":true,"ResetView":true}}}]]
 ]=]
         if not nativeEnabled then return guide.."\nNew AI Response is off. Omit native controls." end
-        return guide..[=[
+        local composition=loc.API.NativeSchema and loc.API.NativeSchema.layoutGuide() or ""
+        return guide..composition..[=[
 
-Native control bridge (New AI Response ON): scene3d.native={panel,bindings,placement?,selection?}. panel is one valid Native interactive-panel with states, rows or layout, optional derived. Use placement above, below (default), or overlay. Overlay is a narrow scrolling panel on the right; use short controls. Each bindings entry is {state,object,property,direction}; in writes state into the object, out reads from the object, both synchronizes in both directions. Targets must be scene BasePart IDs or @camera. Direction defaults are not inferred. Numeric fields: Size (uniform), SizeX/SizeY/SizeZ, X/Y/Z, Transparency, or @camera.FieldOfView. Derived numbers are in-only. Choice fields: Name, Color (Blue/Green/Purple/Red/Amber/Muted, in-only). Boolean @camera.AutoRotate and @scene.Playing are in-only. Playing controls declared motions. One writer per physical property, one reader per state. Optional selection names a choice state whose options are selectable BasePart IDs (tap to select). Set interaction.ResetView=true for camera reset. A Native panel reset restores Native state only.
+Native control bridge (New AI Response ON): scene3d.native={panel,bindings,placement?,selection?}. panel is one valid Native interactive-panel with states, rows or layout, optional derived. Use placement above, below (default), beside (moves below on narrow screens), or overlay. Overlay is a narrow scrolling panel on the right; use short controls. Each bindings entry is {state,object,property,direction}; in writes state into the object, out reads from the object, both synchronizes in both directions. Targets must be scene BasePart IDs or @camera. Direction defaults are not inferred. Numeric fields: Size (uniform), SizeX/SizeY/SizeZ, X/Y/Z, Transparency, or @camera.FieldOfView. Derived numbers are in-only. Choice fields: Name, Color (Blue/Green/Purple/Red/Amber/Muted, in-only). Boolean @camera.AutoRotate and @scene.Playing are in-only. Playing controls declared motions. One writer per physical property, one reader per state. Optional selection names a choice state whose options are selectable BasePart IDs (tap to select). Set interaction.ResetView=true for camera reset. A Native panel reset restores Native state only.
 Complete controllable solar system:
 [[ARCSEN_UI:{"title":"Solar system (illustrative)","scene3d":{"nodes":[{"id":"sun","class":"Part","properties":{"Shape":"Ball","Size":[4,4,4],"Color":[255,182,51],"Material":"Neon"}},{"id":"earth","class":"Part","properties":{"Shape":"Ball","Size":[1.6,1.6,1.6],"CFrame":[7,0,0,0,0,0],"Color":[58,151,239]}}],"interaction":{"AllowRotation":true,"ResetView":true},"motions":[{"object":"earth","kind":"orbit","axis":"Y","rate":30,"center":[0,0,0]}],"native":{"panel":{"type":"interactive-panel","states":[{"id":"play","kind":"boolean","value":true}],"rows":[[{"type":"checkbox","bind":"play","label":"Animate orbit"}]]},"bindings":[{"state":"play","object":"@scene","property":"Playing","direction":"in"}]}}}]]
 Geometry calculator:
@@ -14321,6 +14322,38 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
             overlay.Parent=context.visual
             Corner(0,5,overlay)
             host.Parent=overlay
+        elseif bridgeSpec.placement=="beside" then
+            local dock=Instance.new("Frame")
+            dock.Name="SceneNativeDock"
+            dock.BackgroundTransparency=1
+            dock.LayoutOrder=10
+            dock.Size=UDim2.new(1,0,0,0)
+            dock.AutomaticSize=Enum.AutomaticSize.Y
+            dock.Parent=parent
+            local visual=context.visual
+            visual.Parent=dock
+            local side=Instance.new("ScrollingFrame")
+            side.Name="SceneNativeSide"
+            side.BackgroundTransparency=1
+            side.BorderSizePixel=0
+            side.ScrollingDirection=Enum.ScrollingDirection.Y
+            side.AutomaticCanvasSize=Enum.AutomaticSize.Y
+            side.CanvasSize=UDim2.fromOffset(0,0)
+            side.ScrollBarThickness=3
+            side.Parent=dock
+            host.Size=UDim2.new(1,-5,0,0)
+            host.Parent=side
+            local height=spec.height or 240
+            local function fit()
+                local wide=dock.AbsoluteSize.X>=460
+                visual.Size=wide and UDim2.new(0.59,-3,0,height) or UDim2.new(1,0,0,height)
+                side.Position=wide and UDim2.new(0.59,3,0,0) or UDim2.fromOffset(0,height+4)
+                side.Size=wide and UDim2.new(0.41,-3,0,height) or UDim2.new(1,0,0,math.clamp(host.AbsoluteSize.Y,42,200))
+            end
+            for _,object in ipairs({dock,host}) do
+                context.connections[#context.connections+1]=object:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+            end
+            fit()
         else host.Parent=parent end
         local bridge={values=scene.panelStates[message] or {}}
         scene.panelStates[message]=bridge.values
@@ -22714,7 +22747,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.45.3)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.45.4)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)

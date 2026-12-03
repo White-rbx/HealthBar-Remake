@@ -146,3 +146,29 @@ do
     loc.API.AllowAIMode,loc.API.ChatLuaAccessMode,loc.API.SUNCMode=originalMode,originalScope,originalSunc
     print("PASS 4 Native and scene execution denial checks")
 end
+do
+    loc.API.PolicyReadOnly=false
+    loc.API.ChatUIMode="Allow"
+    loc.API.ChatPreferences={NewAIResponse=true}
+    loc.API.ActiveChatID="A"
+    loc.IsArcsenChatOpen=function() return true end
+    local doc=cube("Responsive side")
+    doc.scene3d.native={placement="beside",panel={type="interactive-panel",states={},layout={
+        type="responsive",style={breakpoint=280},children={{type="text",label="Measurements"}}
+    }}}
+    assert(scene.validate(doc,48))
+    local body,open=mount(doc)
+    assert(#findAll(body,function(node) return node:IsA("ViewportFrame") end)==0)
+    open.Activated:Fire()
+    local active=scene.active
+    local dock=findAll(body,function(node) return node.Name=="SceneNativeDock" end)[1]
+    local side=findAll(body,function(node) return node.Name=="SceneNativeSide" end)[1]
+    assert(active and dock and side and active.visual.Parent==dock)
+    dock.AbsoluteSize=Vector2.new(600,200)
+    assert(side.Position.X.Scale==0.59 and active.visual.Size.X.Scale==0.59)
+    dock.AbsoluteSize=Vector2.new(320,200)
+    assert(side.Position.X.Scale==0 and side.Position.Y.Offset>0 and active.visual.Size.X.Scale==1)
+    body:Destroy()
+    assert(not scene.active and dock._dead)
+    print("PASS 6 responsive scene bridge checks")
+end
