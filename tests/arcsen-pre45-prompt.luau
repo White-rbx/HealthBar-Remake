@@ -35,6 +35,18 @@ do
     verify("monitor placement keeps a local scene anchor",turn("context","Put a control panel on the monitor").SceneIntent.projected)
     verify("joystick follow-up requires scene-local movement",turn("context","Add joystick controls").SceneIntent.move)
     local drawing,guide=turn("fresh","Draw a sunset using shapes")
+    local schema=loc.API.NativeSchema
+    local staticCells={type="table",headers={"Palette"},rows={{{color={22,36,160}}}}}
+    verify("static table color cell validates and copies as readable HEX",loc.API.ValidateNativeRecoveryObject(staticCells)
+        and loc.API.NativeScalar(staticCells.rows[1][1])=="#1624A0")
+    staticCells.type="interactive-table"
+    verify("interactive table can filter a color frame by HEX",schema.validateTable(staticCells,false)
+        and #schema.tableView(staticCells.rows,"#1624",1,"",nil,false)==1)
+    local bad={type="interactive-panel",states={},layout={type="group",children={{type="gradient-swatch",
+        stops={{at=0,color={0,0,0}},{at=0,color={255,0,0}}}}}}}
+    verify("gradient stop validation rejects repeated or missing endpoints",not loc.API.ValidateNativeInteractivePanel(bad))
+    local colorRoute,colorPrompt=turn("fresh","Create a color picker")
+    verify("color picker selects the Native guide",colorRoute.NativeIntent=="colors" and colorPrompt:find('"type":"color-picker"',1,true))
     local sample
     s.HttpService.JSONDecode=function(_,raw) return assert(nativeExamples[raw] or promptExamples[raw],"Expected a fixture") end
     for raw,doc in pairs(nativeExamples) do
@@ -49,6 +61,25 @@ do
             or node.Name=="NativeLayoutItem" or node.Name=="NativeIllustration" or node:IsA("TextLabel") end)>0,doc.title)
         for _,node in ipairs(findAll(root,function(item) return item.Name=="NativeIllustration" end)) do node.AbsoluteSize=Vector2.new(300,150) end
         assert(#findAll(root,function(node) return node:IsA("TextLabel") and node.Text:find("Native UI unavailable",1,true) end)==0,doc.title)
+        if doc.title=="Accent color" then
+            local swatches=findAll(root,function(node) return node.Name=="NativeColorSwatch" end)
+            local input=findAll(root,function(node) return node.Name=="NativeColorInput" end)[1]
+            local apply=findAll(root,function(node) return node.Name=="NativeColorApply" end)[1]
+            verify("color example mounts picker, shared swatch and gradient",#swatches==3 and input and apply
+                and swatches[3]:FindFirstChildOfClass("UIGradient"))
+            input.Text="#3344FE"
+            apply.Activated:Fire()
+            verify("a HEX edit updates the mounted reactive swatch",swatches[2].BackgroundColor3[3]==254)
+            input.Text="1, 77, 230"
+            apply.Activated:Fire()
+            verify("an RGB edit round-trips through HEX and updates the shared state",input.Text=="#014DE6" and swatches[2].BackgroundColor3[2]==77)
+            input.Text="300, 8, 0"
+            apply.Activated:Fire()
+            verify("invalid channel inputs leave the previous color in place",swatches[2].BackgroundColor3[2]==77)
+            local fallback=findAll(root,function(node) return node.Name=="NativeColorCopyRGB" end)[1]
+            fallback.Activated:Fire()
+            verify("clipboard-free RGB copy exposes a readable value",#findAll(root,function(node) return node.Text=="1, 77, 230" end)==1)
+        end
         body:Destroy()
         if doc.title=="Sunset" then sample=wire end
         print("PASS Native prompt example render",doc.title,#raw)

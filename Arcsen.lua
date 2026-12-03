@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.45.12.1 ",
+	sion = " UIs 7.3.52-pre.45.13 ",
 	logs = [[
 (QA: 03/12/2026) Pre.45.11: Adapt composer height to text and attachment-adjusted chat space. Development only.
 (QA: 03/12/2026) Pre.45.10: Add a local composer toolbar with structured formatting. Development only.
@@ -2779,6 +2779,7 @@ ARCSEN MESSAGE OPTIONS:
 - Choose one chat state from: Excellent, Good, Quite good, A little bit good, Normal, Abnormal, Bad, Very bad, Critical, Muted.
 - Prefix each ordinary final response with exactly one state marker (tool-only requests follow their separate exact contract without a state marker): [[ARCSEN_STATE:Good|#2E8B57|#FFFFFF]] where the state name is exact, the second value is a background #RRGGBB color, and the third value is a readable text #RRGGBB color. Choose colors with strong contrast; the application may adjust text color if contrast is too low.
 - These markers are control tokens and must not appear in the displayed answer.
+For palettes or theme controls, use Native color swatches, gradients, or a local RGB/HEX picker. Bind multiple leaves to the same declared color state for synchronized previews. Use table color cells to make a palette readable alongside labels.
 ]=],
     GenerativeUIPrompt = [=[
 CHAT UI GENERATOR — SINGLE WIRE CONTRACT:
@@ -4206,10 +4207,11 @@ In prose use [[ICON:activity:#65B8FF]]. Within a panel use type icon. Unknown ic
 ]=]
 loc.API.NativeResponseFullPrompt = [=[
 NATIVE SCHEMA REFERENCE
-Wire limits: 12 blocks, 16 KB each, JSON depth ≤64, 96 inline icons. Text-only leaves use plain text. Static table: 1–6 headers, 0–20 equal-width rows of strings, numbers or booleans. Static charts: 1–32 samples (pie 1–12), finite numbers, equal label/data counts. Pie and horizontal bar require nonnegative data; static pie needs a positive sum. Static candle high ≥ open/close, low ≤ open/close. Optional title is text. Other static objects: heading {text}, divider {}, stat {label,value}, progress {label,value:0–100}, image {assetId,caption?} with a genuine digit-only Roblox image ID (≤20 digits).
-Interactive table: headers (1–6 distinct), rows (0–60), optional pageSize 1–8 and 1-based filterColumn. Scalar cells only (text ≤120 bytes, boolean or number with |value| ≤1e12). Use title at top level, label and optional when in a panel. Up to 2 per panel.
+Color leaves: color-swatch uses color:[r,g,b] or bind to a color state; optional size 12–64 and radius 0–24. gradient-swatch uses stops:[{at,color}] (2–6, ascending 0 to 1 including both endpoints), optional rotation 0–359, size and radius. color-picker uses bind to {id,kind:"color",value:[r,g,b]} and provides local RGB/HEX entry and copy. Color state is panel-local.
+Wire limits: 12 blocks, 16 KB each, JSON depth ≤64, 96 inline icons. Text-only leaves use plain text. Static table: 1–6 headers, 0–20 equal-width rows of scalars or {"color":[r,g,b]} cells. Static charts: 1–32 samples (pie 1–12), finite numbers, equal label/data counts. Pie and horizontal bar require nonnegative data; static pie needs a positive sum. Static candle high ≥ open/close, low ≤ open/close. Optional title is text. Other static objects: heading {text}, divider {}, stat {label,value}, progress {label,value:0–100}, image {assetId,caption?} with a genuine digit-only Roblox image ID (≤20 digits).
+Interactive table: headers (1–6 distinct), rows (0–60), optional pageSize 1–8 and 1-based filterColumn. Cells: text ≤120 bytes, boolean, number with |value| ≤1e12, or {"color":[r,g,b]} with integer 0–255 channels. Use title at top level, label and optional when in a panel. Up to 2 per panel.
 [[ARCSEN_NATIVE]]{"type":"interactive-table","headers":["Item","Units"],"rows":[["Cable",2],["Mouse",10]],"pageSize":1}[[/ARCSEN_NATIVE]]
-Panel: states plus exactly one of rows (1–12 arrays of 1–3 leaves, 1–6 states) or layout (0–6 states). State and derived IDs are unique across the same panel (ASCII letter then letters/digits/underscore, ≤24 bytes). Put the states array and optional derived array before rows/layout in generated JSON. Build a registry of these IDs first, then check each bind/ref against it. No formulas, objects, display labels, paths or undeclared names in bind; bind is an exact case-sensitive ID string. kind is number, boolean, or choice. Number states and numeric-demo use integer min/max/value/step in ±10000, min<max, step>0, divisible range, value on-grid, ≤1000 steps. Numeric-demo requires label, with optional title and boolean dynamicColor. Boolean states use boolean value. Choice uses 2–6 distinct options and a matching value.
+Panel: states plus exactly one of rows (1–12 arrays of 1–3 leaves, 1–6 states) or layout (0–6 states). State and derived IDs are unique across the same panel (ASCII letter then letters/digits/underscore, ≤24 bytes). Put the states array and optional derived array before rows/layout in generated JSON. Build a registry of these IDs first, then check each bind/ref against it. No formulas, objects, display labels, paths or undeclared names in bind; bind is an exact case-sensitive ID string. kind is number, boolean, choice, or color. Number states and numeric-demo use integer min/max/value/step in ±10000, min<max, step>0, divisible range, value on-grid, ≤1000 steps. Numeric-demo requires label, with optional title and boolean dynamicColor. Boolean states use boolean value. Choice uses 2–6 distinct options and a matching value.
 Leaves: value/stat (bind), meter (numeric bind with min/max, optional colorBind choice of Blue/Green/Purple and enabledBind boolean), slider (writable number bind), checkbox (boolean bind), select (choice bind), button (op increment/decrement for writable number, reset for writable bind, reset-all omits bind). text uses label or textWhen. icon uses lowercase name, optional label. divider and space (height 1–24) only support when. Short panel text ≤120 bytes. align left/center/right on text and standard controls, never charts or tables.
 Derived: omit if unused, else 1–6 {id,expr,min?,max?}. Use numeric literal, {"ref":"id"}, or {"op":"add","args":[...]}. Never put a formula directly in a display leaf or bind; create a derived ID for each displayed result, then bind that ID. Two args: add, subtract, multiply, divide, modulo, percentage (a/b*100), min, max. Three: clamp. One: round, abs. Max depth 5, 90 nodes per panel. Local numeric refs, no cycles. Decimals allowed with |value| ≤1e12. Zero divisor/modulus gives Unavailable. Derived binds are read-only and need finite min/max with min<max for meters and bar/horizontal-bar/line charts. For chart series, min must be nonnegative; compute a bound from the full input range, not just the initial value. A stat/value can bind an initially unavailable derived ID without requiring bounds.
 [[ARCSEN_NATIVE]]{"type":"interactive-panel","states":[{"id":"x","kind":"number","value":0,"min":0,"max":10,"step":1}],"derived":[{"id":"quotient","expr":{"op":"divide","args":[5,{"ref":"x"}]}},{"id":"rounded","expr":{"op":"round","args":[{"ref":"quotient"}]}},{"id":"remainder","expr":{"op":"modulo","args":[5,{"ref":"x"}]}}],"rows":[[{"type":"slider","bind":"x"}],[{"type":"stat","bind":"quotient","label":"5 / x"}],[{"type":"stat","bind":"rounded","label":"Rounded"}],[{"type":"stat","bind":"remainder","label":"Remainder"}],[{"type":"button","op":"reset-all","label":"Reset"}]]}[[/ARCSEN_NATIVE]]
@@ -4242,7 +4244,9 @@ loc.API.ValidateNativeRecoveryObject = function(d)
     local function str(v,nonempty)
         return type(v)=="string" and #v<=4000 and (not nonempty or v:find("%S")~=nil)
     end
-    local function scalar(v) return finite(v) or type(v)=="boolean" or str(v,false) end
+    local function scalar(v)
+        return finite(v) or type(v)=="boolean" or str(v,false) or loc.API.NativeSchema.colorCell(v)~=nil
+    end
     local function array(t,lo,hi,check)
         if type(t)~="table" or #t<lo or #t>hi then return false end
         for k in pairs(t) do
@@ -4622,6 +4626,9 @@ loc.API.ParseNativeResponse = function(raw,stripProse)
 end
 
 loc.API.NativeScalar = function(v)
+    if type(v)=="table" and loc.API.NativeSchema and loc.API.NativeSchema.colorCell then
+        return loc.API.NativeSchema.colorHex(loc.API.NativeSchema.colorCell(v)) or ""
+    end
     if type(v)=="string" then
         if #v > 4000 then return "[Text exceeds component limit]" end
         return v
@@ -4868,7 +4875,7 @@ do
         return comparisons[op](a,b)
     end
     local colors={Blue=true,Green=true,Purple=true,Red=true,Amber=true,Muted=true}
-    local controls={slider=true,checkbox=true,select=true,button=true}
+    local controls={slider=true,checkbox=true,select=true,button=true,["color-picker"]=true}
     schema.validatePresentation=function(c,allowed,defs,budget,path,fail)
         allowed.when=true
         if c.when~=nil and not validate(c.when,defs,budget,1,path..".when",fail) then return false end
@@ -4876,7 +4883,7 @@ do
             allowed.enableWhen=true
             if c.enableWhen~=nil and not validate(c.enableWhen,defs,budget,1,path..".enableWhen",fail) then return false end
         elseif c.enableWhen~=nil then
-            return fail(path..".enableWhen","UNSUPPORTED_FIELD","Only slider, checkbox, select and button support enableWhen.")
+            return fail(path..".enableWhen","UNSUPPORTED_FIELD","Only slider, checkbox, select, button and color-picker support enableWhen.")
         end
         local function branch(rule,key,check,expected)
             local field=path.."."..key
@@ -4885,7 +4892,8 @@ do
             if not check(rule["else"]) then return fail(field..".else","CONDITION_BRANCH","Invalid false branch.",expected) end
             return validate(rule["if"],defs,budget,1,field..".if",fail)
         end
-        if c.type~="chart" and c.type~="interactive-table" then
+        if c.type~="chart" and c.type~="interactive-table" and c.type~="color-swatch"
+            and c.type~="gradient-swatch" and c.type~="color-picker" then
             allowed.textWhen=true; allowed.colorWhen=true
             if c.textWhen~=nil and not branch(c.textWhen,"textWhen",schema.short,"Nonempty text of 1–120 bytes. To hide a leaf, use when with a fixed label.") then return false end
             if c.colorWhen~=nil and not branch(c.colorWhen,"colorWhen",function(name)
@@ -4928,6 +4936,57 @@ do
         return true
     end
     schema.rgb=rgb
+    function schema.readColor(value)
+        if rgb(value) then return value end
+        if type(value)~="string" or #value>32 then return nil end
+        local hex=value:match("^#?(%x%x%x%x%x%x)$")
+        if hex then return {tonumber(hex:sub(1,2),16),tonumber(hex:sub(3,4),16),tonumber(hex:sub(5,6),16)} end
+        local r,g,b=value:match("^%s*(%d%d?%d?)%s*,%s*(%d%d?%d?)%s*,%s*(%d%d?%d?)%s*$")
+        local channels={tonumber(r),tonumber(g),tonumber(b)}
+        if rgb(channels) then return channels end
+    end
+    function schema.colorHex(value)
+        if rgb(value) then return string.format("#%02X%02X%02X",value[1],value[2],value[3]) end
+    end
+    function schema.colorCell(value)
+        return schema.fields(value,{color=true}) and rgb(value.color) and value.color or nil
+    end
+    function schema.validateColorLeaf(c,defs,path,fail)
+        local allowed={type=true,label=true,when=true,style=true}
+        local function dimension(value,low,high)
+            return value==nil or (schema.number(value) and value%1==0 and value>=low and value<=high)
+        end
+        if c.type=="gradient-swatch" then
+            allowed.stops=true; allowed.rotation=true; allowed.size=true; allowed.radius=true
+            if not schema.array(c.stops,2,6) or not dimension(c.rotation,0,359) then
+                return fail(path,"COLOR_GRADIENT","Expected 2–6 gradient stops and integer rotation 0–359.")
+            end
+            local previous=-1
+            for i,stop in ipairs(c.stops) do
+                if not schema.fields(stop,{at=true,color=true}) or not rgb(stop.color) or not schema.number(stop.at)
+                    or stop.at<=previous or stop.at>1 or (i==1 and stop.at~=0) or (i==#c.stops and stop.at~=1) then
+                    return fail(schema.index(path..".stops",i),"COLOR_STOP","Expected ascending offsets from 0 to 1 with RGB colors and both endpoints.")
+                end
+                previous=stop.at
+            end
+        elseif c.type=="color-picker" then
+            allowed.bind=true; allowed.enableWhen=true
+            if type(c.bind)~="string" or not defs[c.bind] or defs[c.bind].kind~="color" then
+                return fail(path..".bind","COLOR_BIND","Expected a declared local color state.")
+            end
+        else
+            allowed.color=true; allowed.bind=true; allowed.size=true; allowed.radius=true
+            if c.bind~=nil then
+                if type(c.bind)~="string" or not defs[c.bind] or defs[c.bind].kind~="color" or c.color~=nil then
+                    return fail(path..".bind","COLOR_BIND","Use a declared color state or a fixed color.")
+                end
+            elseif not rgb(c.color) then return fail(path..".color","COLOR_RGB","Expected three integer channels from 0 to 255.") end
+        end
+        if not dimension(c.size,12,64) or not dimension(c.radius,0,24) then
+            return fail(path,"COLOR_DIMENSIONS","Expected size 12–64 and radius 0–24.")
+        end
+        return schema.checkFields(c,allowed,path,fail)
+    end
     local styleRules={
         width={width,"0–480 pixels or {scale:0.05–1}"},
         height={pixels,"0–480 pixels"},heightBind={schema.id,"local numeric state ID"},minWidth={pixels,"0–480 pixels"},maxWidth={pixels,"0–480 pixels"},
@@ -5182,9 +5241,9 @@ do
                 if not schema.array(row,#d.headers,#d.headers) then return fail(rowPath,"TABLE_ROW_WIDTH","Cell count must match header count.") end
                 for j,value in ipairs(row) do
                     local kind=type(value)
-                    if not schema.number(value) and kind~="boolean"
+                    if not schema.number(value) and kind~="boolean" and not schema.colorCell(value)
                         and not (kind=="string" and #value<=120 and not value:find("%c")) then
-                        return fail(schema.index(rowPath,j),"TABLE_CELL","Invalid table cell.","String ≤120 bytes, boolean, or finite number of magnitude ≤1e12.")
+                        return fail(schema.index(rowPath,j),"TABLE_CELL","Invalid table cell.","String ≤120 bytes, boolean, finite number, or {color:[r,g,b]}.")
                     end
                 end
             end
@@ -5194,7 +5253,13 @@ do
         return valid,report and report.issue
     end
     local rank={number=1,boolean=2,string=3}
+    local function cellText(value)
+        local color=schema.colorCell(value)
+        return color and schema.colorHex(color) or tostring(value)
+    end
     local function compare(a,b)
+        if type(a)=="table" then a=cellText(a) end
+        if type(b)=="table" then b=cellText(b) end
         local ak,bk=type(a),type(b)
         if ak~=bk then return rank[ak]-rank[bk] end
         if a==b then return 0 end
@@ -5209,11 +5274,11 @@ do
         local view={}
         query=query:lower(); filter=filter:lower()
         for i,row in ipairs(rows) do
-            if filter=="" or tostring(row[column]):lower()==filter then
+            if filter=="" or cellText(row[column]):lower()==filter then
                 local match=query==""
                 if not match then
                     for _,value in ipairs(row) do
-                        if tostring(value):lower():find(query,1,true) then match=true; break end
+                        if cellText(value):lower():find(query,1,true) then match=true; break end
                     end
                 end
                 if match then view[#view+1]=i end
@@ -5353,10 +5418,10 @@ do
             if not schema.checkFields(shape.bindings,boundKeys,path..".bindings",fail) then return false end
             for key,id in pairs(shape.bindings) do
                 local def=schema.id(id) and defs[id]
-                if not def or def.kind~=boundKeys[key] then
-                    return fail(path..".bindings."..key,"ART_BIND","Bind to a declared numeric state or a palette choice for fill.")
+                if not def or (def.kind~=boundKeys[key] and not (key=="fill" and def.kind=="color")) then
+                    return fail(path..".bindings."..key,"ART_BIND","Bind to a declared numeric state, or use a palette choice or color state for fill.")
                 end
-                if key=="fill" then
+                if key=="fill" and def.kind=="choice" then
                     for _,option in ipairs(def.options) do
                         if not paletteNames[option] then return fail(path..".bindings.fill","ART_PALETTE","Use only Blue, Green, Purple, Red, Amber or Muted.") end
                     end
@@ -5588,7 +5653,10 @@ do
         local function bound(key,default,min)
             return math.clamp(read(binding[key]) or default,min,1000)
         end
-        if binding.fill then object.BackgroundColor3=colors[read(binding.fill)] end
+        if binding.fill then
+            local color=read(binding.fill)
+            object.BackgroundColor3=type(color)=="table" and Color3.fromRGB(table.unpack(color)) or colors[color]
+        end
         if binding.rotation then object.Rotation=math.clamp(read(binding.rotation) or shape.rotation or 0,-180,180) end
         if binding.opacity then
             local transparency=1-alpha*math.clamp(read(binding.opacity) or shape.opacity or 1,0,1)
@@ -5664,6 +5732,9 @@ loc.API.ValidateNativeInteractivePanel = function(d)
                 if not fields(def,allowed,path) then return nil end
                 local issue=loc.API.NativeSchema.numericRangeIssue(def,path)
                 if issue then return fail(issue.path,issue.code,issue.reason,issue.expected) end
+            elseif def.kind=="color" then
+                if not fields(def,allowed,path) then return nil end
+                if not schema.rgb(def.value) then return fail(path..".value","COLOR_RGB","Expected [r,g,b] integers from 0 to 255.") end
             elseif def.kind=="boolean" then
                 if not fields(def,allowed,path) then return nil end
                 if type(def.value)~="boolean" then return fail(path..".value","BOOLEAN_VALUE","Expected a JSON boolean.") end
@@ -5719,7 +5790,9 @@ loc.API.ValidateNativeInteractivePanel = function(d)
                 if writable and def.expr then return fail(path..".bind","READ_ONLY_BIND","Derived state cannot be changed by a control.") end
                 return true
             end
-            if kind=="illustration" then
+            if kind=="color-swatch" or kind=="gradient-swatch" or kind=="color-picker" then
+                return schema.validateColorLeaf(c,defs,path,fail) and schema.validatePresentation(c,{},defs,conditionBudget,path,fail)
+            elseif kind=="illustration" then
                 illustrations+=1
                 if illustrations>2 then return fail(path,"ART_PANEL_BUDGET","At most two illustrations per panel.") end
                 local valid,cost=loc.API.NativeIllustration.validate(c,path,fail,defs)
@@ -5924,7 +5997,7 @@ loc.API.NativeResponsePlain = function(parts)
                     local values=schema.initial(defs,order)
                     lines[#lines+1]="Simulated data (initial values)"
                     for _,def in ipairs(d.states) do
-                        lines[#lines+1]=def.id..": "..scalar(def.value)
+                        lines[#lines+1]=def.id..": "..(def.kind=="color" and schema.colorHex(def.value) or scalar(def.value))
                     end
                     for _,def in ipairs(d.derived or {}) do
                         lines[#lines+1]=def.id..": "..schema.display(values[def.id])
@@ -6896,6 +6969,16 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
         o.TextXAlignment=Enum.TextXAlignment.Left; o.TextYAlignment=Enum.TextYAlignment.Top
         o.RichText=false; o.Text=t; o.Parent=p; return o
     end
+    local function displayCell(cell,value,caption)
+        local rgb=loc.API.NativeSchema.colorCell(value)
+        cell.Text=caption..scalar(value)
+        cell.BackgroundTransparency=rgb and 0 or 1
+        if rgb then
+            cell.BackgroundColor3=Color3.fromRGB(table.unpack(rgb))
+            local brightness=(rgb[1]*299+rgb[2]*587+rgb[3]*114)/1000
+            cell.TextColor3=brightness>154 and Color3.new(0,0,0) or Color3.new(1,1,1)
+        else cell.TextColor3=color end
+    end
     local function block()
         order+=1
         local b=frame(root,1,0,nil); b.AutomaticSize=Enum.AutomaticSize.Y; b.LayoutOrder=order
@@ -7151,8 +7234,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                     slot.button.BackgroundColor3=id==selected and palette[1] or Color3.fromRGB(45,45,55)
                     slot.button.BackgroundTransparency=id==selected and 0.68 or 0.35
                     for j,cell in ipairs(slot.cells) do
-                        local value=schema.display(rows[id][j])
-                        cell.Text=(compact and (headers[j]..": ") or "")..value
+                        displayCell(cell,rows[id][j],compact and (headers[j]..": ") or "")
                     end
                     measure(slot.button,slot.cells,compact)
                 end
@@ -7260,6 +7342,9 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                 if type(v)~="boolean" then return end
             elseif def.kind=="choice" then
                 if not table.find(def.options,v) then return end
+            elseif def.kind=="color" then
+                if not schema.rgb(v) or schema.colorHex(values[id])==schema.colorHex(v) then return end
+                v=table.clone(v)
             end
             if values[id]==v then return end
             values[id]=v
@@ -7528,7 +7613,66 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                 if c.align then alignText(b) end
             end
             watch(function() host.Visible=schema.condition(c.when,values) end)
-            if c.type=="illustration" then
+            if c.type=="color-swatch" or c.type=="gradient-swatch" or c.type=="color-picker" then
+                if c.label then label(host,c.label,detailSize) end
+                local size=c.size or 24
+                local swatch=frame(host,1,size,Color3.new(1,1,1))
+                swatch.Name="NativeColorSwatch"
+                if c.type~="gradient-swatch" then swatch.Size=UDim2.fromOffset(size,size) end
+                Corner(0,c.radius or 5,swatch)
+                if c.type=="gradient-swatch" then
+                    local stops={}
+                    for i,stop in ipairs(c.stops) do
+                        stops[i]=ColorSequenceKeypoint.new(stop.at,Color3.fromRGB(table.unpack(stop.color)))
+                    end
+                    local gradient=Instance.new("UIGradient")
+                    gradient.Color=ColorSequence.new(stops)
+                    gradient.Rotation=c.rotation or 0
+                    gradient.Parent=swatch
+                else
+                    local function selectedColor() return c.color or values[c.bind] end
+                    watch(function() swatch.BackgroundColor3=Color3.fromRGB(table.unpack(selectedColor())) end)
+                    if c.type=="color-picker" then
+                        local input=Instance.new("TextBox")
+                        input.Name="NativeColorInput"
+                        input.Size=UDim2.new(1,0,0,34)
+                        input.TextSize=detailSize
+                        input.TextColor3=color; input.Font=font; input.ClearTextOnFocus=false
+                        input.BackgroundColor3=Color3.fromRGB(50,50,65)
+                        input.PlaceholderText="HEX or R, G, B"; input.Parent=host
+                        Corner(0,5,input)
+                        local apply=control(host,"NativeColorApply","Apply HEX or RGB")
+                        local feedback=label(host,"",detailSize)
+                        local function commit()
+                            if not canAct() then return end
+                            local rgb=schema.readColor(input.Text)
+                            if rgb then
+                                set(c.bind,rgb)
+                                input.Text=schema.colorHex(rgb)
+                                feedback.Text=""
+                            else feedback.Text="Enter #RRGGBB or R, G, B (0–255)." end
+                        end
+                        connect(apply.Activated,commit)
+                        watch(function()
+                            if not input:IsFocused() then input.Text=schema.colorHex(selectedColor()) end
+                            input.TextEditable=canAct()
+                            styleButton(apply,canAct())
+                        end)
+                        for _,format in ipairs({"HEX","RGB"}) do
+                            local copy=control(host,"NativeColorCopy"..format,"Copy "..format)
+                            connect(copy.Activated,function()
+                                if not canAct() then return end
+                                local rgb=selectedColor()
+                                local value=format=="HEX" and schema.colorHex(rgb) or table.concat(rgb,", ")
+                                local write=setclipboard or toclipboard or set_clipboard
+                                local copied=type(write)=="function" and pcall(write,value)
+                                feedback.Text=copied and "Copied "..format or value
+                            end)
+                            watch(function() styleButton(copy,canAct()) end)
+                        end
+                    end
+                end
+            elseif c.type=="illustration" then
                 loc.API.NativeIllustration.render(host,c,font,color,connect,watch,function(id) return values[id] end,colors,function(action)
                     if not canAct() then return end
                     local id=action.bind
@@ -8479,7 +8623,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                         if not array(row,#headers) or #row~=#headers then valid=false; break end
                         for _,value in ipairs(row) do
                             local kind=type(value)
-                            if not (kind=="boolean" or finite(value) or (kind=="string" and #value<=4000)) then valid=false; break end
+                            if not (kind=="boolean" or finite(value) or loc.API.NativeSchema.colorCell(value) or (kind=="string" and #value<=4000)) then valid=false; break end
                         end
                         if not valid then break end
                     end
@@ -8496,7 +8640,8 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                         r.BackgroundTransparency=header and 0.35 or 0.7
                         local cells={}
                         for i=1,#headers do
-                            local cell=label(r,scalar(values[i]),textSize)
+                            local cell=label(r,"",textSize)
+                            displayCell(cell,values[i],"")
                             cell.AutomaticSize=Enum.AutomaticSize.None
                             cell.Size=UDim2.new(1/#headers,-12,0,20)
                             cell.Position=UDim2.new((i-1)/#headers,6,0,6)
@@ -8578,6 +8723,9 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
 end
 
 loc.API.NativeCapabilityExamples = {
+    colors = [=[
+[[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Accent color","states":[{"id":"accent","kind":"color","value":[255,150,0]}],"layout":{"type":"group","children":[{"type":"color-picker","bind":"accent"},{"type":"color-swatch","bind":"accent","size":24},{"type":"gradient-swatch","stops":[{"at":0,"color":[255,150,0]},{"at":1,"color":[75,45,170]}]}]}}[[/ARCSEN_NATIVE]]
+]=],
     composition = [=[
 [[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Responsive dashboard","states":[],"layout":{"type":"responsive","children":[{"type":"card","children":[{"type":"text","label":"Sample data: 24 active jobs"}],"label":"Operations"},{"type":"card","children":[{"type":"text","label":"7 jobs waiting"}],"label":"Queue"}],"style":{"breakpoint":330,"padding":6,"justify":"space-between"}}}[[/ARCSEN_NATIVE]]
 [[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Project status","states":[],"layout":{"type":"group","children":[{"type":"text","label":"Project status"},{"type":"grid","children":[{"type":"card","children":[{"type":"text","label":"Ready"}],"label":"Design"},{"type":"card","children":[{"type":"text","label":"In progress"}],"label":"Build"}],"columns":2},{"type":"collapse","children":[{"type":"text","label":"Review on Friday"}],"label":"Notes"}]}}[[/ARCSEN_NATIVE]]
@@ -8640,7 +8788,8 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
         loc.API.SystemPromptBase ..= "\nEnable New AI Response for this Native creation; explain the prerequisite without sending a substitute component."
     elseif nativeIntent then
         local deliverable={composition="an interactive-panel with a complete layout",illustration="an illustration leaf in an interactive-panel layout",
-            animation="an interactive-panel layout with a complete animations array"}
+            animation="an interactive-panel layout with a complete animations array",
+            colors="a color swatch or picker in an interactive-panel layout"}
         loc.API.SystemPromptBase ..= "\nNATIVE OUTPUT REQUIRED: "..deliverable[nativeIntent]..". Use only local declarative behavior."
     end
     local useGenerativeGuide = uiAllowed and not (sceneIntent and (sceneIntent.unsupported or sceneIntent.combinedSpatial))
@@ -12901,6 +13050,9 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
         end
     end
 
+    if nativeOn and not compare and any({"color picker","colour picker","color swatch","colour swatch","gradient swatch","ตัวเลือกสี","พาเลตสี"}) then
+        return "Native",false,false,nil,"colors"
+    end
     if action and (interactive or gameCreation) and not compare and not explicitNative then
         return "Generative", true, true
     end
@@ -20776,6 +20928,10 @@ function loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeP
                     end
                     if part.kind=="block" and part.data.type=="interactive-panel" and part.data.layout then
                         if kind=="composition" then found=true
+                        elseif kind=="colors" then
+                            loc.API.NativeSchema.walkLeaves(part.data,function(leaf)
+                                if leaf.type=="color-swatch" or leaf.type=="gradient-swatch" or leaf.type=="color-picker" then found=true end
+                            end)
                         elseif kind=="illustration" or (kind=="animation" and part.data.animations) then
                             loc.API.NativeSchema.walkLeaves(part.data,function(leaf) if leaf.type=="illustration" then found=true end end)
                         end

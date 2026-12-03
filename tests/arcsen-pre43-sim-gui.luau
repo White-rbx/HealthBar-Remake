@@ -40,6 +40,7 @@ function Vector2.new(x,y) return setmetatable({X=x,Y=y},vectorType) end
 local function rgb(...) return setmetatable({...},{__simType="Color3"}) end
 local Color3={fromRGB=rgb,fromHSV=rgb,new=rgb}
 local ColorSequence={new=function(...) return {...} end}
+local ColorSequenceKeypoint={new=function(...) return {...} end}
 local realTypeof=typeof
 local function typeof(value)
     local mt=type(value)=="table" and getmetatable(value)
@@ -71,6 +72,7 @@ local Instance={}
 local methods={}
 function methods:SetAttribute(key,value) self._attributes[key]=value end
 function methods:GetAttribute(key) return self._attributes[key] end
+function methods:IsFocused() return self._focused==true end
 function methods:GetChildren() return table.clone(self._children) end
 function methods:GetDescendants()
     local descendants={}

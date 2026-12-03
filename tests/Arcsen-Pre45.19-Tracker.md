@@ -5,7 +5,7 @@ Baseline: [Pre.45.12](https://github.com/White-rbx/HealthBar-Remake/commit/12026
 | Milestone | State | Evidence |
 |---|---|---|
 | Pre.45.12.1 | Implemented, automated QA pass, device UAT pending | [Hotfix QA](Arcsen-Pre45.12.1-QA.md) |
-| Pre.45.13 | Pending | Native color components |
+| Pre.45.13 | Implemented, automated QA pass, device UAT pending | [Native colors QA](Arcsen-Pre45.13-QA.md) |
 | Pre.45.14 | Pending | Universal Graph |
 | Pre.45.15 | Pending | Function plots |
 | Pre.45.16 | Pending | Interactive 3D graphing |
