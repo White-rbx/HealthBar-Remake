@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.45.5 ",
+	sion = " UIs 7.3.52-pre.45.6 ",
 	logs = [[
+(QA: 03/12/2026) Pre.45.6: Project scene-local labels and Native panels into a validated overlay. Development only.
 (QA: 03/12/2026) Pre.45.5: Add bounded scene-camera modes and switchable Mobile/PC controls. Development only.
 (QA: 03/12/2026) Pre.45.4: Share composable controls with lazy viewports and add a responsive side panel. Development only.
 (QA: 03/12/2026) Pre.45.3: Keep Native and scene scripting fail-closed under every permission mode. Development only.
@@ -13857,7 +13858,7 @@ do
     local parts={Part=true,MeshPart=true,WedgePart=true,CornerWedgePart=true}
     local worldChildren={Model=true,Folder=true,Part=true,MeshPart=true,WedgePart=true,CornerWedgePart=true,AnimationController=true}
     local partChildren={Attachment=true,Bone=true,SpecialMesh=true,Motor6D=true,Decal=true,Texture=true}
-    local sceneFields={nodes=true,height=true,width=true,align=true,camera=true,interaction=true,lighting=true,native=true,motions=true}
+    local sceneFields={nodes=true,height=true,width=true,align=true,camera=true,interaction=true,lighting=true,native=true,motions=true,labels=true}
     local cameraFields={position="vec",focus="vec",fieldOfView="fov"}
     local cameraModes={static=true,orbit=true,free=true,["first-person"]=true,["top-down"]=true,custom=true}
     local movementKeys={forward="W",back="S",left="A",right="D",up="E",down="Q",boost="LeftShift"}
@@ -13921,12 +13922,26 @@ do
     }
     local colors={Blue={110,170,255},Green={100,215,165},Purple={190,145,250},
         Red={245,120,145},Amber={250,190,100},Muted={135,135,145}}
-    local bridgeFields={panel=true,bindings=true,placement=true,selection=true}
+    local bridgeFields={panel=true,bindings=true,placement=true,selection=true,anchor=true}
+    local faces={Front=true,Back=true,Left=true,Right=true,Top=true,Bottom=true}
+    local function validAnchor(anchor,objects,label)
+        if not fields(anchor,label and {object=true,face=true,offset=true,occlusion=true,text=true}
+            or {object=true,face=true,offset=true,occlusion=true}) then return false end
+        local node=id(anchor.object) and objects[anchor.object]
+        return node and parts[node.class] and (anchor.face==nil or (type(anchor.face)=="string" and faces[anchor.face]))
+            and (anchor.offset==nil or vector(anchor.offset,3,-32,32))
+            and (anchor.occlusion==nil or type(anchor.occlusion)=="boolean")
+            and (not label or text(anchor.text,64))
+    end
     local bridgeEntry={state=true,object=true,property=true,direction=true}
     local function validateBridge(spec,byID)
         local bridge=spec.native
         if not fields(bridge,bridgeFields) then return false end
-        if bridge.placement~=nil and bridge.placement~="above" and bridge.placement~="below" and bridge.placement~="overlay" and bridge.placement~="beside" then return false end
+        if bridge.placement~=nil and bridge.placement~="above" and bridge.placement~="below" and bridge.placement~="overlay"
+            and bridge.placement~="beside" and bridge.placement~="hud" and bridge.placement~="anchor" then return false end
+        if bridge.placement=="anchor" then
+            if not validAnchor(bridge.anchor,byID,false) then return false end
+        elseif bridge.anchor~=nil then return false end
         local defs=loc.API.ValidateNativeInteractivePanel(bridge.panel)
         local count=array(bridge.bindings==nil and {} or bridge.bindings,10)
         if not defs or not count then return false end
@@ -14063,6 +14078,13 @@ do
                 animated[motion.object]=true
             end
         end
+        if spec.labels~=nil then
+            local count=array(spec.labels,6)
+            if not count or count==0 then return nil,"SCENE_LABELS · Supply 1–6 spatial labels." end
+            for _,entry in ipairs(spec.labels) do
+                if not validAnchor(entry,byID,true) then return nil,"SCENE_ANCHOR · Reference a local BasePart and check the face, offset and label text." end
+            end
+        end
         if spec.native~=nil and not validateBridge(spec,byID) then
             return nil,"SCENE_NATIVE · Check the Native panel, state type, local target, property and direction."
         end
@@ -14095,7 +14117,7 @@ Interactive house:
         local composition=loc.API.NativeSchema and loc.API.NativeSchema.layoutGuide() or ""
         return guide..composition..[=[
 
-Native control bridge (New AI Response ON): scene3d.native={panel,bindings,placement?,selection?}. panel is one valid Native interactive-panel with states, rows or layout, optional derived. Use placement above, below (default), beside (moves below on narrow screens), or overlay. Overlay is a narrow scrolling panel on the right; use short controls. Each bindings entry is {state,object,property,direction}; in writes state into the object, out reads from the object, both synchronizes in both directions. Targets must be scene BasePart IDs or @camera. Direction defaults are not inferred. Numeric fields: Size (uniform), SizeX/SizeY/SizeZ, X/Y/Z, Transparency, or @camera.FieldOfView. Derived numbers are in-only. Choice fields: Name, Color (Blue/Green/Purple/Red/Amber/Muted, in-only). Boolean @camera.AutoRotate and @scene.Playing are in-only. Playing controls declared motions. One writer per physical property, one reader per state. Optional selection names a choice state whose options are selectable BasePart IDs (tap to select). Set interaction.ResetView=true for camera reset. A Native panel reset restores Native state only.
+Native control bridge (New AI Response ON): scene3d.native={panel,bindings,placement?,selection?}. panel is one valid Native interactive-panel with states, rows or layout, optional derived. Use placement above, below (default), beside (moves below on narrow screens), overlay (right), hud (fixed upper left), or anchor (projected, interactive). For anchor provide anchor:{object,face?,offset?,occlusion?}. Add up to six scene3d.labels entries {text,object,face?,offset?,occlusion?}, using local BasePart IDs; faces Front/Back/Left/Right/Top/Bottom; offsets are local [x,y,z] in ±32 studs; occlusion is optional local geometry raycast. Projected labels and panels face the screen; they are 2D overlays, with no perspective-mapped surface rendering. Short labels and controls work best. Each bindings entry is {state,object,property,direction}; in writes state into the object, out reads from the object, both synchronizes in both directions. Targets must be scene BasePart IDs or @camera. Direction defaults are not inferred. Numeric fields: Size (uniform), SizeX/SizeY/SizeZ, X/Y/Z, Transparency, or @camera.FieldOfView. Derived numbers are in-only. Choice fields: Name, Color (Blue/Green/Purple/Red/Amber/Muted, in-only). Boolean @camera.AutoRotate and @scene.Playing are in-only. Playing controls declared motions. One writer per physical property, one reader per state. Optional selection names a choice state whose options are selectable BasePart IDs (tap to select). Set interaction.ResetView=true for camera reset. A Native panel reset restores Native state only.
 Complete controllable solar system:
 [[ARCSEN_UI:{"title":"Solar system (illustrative)","scene3d":{"nodes":[{"id":"sun","class":"Part","properties":{"Shape":"Ball","Size":[4,4,4],"Color":[255,182,51],"Material":"Neon"}},{"id":"earth","class":"Part","properties":{"Shape":"Ball","Size":[1.6,1.6,1.6],"CFrame":[7,0,0,0,0,0],"Color":[58,151,239]}}],"interaction":{"AllowRotation":true,"ResetView":true},"motions":[{"object":"earth","kind":"orbit","axis":"Y","rate":30,"center":[0,0,0]}],"native":{"panel":{"type":"interactive-panel","states":[{"id":"play","kind":"boolean","value":true}],"rows":[[{"type":"checkbox","bind":"play","label":"Animate orbit"}]]},"bindings":[{"state":"play","object":"@scene","property":"Playing","direction":"in"}]}}}]]
 Geometry calculator:
@@ -14578,6 +14600,108 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
         updateClock()
     end
     scene.panelStates=setmetatable({}, {__mode="k"})
+    -- Projection is a 2D sibling overlay owned by the scene, with optional local occlusion.
+    function scene.projectPoint(localPoint,viewWidth,viewHeight,fov)
+        if viewWidth<1 or viewHeight<1 or localPoint.Z>=-0.1 then return nil end
+        local depth=-localPoint.Z
+        local scale=viewHeight/(2*math.tan(math.rad(fov)/2)*depth)
+        local x=viewWidth/2+localPoint.X*scale
+        local y=viewHeight/2-localPoint.Y*scale
+        if x<0 or y<0 or x>viewWidth or y>viewHeight then return nil end
+        return x,y,depth
+    end
+    function scene.addSpatial(context,widget,anchor,w,h)
+        if not context.projections then
+            local overlay=Instance.new("Frame")
+            overlay.Name="SceneSpatialProjection"
+            overlay.BackgroundTransparency=1
+            overlay.BorderSizePixel=0
+            overlay.ClipsDescendants=true
+            overlay.Parent=context.visual
+            context.projections={}
+            context.projectionOverlay=overlay
+        end
+        widget.Visible=false
+        widget.Parent=context.projectionOverlay
+        local part=context.objects[anchor.object]
+        context.projections[#context.projections+1]={widget=widget,part=part,spec=anchor,width=w,height=h}
+    end
+    function scene.spatial(context,spec)
+        if loc.API.ChatPreferences and loc.API.ChatPreferences.NewAIResponse then
+            for _,entry in ipairs(spec.labels or {}) do
+                local label=Instance.new("TextLabel")
+                label.Name="SceneSpatialLabel"
+                label.Text=entry.text
+                label.Font=Enum.Font.SourceSansSemibold
+                label.TextSize=14
+                label.RichText=false
+                label.TextWrapped=true
+                label.BackgroundColor3=Color3.fromRGB(25,37,54)
+                label.TextColor3=Color3.fromRGB(232,243,255)
+                label.BackgroundTransparency=0.16
+                label.BorderSizePixel=0
+                Corner(0,4,label)
+                scene.addSpatial(context,label,entry,math.clamp(#entry.text*7+16,60,156),34)
+            end
+        end
+        if not context.projections then return end
+        local view=context.viewport
+        local camera=view.CurrentCamera
+        local overlay=context.projectionOverlay
+        local faceAxes={Front={0,0,-1},Back={0,0,1},Left={-1,0,0},Right={1,0,0},Top={0,1,0},Bottom={0,-1,0}}
+        local pending
+        local function draw()
+            pending=nil
+            if scene.active~=context then return end
+            overlay.Size=view.Size
+            overlay.AnchorPoint=view.AnchorPoint
+            overlay.Position=view.Position
+            local size=view.AbsoluteSize
+            local visible=scene.visible(context)
+            local placements={}
+            for _,item in ipairs(context.projections) do
+                local widget,part,anchor=item.widget,item.part,item.spec
+                local shown=false
+                if visible and part and part.Parent and size.X>=70 and size.Y>=36 then
+                    local axis=faceAxes[anchor.face]
+                    local offset=anchor.offset and vec(anchor.offset) or Vector3.new(0,0,0)
+                    if axis then offset+=Vector3.new(axis[1]*part.Size.X,axis[2]*part.Size.Y,axis[3]*part.Size.Z)*0.5 end
+                    local point=part.CFrame:PointToWorldSpace(offset)
+                    local x,y,depth=scene.projectPoint(camera.CFrame:PointToObjectSpace(point),size.X,size.Y,camera.FieldOfView)
+                    if x then
+                        local ray=anchor.occlusion and context.world:Raycast(camera.CFrame.Position,point-camera.CFrame.Position)
+                        if not ray or ray.Instance==part then
+                            placements[#placements+1]={item=item,x=x,y=y,depth=depth}
+                            shown=true
+                        end
+                    end
+                end
+                if widget.Visible~=shown then widget.Visible=shown end
+            end
+            table.sort(placements,function(a,b) return a.depth>b.depth end)
+            for i,placement in ipairs(placements) do
+                local item=placement.item
+                local w,h=math.min(item.width,size.X-4),math.min(item.height,size.Y-4)
+                local widget=item.widget
+                widget.Visible=true
+                widget.ZIndex=10+i
+                widget.Size=UDim2.fromOffset(w,h)
+                widget.Position=UDim2.fromOffset(math.clamp(placement.x-w/2,2,size.X-w-2),math.clamp(placement.y-h/2,2,size.Y-h-2))
+            end
+        end
+        local function queue()
+            if not pending then pending=task.defer(draw) end
+        end
+        context.cancelProjection=function() if pending then task.cancel(pending); pending=nil end end
+        local function watch(object,key)
+            context.connections[#context.connections+1]=object:GetPropertyChangedSignal(key):Connect(queue)
+        end
+        watch(camera,"CFrame"); watch(camera,"FieldOfView")
+        watch(view,"AbsoluteSize"); watch(view,"AbsolutePosition"); watch(view,"Position"); watch(view,"Size")
+        watch(c_scr,"CanvasPosition")
+        for _,item in ipairs(context.projections) do watch(item.part,"CFrame"); watch(item.part,"Size") end
+        queue()
+    end
     function scene.native(context,spec,parent,message)
         local bridgeSpec=spec.native
         if not bridgeSpec or not loc.API.ChatPreferences or not loc.API.ChatPreferences.NewAIResponse then return end
@@ -14586,9 +14710,9 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
         host.Size=UDim2.fromScale(1,0)
         host.AutomaticSize=Enum.AutomaticSize.Y
         host.BackgroundTransparency=1
-        if bridgeSpec.placement=="overlay" then
+        if bridgeSpec.placement=="overlay" or bridgeSpec.placement=="hud" or bridgeSpec.placement=="anchor" then
             local overlay=Instance.new("ScrollingFrame")
-            overlay.Name="SceneNativeOverlay"
+            overlay.Name=bridgeSpec.placement=="overlay" and "SceneNativeOverlay" or bridgeSpec.placement=="hud" and "SceneCameraHUD" or "SceneAnchoredPanel"
             overlay.Size=UDim2.new(0.48,-8,0,math.min(136,(spec.height or 240)-24))
             overlay.Position=UDim2.new(0.52,2,0,6)
             overlay.BackgroundColor3=Color3.fromRGB(24,32,44)
@@ -14598,7 +14722,15 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
             overlay.CanvasSize=UDim2.fromOffset(0,0)
             overlay.ScrollingDirection=Enum.ScrollingDirection.Y
             overlay.ZIndex=3
-            overlay.Parent=context.visual
+            if bridgeSpec.placement=="anchor" then
+                scene.addSpatial(context,overlay,bridgeSpec.anchor,168,math.min(112,(spec.height or 240)-24))
+            else
+                if bridgeSpec.placement=="hud" then
+                    overlay.Position=UDim2.fromOffset(6,6)
+                    overlay.Size=UDim2.new(0.48,-8,0,math.min(100,(spec.height or 240)-24))
+                end
+                overlay.Parent=context.visual
+            end
             Corner(0,5,overlay)
             host.Parent=overlay
         elseif bridgeSpec.placement=="beside" then
@@ -14757,6 +14889,7 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
         scene.active=nil
         if loc.API.GhostTrace then loc.API.GhostTrace.record("scene-close") end
         if context.releaseCameraInput then context.releaseCameraInput() end
+        if context.cancelProjection then context.cancelProjection() end
         if context.orbitConnection then context.orbitConnection:Disconnect() end
         if context.scrollBefore~=nil and c_scr.Parent then c_scr.ScrollingEnabled=context.scrollBefore end
         for _,connection in ipairs(context.connections) do connection:Disconnect() end
@@ -14845,6 +14978,7 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
                 context.world=world
                 scene.interact(context,settings,motion,spec.motions,spec.camera)
                 scene.native(context,spec,surface,message)
+                scene.spatial(context,spec)
             end)
             if scene.active~=context then return end
             if not ok or not scene.owns(context) then
@@ -23027,7 +23161,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.45.5)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.45.6)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)

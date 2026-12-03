@@ -32,14 +32,15 @@ function vector.__unm(a) return a*(-1) end
 local CFrame={}
 local pose={}
 function pose.__mul(a,b) return setmetatable({Position=a.Position,product=b},pose) end
-pose.__index={Inverse=function(a) return a end}
+pose.__index={Inverse=function(a) return a end,PointToWorldSpace=function(a,v) return a.Position+v end}
 function CFrame.new(x,y,z)
     return setmetatable({Position=type(x)=="table" and x or Vector3.new(x or 0,y or 0,z or 0)},pose)
 end
 CFrame.Angles=CFrame.new
 function CFrame.lookAt(position,focus)
-    return {Position=position,Focus=focus,RightVector=Vector3.new(1,0,0),UpVector=Vector3.new(0,1,0)}
+    return {Position=position,Focus=focus,RightVector=Vector3.new(1,0,0),UpVector=Vector3.new(0,1,0),PointToObjectSpace=function(_,v) return v-position end}
 end
+function methods:Raycast() return self.hit end
 function methods:GetBoundingBox() return CFrame.new(0,0,0),Vector3.new(4,4,4) end
 function methods:ScaleTo(scale) self.Scale=scale end
 function methods:PivotTo(position) self.Pivot=position end

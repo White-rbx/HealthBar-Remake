@@ -210,3 +210,38 @@ do
     assert(not scene.active and not s.ContextActionService.active and heartbeat:Count()==0)
     print("PASS 10 camera input and ownership checks")
 end
+do
+    local data=cube("Projected monitor")
+    data.scene3d.camera={position={0,0,5},focus={0,0,0},mode="static"}
+    data.scene3d.labels={{text="Monitor",object="cube",face="Back",occlusion=true}}
+    data.scene3d.native={placement="anchor",anchor={object="cube",offset={0,-1,0}},
+        panel={type="interactive-panel",states={{id="level",kind="number",value=2,min=1,max=5,step=1}},
+            layout={type="group",children={{type="button",op="increment",bind="level",label="Grow"}}}},
+        bindings={{state="level",object="cube",property="Size",direction="in"}}}
+    assert(scene.validate(data,48))
+    data.scene3d.labels[1].object="Workspace"
+    assert(not scene.validate(data,48))
+    data.scene3d.labels[1].object="cube"
+    local x,y,depth=scene.projectPoint(Vector3.new(0,0,-5),320,240,50)
+    assert(x==160 and y==120 and depth==5 and not scene.projectPoint(Vector3.new(0,0,5),320,240,50))
+    local body,open=mount(data)
+    open.Activated:Fire()
+    local ctx=scene.active
+    local function named(name) return findAll(body,function(item) return item.Name==name end)[1] end
+    ctx.viewport.AbsoluteSize=Vector2.new(320,240)
+    ctx.viewport.AbsolutePosition=Vector2.new(0,12)
+    runTasks()
+    assert(named("SceneSpatialLabel").Visible and named("SceneAnchoredPanel").Visible)
+    named("NativePanelButton").Activated:Fire()
+    assert(ctx.objects.cube.Size.X==3)
+    ctx.world.hit={Instance=Instance.new("Part")}
+    ctx.viewport.CurrentCamera.FieldOfView=55
+    runTasks()
+    assert(not named("SceneSpatialLabel").Visible and named("SceneAnchoredPanel").Visible)
+    local queueBefore=taskCount()
+    ctx.viewport.CurrentCamera.FieldOfView=60
+    assert(taskCount()==queueBefore+1)
+    body:Destroy()
+    assert(not scene.active and taskCount()==queueBefore)
+    print("PASS 8 projected spatial and cleanup checks")
+end
