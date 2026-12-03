@@ -61,6 +61,14 @@ test_sections = {
         clip("loc.API.FailGeneration =", "loc.API.GenerateResponseCore ="),
         clip("loc.API.CancelGeneration =", "loc.API.RefreshPendingAttachmentUI ="),
     ],
+    "457-welcome": [
+        """local c_box=Instance.new("TextBox")
+local DateTime={now=function() return {ToLocalTime=function() return {Hour=15} end} end}
+loc.API.Workspace={clean=function(value) return value end}
+loc.API.RenderChat=function(id) loc.API.ActiveChatID=id; loc.API.Workspace.refreshWelcome() end
+""",
+        clip("-- Welcome is a local sibling", "loc.API.RenderChat = function"),
+    ],
     42: [
         "loc.API.Workspace={}\nloc.API.ChatPreferences={}",
         clip("local function meg(txt", '  b_body:SetAttribute("ArcsenIsSyn"') + "\nend",
@@ -75,7 +83,8 @@ args = parser.parse_args()
 simulation = (fixture_dir / "arcsen-pre43-sim-gui.luau").read_text()
 with tempfile.TemporaryDirectory(prefix="arcsen-workspace-") as tmp:
     for milestone, sections in test_sections.items():
-        fixture = (fixture_dir / f"arcsen-workspace-pre{milestone}-fixtures.luau").read_text()
+        name = "arcsen-pre457-welcome.luau" if milestone == "457-welcome" else f"arcsen-workspace-pre{milestone}-fixtures.luau"
+        fixture = (fixture_dir / name).read_text()
         script = Path(tmp) / f"pre{milestone}.luau"
         script.write_text("\n".join([simulation, shared, *sections, fixture]))
         subprocess.run([str(Path(args.luau).resolve()), str(script)], check=True)

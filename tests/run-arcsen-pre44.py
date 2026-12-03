@@ -78,7 +78,7 @@ ghost_production = "\n".join([
     "local ver={sion=" + luau(re.search(r'sion = "([^"]+)"',source)[1]) + "}",
     clip("-- A session-only diagnostic buffer.", "loc.API.DrawMessageCore ="),
     clip("loc.API.DrawMessage=function", "-- New messages retain their sent timestamp"),
-    clip("loc.API.CreateChatScrollController=", "loc.API.RenderChat ="),
+    clip("loc.API.CreateChatScrollController=", "-- Welcome is a local sibling"),
 ])
 ghost = ghost.replace("-- PRODUCTION EXCERPTS", ghost_production)
 parser = argparse.ArgumentParser(description=__doc__)

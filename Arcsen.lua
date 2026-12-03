@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.45.6 ",
+	sion = " UIs 7.3.52-pre.45.7 ",
 	logs = [[
+(QA: 03/12/2026) Pre.45.7: Open a local Welcome screen and archive existing saved drafts. Development only.
 (QA: 03/12/2026) Pre.45.6: Project scene-local labels and Native panels into a validated overlay. Development only.
 (QA: 03/12/2026) Pre.45.5: Add bounded scene-camera modes and switchable Mobile/PC controls. Development only.
 (QA: 03/12/2026) Pre.45.4: Share composable controls with lazy viewports and add a responsive side panel. Development only.
@@ -589,15 +590,13 @@ do
         if not isOpen and loc.ChatWasOpen then
             if loc.API.ChatScroll then loc.API.ChatScroll.cancel() end
             if loc.API.Scene3D then loc.API.Scene3D.close() end
+            local workspace=loc.API.Workspace
+            if workspace and workspace.startWelcome then workspace.startWelcome() end
         end
         if isOpen then
             loc.ResetMessageCounter()
-            -- Preserve unread dividers until they have actually been drawn.
-            -- The Position tween fires repeatedly; render only on the closed -> open edge.
-            if not loc.ChatWasOpen and loc.API and type(loc.API.RenderChat) == "function"
-                and loc.API.ActiveChatID and loc.API.PendingNewMessageMarkers
-                and loc.API.PendingNewMessageMarkers[tostring(loc.API.ActiveChatID)] then
-                loc.API.RenderChat(tostring(loc.API.ActiveChatID))
+            if not loc.ChatWasOpen and loc.API.Workspace and loc.API.Workspace.startWelcome then
+                loc.API.Workspace.startWelcome()
             end
             if loc.API and type(loc.API.AcknowledgeChatNotifications) == "function" then
                 loc.API.AcknowledgeChatNotifications(tostring(loc.API.ActiveChatID or ""))
@@ -3149,12 +3148,12 @@ do
     }
     w.personalDefaults=function()
         return {Version=1,AINickname="Arcsen",UserNickname=w.clean(loc.API.Default.UserNickname,120) or "User",
-            CustomInstructions="",Personality="Default",ResponseLength="Auto",EmojiUsage="Auto",ResponseLanguage="Auto"}
+            CustomInstructions="",WelcomePrompt="What's on your list?",Personality="Default",ResponseLength="Auto",EmojiUsage="Auto",ResponseLanguage="Auto"}
     end
     w.personalize=function(raw)
         local p=w.personalDefaults()
         if type(raw)~="table" then return p end
-        for _,key in ipairs({"AINickname","UserNickname","CustomInstructions"}) do
+        for _,key in ipairs({"AINickname","UserNickname","CustomInstructions","WelcomePrompt"}) do
             local custom=key=="CustomInstructions"
             local value=w.clean(raw[key],custom and 2400 or 120,custom)
             if value and (custom or value~="") then p[key]=w.redact(value) end
@@ -10933,98 +10932,13 @@ do
         Corner(0,5,label)
         return label
     end
-    local draft=historyLabel(-2000000000,0.4)
-    local padding=draft:FindFirstChildOfClass("UIPadding")
-    padding.PaddingRight=UDim.new(0,35)
-    local draftMore=Instance.new("TextButton")
-    draftMore.Name="DraftOptions"
-    draftMore.Text="•••"
-    draftMore.TextSize=15
-    draftMore.TextColor3=input.TextColor3
-    draftMore.BackgroundColor3=Color3.fromRGB(75,82,110)
-    draftMore.Size=UDim2.fromOffset(25,25)
-    draftMore.AnchorPoint=Vector2.new(1,0.5)
-    draftMore.Position=UDim2.new(1,30,0.5,0)
-    draftMore.BorderSizePixel=0
-    draftMore.Parent=draft
-    Corner(0,3,draftMore)
-    local options=Instance.new("Frame")
-    options.Name="DraftOptionsMenu"
-    options.Size=UDim2.new(1,-12,0,72)
-    options.BackgroundColor3=searchBar.BackgroundColor3
-    options.BackgroundTransparency=0.15
-    options.LayoutOrder=-1999999999
-    options.Visible=false
-    options.Parent=scr
-    Corner(0,5,options)
-    ListLayout(options,0,4,"HLeft","VTop","SLayout","FillV")
-    local target,confirm=nil,false
-    local save,remove
-    local function closeDraftOptions()
-        target=nil; confirm=false; options.Visible=false
-        if remove then remove.Text="Delete Draft" end
-    end
-    w.closeDraftOptions=closeDraftOptions
-    local function selectedDraft()
-        local id=tostring(loc.API.ActiveChatID or "")
-        local chat=loc.API.ChatData[id]
-        if id~=target or not chat or not chat.IsDraft or chat.Busy or loc.API.PolicyReadOnly then return nil end
-        return chat,id
-    end
-    save=loc.WorkspaceButton(options,"Save Draft",Color3.fromRGB(65,110,90),function()
-        local chat=selectedDraft()
-        if not chat then closeDraftOptions(); return end
-        local wasSaved=chat.DraftSaved
-        chat.DraftSaved=true
-        if type(loc.API.SaveChats)=="function" and loc.API.SaveChats() then
-            ding("Draft saved. Further edits will be saved locally.",3,120,220,180)
-        else
-            chat.DraftSaved=wasSaved
-            ding("Draft could not be saved. Kept for this session.",4,255,190,80)
-        end
-        closeDraftOptions()
-    end,34)
-    remove=loc.WorkspaceButton(options,"Delete Draft",Color3.fromRGB(125,65,75),function()
-        local chat,id=selectedDraft()
-        if not chat then closeDraftOptions(); return end
-        if not confirm then confirm=true; remove.Text="Confirm Delete"; return end
-        if chat.RequestMeta then chat.RequestMeta.Cancelled=true; w.stopWatchdog(chat.RequestMeta) end
-        if chat.TitleRequestMeta then chat.TitleRequestMeta.Cancelled=true end
-        chat.RequestGenerationId=(tonumber(chat.RequestGenerationId) or 0)+1
-        loc.API.ChatData[id]=nil
-        if loc.API.LastRenderedCounts then loc.API.LastRenderedCounts[id]=nil end
-        loc.API.RestoringDraft=true
-        c_box.Text=""
-        loc.API.PendingInputFiles={}
-        loc.API.RestoringDraft=false
-        closeDraftOptions()
-        if loc.API.RefreshPendingAttachmentUI then loc.API.RefreshPendingAttachmentUI() end
-        loc.API.RenderChat(nil)
-        if type(loc.API.SaveChats)=="function" and not loc.API.SaveChats() and chat.DraftSaved then
-            ding("Draft removed from this session; disk save failed.",4,255,190,80)
-        end
-    end,34)
-    draftMore.Activated:Connect(function()
-        local id=tostring(loc.API.ActiveChatID or "")
-        local chat=loc.API.ChatData[id]
-        if not chat or not chat.IsDraft or chat.Busy or loc.API.PolicyReadOnly then return end
-        if target==id and options.Visible then closeDraftOptions(); return end
-        closeDraftOptions()
-        target=id
-        save.Text="Save Draft"
-        options.Visible=true
-    end)
     local empty=historyLabel(-1999999998,1)
     empty.Text="No matching chats"
-    w.refreshDraft=function()
-        local id=tostring(loc.API.ActiveChatID or "")
-        local chat=loc.API.ChatData[id]
-        local value=chat and chat.IsDraft and tostring(chat.DraftText or "") or ""
-        local hasFiles=chat and chat.IsDraft and #(chat.DraftAttachments or {})>0
-        draft.Visible=value:match("%S")~=nil or hasFiles==true
-        if draft.Visible then draft.Text=value:match("%S") and loc.API.DraftChatTitle(value) or "Attachment draft" end
-        draftMore.Visible=draft.Visible and not chat.Busy
-        if not draft.Visible or target~=id or not chat.IsDraft or chat.Busy then closeDraftOptions() end
+    local archive=historyLabel(-1999999997,0.45)
+    archive.Name="LegacyDraftArchive"
+    archive.Text="Legacy drafts kept in local chat storage"
+    function w.refreshArchivedDrafts()
+        archive.Visible=w.legacyDrafts~=nil and next(w.legacyDrafts)~=nil
     end
     local revision,job=0,nil
     w.refreshTabs=function()
@@ -11056,7 +10970,6 @@ do
         if job then task.cancel(job); job=nil end
     end)
     w.syncTabs=function(id)
-        if w.closeDraftOptions then w.closeDraftOptions() end
         local chat=id and loc.API.ChatData[id]
         local tab=chat and chat.Tab
         if w.selectedTab~=tab then
@@ -11066,7 +10979,7 @@ do
             if nextScale then nextScale.Scale=1; tab.Visible=true end
             w.selectedTab=tab
         end
-        w.refreshDraft()
+        w.refreshArchivedDrafts()
         w.refreshTabs()
     end
 end
@@ -11374,7 +11287,7 @@ loc.API.Workspace.recordSubmission=function(chat,message,files)
     return true
 end
 
-loc.API.Workspace.restoreDraft=function(id,chat)
+loc.API.Workspace.restoreDraft=function(_,chat)
     if not chat.IsDraft then return end
     local user=chat.Messages[1]
     if user and user.role=="user" then
@@ -11382,13 +11295,6 @@ loc.API.Workspace.restoreDraft=function(id,chat)
         if chat.DraftText==nil then chat.DraftText=user.text end
         if chat.DraftAttachments==nil then chat.DraftAttachments=user.attachments end
     end
-    if tostring(loc.API.ActiveChatID or "")~=tostring(id) then return end
-    loc.API.RestoringDraft=true
-    c_box.Text=tostring(chat.DraftText or "")
-    loc.API.RestoringDraft=false
-    loc.API.PendingInputFiles=table.clone(chat.DraftAttachments or {})
-    if loc.API.RefreshPendingAttachmentUI then loc.API.RefreshPendingAttachmentUI() end
-    loc.API.Workspace.refreshDraft()
 end
 
 loc.API.Workspace.promoteDraft=function(id,chat)
@@ -16993,6 +16899,90 @@ do
     end)
 end
 
+-- Welcome is a local sibling of the message scroller, outside message layout/canvas sizing.
+do
+    local w=loc.API.Workspace
+    w.welcomeCopy=function(hour,personal,displayName)
+        personal=personal or {}
+        local time=hour<5 and "Night" or hour<12 and "Morning" or hour<17 and "Afternoon" or hour<21 and "Evening" or "Night"
+        local name=w.clean(personal.UserNickname,120)
+        if not name or name=="" then name=w.clean(displayName,120) end
+        if not name or name=="" then name="User" end
+        local subtitle=w.clean(personal.WelcomePrompt,120)
+        if not subtitle or subtitle=="" then subtitle="What's on your list?" end
+        return time..", "..name,subtitle
+    end
+    local frame=Instance.new("Frame")
+    frame.Name="ArcsenWelcome"
+    frame.BackgroundTransparency=1
+    frame.BorderSizePixel=0
+    frame.Active=false
+    frame.Visible=false
+    frame.Parent=c_fr
+    local function line(name,y,height,size,font)
+        local label=Instance.new("TextLabel")
+        label.Name=name
+        label.BackgroundTransparency=1
+        label.Position=UDim2.new(0,12,0.5,y)
+        label.Size=UDim2.new(1,-24,0,height)
+        label.Font=font
+        label.TextSize=size
+        label.TextColor3=c_box.TextColor3
+        label.TextWrapped=true
+        label.RichText=false
+        label.Active=false
+        label.ZIndex=2
+        label.Parent=frame
+        return label
+    end
+    local title=line("Greeting",-52,55,25,Enum.Font.SourceSansSemibold)
+    local subtitle=line("WelcomePrompt",3,48,18,Enum.Font.SourceSans)
+    subtitle.TextTransparency=0.20
+    function w.refreshWelcome()
+        frame.Position=c_scr.Position
+        frame.Size=c_scr.Size
+        frame.Visible=c_scr.Visible and loc.API.ActiveChatID==nil and not loc.API.PolicyReadOnly
+        if not frame.Visible then return end
+        local ok,hour=pcall(function() return DateTime.now():ToLocalTime().Hour end)
+        if not ok then hour=tonumber(os.date("%H")) or 12 end
+        local player=s.Players and s.Players.LocalPlayer
+        title.Text,subtitle.Text=w.welcomeCopy(hour,w.personal,player and player.DisplayName or "User")
+        title.TextColor3=c_box.TextColor3
+        subtitle.TextColor3=c_box.TextColor3
+    end
+    for _,property in ipairs({"Position","Size","Visible"}) do
+        c_scr:GetPropertyChangedSignal(property):Connect(w.refreshWelcome)
+    end
+    c_box:GetPropertyChangedSignal("TextColor3"):Connect(w.refreshWelcome)
+    function w.startWelcome()
+        if loc.API.EditingMessage then loc.API.CancelMessageEdit(nil,nil,nil,true) end
+        c_box.Text=""
+        loc.API.PendingInputFiles={}
+        if loc.API.RefreshPendingAttachmentUI then loc.API.RefreshPendingAttachmentUI() end
+        for id,entry in pairs(loc.API.ChatData) do
+            if entry.IsDraft and not entry.Busy then
+                loc.API.ChatData[id]=nil
+                if loc.API.LastRenderedCounts then loc.API.LastRenderedCounts[id]=nil end
+            end
+        end
+        loc.API.RenderChat(nil)
+    end
+    function w.archiveDrafts(data)
+        local archive=type(data.LegacyDrafts)=="table" and table.clone(data.LegacyDrafts) or {}
+        local conversations={}
+        for id,record in pairs(data.Chats) do
+            local messages=type(record)=="table" and record.Messages
+            if type(messages)=="table" and record.IsDraft==true and not record.IsHereChat
+                and (#messages==0 or (#messages==1 and type(messages[1])=="table" and messages[1].role=="user")) then
+                archive[tostring(id)]=record
+            else
+                conversations[id]=record
+            end
+        end
+        return archive,conversations
+    end
+end
+
 loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
     loc.CloseWorkspaceMenu()
     loc.API.Scene3D.close()
@@ -17008,19 +16998,12 @@ loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
     loc.API.GhostTrace.record("render-begin")
     loc.API.LastRenderedCounts = loc.API.LastRenderedCounts or {}
     local targetID = tostring(chatID or "")
-    local previousChat = loc.API.ChatData and loc.API.ChatData[tostring(loc.API.LastRenderedChatID or "")]
     local targetChat = loc.API.ChatData and loc.API.ChatData[targetID]
     local targetCount = targetChat and #(targetChat.Messages or {}) or 0
     local previousCount = loc.API.LastRenderedCounts[targetID]
     local activeTabChanged = tostring(loc.API.LastRenderedChatID or "") ~= targetID
     local hasNewMessages = previousCount ~= nil and targetCount > previousCount
     loc.API.LastRenderedCounts[targetID] = targetCount
-    if activeTabChanged and previousChat and previousChat.IsDraft and not previousChat.Busy
-        and #previousChat.Messages==0 and #(previousChat.DraftAttachments or {})==0
-        and not tostring(previousChat.DraftText or ""):match("%S") then
-        loc.API.ChatData[loc.API.LastRenderedChatID]=nil
-        loc.API.LastRenderedCounts[loc.API.LastRenderedChatID]=nil
-    end
     loc.API.LastRenderedChatID = targetID
     -- Tab switches rebuild message UI from the saved descriptor. This teardown is
     -- expected and must not show a Restore button for UI that will be recreated.
@@ -17039,16 +17022,14 @@ loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
     loc.API.ThinkingFrame=nil
     loc.ChatRenderLayoutIndex = 0
     loc.API.ActiveChatID = targetChat and targetID or nil
-    if activeTabChanged and not loc.API.EditingMessage
-        and (targetChat and targetChat.IsDraft or previousChat and previousChat.IsDraft) then
-        loc.API.RestoringDraft = true
-        c_box.Text = targetChat and targetChat.IsDraft and not targetChat.Busy and tostring(targetChat.DraftText or "") or ""
-        loc.API.RestoringDraft = false
-        if type(loc.API.RefreshPendingAttachmentUI) == "function" then
-            loc.API.PendingInputFiles = targetChat and targetChat.IsDraft and not targetChat.Busy and table.clone(targetChat.DraftAttachments or {}) or {}
-            loc.API.RefreshPendingAttachmentUI()
-        end
+    if activeTabChanged and not loc.API.EditingMessage then
+        loc.API.RestoringDraft=true
+        c_box.Text=""
+        loc.API.PendingInputFiles={}
+        if loc.API.RefreshPendingAttachmentUI then loc.API.RefreshPendingAttachmentUI() end
+        loc.API.RestoringDraft=false
     end
+    w.refreshWelcome()
     if w.renderEpoch~=epoch then return end
     w.syncTabs(loc.API.ActiveChatID)
     if type(loc.API.UpdateSendButton) == "function" then loc.API.UpdateSendButton() end
@@ -19234,7 +19215,6 @@ loc.API.FailGeneration = function(chatID, runID, userIndex, reason)
         msg.requestError = loc.API.Workspace.redact(tostring(reason)):sub(1,500)
     end
     pcall(loc.API.Workspace.restoreDraft or function() end,chatID,chat)
-    if chat.IsDraft and loc.API.SaveChats then pcall(loc.API.SaveChats) end
     -- Core state is released before any possibly failing UI/persistence calls.
     pcall(function() loc.API.UpdateSendButton() end)
     pcall(function() loc.API.SetChatState(chatID, "Abnormal") end)
@@ -20257,7 +20237,6 @@ loc.API.CreateChat = function(firstMessage)
         CreatedAt = os.time(), UpdatedAt=os.time(),
         Title = loc.API.DraftChatTitle(firstMessage),
         IsDraft = true,
-        DraftSaved = false,
         DraftText = tostring(firstMessage or ""),
         Messages = {},
         State = "Normal",
@@ -20552,12 +20531,6 @@ loc.API.RefreshPendingAttachmentUI = function()
         end)
     end
     loc.API.PendingCount = #loc.API.PendingInputFiles
-    local draft=loc.API.ChatData[tostring(loc.API.ActiveChatID or "")]
-    if draft and draft.IsDraft and not draft.Busy and not loc.API.RestoringDraft then
-        draft.DraftAttachments=table.clone(loc.API.PendingInputFiles)
-        loc.API.Workspace.refreshDraft()
-        if draft.DraftSaved and type(loc.API.SaveChats)=="function" then loc.API.SaveChats() end
-    end
     c_attach.Visible = loc.API.PendingCount > 0
     if loc.API.PendingCount > 0 then
         c_attach.Size = UDim2.new(1,0,0,100)
@@ -20682,10 +20655,12 @@ loc.API.SendMessage = function(rawText)
     loc.API.PendingInputFiles = {}
     loc.API.RefreshPendingAttachmentUI()
     loc.API.RestoringDraft=false
-    loc.API.Workspace.refreshDraft()
     -- GenerateResponse reserves Busy before persistence/rendering can yield.
     -- Its preparation already saves and renders the current chat.
-    if not loc.API.GenerateResponse(sentChatID, sentIndex) then loc.API.Workspace.restoreDraft(sentChatID,draft) end
+    if not loc.API.GenerateResponse(sentChatID, sentIndex) then
+        loc.API.Workspace.restoreDraft(sentChatID,draft)
+        if loc.API.ActiveChatID==sentChatID and loc.API.LastRenderedChatID~=sentChatID then loc.API.RenderChat(sentChatID,true) end
+    end
 end
 
 -- Chat persistence stores messages/titles/state only; API keys and prompt settings are never written to this file.
@@ -20715,7 +20690,7 @@ loc.API.SaveChats = function()
     local version=w.saveSerial
     local saveData = {
         Version = 2,
-        ActiveChatID = loc.API.ActiveChatID,
+        LegacyDrafts = w.legacyDrafts,
         Model = tostring(loc.API.Active.Model or loc.API.Default.Model),
         DisplayTimeFormat = tostring(loc.API.DisplayTimeFormat or "24Hours"),
         ChatUILimit = loc.API.ChatUILimit == "Unlimited" and "Unlimited" or "Limit",
@@ -20724,14 +20699,10 @@ loc.API.SaveChats = function()
     }
     for chatID, chatData in pairs(loc.API.ChatData) do
         if chatData.IsOpenChat ~= true and tostring(chatData.Title or "") ~= "OpenChat"
-            and (not chatData.IsDraft or chatData.DraftSaved==true) then
+            and not chatData.IsDraft then
         saveData.Chats[chatID] = {
             ID = chatID,
             Title = w.shareText(chatData.Title or "New Chat"),
-            IsDraft = chatData.IsDraft == true,
-            DraftSaved = chatData.IsDraft and chatData.DraftSaved==true or nil,
-            DraftText = chatData.IsDraft and w.shareText(chatData.DraftText) or nil,
-            DraftAttachments = chatData.IsDraft and w.storageData(chatData.DraftAttachments) or nil,
             State = tostring(chatData.State or "Normal"),
             StateBackgroundRGB = chatData.StateBackgroundRGB,
             StateTextRGB = chatData.StateTextRGB,
@@ -20812,7 +20783,6 @@ loc.API.SaveChats = function()
         end
         end -- skip retired OpenChat chats
     end
-    if saveData.ActiveChatID and not saveData.Chats[tostring(saveData.ActiveChatID)] then saveData.ActiveChatID=nil end
     local ok=pcall(function()
         loc.API.EnsureArcsenStorage()
         if version~=w.saveSerial then return end
@@ -20869,7 +20839,10 @@ loc.API.LoadChats = function()
     if loc.API.ChatOptionRows and loc.API.ChatOptionRows.DisplayTimeAs then
         loc.API.ChatOptionRows.DisplayTimeAs.Box.Text = loc.API.DisplayTimeFormat
     end
-    for savedID, savedChat in pairs(loc.API.LoadData.Chats) do
+    local w=loc.API.Workspace
+    local conversations
+    w.legacyDrafts,conversations=w.archiveDrafts(loc.API.LoadData)
+    for savedID, savedChat in pairs(conversations) do
         if type(savedChat) == "table" and type(savedChat.Messages) == "table"
             and savedChat.IsOpenChat ~= true and tostring(savedChat.Title or "") ~= "OpenChat" then
             savedChat.ID = tostring(savedID)
@@ -20877,19 +20850,11 @@ loc.API.LoadChats = function()
             savedChat.ContextBudget=loc.API.Workspace.contextSetting(savedChat.ContextBudget)
             savedChat.NoGlobalMemory=savedChat.NoGlobalMemory==true
             savedChat.ResponseVariants=loc.API.Workspace.readVariants(savedChat.ResponseVariants)
-            savedChat.IsDraft = savedChat.IsDraft == true and not savedChat.IsHereChat and (#savedChat.Messages==0
-                or (#savedChat.Messages==1 and savedChat.Messages[1].role=="user"))
-            if savedChat.IsDraft then
-                -- Legacy drafts were automatically persisted; retain them as saved.
-                savedChat.DraftSaved=true
-                loc.API.Workspace.restoreDraft(savedID,savedChat)
-                savedChat.DraftText=tostring(savedChat.DraftText or "")
-            else
-                savedChat.DraftSaved=nil
-                savedChat.DraftText=nil
-                savedChat.DraftAttachments=nil
-            end
-            savedChat.Title = savedChat.IsDraft and loc.API.DraftChatTitle(savedChat.DraftText) or tostring(savedChat.Title or "New Chat")
+            savedChat.IsDraft=nil
+            savedChat.DraftSaved=nil
+            savedChat.DraftText=nil
+            savedChat.DraftAttachments=nil
+            savedChat.Title=tostring(savedChat.Title or "New Chat")
             savedChat.State = tostring(savedChat.State or "Normal")
             savedChat.Busy = false
             savedChat.IsHereChat = savedChat.IsHereChat == true
@@ -20919,9 +20884,9 @@ loc.API.LoadChats = function()
             end
             savedChat.ResponseOrError = nil
             loc.API.ChatData[tostring(savedID)] = savedChat
-            if not savedChat.IsDraft then savedChat.Tab = addchat(nil, savedChat.Title, tostring(savedID)) end
+            savedChat.Tab = addchat(nil, savedChat.Title, tostring(savedID))
             if savedChat.StateLabel then
-                savedChat.StateLabel.Text = savedChat.IsDraft and "State: Draft" or "State: " .. savedChat.State
+                savedChat.StateLabel.Text = "State: " .. savedChat.State
                 loc.API.RestoreStateBG = loc.API.StoredRGBToColor(savedChat.StateBackgroundRGB)
                 loc.API.RestoreStateText = loc.API.StoredRGBToColor(savedChat.StateTextRGB)
                 if loc.API.RestoreStateBG then savedChat.StateLabel.BackgroundColor3 = loc.API.RestoreStateBG end
@@ -20929,54 +20894,10 @@ loc.API.LoadChats = function()
             end
         end
     end
-    if loc.API.LoadData.ActiveChatID and loc.API.ChatData[tostring(loc.API.LoadData.ActiveChatID)] then
-        loc.API.RenderChat(tostring(loc.API.LoadData.ActiveChatID))
-    end
 end
 
--- New creates a local draft immediately. No model request until the native Send.
 new.MouseButton1Click:Connect(function()
-    if loc.API.PolicyReadOnly == true then return end
-    if type(loc.API.EditingMessage) == "table" and type(loc.API.CancelMessageEdit) == "function" then
-        loc.API.CancelMessageEdit(nil, nil, nil, true)
-    end
-    local id, newest
-    local active=loc.API.ChatData[tostring(loc.API.ActiveChatID or "")]
-    if active and active.IsDraft then id,newest=active.ID,math.huge end
-    for chatID,chat in pairs(loc.API.ChatData) do
-        if chat.IsDraft and (chat.Busy or #chat.Messages>0 or #(chat.DraftAttachments or {})>0
-            or tostring(chat.DraftText or ""):match("%S")) then
-            local stamp=tonumber(chat.UpdatedAt) or 0
-            if not newest or stamp>newest or (stamp==newest and chatID<id) then id,newest=chatID,stamp end
-        end
-    end
-    id=id or loc.API.CreateChat("")
-    if not id then return end
-    loc.API.RenderChat(id)
-    if type(loc.API.SaveChats) == "function" then loc.API.SaveChats() end
-end)
-
-c_box:GetPropertyChangedSignal("Text"):Connect(function()
-    if loc.API.RestoringDraft or loc.API.EditingMessage or loc.API.PolicyReadOnly then return end
-    local chat = loc.API.ChatData[tostring(loc.API.ActiveChatID or "")]
-    if not chat and c_box.Text:match("%S") then
-        local id=loc.API.CreateChat(c_box.Text)
-        if not id then return end
-        loc.API.ChatData[id].DraftAttachments=table.clone(loc.API.PendingInputFiles)
-        loc.API.RenderChat(id)
-        chat=loc.API.ChatData[id]
-    end
-    if not chat or not chat.IsDraft or chat.Busy then return end
-    chat.DraftText = c_box.Text
-    chat.UpdatedAt=os.time()
-    chat.Title = loc.API.DraftChatTitle(chat.DraftText)
-    loc.API.Workspace.refreshDraft()
-    if not chat.DraftSaved then return end
-    loc.API.DraftSaveRevision = (loc.API.DraftSaveRevision or 0) + 1
-    local revision = loc.API.DraftSaveRevision
-    task.delay(0.5, function()
-        if revision == loc.API.DraftSaveRevision and type(loc.API.SaveChats) == "function" then loc.API.SaveChats() end
-    end)
+    if not loc.API.PolicyReadOnly then loc.API.Workspace.startWelcome() end
 end)
 
 -- Snapshot what the button meant when the touch/mouse press began. A Stop
@@ -22672,7 +22593,7 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
     local function refresh()
         if w.personalPreview then w.personalPreview(w.personalize(draft)) end
     end
-    for _,entry in ipairs({{"AINickname","AI Nickname"},{"UserNickname","User Nickname"}}) do
+    for _,entry in ipairs({{"AINickname","AI Nickname"},{"UserNickname","User Nickname"},{"WelcomePrompt","Welcome Message"}}) do
         local key,caption=entry[1],entry[2]
         rows[key]=o(frame,nil,caption,false,false,"",false,true,caption,function(ui)
             ui.Input.Text=draft[key]; ui.Input.ClearTextOnFocus=false
@@ -22719,7 +22640,7 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
     end
     o(frame,nil,"Save",false,true,"Save",false,false,nil,nil,function(_,source)
         if source~="button" then return end
-        for _,key in ipairs({"AINickname","UserNickname","CustomInstructions"}) do
+        for _,key in ipairs({"AINickname","UserNickname","CustomInstructions","WelcomePrompt"}) do
             local custom=key=="CustomInstructions"
             if not w.clean(draft[key],custom and 2400 or 120,custom) then
                 ding("Check "..key..": invalid characters or text is too long.",4,255,190,80)
@@ -22728,6 +22649,7 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         end
         w.personal=w.personalize(draft)
         draft=table.clone(w.personal); sync()
+        w.refreshWelcome()
         if loc.API.RefreshChatPreferencesUI then loc.API.RefreshChatPreferencesUI() end
         local saved=w.write(w.personalPath,w.personal,16000)
         ding(saved and "Personalization saved." or "Personalization applied for this session.",3,120,220,180)
@@ -23161,7 +23083,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.45.6)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.45.7)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)
@@ -23202,6 +23124,7 @@ loc.API.LoadGlobalMemory()
 if type(loc.API.RefreshMemoryReviewText) == "function" then loc.API.RefreshMemoryReviewText() end
 loc.API.RefreshPendingAttachmentUI()
 loc.API.LoadChats()
+loc.API.Workspace.startWelcome()
 ding("Current model: " .. tostring(loc.API.Active.Model), 4, 150, 210, 255)
 do
     local tab = loc.API.ChatData[tostring(loc.API.HereChatTabID or "")]
