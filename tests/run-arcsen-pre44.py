@@ -70,7 +70,8 @@ fixture += "\n" + clip("loc.API.GenerateResponse = function", "loc.API.RetryFrom
 core = clip("    CorePrompt = [=[", "]=],").split("[=[",1)[1]
 generative = clip("    GenerativeUIPrompt = [=[", "]=],").split("[=[",1)[1]
 fixture += "\nlocal core443=" + luau(core) + "\nlocal generative443=" + luau(generative)
-fixture += "\n" + (tests / "arcsen-pre443-uat.luau").read_text()
+fixture += "\ndo local mathRenderer=loc.API.NativeMath\n" + (tests / "arcsen-pre443-uat.luau").read_text()
+fixture += "\nloc.API.NativeMath=mathRenderer\nend"
 fixture += "\n" + (tests / "arcsen-pre45-composition.luau").read_text()
 native_examples = dict((raw, json.loads(raw)) for raw in re.findall(
     r"\[\[ARCSEN_NATIVE\]\](\{.*?\})\[\[/ARCSEN_NATIVE\]\]",

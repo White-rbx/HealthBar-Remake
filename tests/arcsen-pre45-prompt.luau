@@ -55,6 +55,26 @@ do
     local cx,cy,ex,ey=graph.clip(-2,0.25,3,0.75)
     verify("offscreen segments clip to exact plot edges",cx==0 and ex==1 and cy<ey and not graph.clip(-2,-1,-3,-3))
     verify("polar phrases request the declarative graph example",turn("fresh","Build a polar graph").NativeIntent=="graph")
+    local calc=loc.API.NativeFunctions
+    local vx={var="x"}
+    local rational={op="divide",args={1,{op="subtract",args={vx,0.15}}}}
+    local points=calc.sample(rational,-1,1,8,{})
+    verify("a rational pole between samples breaks the line",table.find(points,false)~=nil and #points>9)
+    local product={op="multiply",args={{op="subtract",args={vx,0.1}},{op="subtract",args={vx,0.2}}}}
+    verify("interval validation catches two denominator crossings between adjacent samples",
+        calc.interval({op="divide",args={1,product}},{x={0,0.3}},{})==nil)
+    verify("logarithms, nonfinite exponential and exact tangent singularities are unavailable",
+        calc.evaluate({op="ln",args={-1}},{},{})==nil
+        and calc.evaluate({op="exp",args={1000}},{},{})==nil
+        and calc.evaluate({op="tan",args={vx}},{x=math.pi/2},{})==nil)
+    verify("plot sampling does not change numeric evaluation of the same parameter and X",
+        calc.evaluate({op="pow",args={vx,2}},{x=-3},{})==9
+        and calc.evaluate({op="sin",args={vx}},{x=math.pi/2},{})==1
+        and calc.evaluate({op="log10",args={100}},{},{})==2)
+    verify("invalid operators and undeclared variables fail the expression validator",
+        not calc.check({op="load",args={1}},{},{x=true},{left=48},"$",function() return false end)
+        and not calc.check({var="y"},{},{x=true},{left=48},"$",function() return false end))
+    verify("Thai function plot requests select the plotting schema",turn("fresh","ช่วยพล็อตฟังก์ชัน").NativeIntent=="plot")
     local colorRoute,colorPrompt=turn("fresh","Create a color picker")
     verify("color picker selects the Native guide",colorRoute.NativeIntent=="colors" and colorPrompt:find('"type":"color-picker"',1,true))
     local sample
@@ -90,6 +110,12 @@ do
             area.AbsoluteSize=Vector2.new(120,166)
             verify("graph resizing reuses its geometry and retains equal units",
                 plot.Size.X.Offset==120 and plot.Size.Y.Offset==120 and marks[1].Parent==plot)
+        end
+        if doc.title=="Quadratic explorer" then
+            local area=findAll(root,function(node) return node.Name=="NativeGraphArea" end)[1]
+            area.AbsoluteSize=Vector2.new(250,166)
+            local marks=findAll(area,function(node) return node.Name=="NativeGraphMark" end)
+            verify("function example renders a complete sampled quadratic path",#marks==50)
         end
         if doc.title=="Accent color" then
             local swatches=findAll(root,function(node) return node.Name=="NativeColorSwatch" end)

@@ -7,7 +7,7 @@ Baseline: [Pre.45.12](https://github.com/White-rbx/HealthBar-Remake/commit/12026
 | Pre.45.12.1 | Implemented, automated QA pass, device UAT pending | [Hotfix QA](Arcsen-Pre45.12.1-QA.md) |
 | Pre.45.13 | Implemented, automated QA pass, device UAT pending | [Native colors QA](Arcsen-Pre45.13-QA.md) |
 | Pre.45.14 | Implemented, automated QA pass, device UAT pending | [Graph QA](Arcsen-Pre45.14-QA.md) |
-| Pre.45.15 | Pending | Function plots |
+| Pre.45.15 | Implemented, automated QA pass, device UAT pending | [Function plots QA](Arcsen-Pre45.15-QA.md) |
 | Pre.45.16 | Pending | Interactive 3D graphing |
 | Pre.45.17 | Pending | Scientific graphs |
 | Pre.45.18 | Pending | Rendering controls, adaptive quality, benchmark and presets |

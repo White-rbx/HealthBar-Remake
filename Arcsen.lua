@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.45.14 ",
+	sion = " UIs 7.3.52-pre.45.15 ",
 	logs = [[
 (QA: 03/12/2026) Pre.45.11: Adapt composer height to text and attachment-adjusted chat space. Development only.
 (QA: 03/12/2026) Pre.45.10: Add a local composer toolbar with structured formatting. Development only.
@@ -2780,7 +2780,7 @@ ARCSEN MESSAGE OPTIONS:
 - Prefix each ordinary final response with exactly one state marker (tool-only requests follow their separate exact contract without a state marker): [[ARCSEN_STATE:Good|#2E8B57|#FFFFFF]] where the state name is exact, the second value is a background #RRGGBB color, and the third value is a readable text #RRGGBB color. Choose colors with strong contrast; the application may adjust text color if contrast is too low.
 - These markers are control tokens and must not appear in the displayed answer.
 For palettes or theme controls, use Native color swatches, gradients, or a local RGB/HEX picker. Bind multiple leaves to the same declared color state for synchronized previews. Use table color cells to make a palette readable alongside labels.
-Use an existing Native chart for its supported preset; use a Native graph leaf for coordinate-based data, custom axes, polar charts, vectors, and annotated multi-series figures. Use explicit ranges and units, and label illustrative data.
+Use an existing Native chart for its supported preset; use a Native graph leaf for custom coordinates, polar charts, vectors, and annotated series. Plot functions with a bounded expression and explicit domain; bind numeric parameters to existing sliders. Use exact ranges and units and label illustrative data.
 ]=],
     GenerativeUIPrompt = [=[
 CHAT UI GENERATOR — SINGLE WIRE CONTRACT:
@@ -4209,6 +4209,7 @@ In prose use [[ICON:activity:#65B8FF]]. Within a panel use type icon. Unknown ic
 loc.API.NativeResponseFullPrompt = [=[
 NATIVE SCHEMA REFERENCE
 Graph leaf in interactive-panel.layout: type:"graph", optional label, space:"cartesian" (default) or "polar", height 100–360, equalUnits (linear axes), x/y each {min,max,label?,unit?,ticks?:2–8,scale?:"linear"|"log"}. Log requires positive limits. Polar uses X in radians (0 to 2π), Y from 0 to positive radius. series 1–8 {kind,label,points,color?,colorBind?,opacity?}. Points [x,y] are finite numbers or {"ref":"numericId"}, maximum 48 per series. kinds: line (optional dashed/smooth), dots, bars (width in X units, optional baseline), region (stepped fill above optional baseline), vectors, segments, and rects (sequential endpoint pairs; segments may be dashed; rects are Cartesian). Notes up to 8 {at:[x,y],text}. Use 200 graphical units per graph. Use real values, simplify marks before cutting data, and label illustrative datasets.
+Function series: {kind:"function",label,domain:[min,max],expr,samples?:8–64,color?,colorBind?,opacity?}. Use Cartesian axes and a domain inside X. expr is a number, {"var":"x"}, {"ref":"numericId"}, or {op,args}. Binary add, subtract, multiply, divide and pow. Unary sin, cos, tan (radians), exp, ln, log10, sqrt, abs. Max depth 6 and 48 expression nodes per graph. Undefined samples and intervals that could cross discontinuities create gaps. Use Native Math in the caption and descriptive legend text.
 Color leaves: color-swatch uses color:[r,g,b] or bind to a color state; optional size 12–64 and radius 0–24. gradient-swatch uses stops:[{at,color}] (2–6, ascending 0 to 1 including both endpoints), optional rotation 0–359, size and radius. color-picker uses bind to {id,kind:"color",value:[r,g,b]} and provides local RGB/HEX entry and copy. Color state is panel-local.
 Wire limits: 12 blocks, 16 KB each, JSON depth ≤64, 96 inline icons. Text-only leaves use plain text. Static table: 1–6 headers, 0–20 equal-width rows of scalars or {"color":[r,g,b]} cells. Static charts: 1–32 samples (pie 1–12), finite numbers, equal label/data counts. Pie and horizontal bar require nonnegative data; static pie needs a positive sum. Static candle high ≥ open/close, low ≤ open/close. Optional title is text. Other static objects: heading {text}, divider {}, stat {label,value}, progress {label,value:0–100}, image {assetId,caption?} with a genuine digit-only Roblox image ID (≤20 digits).
 Interactive table: headers (1–6 distinct), rows (0–60), optional pageSize 1–8 and 1-based filterColumn. Cells: text ≤120 bytes, boolean, number with |value| ≤1e12, or {"color":[r,g,b]} with integer 0–255 channels. Use title at top level, label and optional when in a panel. Up to 2 per panel.
@@ -5699,6 +5700,117 @@ do
     end
 end
 
+-- Structured math expressions only. Domain intervals are conservative: where a
+-- segment might cross a singularity, omit the segment instead of joining samples.
+loc.API.NativeFunctions={}
+do
+    local calc=loc.API.NativeFunctions
+    local schema=loc.API.NativeSchema
+    local function divide(a,b) if b~=0 then return a/b end end
+    local function power(a,b)
+        if (a>0 or (b%1==0 and (a~=0 or b>0))) or (a==0 and b>0) then return a^b end
+    end
+    local ops={
+        add={2,function(a,b) return a+b end},subtract={2,function(a,b) return a-b end},
+        multiply={2,function(a,b) return a*b end},divide={2,divide},pow={2,power},
+        sin={1,math.sin},cos={1,math.cos},tan={1,math.tan},exp={1,math.exp},
+        ln={1,function(a) if a>0 then return math.log(a) end end},
+        log10={1,function(a) if a>0 then return math.log10(a) end end},
+        abs={1,math.abs},sqrt={1,function(a) if a>=0 then return math.sqrt(a) end end},
+    }
+    function calc.check(expr,defs,axes,budget,path,fail,depth)
+        budget.left-=1
+        if budget.left<0 or (depth or 1)>6 then
+            return fail(path,"PLOT_EXPRESSION_BUDGET","Math expressions allow depth 6 and at most 48 nodes per plot.")
+        end
+        if schema.number(expr) then return true end
+        if schema.fields(expr,{var=true}) and type(expr.var)=="string" and axes[expr.var] then return true end
+        if schema.fields(expr,{ref=true}) and schema.id(expr.ref) and defs[expr.ref] and defs[expr.ref].kind=="number" then return true end
+        local op=schema.fields(expr,{op=true,args=true}) and type(expr.op)=="string" and ops[expr.op]
+        if not op or not schema.array(expr.args,op[1],op[1]) then return fail(path,"PLOT_EXPRESSION","Use a bounded numeric expression, variable, or numeric state reference.") end
+        for i,arg in ipairs(expr.args) do
+            if not calc.check(arg,defs,axes,budget,path..".args["..i.."]",fail,(depth or 1)+1) then return false end
+        end
+        return true
+    end
+    function calc.evaluate(expr,variables,values)
+        if type(expr)=="number" then return expr end
+        if expr.var then return variables[expr.var] end
+        if expr.ref then return values[expr.ref] end
+        local a=calc.evaluate(expr.args[1],variables,values)
+        if a==nil then return nil end
+        local b=expr.args[2] and calc.evaluate(expr.args[2],variables,values)
+        if expr.args[2] and b==nil then return nil end
+        if expr.op=="tan" and math.abs(math.cos(a))<1e-12 then return nil end
+        local result=ops[expr.op][2](a,b)
+        if schema.number(result) then return result end
+    end
+    local function extrema(a,b,c,d)
+        return math.min(a,b,c,d),math.max(a,b,c,d)
+    end
+    local function periodInside(lo,hi,offset,period)
+        return math.ceil((lo-offset)/period)<=math.floor((hi-offset)/period)
+    end
+    function calc.interval(expr,axes,values)
+        if type(expr)=="number" then return expr,expr end
+        if expr.var then return table.unpack(axes[expr.var]) end
+        if expr.ref then return values[expr.ref],values[expr.ref] end
+        local op=expr.op
+        local a,b=calc.interval(expr.args[1],axes,values)
+        if a==nil then return nil end
+        local c,d
+        if expr.args[2] then
+            c,d=calc.interval(expr.args[2],axes,values)
+            if c==nil then return nil end
+        end
+        local low,high
+        if op=="add" then low,high=a+c,b+d
+        elseif op=="subtract" then low,high=a-d,b-c
+        elseif op=="multiply" then low,high=extrema(a*c,a*d,b*c,b*d)
+        elseif op=="divide" then
+            if c<=0 and d>=0 then return nil end
+            low,high=extrema(a/c,a/d,b/c,b/d)
+        elseif op=="pow" then
+            if a<0 and (c~=d or c%1~=0) or (a<=0 and b>=0 and c<=0) then return nil end
+            local p,q,r,t=power(a,c),power(a,d),power(b,c),power(b,d)
+            if not (p and q and r and t) then return nil end
+            low,high=extrema(p,q,r,t)
+            if a<=0 and b>=0 then low=math.min(0,low); high=math.max(0,high) end
+        elseif op=="sin" or op=="cos" then
+            local shift=op=="sin" and math.pi/2 or 0
+            local p,q=ops[op][2](a),ops[op][2](b)
+            low=periodInside(a,b,shift+math.pi,2*math.pi) and -1 or math.min(p,q)
+            high=periodInside(a,b,shift,2*math.pi) and 1 or math.max(p,q)
+        elseif op=="tan" then
+            if periodInside(a,b,math.pi/2,math.pi) then return nil end
+            low,high=math.tan(a),math.tan(b)
+        elseif op=="ln" or op=="log10" then
+            if a<=0 then return nil end
+            low,high=ops[op][2](a),ops[op][2](b)
+        elseif op=="sqrt" then
+            if a<0 then return nil end
+            low,high=math.sqrt(a),math.sqrt(b)
+        elseif op=="exp" then low,high=math.exp(a),math.exp(b)
+        elseif op=="abs" then
+            low=a<=0 and b>=0 and 0 or math.min(math.abs(a),math.abs(b))
+            high=math.max(math.abs(a),math.abs(b))
+        end
+        if schema.number(low) and schema.number(high) then return low,high end
+    end
+    function calc.sample(expr,from,to,count,values)
+        local points={}
+        local previous
+        for i=0,count do
+            local x=from+(to-from)*i/count
+            local y=calc.evaluate(expr,{x=x},values)
+            if previous and not calc.interval(expr,{x={previous,x}},values) then points[#points+1]=false end
+            points[#points+1]=y and {x,y} or false
+            previous=x
+        end
+        return points
+    end
+end
+
 -- A shared coordinate and primitive layer for data graphs and function plots.
 loc.API.NativeGraph={}
 do
@@ -5745,12 +5857,13 @@ do
             return fail(path..".equalUnits","GRAPH_ASPECT","Equal units requires linear scale.")
         end
         if not schema.array(node.series,1,8) then return fail(path..".series","GRAPH_SERIES","Expected 1–8 graphical series.") end
+        local expressionBudget={left=48}
         local cost=polar and 48 or (node.x.ticks or 4)+(node.y.ticks or 4)+2
         for i,series in ipairs(node.series) do
             local field=schema.index(path..".series",i)
             if not schema.fields(series,{kind=true,label=true,color=true,colorBind=true,points=true,dashed=true,smooth=true,
-                width=true,baseline=true,opacity=true})
-                or (series.kind~="line" and series.kind~="dots" and series.kind~="bars" and series.kind~="region" and series.kind~="vectors" and series.kind~="segments" and series.kind~="rects")
+                width=true,baseline=true,opacity=true,expr=true,domain=true,samples=true})
+                or (series.kind~="line" and series.kind~="dots" and series.kind~="bars" and series.kind~="region" and series.kind~="vectors" and series.kind~="segments" and series.kind~="rects" and series.kind~="function")
                 or not schema.short(series.label)
                 or (series.color~=nil and not schema.rgb(series.color))
                 or (series.opacity~=nil and not between(series.opacity,0.1,1))
@@ -5765,19 +5878,33 @@ do
                 or defs[series.colorBind].kind~="color" or series.color~=nil) then
                 return fail(field..".colorBind","GRAPH_COLOR","Expected a declared color state without a fixed color.")
             end
-            local pairs=series.kind=="vectors" or series.kind=="segments" or series.kind=="rects"
-            if not schema.array(series.points,(series.kind=="dots" or series.kind=="bars") and 1 or 2,48)
-                or (pairs and #series.points%2~=0) then
-                return fail(field..".points","GRAPH_POINTS","Expected a bounded point array, with consecutive endpoint pairs for vectors, segments and rects.")
-            end
-            for j,point in ipairs(series.points) do
-                if not schema.array(point,2,2) or not graph.numeric(point[1],defs) or not graph.numeric(point[2],defs) then
-                    return fail(schema.index(field..".points",j),"GRAPH_POINT","Expected [x,y] using finite numbers or numeric state references.")
+            if series.kind=="function" then
+                if polar or series.points~=nil or not schema.array(series.domain,2,2)
+                    or not between(series.domain[1],node.x.min,node.x.max) or not between(series.domain[2],node.x.min,node.x.max)
+                    or series.domain[1]>=series.domain[2]
+                    or (series.samples~=nil and (not between(series.samples,8,64) or series.samples%1~=0)) then
+                    return fail(field,"PLOT_DOMAIN","Use Cartesian axes, an increasing domain inside the X axis, and 8–64 samples.")
                 end
+                if not loc.API.NativeFunctions.check(series.expr,defs,{x=true},expressionBudget,field..".expr",fail) then return false end
+                cost+=series.samples or 40
+            else
+                if series.expr~=nil or series.domain~=nil or series.samples~=nil then
+                    return fail(field,"GRAPH_PRIMITIVE","Function sampling fields belong on kind function.")
+                end
+                local pairs=series.kind=="vectors" or series.kind=="segments" or series.kind=="rects"
+                if not schema.array(series.points,(series.kind=="dots" or series.kind=="bars") and 1 or 2,48)
+                    or (pairs and #series.points%2~=0) then
+                    return fail(field..".points","GRAPH_POINTS","Expected a bounded point array, with consecutive endpoint pairs for vectors, segments and rects.")
+                end
+                for j,point in ipairs(series.points) do
+                    if not schema.array(point,2,2) or not graph.numeric(point[1],defs) or not graph.numeric(point[2],defs) then
+                        return fail(schema.index(field..".points",j),"GRAPH_POINT","Expected [x,y] using finite numbers or numeric state references.")
+                    end
+                end
+                local count=#series.points
+                local segments=series.kind=="line" and count-1 or pairs and count/2 or count
+                cost+=segments*(series.smooth and 3 or 1)*(series.dashed and 3 or 1)*(series.kind=="vectors" and 3 or 1)
             end
-            local count=#series.points
-            local segments=series.kind=="line" and count-1 or pairs and count/2 or count
-            cost+=segments*(series.smooth and 3 or 1)*(series.dashed and 3 or 1)*(series.kind=="vectors" and 3 or 1)
         end
         if node.notes~=nil and not schema.array(node.notes,1,8) then
             return fail(path..".notes","GRAPH_NOTES","Expected up to 8 annotations.")
@@ -5947,7 +6074,14 @@ do
                 local base=node.y.scale=="log" and node.y.min or 0
                 if series.baseline~=nil then base=graph.scalar(series.baseline,values) end
                 local baseline=normalize(node.y,base)
-                for j,point in ipairs(series.points) do
+                local points=series.points
+                if kind=="function" then
+                    local resolution=series.samples or 40
+                    points=loc.API.NativeFunctions.sample(series.expr,series.domain[1],series.domain[2],resolution,values)
+                    kind="line"
+                end
+                for j,point in ipairs(points) do
+                    if not point then px,py=nil,nil; continue end
                     local sx,sy=graph.scalar(point[1],values),graph.scalar(point[2],values)
                     local x,y=graph.project(node,sx,sy)
                     if x then
@@ -6342,6 +6476,9 @@ loc.API.NativeResponsePlain = function(parts)
                             lines[#lines+1]=c.label or "Graph"
                             for _,series in ipairs(c.series) do
                                 lines[#lines+1]=series.label
+                                if series.kind=="function" then
+                                    lines[#lines+1]="Domain: "..schema.display(series.domain[1]).." to "..schema.display(series.domain[2])
+                                end
                                 for _,point in ipairs(series.points or {}) do
                                     lines[#lines+1]=schema.display(loc.API.NativeGraph.scalar(point[1],values))
                                         ..", "..schema.display(loc.API.NativeGraph.scalar(point[2],values))
@@ -9062,6 +9199,9 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
 end
 
 loc.API.NativeCapabilityExamples = {
+    plot = [=[
+[[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Quadratic explorer","states":[{"id":"a","kind":"number","min":-2,"max":2,"step":1,"value":1}],"layout":{"type":"group","children":[{"type":"slider","bind":"a","label":"Leading coefficient"},{"type":"graph","label":"$y=ax^2$","x":{"min":-3,"max":3},"y":{"min":-20,"max":20},"series":[{"kind":"function","label":"Quadratic","domain":[-3,3],"expr":{"op":"multiply","args":[{"ref":"a"},{"op":"pow","args":[{"var":"x"},2]}]}}]}]}}[[/ARCSEN_NATIVE]]
+]=],
     graph = [=[
 [[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Wind vectors","states":[],"layout":{"type":"group","children":[{"type":"graph","x":{"min":-2,"max":2,"label":"East","unit":"m"},"y":{"min":-2,"max":2,"label":"North","unit":"m"},"equalUnits":true,"series":[{"kind":"vectors","label":"Illustrative direction","points":[[-1,-1],[0,-0.3],[0,0],[1,1]]}],"notes":[{"at":[0,0],"text":"Origin"}]}]}}[[/ARCSEN_NATIVE]]
 ]=],
@@ -9131,7 +9271,7 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
     elseif nativeIntent then
         local deliverable={composition="an interactive-panel with a complete layout",illustration="an illustration leaf in an interactive-panel layout",
             animation="an interactive-panel layout with a complete animations array",
-            colors="a color swatch or picker in an interactive-panel layout",graph="a graph leaf in an interactive-panel layout"}
+            colors="a color swatch or picker in an interactive-panel layout",graph="a graph leaf in an interactive-panel layout",plot="a graph with a bounded function series in an interactive-panel layout"}
         loc.API.SystemPromptBase ..= "\nNATIVE OUTPUT REQUIRED: "..deliverable[nativeIntent]..". Use only local declarative behavior."
     end
     local useGenerativeGuide = uiAllowed and not (sceneIntent and (sceneIntent.unsupported or sceneIntent.combinedSpatial))
@@ -13392,6 +13532,10 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
         end
     end
 
+    if nativeOn and not compare and any({"plot the function","plot a function","plot y","graph y","function plot",
+        "plot the quadratic","plot a quadratic","กราฟฟังก์ชัน","พล็อตฟังก์ชัน"}) then
+        return "Native",false,false,nil,"plot"
+    end
     if nativeOn and not compare and any({"universal graph","polar graph","box plot","radar chart","heatmap","heat map",
         "waterfall chart","vector field","histogram","dot plot","กราฟเชิงขั้ว","สนามเวกเตอร์"}) then
         return "Native",false,false,nil,"graph"
@@ -21274,8 +21418,12 @@ function loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeP
                     end
                     if part.kind=="block" and part.data.type=="interactive-panel" and part.data.layout then
                         if kind=="composition" then found=true
-                        elseif kind=="graph" then
-                            loc.API.NativeSchema.walkLeaves(part.data,function(leaf) if leaf.type=="graph" then found=true end end)
+                        elseif kind=="graph" or kind=="plot" then
+                            loc.API.NativeSchema.walkLeaves(part.data,function(leaf)
+                                if leaf.type~="graph" then return end
+                                if kind=="graph" then found=true end
+                                for _,series in ipairs(leaf.series) do if series.kind=="function" then found=true end end
+                            end)
                         elseif kind=="colors" then
                             loc.API.NativeSchema.walkLeaves(part.data,function(leaf)
                                 if leaf.type=="color-swatch" or leaf.type=="gradient-swatch" or leaf.type=="color-picker" then found=true end
