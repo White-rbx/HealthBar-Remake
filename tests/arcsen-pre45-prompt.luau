@@ -45,6 +45,16 @@ do
     local bad={type="interactive-panel",states={},layout={type="group",children={{type="gradient-swatch",
         stops={{at=0,color={0,0,0}},{at=0,color={255,0,0}}}}}}}
     verify("gradient stop validation rejects repeated or missing endpoints",not loc.API.ValidateNativeInteractivePanel(bad))
+    local graph=loc.API.NativeGraph
+    local x,y=graph.project({x={min=1,max=100,scale="log"},y={min=0,max=10}},10,7.5)
+    verify("Cartesian log and linear scale transform coordinates accurately",math.abs(x-0.5)<1e-12 and y==0.25)
+    local polar={space="polar",x={min=0,max=2*math.pi},y={min=0,max=5}}
+    x,y=graph.project(polar,math.pi/2,4)
+    verify("polar uses radians, a centered origin and upward-positive Y",math.abs(x-0.5)<1e-12 and math.abs(y-0.1)<1e-12
+        and graph.project(polar,0,7)==nil)
+    local cx,cy,ex,ey=graph.clip(-2,0.25,3,0.75)
+    verify("offscreen segments clip to exact plot edges",cx==0 and ex==1 and cy<ey and not graph.clip(-2,-1,-3,-3))
+    verify("polar phrases request the declarative graph example",turn("fresh","Build a polar graph").NativeIntent=="graph")
     local colorRoute,colorPrompt=turn("fresh","Create a color picker")
     verify("color picker selects the Native guide",colorRoute.NativeIntent=="colors" and colorPrompt:find('"type":"color-picker"',1,true))
     local sample
@@ -61,6 +71,26 @@ do
             or node.Name=="NativeLayoutItem" or node.Name=="NativeIllustration" or node:IsA("TextLabel") end)>0,doc.title)
         for _,node in ipairs(findAll(root,function(item) return item.Name=="NativeIllustration" end)) do node.AbsoluteSize=Vector2.new(300,150) end
         assert(#findAll(root,function(node) return node:IsA("TextLabel") and node.Text:find("Native UI unavailable",1,true) end)==0,doc.title)
+        if doc.title:find("^Illustrative ") then
+            local area=findAll(root,function(node) return node.Name=="NativeGraphArea" end)[1]
+            assert(area,doc.title)
+            area.AbsoluteSize=Vector2.new(220,166)
+            local plot=area:FindFirstChild("NativeGraphPlot")
+            verify("validated mounted example · "..doc.title,#findAll(plot,function(node)
+                return node.Name=="NativeGraphMark" and node.Visible
+            end)>10)
+        end
+        if doc.title=="Wind vectors" then
+            local area=findAll(root,function(node) return node.Name=="NativeGraphArea" end)[1]
+            area.AbsoluteSize=Vector2.new(240,166)
+            local plot=area:FindFirstChild("NativeGraphPlot")
+            local marks=findAll(plot,function(node) return node.Name=="NativeGraphMark" end)
+            verify("graph shows a responsive equally scaled square, grid, arrows and annotation",
+                plot.Size.X.Offset==plot.Size.Y.Offset and #marks>10)
+            area.AbsoluteSize=Vector2.new(120,166)
+            verify("graph resizing reuses its geometry and retains equal units",
+                plot.Size.X.Offset==120 and plot.Size.Y.Offset==120 and marks[1].Parent==plot)
+        end
         if doc.title=="Accent color" then
             local swatches=findAll(root,function(node) return node.Name=="NativeColorSwatch" end)
             local input=findAll(root,function(node) return node.Name=="NativeColorInput" end)[1]

@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.45.13 ",
+	sion = " UIs 7.3.52-pre.45.14 ",
 	logs = [[
 (QA: 03/12/2026) Pre.45.11: Adapt composer height to text and attachment-adjusted chat space. Development only.
 (QA: 03/12/2026) Pre.45.10: Add a local composer toolbar with structured formatting. Development only.
@@ -2780,6 +2780,7 @@ ARCSEN MESSAGE OPTIONS:
 - Prefix each ordinary final response with exactly one state marker (tool-only requests follow their separate exact contract without a state marker): [[ARCSEN_STATE:Good|#2E8B57|#FFFFFF]] where the state name is exact, the second value is a background #RRGGBB color, and the third value is a readable text #RRGGBB color. Choose colors with strong contrast; the application may adjust text color if contrast is too low.
 - These markers are control tokens and must not appear in the displayed answer.
 For palettes or theme controls, use Native color swatches, gradients, or a local RGB/HEX picker. Bind multiple leaves to the same declared color state for synchronized previews. Use table color cells to make a palette readable alongside labels.
+Use an existing Native chart for its supported preset; use a Native graph leaf for coordinate-based data, custom axes, polar charts, vectors, and annotated multi-series figures. Use explicit ranges and units, and label illustrative data.
 ]=],
     GenerativeUIPrompt = [=[
 CHAT UI GENERATOR — SINGLE WIRE CONTRACT:
@@ -4207,6 +4208,7 @@ In prose use [[ICON:activity:#65B8FF]]. Within a panel use type icon. Unknown ic
 ]=]
 loc.API.NativeResponseFullPrompt = [=[
 NATIVE SCHEMA REFERENCE
+Graph leaf in interactive-panel.layout: type:"graph", optional label, space:"cartesian" (default) or "polar", height 100–360, equalUnits (linear axes), x/y each {min,max,label?,unit?,ticks?:2–8,scale?:"linear"|"log"}. Log requires positive limits. Polar uses X in radians (0 to 2π), Y from 0 to positive radius. series 1–8 {kind,label,points,color?,colorBind?,opacity?}. Points [x,y] are finite numbers or {"ref":"numericId"}, maximum 48 per series. kinds: line (optional dashed/smooth), dots, bars (width in X units, optional baseline), region (stepped fill above optional baseline), vectors, segments, and rects (sequential endpoint pairs; segments may be dashed; rects are Cartesian). Notes up to 8 {at:[x,y],text}. Use 200 graphical units per graph. Use real values, simplify marks before cutting data, and label illustrative datasets.
 Color leaves: color-swatch uses color:[r,g,b] or bind to a color state; optional size 12–64 and radius 0–24. gradient-swatch uses stops:[{at,color}] (2–6, ascending 0 to 1 including both endpoints), optional rotation 0–359, size and radius. color-picker uses bind to {id,kind:"color",value:[r,g,b]} and provides local RGB/HEX entry and copy. Color state is panel-local.
 Wire limits: 12 blocks, 16 KB each, JSON depth ≤64, 96 inline icons. Text-only leaves use plain text. Static table: 1–6 headers, 0–20 equal-width rows of scalars or {"color":[r,g,b]} cells. Static charts: 1–32 samples (pie 1–12), finite numbers, equal label/data counts. Pie and horizontal bar require nonnegative data; static pie needs a positive sum. Static candle high ≥ open/close, low ≤ open/close. Optional title is text. Other static objects: heading {text}, divider {}, stat {label,value}, progress {label,value:0–100}, image {assetId,caption?} with a genuine digit-only Roblox image ID (≤20 digits).
 Interactive table: headers (1–6 distinct), rows (0–60), optional pageSize 1–8 and 1-based filterColumn. Cells: text ≤120 bytes, boolean, number with |value| ≤1e12, or {"color":[r,g,b]} with integer 0–255 channels. Use title at top level, label and optional when in a panel. Up to 2 per panel.
@@ -5697,6 +5699,324 @@ do
     end
 end
 
+-- A shared coordinate and primitive layer for data graphs and function plots.
+loc.API.NativeGraph={}
+do
+    local graph=loc.API.NativeGraph
+    local schema=loc.API.NativeSchema
+    graph.limit=200
+    local function between(value,min,max)
+        return schema.number(value) and value>=min and value<=max
+    end
+    graph.scalar=function(value,values)
+        if type(value)=="number" then return value end
+        return values[value.ref]
+    end
+    graph.numeric=function(value,defs)
+        if schema.number(value) then return true end
+        return schema.fields(value,{ref=true}) and schema.id(value.ref) and defs[value.ref] and defs[value.ref].kind=="number"
+    end
+    function graph.validate(node,defs,path,fail)
+        if not schema.checkFields(node,{type=true,label=true,style=true,when=true,space=true,x=true,y=true,series=true,notes=true,
+            height=true,equalUnits=true},path,fail) then return false end
+        local polar=node.space=="polar"
+        if node.space~=nil and node.space~="cartesian" and not polar then
+            return fail(path..".space","GRAPH_SPACE","Use cartesian or polar.")
+        end
+        for _,name in ipairs({"x","y"}) do
+            local axis=node[name]
+            if not schema.fields(axis,{min=true,max=true,label=true,unit=true,ticks=true,scale=true})
+                or not between(axis.min,-1e6,1e6) or not between(axis.max,-1e6,1e6) or axis.max-axis.min<1e-6
+                or (axis.label~=nil and not schema.short(axis.label))
+                or (axis.unit~=nil and (not schema.short(axis.unit) or #axis.unit>20))
+                or (axis.ticks~=nil and (not between(axis.ticks,2,8) or axis.ticks%1~=0))
+                or (axis.scale~=nil and axis.scale~="linear" and (axis.scale~="log" or axis.min<=0 or polar)) then
+                return fail(path.."."..name,"GRAPH_AXIS","Expected an increasing finite range and optional label, unit, ticks (2–8) and linear or positive log scale.")
+            end
+        end
+        if polar and (node.x.min<0 or node.x.max>2*math.pi+1e-9 or node.y.min~=0) then
+            return fail(path,"GRAPH_POLAR_RANGE","Polar charts use angles from 0 to 2π radians and a radial range from 0 to a positive maximum.")
+        end
+        if node.height~=nil and not between(node.height,100,360) then return fail(path..".height","GRAPH_HEIGHT","Expected 100–360 pixels.") end
+        if node.equalUnits~=nil and type(node.equalUnits)~="boolean" then
+            return fail(path..".equalUnits","GRAPH_ASPECT","Expected a boolean.")
+        end
+        if node.equalUnits and (node.x.scale=="log" or node.y.scale=="log") then
+            return fail(path..".equalUnits","GRAPH_ASPECT","Equal units requires linear scale.")
+        end
+        if not schema.array(node.series,1,8) then return fail(path..".series","GRAPH_SERIES","Expected 1–8 graphical series.") end
+        local cost=polar and 48 or (node.x.ticks or 4)+(node.y.ticks or 4)+2
+        for i,series in ipairs(node.series) do
+            local field=schema.index(path..".series",i)
+            if not schema.fields(series,{kind=true,label=true,color=true,colorBind=true,points=true,dashed=true,smooth=true,
+                width=true,baseline=true,opacity=true})
+                or (series.kind~="line" and series.kind~="dots" and series.kind~="bars" and series.kind~="region" and series.kind~="vectors" and series.kind~="segments" and series.kind~="rects")
+                or not schema.short(series.label)
+                or (series.color~=nil and not schema.rgb(series.color))
+                or (series.opacity~=nil and not between(series.opacity,0.1,1))
+                or (series.dashed~=nil and (type(series.dashed)~="boolean" or (series.kind~="line" and series.kind~="segments")))
+                or (series.smooth~=nil and (type(series.smooth)~="boolean" or series.kind~="line"))
+                or (series.width~=nil and (not between(series.width,1e-6,2e6) or series.kind~="bars"))
+                or (series.baseline~=nil and (not graph.numeric(series.baseline,defs) or (series.kind~="bars" and series.kind~="region")))
+                or ((series.kind=="bars" or series.kind=="region" or series.kind=="rects") and polar) then
+                return fail(field,"GRAPH_PRIMITIVE","Invalid series. Use line, dots, bars, region, vectors, segments or rects with supported options.")
+            end
+            if series.colorBind~=nil and (type(series.colorBind)~="string" or not defs[series.colorBind]
+                or defs[series.colorBind].kind~="color" or series.color~=nil) then
+                return fail(field..".colorBind","GRAPH_COLOR","Expected a declared color state without a fixed color.")
+            end
+            local pairs=series.kind=="vectors" or series.kind=="segments" or series.kind=="rects"
+            if not schema.array(series.points,(series.kind=="dots" or series.kind=="bars") and 1 or 2,48)
+                or (pairs and #series.points%2~=0) then
+                return fail(field..".points","GRAPH_POINTS","Expected a bounded point array, with consecutive endpoint pairs for vectors, segments and rects.")
+            end
+            for j,point in ipairs(series.points) do
+                if not schema.array(point,2,2) or not graph.numeric(point[1],defs) or not graph.numeric(point[2],defs) then
+                    return fail(schema.index(field..".points",j),"GRAPH_POINT","Expected [x,y] using finite numbers or numeric state references.")
+                end
+            end
+            local count=#series.points
+            local segments=series.kind=="line" and count-1 or pairs and count/2 or count
+            cost+=segments*(series.smooth and 3 or 1)*(series.dashed and 3 or 1)*(series.kind=="vectors" and 3 or 1)
+        end
+        if node.notes~=nil and not schema.array(node.notes,1,8) then
+            return fail(path..".notes","GRAPH_NOTES","Expected up to 8 annotations.")
+        end
+        for i,note in ipairs(node.notes or {}) do
+            if not schema.fields(note,{at=true,text=true}) or not schema.short(note.text) or not schema.array(note.at,2,2)
+                or not graph.numeric(note.at[1],defs) or not graph.numeric(note.at[2],defs) then
+                return fail(schema.index(path..".notes",i),"GRAPH_NOTE","Expected {at:[x,y],text}.")
+            end
+        end
+        cost+=#(node.notes or {})
+        if cost>graph.limit then return fail(path,"GRAPH_BUDGET","Graph exceeds its graphical budget. Reduce series or samples.") end
+        return true,cost
+    end
+    local function axisValue(axis,t)
+        if axis.scale=="log" then return math.exp(math.log(axis.min)+(math.log(axis.max)-math.log(axis.min))*t) end
+        return axis.min+(axis.max-axis.min)*t
+    end
+    local function normalize(axis,value)
+        if not schema.number(value) then return nil end
+        if axis.scale=="log" then
+            if value<=0 then return nil end
+            return (math.log(value)-math.log(axis.min))/(math.log(axis.max)-math.log(axis.min))
+        end
+        return (value-axis.min)/(axis.max-axis.min)
+    end
+    function graph.project(node,x,y)
+        local u,v=normalize(node.x,x),normalize(node.y,y)
+        if not u or not v then return nil end
+        if node.space=="polar" then
+            if u<0 or u>1 or v<0 or v>1 then return nil end
+            return 0.5+0.5*v*math.cos(x),0.5-0.5*v*math.sin(x)
+        end
+        return u,1-v
+    end
+    function graph.clip(x,y,u,v)
+        local dx,dy=u-x,v-y
+        local first,last=0,1
+        local function constrain(direction,offset)
+            if direction==0 then return offset>=0 end
+            local t=offset/direction
+            if direction<0 then first=math.max(first,t) else last=math.min(last,t) end
+            return first<=last
+        end
+        if constrain(-dx,x) and constrain(dx,1-x) and constrain(-dy,y) and constrain(dy,1-y) then
+            return x+first*dx,y+first*dy,x+last*dx,y+last*dy
+        end
+    end
+    local function inside(x,y)
+        return x and x>=0 and x<=1 and y>=0 and y<=1
+    end
+    function graph.render(host,node,values,watch,connect,frame,label,colors,textSize,font,tint,options)
+        local function caption(parent,text)
+            local engine=loc.API.NativeMath
+            if engine and engine.enabled(loc.API.ChatPreferences) and text:find("$",1,true) then
+                local items,found=engine.prepare({{kind="text",text=text}},false)
+                if found then
+                    local row=frame(parent,1,0,nil)
+                    if engine.renderFlow(row,items,tint,textSize,font,{scope=options.scope},false) then return end
+                    row:Destroy()
+                end
+            end
+            label(parent,text,textSize)
+        end
+        if node.label then caption(host,node.label) end
+        local area=frame(host,1,0,nil)
+        area.Name="NativeGraphArea"
+        local plot=frame(area,0,0,Color3.fromRGB(36,41,52))
+        plot.Name="NativeGraphPlot"
+        plot.ClipsDescendants=true
+        local marks={}
+        local used=0
+        local function take(tint,opacity)
+            used+=1
+            local mark=marks[used]
+            if not mark then
+                mark=frame(plot,0,0,tint)
+                mark.Name="NativeGraphMark"
+                mark.AnchorPoint=Vector2.new(0.5,0.5)
+                marks[used]=mark
+            end
+            mark.Visible=true; mark.BackgroundColor3=tint
+            mark.BackgroundTransparency=1-opacity
+            return mark
+        end
+        local width,height
+        local function segment(x,y,u,v,tint,opacity,dashed)
+            x,y,u,v=graph.clip(x,y,u,v)
+            if not x then return end
+            local dx,dy=u-x,v-y
+            local count=dashed and 3 or 1
+            for step=0,count-1 do
+                local a,b=step/count,dashed and (step+0.55)/count or 1
+                local middle=(a+b)/2
+                local px,py=dx*width,dy*height
+                local mark=take(tint,opacity)
+                mark.Size=UDim2.fromOffset(math.sqrt(px*px+py*py)*(b-a),2)
+                mark.Position=UDim2.fromScale(x+dx*middle,y+dy*middle)
+                mark.Rotation=math.deg(math.atan2(py,px))
+            end
+        end
+        local grid=Color3.fromRGB(104,119,145)
+        local axes={}
+        local legends={}
+        for _,name in ipairs({"x","y"}) do
+            local axis=node[name]
+            local ticks={}
+            for i=0,(axis.ticks or 4) do ticks[#ticks+1]=string.format("%.4g",axisValue(axis,i/(axis.ticks or 4))) end
+            axes[#axes+1]=(axis.label or name)..(axis.unit and " ("..axis.unit..")" or "").."  "..table.concat(ticks," · ")
+        end
+        for i,series in ipairs(node.series) do legends[i]=label(host,series.label,textSize) end
+        for _,text in ipairs(axes) do caption(host,text) end
+        local annotation={}
+        for i,note in ipairs(node.notes or {}) do
+            local caption=label(plot,note.text,textSize)
+            caption.AutomaticSize=Enum.AutomaticSize.None
+            caption.Size=UDim2.fromOffset(102,26)
+            caption.TextTruncate=Enum.TextTruncate.AtEnd
+            annotation[i]=caption
+        end
+        local function redraw()
+            local available=math.floor(area.AbsoluteSize.X)
+            if available<1 then return end
+            local requested=node.height or 166
+            local polar=node.space=="polar"
+            width,height=available,requested
+            if polar then width=math.min(available,requested); height=width
+            elseif node.equalUnits then
+                local ratio=(node.x.max-node.x.min)/(node.y.max-node.y.min)
+                width=math.max(1,math.min(available,requested*ratio)); height=math.max(1,math.min(requested,width/ratio))
+            end
+            local size=UDim2.new(1,0,0,height)
+            if area.Size~=size then area.Size=size end
+            plot.Size=UDim2.fromOffset(width,height)
+            plot.Position=UDim2.fromScale(0.5,0)
+            plot.AnchorPoint=Vector2.new(0.5,0)
+            used=0
+            if polar then
+                for j=1,2 do
+                    local r=j/4
+                    for i=0,19 do
+                        local a,b=i*math.pi/10,(i+1)*math.pi/10
+                        segment(0.5+r*math.cos(a),0.5+r*math.sin(a),0.5+r*math.cos(b),0.5+r*math.sin(b),grid,0.45)
+                    end
+                end
+                for i=0,7 do
+                    local theta=i*math.pi/4
+                    segment(0.5,0.5,0.5+0.5*math.cos(theta),0.5+0.5*math.sin(theta),grid,0.45)
+                end
+            else
+                for i=0,(node.x.ticks or 4) do
+                    local x=i/(node.x.ticks or 4)
+                    segment(x,0,x,1,grid,0.45)
+                end
+                for i=0,(node.y.ticks or 4) do
+                    local y=i/(node.y.ticks or 4)
+                    segment(0,y,1,y,grid,0.45)
+                end
+            end
+            for i,series in ipairs(node.series) do
+                local rgb=series.color or (series.colorBind and values[series.colorBind])
+                local tint=rgb and Color3.fromRGB(table.unpack(rgb)) or colors[(i-1)%#colors+1]
+                local opacity=series.opacity or 1
+                legends[i].TextColor3=tint
+                local px,py
+                local kind=series.kind
+                local base=node.y.scale=="log" and node.y.min or 0
+                if series.baseline~=nil then base=graph.scalar(series.baseline,values) end
+                local baseline=normalize(node.y,base)
+                for j,point in ipairs(series.points) do
+                    local sx,sy=graph.scalar(point[1],values),graph.scalar(point[2],values)
+                    local x,y=graph.project(node,sx,sy)
+                    if x then
+                        if kind=="dots" and inside(x,y) then
+                            local mark=take(tint,opacity)
+                            mark.Size=UDim2.fromOffset(6,6); mark.Position=UDim2.fromScale(x,y); mark.Rotation=0
+                        elseif kind=="rects" and px and j%2==0 then
+                            local left,right=math.clamp(math.min(x,px),0,1),math.clamp(math.max(x,px),0,1)
+                            local top,bottom=math.clamp(math.min(y,py),0,1),math.clamp(math.max(y,py),0,1)
+                            if left<right and top<bottom then
+                                local mark=take(tint,opacity)
+                                mark.Size=UDim2.fromScale(right-left,bottom-top)
+                                mark.Position=UDim2.fromScale((left+right)/2,(top+bottom)/2); mark.Rotation=0
+                            end
+                        elseif (kind=="bars" or (kind=="region" and px)) and baseline then
+                            local half=(series.width or (node.x.max-node.x.min)/#series.points*0.82)/2
+                            local left,right
+                            if kind=="region" then left,right=math.min(px,x),math.max(px,x)
+                            else
+                                left,right=normalize(node.x,sx-half),normalize(node.x,sx+half)
+                                left=left or 0
+                            end
+                            local bottom,top=math.max(y,1-baseline),math.min(y,1-baseline)
+                            if right and left<1 and right>0 and top<1 and bottom>0 then
+                                left,right=math.clamp(left,0,1),math.clamp(right,0,1)
+                                top,bottom=math.clamp(top,0,1),math.clamp(bottom,0,1)
+                                local mark=take(tint,kind=="region" and math.min(opacity,0.5) or opacity)
+                                mark.Size=UDim2.fromScale(right-left,bottom-top)
+                                mark.Position=UDim2.fromScale((left+right)/2,(top+bottom)/2); mark.Rotation=0
+                            end
+                        elseif px and (kind=="line" or ((kind=="vectors" or kind=="segments") and j%2==0)) then
+                            if series.smooth then
+                                local fromX,fromY=px,py
+                                for step=1,3 do
+                                    local t=step/3
+                                    local nextX=px+(x-px)*t
+                                    local nextY=py+(y-py)*t*t*(3-2*t)
+                                    segment(fromX,fromY,nextX,nextY,tint,opacity,series.dashed)
+                                    fromX,fromY=nextX,nextY
+                                end
+                            else segment(px,py,x,y,tint,opacity,series.dashed) end
+                            if kind=="vectors" and inside(x,y) then
+                                local dx,dy=(x-px)*width,(y-py)*height
+                                local length=math.sqrt(dx*dx+dy*dy)
+                                if length>=2 then
+                                    dx,dy=dx/length,dy/length
+                                    for _,sign in ipairs({-1,1}) do
+                                        segment(x,y,x+(-dx*8-dy*4*sign)/width,y+(-dy*8+dx*4*sign)/height,tint,opacity)
+                                    end
+                                end
+                            end
+                        end
+                    end
+                    px,py=x,y
+                end
+            end
+            for i,note in ipairs(node.notes or {}) do
+                local x,y=graph.project(node,graph.scalar(note.at[1],values),graph.scalar(note.at[2],values))
+                annotation[i].Visible=inside(x,y)==true
+                if annotation[i].Visible then annotation[i].Position=UDim2.fromScale(math.max(0,math.min(x,1-102/width)),math.min(y,0.84)) end
+            end
+            for i=used+1,#marks do marks[i].Visible=false end
+        end
+        connect(area:GetPropertyChangedSignal("AbsoluteSize"),redraw)
+        watch(redraw)
+        return plot
+    end
+end
+
 loc.API.ValidateNativeInteractivePanel = function(d)
     local schema=loc.API.NativeSchema
     local limits,array,short,idx=schema.limits,schema.array,schema.short,schema.index
@@ -5790,7 +6110,14 @@ loc.API.ValidateNativeInteractivePanel = function(d)
                 if writable and def.expr then return fail(path..".bind","READ_ONLY_BIND","Derived state cannot be changed by a control.") end
                 return true
             end
-            if kind=="color-swatch" or kind=="gradient-swatch" or kind=="color-picker" then
+            if kind=="graph" then
+                local valid,cost=loc.API.NativeGraph.validate(c,defs,path,fail)
+                if not valid then return false end
+                geometry+=cost
+                if geometry>440 then return fail(path,"GRAPH_BUDGET","Graph and illustration geometry must fit 440 units per panel.") end
+                if c.when~=nil then return schema.validateCondition(c.when,defs,conditionBudget,1,path..".when",fail) end
+                return true
+            elseif kind=="color-swatch" or kind=="gradient-swatch" or kind=="color-picker" then
                 return schema.validateColorLeaf(c,defs,path,fail) and schema.validatePresentation(c,{},defs,conditionBudget,path,fail)
             elseif kind=="illustration" then
                 illustrations+=1
@@ -5928,6 +6255,7 @@ loc.API.ValidateNativeInteractivePanel = function(d)
                 for j,c in ipairs(row) do if not validateLeaf(c,#row,idx(path,j)) then return nil end end
             end
         end
+        if geometry>440 then return fail("$","GRAPH_BUDGET","Graph and illustration geometry must fit 440 units per panel.") end
         return defs,order,geometry
     end
     local defs,order,geometry=validate()
@@ -6009,6 +6337,15 @@ loc.API.NativeResponsePlain = function(parts)
                             for _,item in ipairs(schema.chartItems(c)) do
                                 local sample=schema.chartSample(c.chartType,item,values)
                                 lines[#lines+1]=item.label..": "..schema.chartDisplay(c.chartType,sample)
+                            end
+                        elseif c.type=="graph" then
+                            lines[#lines+1]=c.label or "Graph"
+                            for _,series in ipairs(c.series) do
+                                lines[#lines+1]=series.label
+                                for _,point in ipairs(series.points or {}) do
+                                    lines[#lines+1]=schema.display(loc.API.NativeGraph.scalar(point[1],values))
+                                        ..", "..schema.display(loc.API.NativeGraph.scalar(point[2],values))
+                                end
                             end
                         elseif c.type=="interactive-table" then
                             if c.label then lines[#lines+1]=c.label end
@@ -7613,7 +7950,9 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                 if c.align then alignText(b) end
             end
             watch(function() host.Visible=schema.condition(c.when,values) end)
-            if c.type=="color-swatch" or c.type=="gradient-swatch" or c.type=="color-picker" then
+            if c.type=="graph" then
+                loc.API.NativeGraph.render(host,c,values,watch,connect,frame,label,palette,detailSize,font,color,mathOptions)
+            elseif c.type=="color-swatch" or c.type=="gradient-swatch" or c.type=="color-picker" then
                 if c.label then label(host,c.label,detailSize) end
                 local size=c.size or 24
                 local swatch=frame(host,1,size,Color3.new(1,1,1))
@@ -8723,6 +9062,9 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
 end
 
 loc.API.NativeCapabilityExamples = {
+    graph = [=[
+[[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Wind vectors","states":[],"layout":{"type":"group","children":[{"type":"graph","x":{"min":-2,"max":2,"label":"East","unit":"m"},"y":{"min":-2,"max":2,"label":"North","unit":"m"},"equalUnits":true,"series":[{"kind":"vectors","label":"Illustrative direction","points":[[-1,-1],[0,-0.3],[0,0],[1,1]]}],"notes":[{"at":[0,0],"text":"Origin"}]}]}}[[/ARCSEN_NATIVE]]
+]=],
     colors = [=[
 [[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Accent color","states":[{"id":"accent","kind":"color","value":[255,150,0]}],"layout":{"type":"group","children":[{"type":"color-picker","bind":"accent"},{"type":"color-swatch","bind":"accent","size":24},{"type":"gradient-swatch","stops":[{"at":0,"color":[255,150,0]},{"at":1,"color":[75,45,170]}]}]}}[[/ARCSEN_NATIVE]]
 ]=],
@@ -8789,7 +9131,7 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
     elseif nativeIntent then
         local deliverable={composition="an interactive-panel with a complete layout",illustration="an illustration leaf in an interactive-panel layout",
             animation="an interactive-panel layout with a complete animations array",
-            colors="a color swatch or picker in an interactive-panel layout"}
+            colors="a color swatch or picker in an interactive-panel layout",graph="a graph leaf in an interactive-panel layout"}
         loc.API.SystemPromptBase ..= "\nNATIVE OUTPUT REQUIRED: "..deliverable[nativeIntent]..". Use only local declarative behavior."
     end
     local useGenerativeGuide = uiAllowed and not (sceneIntent and (sceneIntent.unsupported or sceneIntent.combinedSpatial))
@@ -13050,6 +13392,10 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
         end
     end
 
+    if nativeOn and not compare and any({"universal graph","polar graph","box plot","radar chart","heatmap","heat map",
+        "waterfall chart","vector field","histogram","dot plot","กราฟเชิงขั้ว","สนามเวกเตอร์"}) then
+        return "Native",false,false,nil,"graph"
+    end
     if nativeOn and not compare and any({"color picker","colour picker","color swatch","colour swatch","gradient swatch","ตัวเลือกสี","พาเลตสี"}) then
         return "Native",false,false,nil,"colors"
     end
@@ -20928,6 +21274,8 @@ function loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeP
                     end
                     if part.kind=="block" and part.data.type=="interactive-panel" and part.data.layout then
                         if kind=="composition" then found=true
+                        elseif kind=="graph" then
+                            loc.API.NativeSchema.walkLeaves(part.data,function(leaf) if leaf.type=="graph" then found=true end end)
                         elseif kind=="colors" then
                             loc.API.NativeSchema.walkLeaves(part.data,function(leaf)
                                 if leaf.type=="color-swatch" or leaf.type=="gradient-swatch" or leaf.type=="color-picker" then found=true end
