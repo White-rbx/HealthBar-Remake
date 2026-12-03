@@ -12,7 +12,7 @@ local function button(caption)
     return findAll(chat,function(item) return item:IsA("TextButton") and item.Text==caption end)[1]
 end
 local toggle=child(c_input,"ChatEdit")
-check("original-sized Edit control is present alongside the composer",toggle and toggle.Size.X.Offset==40 and c_box.Size.X.Offset==-135)
+check("original-sized Edit control is present alongside the composer",toggle and toggle.Size.X.Offset==40)
 local mixed="ไทย 😀\nEnglish <b>tag</b>"
 c_box.Text=mixed
 c_box.CursorPosition=8

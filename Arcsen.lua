@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.45.10 ",
+	sion = " UIs 7.3.52-pre.45.11 ",
 	logs = [[
+(QA: 03/12/2026) Pre.45.11: Adapt composer height to text and attachment-adjusted chat space. Development only.
 (QA: 03/12/2026) Pre.45.10: Add a local composer toolbar with structured formatting. Development only.
 (QA: 03/12/2026) Pre.45.9: Vary local Welcome messages and add cancellable reveal styles. Development only.
 (QA: 03/12/2026) Pre.45.8: Validate outbound payloads and record field-level generation diagnostics. Development only.
@@ -907,7 +908,7 @@ c_box.Size = UDim2.new(1,-90,1,0)
 c_box.BorderMode = Enum.BorderMode.Inset
 c_box.BorderSizePixel = 5
 c_box.BackgroundTransparency = 1
-c_box.TextScaled = true
+c_box.TextScaled = false
 c_box.TextSize = 22
 c_box.TextColor3 = Color3.new(1,1,1)
 c_box.TextXAlignment = Enum.TextXAlignment.Left
@@ -960,30 +961,15 @@ c_options.Parent = c_fr
 ListLayout(c_options,0,3,"HCenter", "VTop", "SLayout", "FillV")
 Corner(0,8,c_options)
 
--- Forward-declare c_attach so this callback closes over the local variable, not a nil global.
-local c_attach
-
 loc.CloseComposerMore=function()
-    c_state=false
-    c_b_more.Text="•••"
-    c_options.Visible=false
+    if loc.ComposerLayout and c_state then loc.ComposerLayout.more(false) end
 end
 c_b_more.MouseButton1Click:Connect(function()
-  if loc.API and loc.API.ComposerEditor then loc.API.ComposerEditor.close() end
-  if c_state == false then
-    c_state = true
-    c_b_more.Text = "X"
-    c_options.Visible = true
-    Tween(c_options, {Size = UDim2.new(0,300,1,(c_attach.Visible and -110 or -10))}, 0.4)
-  else
-    c_state = false
-    c_b_more.Text = "•••"
-    Tween(c_options, {Size = UDim2.new(0,300,0,0)}, 0.4).Completed:Wait()
-    if not c_state then c_options.Visible=false end
-  end
+    if loc.API and loc.API.ComposerEditor then loc.API.ComposerEditor.close() end
+    if loc.ComposerLayout then loc.ComposerLayout.more(not c_state) end
 end)
 
-c_attach = Instance.new("ScrollingFrame")
+local c_attach = Instance.new("ScrollingFrame")
 c_attach.Name = "Attach"
 c_attach.Position = UDim2.new(0,0,0,0)
 c_attach.Size = UDim2.new(1,0,0,50)
@@ -3130,7 +3116,8 @@ do
         for key in pairs(runs) do
             if type(key)~="number" or key%1~=0 or key<1 or key>#runs then return nil end
         end
-        for _,run in ipairs(runs) do
+        for index=1,#runs do
+            local run=runs[index]
             if type(run)~="table" then return nil end
             local first,last,mask=run[1],run[2],run[3]
             if type(first)~="number" or first%1~=0 or first<ending or type(last)~="number" or last%1~=0
@@ -3141,9 +3128,11 @@ do
         end
         return output
     end
-    local function segments(runs,first,last,visit)
+    local function segments(runs,first,last,visit,firstRun)
         local at=first
-        for _,run in ipairs(runs) do
+        for index=firstRun or 1,#runs do
+            local run=runs[index]
+            if run[1]>=last then break end
             local a,b=math.max(at,run[1]),math.min(last,run[2])
             if a<b then
                 if at<a then visit(at,a,0) end
@@ -3235,12 +3224,15 @@ do
         end
         if not semantic then segments(runs,1,#text+1,write)
         else
-            local at=1
+            local at,index=1,1
             while at<=#text do
+                while runs[index] and runs[index][2]<=at do index+=1 end
+                local run=runs[index]
+                if not run then output[#output+1]=text:sub(at); break end
                 local ending=text:find("\n",at,true) or #text+1
-                local heading=bit32.rshift(model.maskAt(runs,at),3)
+                local heading=run[1]<=at and bit32.rshift(run[3],3) or 0
                 if heading>0 and at<ending then output[#output+1]=string.rep("#",heading).." " end
-                segments(runs,at,ending,write)
+                segments(runs,at,ending,write,index)
                 if ending<=#text then output[#output+1]="\n" end
                 at=ending+1
             end
@@ -17421,6 +17413,7 @@ end
 loc.API.CreateChatScrollController=function(frame,layout,heartbeat,view)
     local controller={following=true}
     local connection,request
+    local viewportPending=false
     local function extent()
         return math.max(0,frame.AbsoluteCanvasSize.Y-frame.AbsoluteWindowSize.Y)
     end
@@ -17475,7 +17468,20 @@ loc.API.CreateChatScrollController=function(frame,layout,heartbeat,view)
             if math.abs(difference)<=1 then controller.cancel() end
         end)
     end
+    function controller.viewportChanging()
+        if viewportPending then return end
+        viewportPending=true
+        local epoch,id=view()
+        task.defer(function()
+            viewportPending=false
+            local liveEpoch,liveID=view()
+            if frame.Parent and liveEpoch==epoch and liveID==id and controller.following and not (request and request.mode~="bottom") then
+                controller.seek("bottom")
+            end
+        end)
+    end
     function controller.changed()
+        if viewportPending then return end
         local y=frame.CanvasPosition.Y
         if controller.written and math.abs(y-controller.written)<2 then return end
         controller.written=nil
@@ -17548,6 +17554,9 @@ do
         end),
         c_scr:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(function()
             if controller.following and not loc.API.ChatScrollMounting and loc.IsArcsenChatOpen() then controller.seek("bottom") end
+        end),
+        c_scr:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(function()
+            if not loc.API.ChatScrollMounting and loc.IsArcsenChatOpen() then controller.viewportChanging() end
         end)
     }
     c_scr.Destroying:Connect(function()
@@ -17580,7 +17589,6 @@ do
     padding.PaddingLeft=UDim.new(0,8); padding.PaddingRight=UDim.new(0,8)
     padding.Parent=button
     Corner(0,8,button)
-    c_box.Size=UDim2.new(1,-135,1,0)
     c_box.RichText=false
 
     local function capture()
@@ -17591,9 +17599,11 @@ do
     local function restore()
         if not c_box.TextEditable or loc.API.PolicyReadOnly then return end
         local position,selection=cursor,anchor
+        local first,last=model.range(source,position,selection)
+        local reverse=selection and selection>=1 and position<selection
         c_box:CaptureFocus()
-        c_box.CursorPosition=math.clamp(position>=1 and position or #source+1,1,#source+1)
-        c_box.SelectionStart=selection and selection>=1 and math.clamp(selection,1,#source+1) or -1
+        c_box.CursorPosition=reverse and first or last
+        c_box.SelectionStart=first==last and -1 or (reverse and last or first)
     end
     function edit.close(restoreSelection)
         if not veil then return end
@@ -17815,17 +17825,189 @@ do
         end
         status=label("",31)
         preview=label("",68,true)
+        preview.TextTruncate=Enum.TextTruncate.AtEnd
+        preview.TextYAlignment=Enum.TextYAlignment.Top
         edit.refresh()
         edit.position()
     end
     button.InputBegan:Connect(capture)
     button.Activated:Connect(open)
-    chat:GetPropertyChangedSignal("AbsoluteSize"):Connect(edit.position)
-    c_input:GetPropertyChangedSignal("AbsolutePosition"):Connect(edit.position)
-    if s.UserInputService then
-        local ok,changed=pcall(function() return s.UserInputService:GetPropertyChangedSignal("OnScreenKeyboardVisible") end)
-        if ok then changed:Connect(function() edit.close() end) end
+end
+
+-- Adaptive composer layout keeps the attachment strip above the measured chat viewport.
+do
+    local controller={}
+    loc.ComposerLayout=controller
+    local minimum,gap,strip,stripGap=50,5,100,5
+    function controller.measure(height,attachment,required,enabled)
+        height=math.max(0,math.floor(height))
+        local base=math.max(0,height-minimum-gap)
+        local attachmentHeight=attachment and math.min(strip,base) or 0
+        local offset=attachment and math.min(base,attachmentHeight+stripGap) or 0
+        local available=base-offset
+        local limit=math.floor(available*0.30)
+        local extra=enabled and math.clamp(math.ceil(required)-minimum,0,limit) or 0
+        return {
+            input=math.min(height,minimum+extra),frame=base-extra,attachment=attachmentHeight,
+            offset=offset,available=available,remaining=available-extra,expansion=extra,limit=limit,
+        }
     end
+    function controller.keyboardInset(y,width,height,x,position,keyboardSize)
+        if not position or not keyboardSize or keyboardSize.Y<=0 or keyboardSize.X<=0
+            or position.X>=x+width or position.X+keyboardSize.X<=x or position.Y+keyboardSize.Y<=y then return 0 end
+        return math.clamp(y+height-position.Y,0,height)
+    end
+
+    local viewport=Instance.new("ScrollingFrame")
+    viewport.Name="ChatInputScroll"
+    viewport.BackgroundTransparency=1
+    viewport.BorderSizePixel=0
+    viewport.Size=UDim2.new(1,-135,1,0)
+    viewport.ScrollingDirection=Enum.ScrollingDirection.Y
+    viewport.AutomaticCanvasSize=Enum.AutomaticSize.None
+    viewport.ScrollBarThickness=3
+    viewport.ElasticBehavior=Enum.ElasticBehavior.Never
+    viewport.CanvasSize=UDim2.fromOffset(0,0)
+    viewport.CanvasPosition=Vector2.new(0,0)
+    viewport.ClipsDescendants=true
+    viewport.Parent=c_input
+    c_box.TextScaled=false
+    c_box.TextWrapped=true
+    c_box.TextYAlignment=Enum.TextYAlignment.Top
+    c_box.Parent=viewport
+
+    local left,right,vertical=6,11,7
+    local pending,destroyed
+    local connections={}
+    local current,caret
+    local function connect(signal,fn)
+        connections[#connections+1]=signal:Connect(fn)
+    end
+    local function set(object,key,value)
+        if object[key]~=value then object[key]=value end
+    end
+    local function textHeight(text,width)
+        if text=="" then text="Mg" elseif text:sub(-1)=="\n" then text..=" " end
+        local ok,value=pcall(function()
+            return s.TextService:GetTextSize(text,c_box.TextSize,c_box.Font,Vector2.new(width,1000000))
+        end)
+        local height=ok and value.Y or (c_box.TextBounds and c_box.TextBounds.Y or c_box.TextSize)
+        return math.max(c_box.TextSize,math.ceil(height))
+    end
+    local function scrollCaret()
+        if destroyed or not caret or not c_box:IsFocused() or not current or not viewport.ScrollingEnabled then return end
+        local cursor=c_box.CursorPosition
+        if not cursor or cursor<1 then return end
+        caret=false
+        local value=c_box.Text
+        local first=loc.API.InputFormatting.range(value,cursor,cursor)
+        local above=textHeight(value:sub(1,first-1),current.width)
+        local y=viewport.CanvasPosition.Y
+        local bottom=current.top+above+vertical
+        local top=math.max(0,bottom-c_box.TextSize-vertical*2)
+        local desired=y
+        if top<y then desired=top
+        elseif bottom>y+current.input then desired=bottom-current.input end
+        desired=math.clamp(desired,0,math.max(0,current.canvas-current.input))
+        if desired~=y then viewport.CanvasPosition=Vector2.new(0,desired) end
+    end
+    local function keyboardInset()
+        local service=s.UserInputService
+        local ok,position,size=pcall(function()
+            if not service.OnScreenKeyboardVisible then return nil end
+            local focus=service:GetFocusedTextBox()
+            if not focus or not focus:IsDescendantOf(chat) then return nil end
+            return service.OnScreenKeyboardPosition,service.OnScreenKeyboardSize
+        end)
+        if not ok or not position then return 0 end
+        local pos,bounds=chat.AbsolutePosition,chat.AbsoluteSize
+        return math.floor(controller.keyboardInset(pos.Y,bounds.X,bounds.Y,pos.X,position,size))
+    end
+    function controller.apply()
+        if destroyed then return end
+        if pending then task.cancel(pending); pending=nil end
+        local size=chat.AbsoluteSize
+        if size.X<1 or size.Y<1 then return end
+        local keyboard=keyboardInset()
+        local height=math.max(0,size.Y-keyboard)
+        local width=math.max(1,math.floor(size.X-135-left-right))
+        local text=c_box.Text
+        local lineHeight
+        if current and current.text==text and current.width==width and current.font==c_box.Font and current.size==c_box.TextSize then
+            lineHeight=current.lineHeight
+        else
+            lineHeight=textHeight(text,width)
+        end
+        local preferences=loc.API.ChatPreferences
+        local layout=controller.measure(height,#(loc.API.PendingInputFiles or {})>0,lineHeight+2*vertical,
+            not preferences or preferences.AutoResizeInput~=false)
+        local surface=UDim2.new(1,0,0,layout.frame)
+        local scrollOffset=UDim2.fromOffset(0,layout.offset)
+        local scrollSize=UDim2.new(1,0,1,-layout.offset)
+        local changed=c_fr.Size~=surface or c_scr.Position~=scrollOffset or c_scr.Size~=scrollSize
+        if changed and loc.API.ChatScroll and loc.API.ChatScroll.viewportChanging then loc.API.ChatScroll.viewportChanging() end
+        set(c_input,"Size",UDim2.new(1,0,0,layout.input))
+        set(c_input,"Position",UDim2.new(0,0,1,-layout.input-keyboard))
+        set(c_fr,"Size",surface)
+        set(c_attach,"Visible",layout.attachment>0)
+        set(c_attach,"Size",UDim2.new(1,0,0,layout.attachment))
+        set(c_scr,"Position",scrollOffset)
+        set(c_scr,"Size",scrollSize)
+        local menuWidth=math.min(300,math.max(0,math.floor(size.X)-10))
+        local menuY=math.max(5,layout.offset)
+        set(c_options,"Position",UDim2.new(1,-menuWidth-5,0,menuY))
+        set(c_options,"Size",UDim2.fromOffset(menuWidth,c_state and math.max(0,layout.frame-menuY-5) or 0))
+        set(c_options,"Visible",c_state and layout.frame>menuY+5)
+        local top=math.max(vertical,math.floor((layout.input-lineHeight)/2))
+        local canvas=math.max(layout.input,top+lineHeight+vertical)
+        set(c_box,"Position",UDim2.fromOffset(left,top))
+        set(c_box,"Size",UDim2.new(1,-left-right,0,lineHeight+1))
+        set(viewport,"CanvasSize",UDim2.fromOffset(0,canvas))
+        set(viewport,"ScrollingEnabled",canvas>layout.input)
+        set(viewport,"ScrollBarImageTransparency",canvas>layout.input and 0.25 or 1)
+        current={text=text,width=width,font=c_box.Font,size=c_box.TextSize,lineHeight=lineHeight,
+            top=top,canvas=canvas,input=layout.input}
+        if not viewport.ScrollingEnabled and viewport.CanvasPosition.Y~=0 then viewport.CanvasPosition=Vector2.new(0,0) end
+        if loc.API.ComposerEditor then loc.API.ComposerEditor.position() end
+        if changed then
+            caret=true
+            if loc.API.GhostTrace then loc.API.GhostTrace.record("composer-viewport") end
+        end
+        scrollCaret()
+    end
+    function controller.queue()
+        if destroyed or pending then return end
+        pending=task.defer(function()
+            pending=nil
+            controller.apply()
+        end)
+    end
+    function controller.more(enabled)
+        c_state=enabled==true
+        c_b_more.Text=c_state and "X" or "•••"
+        controller.apply()
+    end
+    for _,key in ipairs({"Text","Font","TextSize","CursorPosition"}) do
+        connect(c_box:GetPropertyChangedSignal(key),function() caret=true; controller.queue() end)
+    end
+    for _,key in ipairs({"AbsoluteSize","AbsolutePosition"}) do connect(chat:GetPropertyChangedSignal(key),controller.queue) end
+    connect(c_input:GetPropertyChangedSignal("AbsolutePosition"),function()
+        if loc.API.ComposerEditor then loc.API.ComposerEditor.position() end
+    end)
+    connect(c_box.Focused,function() caret=true; controller.queue() end)
+    connect(c_box.FocusLost,controller.queue)
+    connect(viewport:GetPropertyChangedSignal("AbsoluteCanvasSize"),function() if caret then controller.queue() end end)
+    local service=s.UserInputService
+    for _,key in ipairs({"OnScreenKeyboardVisible","OnScreenKeyboardPosition","OnScreenKeyboardSize"}) do
+        local ok,changed=pcall(function() return service:GetPropertyChangedSignal(key) end)
+        if ok then connect(changed,controller.queue) end
+    end
+    viewport.Destroying:Connect(function()
+        destroyed=true
+        if pending then task.cancel(pending); pending=nil end
+        for _,connection in ipairs(connections) do connection:Disconnect() end
+    end)
+    controller.queue()
 end
 
 -- Welcome is a local sibling of the message scroller, outside message layout/canvas sizing.
@@ -21208,7 +21390,7 @@ loc.API.RetryFrom = function(chatID,assistantIndex)
 end
 
 -- Chat preferences are UI-only and contain no API credentials.
-loc.API.ChatPreferences = {Style = "Instant", StyleType = "Normal", UserRichText = false, CopyRichText = false, NewAIResponse = false, MathRendering = true}
+loc.API.ChatPreferences = {Style = "Instant", StyleType = "Normal", UserRichText = false, CopyRichText = false, NewAIResponse = false, MathRendering = true, AutoResizeInput = true}
 loc.API.NormalizeChatPreferences = function(value)
     local v = type(value) == "table" and value or {}
     local allowed = {Instant=true, ["Each Text"]=true, ["Each Line"]=true}
@@ -21224,7 +21406,8 @@ loc.API.NormalizeChatPreferences = function(value)
         return {math.floor(a[1]), math.floor(a[2]), math.floor(a[3])}
     end
     return {Style=style, StyleType=effect, UserRichText=v.UserRichText == true,
-        CopyRichText=v.CopyRichText == true, NewAIResponse=v.NewAIResponse == true, MathRendering=v.MathRendering~=false, AssistantColor=rgb(v.AssistantColor), UserColor=rgb(v.UserColor)}
+        CopyRichText=v.CopyRichText == true, NewAIResponse=v.NewAIResponse == true, MathRendering=v.MathRendering~=false,
+        AutoResizeInput=v.AutoResizeInput~=false, AssistantColor=rgb(v.AssistantColor), UserColor=rgb(v.UserColor)}
 end
 
 -- Accept either HEX or RGB; the stored color remains an RGB triplet.
@@ -21773,21 +21956,7 @@ loc.API.RefreshPendingAttachmentUI = function()
         end)
     end
     loc.API.PendingCount = #loc.API.PendingInputFiles
-    c_attach.Visible = loc.API.PendingCount > 0
-    if loc.API.PendingCount > 0 then
-        c_attach.Size = UDim2.new(1,0,0,100)
-        c_scr.Position = UDim2.new(0,0,0,105)
-        c_scr.Size = UDim2.new(1,0,1,-105)
-        c_options.Position = UDim2.new(1,-305,0,105)
-    else
-        c_attach.Size = UDim2.new(1,0,0,50)
-        c_scr.Position = UDim2.new(0,0,0,0)
-        c_scr.Size = UDim2.new(1,0,1,0)
-        c_options.Position = UDim2.new(1,-305,0,5)
-    end
-    if c_state then
-        c_options.Size = UDim2.new(0,300,1,(loc.API.PendingCount > 0 and -110 or -10))
-    end
+    loc.ComposerLayout.apply()
     loc.API.UpdateAttachmentQuotaLabel()
 end
 
@@ -21976,6 +22145,7 @@ loc.API.SaveChats = function()
             end
         end
         for _, savedMessage in ipairs(chatData.Messages or {}) do
+            local storedText=w.shareText(savedMessage.text)
             table.insert(saveData.Chats[chatID].Messages, {
                 role = savedMessage.role,
                 WorkspaceID = loc.API.Workspace.messageID(savedMessage),
@@ -21996,8 +22166,8 @@ loc.API.SaveChats = function()
                     or (type(savedMessage.uiNativeIntent)=="string" and loc.API.NativeCapabilityExamples[savedMessage.uiNativeIntent]~=nil))
                     and savedMessage.uiNativeIntent or nil,
                 uiResponseRoute = savedMessage.role=="user" and (savedMessage.uiResponseRoute=="Generative" or savedMessage.uiResponseRoute=="Native" or savedMessage.uiResponseRoute=="Standard") and savedMessage.uiResponseRoute or nil,
-                text = w.shareText(savedMessage.text),
-                inputFormats = savedMessage.text==w.shareText(savedMessage.text) and loc.API.InputFormatting.messageRuns(savedMessage) or nil,
+                text = storedText,
+                inputFormats = savedMessage.text==storedText and loc.API.InputFormatting.messageRuns(savedMessage) or nil,
                 richText = savedMessage.richText == true,
                 isSyn = savedMessage.isSyn == true,
                 likedByUser = savedMessage.likedByUser == true,
@@ -24314,6 +24484,13 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     colorHelp.Parent = frame
     rows.UserRichText = toggle("UserRichText", "Allow User message use RichText")
     rows.CopyRichText = toggle("CopyRichText", "Allow copy comes with RichText")
+    rows.AutoResizeInput = toggle("AutoResizeInput", "Auto Resize Input")
+    o(frame,nil,"Restore Default Input Size",false,true,"Restore",false,false,nil,nil,function(_,source)
+        if source=="button" then
+            loc.API.ChatPreferences.AutoResizeInput=true
+            saved()
+        end
+    end)
     rows.MathRendering = o(frame, nil, "Math Rendering", false, true, "On", false, false, nil, nil,
         function(_,source)
             if source~="button" then return end
@@ -24356,6 +24533,8 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
         rows.UserRichText.Button.Text = p.UserRichText and "On" or "Off"
         if loc.API.ComposerEditor then loc.API.ComposerEditor.refresh() end
         rows.CopyRichText.Button.Text = p.CopyRichText and "On" or "Off"
+        rows.AutoResizeInput.Button.Text = p.AutoResizeInput~=false and "On" or "Off"
+        if loc.ComposerLayout then loc.ComposerLayout.apply() end
         rows.MathRendering.Button.Text = loc.API.NativeMath.enabled(p) and "On" or "Off"
         for _, key in ipairs({"AssistantColor","UserColor"}) do
             local v = p[key]
@@ -24376,7 +24555,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.45.10)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.45.11)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)

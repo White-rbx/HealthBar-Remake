@@ -35,3 +35,31 @@ controller.seek("keep",140,true)
 ticks(40)
 assert(frame.CanvasPosition.Y==140 and frame.CanvasPosition.X==13,"same-chat redraw restores vertical offset")
 print("PASS 7 scroll controller checks")
+
+controller.cancel(true)
+controller.viewportChanging()
+frame.AbsoluteWindowSize=Vector2.new(200,380)
+frame.CanvasPosition=Vector2.new(13,570)
+controller.changed()
+runTasks()
+ticks(5)
+assert(not controller.following and frame.CanvasPosition.Y==570 and heartbeat:Count()==0,
+    "native clamp after viewport growth must not reenable bottom-follow for an older reader")
+print("PASS viewport resizing preserves reader ownership after a native clamp")
+
+controller.following=true
+controller.viewportChanging()
+frame.AbsoluteWindowSize=Vector2.new(200,230)
+runTasks()
+ticks(50)
+assert(controller.following and frame.CanvasPosition.Y==720 and frame.CanvasPosition.X==13,
+    "a following reader tracks the new bottom through the existing controller")
+print("PASS viewport resizing preserves bottom-follow")
+
+controller.viewportChanging()
+epoch,chat=3,"C"
+frame.CanvasPosition=Vector2.new(13,90)
+runTasks()
+ticks(10)
+assert(frame.CanvasPosition.Y==90 and heartbeat:Count()==0,"a queued layout update must not scroll a new chat")
+print("PASS stale viewport resize cannot scroll a switched conversation")
