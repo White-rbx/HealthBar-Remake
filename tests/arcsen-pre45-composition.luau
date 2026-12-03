@@ -172,3 +172,41 @@ do
     assert(not scene.active and dock._dead)
     print("PASS 6 responsive scene bridge checks")
 end
+do
+    local data=cube("Walkable geometry")
+    data.scene3d.camera={mode="free",position={0,2,5},focus={0,2,0},speed=20,
+        bounds={min={-6,0,-6},max={6,8,6}},keybinds={forward="I"}}
+    data.scene3d.interaction={AllowMove=true,AllowRotation=true,AllowZoom=true,AllowVertical=true,ResetView=true}
+    assert(scene.validate(data,48))
+    data.scene3d.camera.keybinds={forward="A"}
+    assert(not scene.validate(data,48))
+    data.scene3d.camera.keybinds={forward="I"}
+    local body,open=mount(data)
+    open.Activated:Fire()
+    local ctx=scene.active
+    local function named(name) return findAll(body,function(item) return item.Name==name end)[1] end
+    assert(ctx and named("SceneMoveJoystick") and ctx.cameraInputMode=="Mobile")
+    ctx.viewport.AbsolutePosition=Vector2.new(0,10)
+    ctx.viewport.AbsoluteSize=Vector2.new(300,200)
+    local camera=ctx.viewport.CurrentCamera
+    local stick=named("SceneMoveJoystick")
+    local touch={UserInputType=Enum.UserInputType.Touch,Position=Vector2.new(30,4)}
+    stick.InputBegan:Fire(touch)
+    heartbeat:Fire(0.05)
+    assert(camera.CFrame.Position.Z<5)
+    local z=camera.CFrame.Position.Z
+    named("SceneInputPC").Activated:Fire()
+    assert(ctx.cameraInputMode=="PC" and camera.CFrame.Position.Z==z and heartbeat:Count()==0)
+    named("SceneCameraFocus").Activated:Fire()
+    local callback=s.ContextActionService.active
+    assert(callback and callback(nil,Enum.UserInputState.Begin,{KeyCode=Enum.KeyCode.I})==Enum.ContextActionResult.Sink)
+    for _=1,30 do heartbeat:Fire(0.05) end
+    assert(camera.CFrame.Position.Z==-6)
+    s.UserInputService.TextBoxFocused:Fire()
+    assert(not s.ContextActionService.active and heartbeat:Count()==0)
+    ctx.resetCamera()
+    assert(camera.CFrame.Position.Z==5)
+    body:Destroy()
+    assert(not scene.active and not s.ContextActionService.active and heartbeat:Count()==0)
+    print("PASS 10 camera input and ownership checks")
+end

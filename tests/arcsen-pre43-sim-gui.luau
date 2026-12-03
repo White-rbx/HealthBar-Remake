@@ -21,6 +21,7 @@ end
 local Enum=setmetatable({},{__index=function(_,key)
     return setmetatable({},{__index=function(_,value) return key.."."..value end})
 end})
+Enum.ContextActionPriority={High={Value=3000}}
 local function pair(scale,offset) return {Scale=scale,Offset=offset} end
 local dimension={__simType="UDim2",__eq=function(a,b)
     return a.X.Scale==b.X.Scale and a.X.Offset==b.X.Offset and a.Y.Scale==b.Y.Scale and a.Y.Offset==b.Y.Offset
@@ -140,7 +141,18 @@ local function textBounds(_,text,textSize,_,bounds)
     for line in (text.."\n"):gmatch("(.-)\n") do lines+=math.max(1,math.ceil(#line/cols)) end
     return Vector2.new(math.min(bounds.X,#text*textSize*0.55),lines*textSize)
 end
-local s={HttpService={},UserInputService={InputBegan=signal(),InputChanged=signal(),InputEnded=signal()},TextService={GetTextSize=textBounds}}
+local inputProps={}
+local input={InputBegan=signal(),InputChanged=signal(),InputEnded=signal(),LastInputTypeChanged=signal(),WindowFocusReleased=signal(),
+    TextBoxFocused=signal(),TouchEnabled=true,KeyboardEnabled=false}
+function input:GetPropertyChangedSignal(key)
+    inputProps[key]=inputProps[key] or signal()
+    return inputProps[key]
+end
+function input:GetFocusedTextBox() return self.focused end
+local s={HttpService={},UserInputService=input,TextService={GetTextSize=textBounds}}
+s.ContextActionService={}
+function s.ContextActionService:BindActionAtPriority(name,fn) self.name=name; self.active=fn end
+function s.ContextActionService:UnbindAction(name) if self.name==name then self.active=nil end end
 s.TweenService={Create=function(_,target,_,props)
     return {Completed={Wait=function() return Enum.PlaybackState.Completed end},Cancel=function() end,Play=function() for k,v in pairs(props) do target[k]=v end end}
 end}

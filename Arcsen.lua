@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.45.4 ",
+	sion = " UIs 7.3.52-pre.45.5 ",
 	logs = [[
+(QA: 03/12/2026) Pre.45.5: Add bounded scene-camera modes and switchable Mobile/PC controls. Development only.
 (QA: 03/12/2026) Pre.45.4: Share composable controls with lazy viewports and add a responsive side panel. Development only.
 (QA: 03/12/2026) Pre.45.3: Keep Native and scene scripting fail-closed under every permission mode. Development only.
 (QA: 03/12/2026) Pre.45.2: Bind geometry and declarative animation to Native panel state. Development only.
@@ -475,6 +476,7 @@ local s = {
 
 -- Input (Desktop / Mobile)
  UserInputService = game:GetService("UserInputService"),
+ ContextActionService = game:GetService("ContextActionService"),
  TouchInputService = game:GetService("TouchInputService"),
 
 }
@@ -13857,7 +13859,44 @@ do
     local partChildren={Attachment=true,Bone=true,SpecialMesh=true,Motor6D=true,Decal=true,Texture=true}
     local sceneFields={nodes=true,height=true,width=true,align=true,camera=true,interaction=true,lighting=true,native=true,motions=true}
     local cameraFields={position="vec",focus="vec",fieldOfView="fov"}
-    local interactionFields={AllowRotation="bool",AllowZoom="bool",AllowPan="bool",AutoRotate="bool",RotationSpeed="speed",AutoFit="bool",ResetView="bool"}
+    local cameraModes={static=true,orbit=true,free=true,["first-person"]=true,["top-down"]=true,custom=true}
+    local movementKeys={forward="W",back="S",left="A",right="D",up="E",down="Q",boost="LeftShift"}
+    local allowedKeys={W=true,A=true,S=true,D=true,Q=true,E=true,I=true,J=true,K=true,L=true,U=true,O=true,
+        Up=true,Down=true,Left=true,Right=true,LeftShift=true,RightShift=true,LeftControl=true,RightControl=true}
+    local cameraOptions={mode=true,speed=true,sensitivity=true,joystickSize=true,joystickColor=true,bounds=true,keybinds=true}
+    local function cameraConfig(config,interaction)
+        local simple=table.clone(config)
+        for key in pairs(cameraOptions) do simple[key]=nil end
+        if not fields(simple,cameraFields) then return false end
+        for key,value in pairs(simple) do if not valid(cameraFields[key],value) then return false end end
+        if config.mode~=nil and (type(config.mode)~="string" or not cameraModes[config.mode]) then return false end
+        if config.mode=="static" and (interaction.AllowMove or interaction.AllowRotation or interaction.AllowZoom or interaction.AllowPan
+            or interaction.AutoRotate or interaction.AllowBoost or interaction.AllowVertical) then return false end
+        if config.speed~=nil and not finite(config.speed,1,40) then return false end
+        if config.sensitivity~=nil and not finite(config.sensitivity,0.25,3) then return false end
+        if config.joystickSize~=nil and not finite(config.joystickSize,36,88) then return false end
+        if config.joystickColor~=nil and not valid("rgb",config.joystickColor) then return false end
+        if config.bounds~=nil then
+            local bounds=config.bounds
+            if not fields(bounds,{min=true,max=true}) or not vector(bounds.min,3,-256,256) or not vector(bounds.max,3,-256,256) then return false end
+            for i=1,3 do
+                if bounds.min[i]>=bounds.max[i] or (config.position and (config.position[i]<bounds.min[i] or config.position[i]>bounds.max[i])) then return false end
+            end
+            if config.mode~="free" and config.mode~="first-person" and config.mode~="custom" then return false end
+        end
+        if config.keybinds~=nil then
+            if not fields(config.keybinds,movementKeys) then return false end
+            local seen={}
+            for action,default in pairs(movementKeys) do
+                local key=config.keybinds[action]
+                if key==nil then key=default end
+                if type(key)~="string" or not allowedKeys[key] or seen[key] then return false end
+                seen[key]=true
+            end
+        end
+        return true
+    end
+    local interactionFields={AllowRotation="bool",AllowZoom="bool",AllowPan="bool",AutoRotate="bool",RotationSpeed="speed",AutoFit="bool",ResetView="bool",AllowMove="bool",AllowVertical="bool",AllowBoost="bool"}
     local lightingFields={Ambient="rgb",LightColor="rgb",LightDirection="vec",BackgroundColor3="rgb"}
     local nodeFields={id=true,parent=true,class=true,name=true,properties=true}
     local function checked(value,registry)
@@ -13946,8 +13985,14 @@ do
         if spec.align~=nil and spec.align~="left" and spec.align~="center" and spec.align~="right" then
             return nil,"SCENE_ALIGN · Use left, center or right."
         end
-        if spec.camera~=nil and not checked(spec.camera,cameraFields) then return nil,"SCENE_CAMERA · Check vector arrays and fieldOfView (20–100)." end
         if spec.interaction~=nil and not checked(spec.interaction,interactionFields) then return nil,"SCENE_INTERACTION · Check boolean flags and rotation speed." end
+        if spec.camera~=nil and (type(spec.camera)~="table" or not cameraConfig(spec.camera,spec.interaction or {})) then
+            return nil,"SCENE_CAMERA · Check mode, position/focus, FOV, speeds, bounds and distinct keybinds."
+        end
+        if spec.interaction and ((spec.interaction.AllowVertical or spec.interaction.AllowBoost) and not spec.interaction.AllowMove
+            or spec.interaction.AllowMove and (not spec.camera or (spec.camera.mode~="free" and spec.camera.mode~="first-person" and spec.camera.mode~="custom" and spec.camera.mode~="top-down"))) then
+            return nil,"SCENE_CAMERA_MOVEMENT · Enable movement only for free, first-person, top-down or custom cameras."
+        end
         if spec.lighting~=nil and not checked(spec.lighting,lightingFields) then return nil,"SCENE_LIGHTING · Check RGB and direction vectors." end
         if spec.camera and spec.camera.position and spec.camera.focus then
             local a,b=spec.camera.position,spec.camera.focus
@@ -14038,6 +14083,7 @@ scene3d fields: nodes (required), height (140–480 pixels), width (0.45–1 cha
 nodes: ordered array of {id,class,parent?,name?,properties?}. Use unique ASCII IDs, parent ID already declared, or omit parent for WorldModel. Model and Folder can contain spatial parts, Model, Folder or AnimationController. Put SpecialMesh, Decal, Texture, Motor6D, Attachment or Bone under a part. Attachment and Bone can contain Attachment/Bone. Motor6D references two local BasePart IDs. Limits: 48 nodes (120 in Unlimited), depth 8, 8 numeric rbxassetid:// asset references. MeshPart mesh geometry cannot be assigned; use primitives or supported SpecialMesh. No imports, physics simulation, scripts, system cameras or Workspace access. Place objects via CFrame; the client owns Parent and current camera.
 Types: rgb [r,g,b] (0–255); vec [x,y,z] (-256–256); size [x,y,z] (0.05–128); pose [x,y,z,rx,ry,rz] with XYZ Euler angles in degrees; asset a Roblox asset URI; ref local node ID; scale 0.05–4; tile 0.05–64; alpha 0–1. Enums use Roblox item names from the scene allowlist. UDim2 is for ordinary 2D Generative UI only; scene height and layout are client-managed.
 Use strict JSON, quoted keys, balanced arrays and braces, no fences. Close the marker with ]] after the JSON object. You may include short prose afterward. If permissions or capabilities are missing, explain what can be shown in prose. Do not emit Native markers, regular root or Hybrid code alongside a scene. motions (optional) supports 1–4 tracks {object,kind:"spin"|"orbit",axis:"X"|"Y"|"Z",rate} with degrees/sec -90–90. orbit also requires center:[x,y,z]. The client advances motion only when visible and throttles to roughly 30 Hz. No automatic physics, imported models or animation asset playback.
+Camera modes: camera.mode static, orbit (default), free, first-person, top-down, or custom. Free/first-person/custom use a scene-local moving camera; top-down maintains its overhead angle. Movement needs interaction.AllowMove; optionally AllowVertical/AllowBoost. Optional camera options: speed 1–40, sensitivity 0.25–3, joystickSize 36–88, joystickColor RGB, bounds:{min:[x,y,z],max:[x,y,z]} only for free/first-person/custom. Optional keybinds names forward/back/left/right/up/down/boost, defaults W/S/A/D/E/Q/LeftShift. Supported keys: W A S D Q E I J K L U O Up Down Left Right LeftShift RightShift LeftControl RightControl. Use distinct keys including defaults. Auto, Mobile and PC input modes are client controls; PC movement requires Focus Camera and Escape exits. Mobile offers Move/Look joysticks as allowed, drag/pinch, and optional Up/Down/Boost.
 Classes and properties: ]=])..table.concat(listed," ")..[=[
 .
 Complete static example:
@@ -14148,31 +14194,51 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
         local delta=config.position and vec(config.position)-focus or Vector3.new(1,0.62,1).Unit*distance
         if delta.Magnitude<0.1 then delta=Vector3.new(0,0,10) end
         local yaw,pitch,radius=math.atan2(delta.X,delta.Z),math.asin(delta.Y/delta.Magnitude),delta.Magnitude
+        local mode=config.mode or "orbit"
+        local fly=mode=="free" or mode=="first-person" or mode=="custom"
+        if mode=="top-down" then pitch=math.pi/2; yaw=0 end
+        local flyPosition=focus+delta
+        local function bounded(position)
+            local a=config.bounds and config.bounds.min or {-512,-512,-512}
+            local b=config.bounds and config.bounds.max or {512,512,512}
+            return Vector3.new(math.clamp(position.X,a[1],b[1]),math.clamp(position.Y,a[2],b[2]),math.clamp(position.Z,a[3],b[3]))
+        end
+        flyPosition=bounded(flyPosition)
+        local startFly=flyPosition
         local startFocus,startYaw,startPitch,startRadius=focus,yaw,pitch,radius
         local aspectFactor=1
         local function apply()
             local cp=math.cos(pitch)
             local dir=Vector3.new(math.sin(yaw)*cp,math.sin(pitch),math.cos(yaw)*cp)
-            local up=math.abs(dir.Y)>0.999 and Vector3.new(0,0,1) or Vector3.new(0,1,0)
-            camera.CFrame=CFrame.lookAt(focus+dir*radius*aspectFactor,focus,up)
-            camera.Focus=CFrame.new(focus)
+            local up=math.abs(dir.Y)>0.999 and Vector3.new(math.sin(yaw),0,math.cos(yaw)) or Vector3.new(0,1,0)
+            local position,target=focus+dir*radius*aspectFactor,focus
+            if fly then position=flyPosition; target=position-dir*10 end
+            camera.CFrame=CFrame.lookAt(position,target,up)
+            camera.Focus=CFrame.new(target)
         end
         context.resetCamera=function()
             camera.FieldOfView=config.fieldOfView or 50
             focus,yaw,pitch,radius=startFocus,startYaw,startPitch,startRadius
+            flyPosition=startFly
             apply()
         end
         local function orbit(x,y)
-            yaw-=x*0.009
-            pitch=math.clamp(pitch+y*0.009,-1.52,1.52)
+            if mode=="static" then return end
+            local sensitivity=0.009*(config.sensitivity or 1)
+            yaw-=x*sensitivity
+            if mode~="top-down" then pitch=math.clamp(pitch+y*sensitivity,-1.52,1.52) end
             apply()
         end
         local function zoom(factor)
-            radius=math.clamp(radius*factor,0.75,999)
+            if mode=="static" then return end
+            if fly then camera.FieldOfView=math.clamp(camera.FieldOfView*factor,20,100)
+            else radius=math.clamp(radius*factor,0.75,999) end
             apply()
         end
         local function pan(x,y)
-            focus+=(-camera.CFrame.RightVector*x+camera.CFrame.UpVector*y)*radius*0.002
+            if mode=="static" then return end
+            local offset=(-camera.CFrame.RightVector*x+camera.CFrame.UpVector*y)*radius*0.002
+            if fly then flyPosition=bounded(flyPosition+offset) else focus+=offset end
             apply()
         end
         if not config.position and settings.AutoFit~=false then
@@ -14185,7 +14251,19 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
             end)
         end
         apply()
-        return {orbit=orbit,zoom=zoom,pan=pan}
+        local function move(x,y,z,dt,boost)
+            local amount=(config.speed or 10)*dt*(boost and 2 or 1)
+            local forward=Vector3.new(-math.sin(yaw),0,-math.cos(yaw))
+            local right=Vector3.new(math.cos(yaw),0,-math.sin(yaw))
+            if mode=="free" or mode=="custom" then
+                forward=forward*math.cos(pitch)-Vector3.new(0,math.sin(pitch),0)
+            end
+            local shift=(right*x+forward*z+Vector3.new(0,y,0))*amount
+            if fly then flyPosition=bounded(flyPosition+shift)
+            elseif mode=="top-down" then focus+=shift end
+            apply()
+        end
+        return {orbit=orbit,zoom=zoom,pan=pan,move=move}
     end
     function scene.visible(context)
         if scene.active~=context or not context.viewport or not context.viewport.Parent
@@ -14196,7 +14274,194 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
         return top+view.AbsoluteSize.Y>scroller.AbsolutePosition.Y
             and top<scroller.AbsolutePosition.Y+scroller.AbsoluteWindowSize.Y
     end
-    function scene.interact(context,settings,motion,tracks)
+    function scene.cameraInput(context,settings,motion,config,connect,resetGestures)
+        local input=s.UserInputService
+        local actions=s.ContextActionService
+        local mode="Auto"
+        local keys,sticks,axisButtons={},{},{}
+        local held={}
+        local moving,keyboardBound
+        local actionName="ArcsenViewportMovement"
+        local bar=Instance.new("Frame")
+        bar.Name="SceneCameraInput"
+        bar.LayoutOrder=22
+        bar.BackgroundTransparency=1
+        bar.Size=UDim2.new(1,0,0,settings.AllowMove and 64 or 32)
+        bar.Parent=context.surface
+        local toolbar=Instance.new("Frame")
+        toolbar.Size=UDim2.new(1,0,0,30)
+        toolbar.BackgroundTransparency=1
+        toolbar.Parent=bar
+        local function button(parent,text,x,y,w,h)
+            local b=loc.WorkspaceButton(parent,text,Color3.fromRGB(43,62,84))
+            b.Position=UDim2.new(x,0,y,0)
+            b.Size=UDim2.new(w,-2,h,0)
+            return b
+        end
+        local selectors={}
+        local release=button(bar,"Focus Camera",0,0.53,1,0.45)
+        release.Name="SceneCameraFocus"
+        local function effective()
+            if mode~="Auto" then return mode end
+            if input.PreferredInput==Enum.PreferredInput.Touch then return "Mobile" end
+            if input.PreferredInput==Enum.PreferredInput.KeyboardAndMouse then return "PC" end
+            local last=input.GetLastInputType and input:GetLastInputType()
+            return (last==Enum.UserInputType.Touch or (not input.KeyboardEnabled and input.TouchEnabled)) and "Mobile" or "PC"
+        end
+        local function clear()
+            if moving then moving:Disconnect(); moving=nil end
+            if keyboardBound and actions then actions:UnbindAction(actionName); keyboardBound=false end
+            table.clear(keys); table.clear(held)
+            for _,stick in pairs(sticks) do
+                stick.touch=nil; stick.x=0; stick.y=0
+                stick.knob.Position=UDim2.fromScale(0.5,0.5)
+            end
+            if resetGestures then resetGestures() end
+            release.Text="Focus Camera"
+        end
+        context.releaseCameraInput=clear
+        local function typing()
+            return input.GetFocusedTextBox and input:GetFocusedTextBox()~=nil
+        end
+        local function keyboardActive()
+            return keyboardBound and not typing() and context.cameraInputMode=="PC" and scene.visible(context)
+        end
+        local function axes()
+            local move,look=sticks.move,sticks.look
+            local x=(keys.right and 1 or 0)-(keys.left and 1 or 0)+(move and move.x or 0)
+            local z=(keys.forward and 1 or 0)-(keys.back and 1 or 0)-(move and move.y or 0)
+            local y=(keys.up or held.up) and 1 or 0
+            y-= (keys.down or held.down) and 1 or 0
+            return math.clamp(x,-1,1),y,math.clamp(z,-1,1),look and look.x or 0,look and look.y or 0
+        end
+        local function update()
+            local x,y,z,h,v=axes()
+            local active=(settings.AllowMove and (x~=0 or z~=0 or (settings.AllowVertical and y~=0)))
+                or (settings.AllowRotation and (h~=0 or v~=0))
+            if not active or not scene.visible(context) or typing() then
+                if moving then moving:Disconnect(); moving=nil end
+                return
+            end
+            if moving then return end
+            moving=s.RunService.Heartbeat:Connect(function(dt)
+                if not scene.visible(context) or typing() then clear(); return end
+                local x,y,z,h,v=axes()
+                dt=math.min(dt,0.05)
+                if settings.AllowRotation and (h~=0 or v~=0) then motion.orbit(h*200*dt,v*200*dt) end
+                if settings.AllowMove and (x~=0 or z~=0 or y~=0) then
+                    local boost=settings.AllowBoost and (keys.boost or held.boost)
+                    motion.move(x,settings.AllowVertical and y or 0,z,dt,boost)
+                end
+            end)
+        end
+        local function addStick(kind,caption,right)
+            local control=Instance.new("TextButton")
+            control.Name=kind=="move" and "SceneMoveJoystick" or "SceneLookJoystick"
+            control.AnchorPoint=Vector2.new(right and 1 or 0,1)
+            control.Position=UDim2.new(right and 1 or 0,right and -7 or 7,1,-7)
+            local size=config.joystickSize or 60
+            control.Size=UDim2.fromOffset(size,size)
+            control.BackgroundColor3=config.joystickColor and Color3.fromRGB(table.unpack(config.joystickColor)) or Color3.fromRGB(42,57,78)
+            control.BackgroundTransparency=0.28
+            control.Text=caption; control.TextSize=12; control.TextColor3=Color3.fromRGB(236,245,255)
+            control.AutoButtonColor=false; control.ZIndex=6
+            control.Parent=context.visual
+            Corner(1,0,control)
+            local knob=Instance.new("Frame")
+            knob.AnchorPoint=Vector2.new(0.5,0.5)
+            knob.Position=UDim2.fromScale(0.5,0.5)
+            knob.Size=UDim2.fromScale(0.28,0.28)
+            knob.BackgroundColor3=Color3.fromRGB(208,228,249)
+            knob.BackgroundTransparency=0.45; knob.ZIndex=7
+            knob.Parent=control
+            Corner(1,0,knob)
+            local stick={control=control,knob=knob,x=0,y=0}
+            sticks[kind]=stick
+            local function value(touch)
+                local position=control.AbsolutePosition
+                local x=(touch.Position.X-position.X-size/2)/(size*0.4)
+                local y=(touch.Position.Y-position.Y-size/2)/(size*0.4)
+                local divisor=math.max(1,math.sqrt(x*x+y*y))
+                x/=divisor; y/=divisor
+                if math.abs(x)<0.12 then x=0 end
+                if math.abs(y)<0.12 then y=0 end
+                stick.x,stick.y=x,y
+                knob.Position=UDim2.fromScale(0.5+x*0.34,0.5+y*0.34)
+                update()
+            end
+            connect(control.InputBegan,function(touch)
+                if touch.UserInputType~=Enum.UserInputType.Touch or stick.touch or context.cameraInputMode~="Mobile" or not scene.visible(context) then return end
+                stick.touch=touch
+                value(touch)
+            end)
+            connect(input.InputChanged,function(touch) if touch==stick.touch then value(touch) end end)
+            connect(input.InputEnded,function(touch)
+                if touch~=stick.touch then return end
+                stick.touch=nil; stick.x=0; stick.y=0
+                knob.Position=UDim2.fromScale(0.5,0.5)
+                update()
+            end)
+        end
+        if settings.AllowMove then addStick("move","Move",false) end
+        if settings.AllowRotation then addStick("look","Look",true) end
+        local function mobileButton(caption,axis)
+            local b=button(bar,caption,#axisButtons/3,0.53,1/3,0.45)
+            axisButtons[#axisButtons+1]=b
+            connect(b.InputBegan,function(touch)
+                if scene.visible(context) and context.cameraInputMode=="Mobile" and touch.UserInputType==Enum.UserInputType.Touch then held[axis]=touch; update() end
+            end)
+            connect(input.InputEnded,function(touch) if held[axis]==touch then held[axis]=nil; update() end end)
+        end
+        if settings.AllowVertical then mobileButton("Up","up"); mobileButton("Down","down") end
+        if settings.AllowBoost then mobileButton("Boost","boost") end
+        local function refresh(force)
+            local chosen=effective()
+            if force or chosen~=context.cameraInputMode then clear() end
+            context.cameraInputMode=chosen
+            for label,b in pairs(selectors) do b.BackgroundTransparency=label==mode and 0.12 or 0.55 end
+            for _,stick in pairs(sticks) do stick.control.Visible=chosen=="Mobile" end
+            for _,b in ipairs(axisButtons) do b.Visible=chosen=="Mobile" end
+            release.Visible=chosen=="PC" and settings.AllowMove and actions~=nil
+            bar.Size=UDim2.new(1,0,0,(release.Visible or (chosen=="Mobile" and #axisButtons>0)) and 64 or 32)
+        end
+        for i,label in ipairs({"Auto","Mobile","PC"}) do
+            local b=button(toolbar,label,(i-1)/3,0,1/3,1)
+            b.Name="SceneInput"..label
+            selectors[label]=b
+            connect(b.Activated,function() mode=label; refresh(true) end)
+        end
+        if input.LastInputTypeChanged then connect(input.LastInputTypeChanged,function() if mode=="Auto" then refresh(false) end end) end
+        connect(input:GetPropertyChangedSignal("PreferredInput"),function() if mode=="Auto" then refresh(false) end end)
+        if input.WindowFocusReleased then connect(input.WindowFocusReleased,clear) end
+        if input.TextBoxFocused then connect(input.TextBoxFocused,clear) end
+        connect(c_scr:GetPropertyChangedSignal("CanvasPosition"),function() if not scene.visible(context) then clear() end end)
+        connect(release.Activated,function()
+            if keyboardBound then clear(); return end
+            if not actions or not settings.AllowMove or context.cameraInputMode~="PC" or not scene.visible(context) or typing() then return end
+            local mapping,codes={},{}
+            for action,default in pairs(movementKeys) do
+                if (action~="up" and action~="down" or settings.AllowVertical) and (action~="boost" or settings.AllowBoost) then
+                    local name=(config.keybinds or {})[action] or default
+                    local code=Enum.KeyCode[name]
+                    mapping[code]=action
+                    codes[#codes+1]=code
+                end
+            end
+            mapping[Enum.KeyCode.Escape]="exit"
+            codes[#codes+1]=Enum.KeyCode.Escape
+            keyboardBound=true
+            actions:BindActionAtPriority(actionName,function(_,state,object)
+                if not keyboardActive() then clear(); return Enum.ContextActionResult.Pass end
+                local action=mapping[object.KeyCode]
+                if action=="exit" then clear(); return Enum.ContextActionResult.Sink end
+                if action then keys[action]=state==Enum.UserInputState.Begin and true or nil; update() end
+                return Enum.ContextActionResult.Sink
+            end,false,Enum.ContextActionPriority.High.Value+20,table.unpack(codes))
+            release.Text="Release Camera"
+        end)
+        refresh(true)
+    end
+    function scene.interact(context,settings,motion,tracks,config)
         local playing,autoRotate=tracks~=nil,settings.AutoRotate==true
         local animated={}
         for _,track in ipairs(tracks or {}) do
@@ -14232,33 +14497,44 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
         local viewport=context.viewport
         local function connect(signal,fn) context.connections[#context.connections+1]=signal:Connect(fn) end
         local interactive=settings.AllowRotation or settings.AllowZoom or settings.AllowPan
+        local resetGestures
+        local function touchAllowed() return not context.cameraInputMode or context.cameraInputMode=="Mobile" end
+        local function mouseAllowed() return not context.cameraInputMode or context.cameraInputMode=="PC" end
         if interactive then
             local touches,order={},{}
             local mouseMode,mousePoint
             local inputService=s.UserInputService
             local function point(input) return Vector2.new(input.Position.X,input.Position.Y) end
+            resetGestures=function()
+                table.clear(touches); table.clear(order)
+                mouseMode=nil; mousePoint=nil
+                if context.scrollBefore~=nil then
+                    c_scr.ScrollingEnabled=context.scrollBefore
+                    context.scrollBefore=nil
+                end
+            end
             connect(viewport.InputBegan,function(input)
                 if not scene.visible(context) then return end
                 local kind=input.UserInputType
-                if kind==Enum.UserInputType.Touch and #order<2 then
+                if kind==Enum.UserInputType.Touch and touchAllowed() and #order<2 then
                     touches[input]=point(input)
                     order[#order+1]=input
                     if context.scrollBefore==nil then context.scrollBefore=c_scr.ScrollingEnabled end
                     c_scr.ScrollingEnabled=false
                     if loc.API.ChatScroll then loc.API.ChatScroll.cancel(true) end
-                elseif kind==Enum.UserInputType.MouseButton1 and settings.AllowRotation then
+                elseif kind==Enum.UserInputType.MouseButton1 and mouseAllowed() and settings.AllowRotation then
                     mouseMode,mousePoint="orbit",point(input)
-                elseif kind==Enum.UserInputType.MouseButton2 and settings.AllowPan then
+                elseif kind==Enum.UserInputType.MouseButton2 and mouseAllowed() and settings.AllowPan then
                     mouseMode,mousePoint="pan",point(input)
                 end
             end)
             connect(viewport.InputChanged,function(input)
-                if settings.AllowZoom and input.UserInputType==Enum.UserInputType.MouseWheel and scene.visible(context) then
+                if settings.AllowZoom and mouseAllowed() and input.UserInputType==Enum.UserInputType.MouseWheel and scene.visible(context) then
                     motion.zoom(math.exp(-input.Position.Z*0.12))
                 end
             end)
             connect(inputService.InputChanged,function(input)
-                if not scene.visible(context) then return end
+                if not scene.visible(context) then resetGestures(); return end
                 if touches[input] then
                     local nextPoint,previous=point(input),touches[input]
                     touches[input]=nextPoint
@@ -14295,6 +14571,9 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
                 local kind=input.UserInputType
                 if kind==Enum.UserInputType.MouseButton1 or kind==Enum.UserInputType.MouseButton2 then mouseMode=nil end
             end)
+        end
+        if interactive or settings.AllowMove then
+            scene.cameraInput(context,settings,motion,config or {},connect,resetGestures)
         end
         updateClock()
     end
@@ -14477,6 +14756,7 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
         if not context then return end
         scene.active=nil
         if loc.API.GhostTrace then loc.API.GhostTrace.record("scene-close") end
+        if context.releaseCameraInput then context.releaseCameraInput() end
         if context.orbitConnection then context.orbitConnection:Disconnect() end
         if context.scrollBefore~=nil and c_scr.Parent then c_scr.ScrollingEnabled=context.scrollBefore end
         for _,connection in ipairs(context.connections) do connection:Disconnect() end
@@ -14563,7 +14843,7 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
                     reset.LayoutOrder=20
                 end
                 context.world=world
-                scene.interact(context,settings,motion,spec.motions)
+                scene.interact(context,settings,motion,spec.motions,spec.camera)
                 scene.native(context,spec,surface,message)
             end)
             if scene.active~=context then return end
@@ -22747,7 +23027,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.45.4)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.45.5)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)
