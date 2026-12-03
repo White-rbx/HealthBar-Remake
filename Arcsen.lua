@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.45.12 ",
+	sion = " UIs 7.3.52-pre.45.12.1 ",
 	logs = [[
 (QA: 03/12/2026) Pre.45.11: Adapt composer height to text and attachment-adjusted chat space. Development only.
 (QA: 03/12/2026) Pre.45.10: Add a local composer toolbar with structured formatting. Development only.
@@ -11932,7 +11932,7 @@ end
 loc.API.ResponseGuard = {
     QueueSeconds = 120, RequestSeconds = 180, ReasoningSeconds = 300,
     TurnSeconds = 600, TitleSeconds = 45, InferenceLimit = 3,
-    HTTPAttemptLimit = 9, PhysicalLimit = 2, PhysicalActive = 0
+    HTTPAttemptLimit = 9, PhysicalLimit = 2
 }
 loc.API.CheckRequestAlive = function(meta)
     if loc.API.PolicyReadOnly == true then error("Policy restricted.", 0) end
@@ -11946,36 +11946,80 @@ loc.API.CheckRequestAlive = function(meta)
     end
     if meta.Deadline and os.clock() >= meta.Deadline then error("Request deadline exceeded.", 0) end
 end
-loc.API.BoundedTransport = function(work, seconds, meta)
-    loc.API.CheckRequestAlive(meta)
-    local guard = loc.API.ResponseGuard
-    if guard.PhysicalActive >= guard.PhysicalLimit then
-        error("Network busy: previous HTTP calls have not returned. Retry manually after they finish.", 0)
-    end
-    local deadline = math.min(os.clock() + seconds, meta and meta.Deadline or math.huge)
-    local slot = {done = false}
-    guard.PhysicalActive = guard.PhysicalActive + 1
-    task.spawn(function()
-        local ok, value = pcall(work)
-        -- Only this worker's private slot and physical counter are touched.
-        guard.PhysicalActive = math.max(0, guard.PhysicalActive - 1)
-        if not slot.abandoned then
-            slot.ok, slot.value, slot.done = ok, value, true
+do
+    local outstanding={}
+    local function status()
+        local active,detached=0,0
+        local oldest=0
+        for slot in pairs(outstanding) do
+            active+=1
+            if slot.detached then detached+=1 end
+            oldest=math.max(oldest,os.clock()-slot.started)
         end
-    end)
-    while not slot.done do
-        if (meta and meta.Cancelled) or loc.API.PolicyReadOnly == true or os.clock() >= deadline then
-            slot.abandoned = true
-            if meta and meta.Cancelled then error("Request cancelled.", 0) end
-            if loc.API.PolicyReadOnly == true then error("Policy restricted.", 0) end
-            error("HTTP request timed out. The provider may still process it; retry manually.", 0)
-        end
-        task.wait(0.05)
+        return active,detached,math.floor(oldest)
     end
-    loc.API.CheckRequestAlive(meta)
-    if os.clock() >= deadline then error("HTTP request timed out. Retry manually.", 0) end
-    if not slot.ok then error("HTTP transport failed. Check your connection and retry manually.", 0) end
-    return slot.value
+    loc.API.TransportStatus=status
+    local function fail(meta,code,message)
+        loc.API.RequestStage(meta,"HTTP transport",code,"$.transport","Available and completed HTTP transport",nil)
+        error(message,0)
+    end
+    loc.API.BoundedTransport = function(work, seconds, meta, prepare)
+        loc.API.CheckRequestAlive(meta)
+        local guard=loc.API.ResponseGuard
+        local chatID=meta and meta.ChatID
+        if chatID then
+            for slot in pairs(outstanding) do
+                if slot.detached and slot.chatID==chatID then
+                    fail(meta,"HTTP_PREVIOUS_PENDING","The previous HTTP request for this chat is still running. Retry after it returns.")
+                end
+            end
+        end
+        local active,detached,oldest=status()
+        if active>=guard.PhysicalLimit then
+            fail(meta,"HTTP_SLOTS_BUSY",string.format("Network busy: %d/%d HTTP slots occupied (%d no longer awaited; oldest %ds). Retry after a call returns.",
+                active,guard.PhysicalLimit,detached,oldest))
+        end
+        local now=os.clock()
+        local deadline=math.min(now+seconds,meta and meta.Deadline or math.huge)
+        local slot={started=now,chatID=chatID}
+        outstanding[slot]=true
+        local ready,reason=pcall(function()
+            if prepare then prepare() end
+            loc.API.CheckRequestAlive(meta)
+            if os.clock()>=deadline then error("HTTP deadline expired before sending. Retry manually.",0) end
+        end)
+        if not ready then
+            outstanding[slot]=nil
+            error(reason,0)
+        end
+        local launched=pcall(task.spawn,function()
+            local ok,value=pcall(work)
+            outstanding[slot]=nil
+            if not slot.detached then slot.ok,slot.value,slot.done=ok,value,true end
+        end)
+        if not launched then
+            outstanding[slot]=nil
+            fail(meta,"HTTP_WORKER_START","Could not start the HTTP worker. Retry manually.")
+        end
+        while not slot.done do
+            local current,reason=pcall(loc.API.CheckRequestAlive,meta)
+            if not current then
+                slot.detached=true
+                error(reason,0)
+            end
+            if os.clock()>=deadline then
+                slot.detached=true
+                fail(meta,"HTTP_STILL_PENDING","Stopped waiting for HTTP. The underlying request is still running; retry after it returns.")
+            end
+            task.wait(0.05)
+        end
+        loc.API.CheckRequestAlive(meta)
+        if os.clock()>=deadline then
+            fail(meta,"HTTP_LATE_RESPONSE","HTTP returned after the deadline and its result was discarded. Retry manually.")
+        end
+        if not slot.ok then fail(meta,"HTTP_CALL_FAILED","HTTP transport failed. Check your connection and retry manually.") end
+        return slot.value
+    end
 end
 
 -- 429 is not always a short-term rate limit. Prefer quota identifiers over
@@ -12014,34 +12058,10 @@ loc.API.DescribeProviderLimit = function(kind)
 end
 
 loc.API.SendHTTP = function(url, method, headers, payload, requestMeta)
-    loc.API.RequestFunction = request or http_request or (syn and syn.request)
-    if type(loc.API.RequestFunction) ~= "function" then
-        error("No executor HTTP request function is available. Use an environment that supports request/http_request/syn.request.")
+    local requestFn = request or http_request or (syn and syn.request)
+    if type(requestFn) ~= "function" then
+        error("No supported HTTP request function is available.",0)
     end
-    if type(requestMeta) == "table" and requestMeta.Cancelled == true then
-        error("Request cancelled before sending.")
-    end
-    if type(requestMeta) == "table" and not requestMeta.QuotaCharged then
-        loc.API.OutboundAttachmentCount = math.max(0, math.floor(tonumber(requestMeta.AttachmentCount) or 0))
-        if loc.API.OutboundAttachmentCount > 0 then
-            if not loc.API.RecordAttachmentUsage(loc.API.OutboundAttachmentCount) then
-                error("Attachment quota reached before the files could be sent. Wait for the 30-minute window to roll forward.")
-            end
-            requestMeta.QuotaCharged = true
-            if type(requestMeta.Message) == "table" then
-                requestMeta.Message.attachmentQuotaCharged = true
-            end
-            if type(loc.API.SaveChats) == "function" then loc.API.SaveChats() end
-        end
-    end
-    loc.API.CheckRequestAlive(requestMeta)
-    if type(requestMeta) == "table" then
-        requestMeta.HTTPAttempts = (requestMeta.HTTPAttempts or 0) + 1
-        if requestMeta.HTTPAttempts > (requestMeta.HTTPAttemptLimit or loc.API.ResponseGuard.HTTPAttemptLimit) then
-            error("HTTP attempt budget exhausted. Retry manually.", 0)
-        end
-    end
-    local requestFn = loc.API.RequestFunction
     local timeout = requestMeta and requestMeta.TransportSeconds or loc.API.ResponseGuard.RequestSeconds
     local options = {
         Url = url,
@@ -12049,9 +12069,28 @@ loc.API.SendHTTP = function(url, method, headers, payload, requestMeta)
         Headers = headers or { ["Content-Type"] = "application/json" },
         Body = payload or ""
     }
+    local function prepare()
+        if type(requestMeta)~="table" then return end
+        local attempts=requestMeta.HTTPAttempts or 0
+        if attempts >= (requestMeta.HTTPAttemptLimit or loc.API.ResponseGuard.HTTPAttemptLimit) then
+            error("HTTP attempt budget exhausted. Retry manually.",0)
+        end
+        if not requestMeta.QuotaCharged then
+            local count=math.max(0,math.floor(tonumber(requestMeta.AttachmentCount) or 0))
+            if count>0 then
+                if not loc.API.RecordAttachmentUsage(count) then
+                    error("Attachment quota reached before the files could be sent. Wait for the 30-minute window to roll forward.",0)
+                end
+                requestMeta.QuotaCharged=true
+                if type(requestMeta.Message)=="table" then requestMeta.Message.attachmentQuotaCharged=true end
+                if type(loc.API.SaveChats)=="function" then loc.API.SaveChats() end
+            end
+        end
+        requestMeta.HTTPAttempts=attempts+1
+    end
     loc.API.HTTPResponse = loc.API.BoundedTransport(function()
         return requestFn(options)
-    end, timeout, requestMeta)
+    end,timeout,requestMeta,prepare)
     if type(loc.API.HTTPResponse) ~= "table" then error("The HTTP request returned an invalid response.") end
     loc.API.HTTPStatus = tonumber(loc.API.HTTPResponse.StatusCode or loc.API.HTTPResponse.Status)
     loc.API.HTTPBody = tostring(loc.API.HTTPResponse.Body or "")
@@ -18039,6 +18078,7 @@ do
     local pending,destroyed
     local connections={}
     local current,caret
+    local fitSlack=0
     local function connect(signal,fn)
         connections[#connections+1]=signal:Connect(fn)
     end
@@ -18100,17 +18140,28 @@ do
         local viewportWidth=toolsWidth(size.X)
         local width=math.max(1,viewportWidth-left-right)
         local text=c_box.Text
+        local preferences=loc.API.ChatPreferences
+        local nextSize=preferences and preferences.InputTextSize
+        if nextSize and c_box.TextSize~=nextSize then
+            c_box.TextSize=nextSize
+            caret=true
+        end
         local sameText=current and current.text==text and current.width==width
             and current.font==c_box.Font and current.size==c_box.TextSize
         local oneLine=sameText and current.oneLine or textHeight("Mg",100000)
         local measured=sameText and current.measured or textHeight(text,width)
         local lineHeight=measured
-        if sameText and c_box.AbsoluteSize.X==width and c_box.TextBounds then
-            lineHeight=math.max(measured,math.ceil(c_box.TextBounds.Y))
+        local nativeSize=c_box.AbsoluteSize
+        if not sameText then fitSlack=0 end
+        if sameText and nativeSize.X==width then
+            if c_box.TextBounds then lineHeight=math.max(measured,math.ceil(c_box.TextBounds.Y)) end
+            -- TextBounds can omit clipped lines. Only add headroom after Roblox has applied the last box height.
+            if current.multi and nativeSize.Y>=current.boxHeight and c_box.TextFits==false then
+                fitSlack=math.min(oneLine*3,fitSlack+oneLine)
+            end
         end
         local multi=text~="" and (text:find("\n",1,true)~=nil or lineHeight>oneLine)
         local required=multi and lineHeight+2*vertical or oneLine+2*vertical
-        local preferences=loc.API.ChatPreferences
         local attachments=#(loc.API.PendingInputFiles or {})>0
         local resize=not preferences or preferences.AutoResizeInput~=false
         local natural=controller.measure(size.Y,attachments,required,resize)
@@ -18137,17 +18188,21 @@ do
         set(c_options,"Size",UDim2.fromOffset(menuWidth,showMore and layout.frame-menuY-5 or 0))
         set(c_options,"Visible",showMore)
         local top=multi and vertical or 0
-        local boxHeight=multi and lineHeight+1 or math.max(layout.input,oneLine+1)
-        local canvas=math.max(layout.input,top+boxHeight+(multi and vertical or 0))
+        local boxHeight=multi and lineHeight+1+fitSlack or math.max(layout.input,oneLine+1)
+        -- Native auto height is reconciled only for the same width and source. The chat expansion
+        -- stays tied to content requirements; slack and actual renderer height only grow the input canvas.
+        local renderedHeight=sameText and multi and nativeSize.X==width and nativeSize.Y or 0
+        local canvas=math.max(layout.input,top+math.max(boxHeight,renderedHeight)+(multi and vertical or 0))
         set(viewport,"Size",UDim2.new(0,viewportWidth,1,0))
         set(viewport,"CanvasSize",UDim2.fromOffset(viewportWidth,canvas))
         set(c_box,"Position",UDim2.fromOffset(left,top))
         set(c_box,"Size",UDim2.fromOffset(width,boxHeight))
+        set(c_box,"AutomaticSize",multi and Enum.AutomaticSize.Y or Enum.AutomaticSize.None)
         set(c_box,"TextYAlignment",multi and Enum.TextYAlignment.Top or Enum.TextYAlignment.Center)
         set(viewport,"ScrollingEnabled",canvas>layout.input)
         set(viewport,"ScrollBarImageTransparency",canvas>layout.input and 0.25 or 1)
         current={text=text,width=width,font=c_box.Font,size=c_box.TextSize,oneLine=oneLine,measured=measured,
-            top=top,canvas=canvas,input=layout.input}
+            top=top,canvas=canvas,input=layout.input,boxHeight=boxHeight,multi=multi}
         local scroll=viewport.CanvasPosition
         local clamped=math.clamp(scroll.Y,0,canvas-layout.input)
         if scroll.X~=0 or scroll.Y~=clamped then viewport.CanvasPosition=Vector2.new(0,clamped) end
@@ -18174,7 +18229,7 @@ do
         connect(c_box:GetPropertyChangedSignal(key),function() caret=true; controller.queue() end)
     end
     for _,key in ipairs({"AbsoluteSize","AbsolutePosition"}) do connect(chat:GetPropertyChangedSignal(key),controller.queue) end
-    for _,key in ipairs({"TextBounds","AbsoluteSize"}) do
+    for _,key in ipairs({"TextBounds","AbsoluteSize","TextFits"}) do
         connect(c_box:GetPropertyChangedSignal(key),controller.queue)
     end
     connect(c_input:GetPropertyChangedSignal("Visible"),controller.queue)
@@ -21578,7 +21633,11 @@ loc.API.RetryFrom = function(chatID,assistantIndex)
 end
 
 -- Chat preferences are UI-only and contain no API credentials.
-loc.API.ChatPreferences = {Style = "Instant", StyleType = "Normal", UserRichText = false, CopyRichText = false, NewAIResponse = false, MathRendering = true, AutoResizeInput = true}
+loc.API.ChatPreferences = {Style = "Instant", StyleType = "Normal", UserRichText = false, CopyRichText = false, NewAIResponse = false, MathRendering = true, AutoResizeInput = true, InputTextSize = 22}
+loc.API.NormalizeInputTextSize = function(value)
+    if type(value)=="number" and value%1==0 and value>=12 and value<=32 then return value end
+    return 22
+end
 loc.API.NormalizeChatPreferences = function(value)
     local v = type(value) == "table" and value or {}
     local allowed = {Instant=true, ["Each Text"]=true, ["Each Line"]=true}
@@ -21595,7 +21654,7 @@ loc.API.NormalizeChatPreferences = function(value)
     end
     return {Style=style, StyleType=effect, UserRichText=v.UserRichText == true,
         CopyRichText=v.CopyRichText == true, NewAIResponse=v.NewAIResponse == true, MathRendering=v.MathRendering~=false,
-        AutoResizeInput=v.AutoResizeInput~=false, AssistantColor=rgb(v.AssistantColor), UserColor=rgb(v.UserColor)}
+        AutoResizeInput=v.AutoResizeInput~=false, InputTextSize=loc.API.NormalizeInputTextSize(v.InputTextSize), AssistantColor=rgb(v.AssistantColor), UserColor=rgb(v.UserColor)}
 end
 
 -- Accept either HEX or RGB; the stored color remains an RGB triplet.
@@ -24672,6 +24731,23 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     colorHelp.Parent = frame
     rows.UserRichText = toggle("UserRichText", "Allow User message use RichText")
     rows.CopyRichText = toggle("CopyRichText", "Allow copy comes with RichText")
+    rows.InputTextSize = o(frame,nil,"Adjust Input Text Size",false,true,"Set",false,true,"12–32",nil,
+        function(_,source,ui)
+            if source~="button" then return end
+            local size=tonumber(ui.Input.Text)
+            if size~=loc.API.NormalizeInputTextSize(size) then
+                ding("Enter a whole input text size from 12 to 32.",3,255,190,100)
+                return
+            end
+            loc.API.ChatPreferences.InputTextSize=size
+            saved()
+        end)
+    o(frame,nil,"Restore Default Input Text Size",false,true,"Restore",false,false,nil,nil,function(_,source)
+        if source=="button" then
+            loc.API.ChatPreferences.InputTextSize=loc.API.NormalizeInputTextSize()
+            saved()
+        end
+    end)
     rows.AutoResizeInput = toggle("AutoResizeInput", "Auto Resize Input")
     o(frame,nil,"Restore Default Input Size",false,true,"Restore",false,false,nil,nil,function(_,source)
         if source=="button" then
@@ -24722,6 +24798,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
         if loc.API.ComposerEditor then loc.API.ComposerEditor.refresh() end
         rows.CopyRichText.Button.Text = p.CopyRichText and "On" or "Off"
         rows.AutoResizeInput.Button.Text = p.AutoResizeInput~=false and "On" or "Off"
+        rows.InputTextSize.Input.Text=tostring(p.InputTextSize)
         if loc.ComposerLayout then loc.ComposerLayout.apply() end
         rows.MathRendering.Button.Text = loc.API.NativeMath.enabled(p) and "On" or "Off"
         for _, key in ipairs({"AssistantColor","UserColor"}) do

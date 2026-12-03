@@ -119,3 +119,42 @@ runTasks()
 check("moving a floating keyboard upward restores composer placement without mutating selection",
     lifted<0 and c_input.Position.Y.Offset+c_input.Size.Y.Offset==0 and c_box.SelectionStart==selection
     and c_box.CursorPosition==cursor and c_scr.CanvasPosition.Y==170)
+local preferences=loc.API.ChatPreferences
+check("input size migration preserves 22 and rejects noninteger or unsafe values",
+    loc.API.NormalizeChatPreferences({}).InputTextSize==22
+    and loc.API.NormalizeChatPreferences({InputTextSize=32}).InputTextSize==32
+    and loc.API.NormalizeChatPreferences({InputTextSize=11}).InputTextSize==22
+    and loc.API.NormalizeChatPreferences({InputTextSize=12.1}).InputTextSize==22
+    and loc.API.NormalizeChatPreferences({InputTextSize=math.huge}).InputTextSize==22)
+input.OnScreenKeyboardVisible=false
+c_box.AbsoluteSize=Vector2.new(0,0)
+c_box.TextBounds=Vector2.new(0,0)
+local mixed=string.rep("ภาษาทดสอบ English 👋",40).."\nlast"
+apply(mixed)
+check("long mixed text uses native vertical sizing with explicit width and scrolling",
+    c_box.AutomaticSize==Enum.AutomaticSize.Y and c_box.Size.X.Scale==0 and inner.ScrollingEnabled)
+c_box.CursorPosition=#mixed+1
+c_box.SelectionStart=1
+preferences.InputTextSize=32
+controller.apply()
+check("changing input size reflows the same TextBox without touching content or selection",
+    c_box.TextSize==32 and c_box.Text==mixed and c_box.CursorPosition==#mixed+1 and c_box.SelectionStart==1)
+local predicted=c_box.Size.Y.Offset
+c_box.AbsoluteSize=Vector2.new(c_box.Size.X.Offset,predicted+50)
+controller.apply()
+check("canvas encompasses native content taller than the TextService estimate",
+    inner.CanvasSize.Y.Offset>=predicted+50+14)
+c_box.AbsoluteSize=Vector2.new(c_box.Size.X.Offset,predicted)
+c_box.TextFits=false
+controller.apply()
+local guarded=c_box.Size.Y.Offset
+check("a report of clipped native text adds bounded headroom in the internal editor",
+    guarded>predicted and guarded<=predicted+c_box.TextSize*3)
+preferences.InputTextSize=12
+preferences.AutoResizeInput=false
+controller.apply()
+check("new font size also applies with Auto Resize off, preserving the 50 px base and overflow",
+    c_box.TextSize==12 and c_input.Size.Y.Offset==50 and inner.ScrollingEnabled)
+apply("")
+check("deleting long text clears native auto sizing and the previous scroll offset",
+    c_box.AutomaticSize==Enum.AutomaticSize.None and inner.CanvasPosition.Y==0 and c_box.TextYAlignment==Enum.TextYAlignment.Center)

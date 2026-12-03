@@ -1,0 +1,14 @@
+# Arcsen development cycle — Pre.45.12.1 through Pre.45.19
+
+Baseline: [Pre.45.12](https://github.com/White-rbx/HealthBar-Remake/commit/120269d6afd6b33bd7170066694db096d5edcb41). Owner reported 9/10 Mobile UAT checks. Long input visibility failed. One Ghosting check passed on this build and does not establish that the historical issue is resolved.
+
+| Milestone | State | Evidence |
+|---|---|---|
+| Pre.45.12.1 | Implemented, automated QA pass, device UAT pending | [Hotfix QA](Arcsen-Pre45.12.1-QA.md) |
+| Pre.45.13 | Pending | Native color components |
+| Pre.45.14 | Pending | Universal Graph |
+| Pre.45.15 | Pending | Function plots |
+| Pre.45.16 | Pending | Interactive 3D graphing |
+| Pre.45.17 | Pending | Scientific graphs |
+| Pre.45.18 | Pending | Rendering controls, adaptive quality, benchmark and presets |
+| Pre.45.19 | Pending | Automatic JSON recovery |

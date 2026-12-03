@@ -98,6 +98,8 @@ end
 fixture += "\n" + clip("loc.API.EncodeAttachmentBase64 =", "-- Attachment file discovery")
 fixture += "\n" + clip("loc.API.ResponseGuard =", "loc.API.ParseAssistantResponse =")
 fixture += "\n" + (tests / "arcsen-pre458-transport.luau").read_text()
+transport = diagnostics + "\n" + (tests / "arcsen-pre45121-http.luau").read_text().replace(
+    "-- PRODUCTION", clip("loc.API.ResponseGuard =", "loc.API.ContentText ="))
 scroll_production = clip("loc.API.CreateChatScrollController=", "\ndo\n    local layout=c_scr:FindFirstChildOfClass")
 scroll = scroll_production + "\nlocal createController=loc.API.CreateChatScrollController\n" + (tests / "arcsen-pre433-scroll.luau").read_text()
 ghost = (tests / "arcsen-pre443-ghost.luau").read_text()
@@ -151,7 +153,7 @@ do
 end
 """.replace("KIND",native)
 with tempfile.TemporaryDirectory(prefix="arcsen-pre44-") as tmp:
-    for name, script in [("viewport", fixture), ("scroll", scroll), ("ghost", ghost)]:
+    for name, script in [("viewport", fixture), ("scroll", scroll), ("ghost", ghost), ("transport", transport)]:
         path = Path(tmp) / (name + ".luau")
         version = "local ver={sion=" + luau(re.search(r'sion = "([^"]+)"', source)[1]) + "}"
         path.write_text(version + "\n" + simulation + "\n" + script)
