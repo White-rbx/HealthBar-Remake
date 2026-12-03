@@ -84,7 +84,7 @@ moving.scene3d.camera={position={4,2,5},focus={0,0,0},fieldOfView=68}
 local nextBody,other=mount(moving)
 other.Activated:Fire()
 local nextContext=scene.active
-verify("one scene at a time and exact FOV",first.viewport._dead and nextContext.viewport.CurrentCamera.FieldOfView==68 and heartbeat:Count()==1)
+verify("one scene at a time and exact FOV",first.viewport._dead and nextContext.viewport.CurrentCamera.FieldOfView==68 and heartbeat:Count()==0)
 nextContext.viewport.AbsolutePosition=Vector2.new(0,10)
 nextContext.viewport.AbsoluteSize=Vector2.new(400,200)
 local angle=nextContext.viewport.CurrentCamera.CFrame.Position.X
