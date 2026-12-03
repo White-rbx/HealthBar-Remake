@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.44.3 ",
+	sion = " UIs 7.3.52-pre.45 ",
 	logs = [[
+(QA: 03/12/2026) Pre.45: Compose responsive layouts with Native controls and shared local state. Development only.
 (QA: 03/12/2026) Pre.44.3: Unify 3D intent, validate requested UI, retain manual Retry, and instrument chat rendering. Development only.
 (QA: 02/12/2026) Pre.44.2: Harden scene cleanup and add bounded declarative animation with capability-specific prompts. Development only.
 (QA: 02/12/2026) Pre.44.1: Share bounded Native panel state with the owning 3D viewport. Development only.
@@ -4027,7 +4028,7 @@ Derived: omit if unused, else 1–6 {id,expr,min?,max?}. Use numeric literal, {"
 [[ARCSEN_NATIVE]]{"type":"interactive-panel","states":[{"id":"x","kind":"number","value":0,"min":0,"max":10,"step":1}],"derived":[{"id":"quotient","expr":{"op":"divide","args":[5,{"ref":"x"}]}},{"id":"rounded","expr":{"op":"round","args":[{"ref":"quotient"}]}},{"id":"remainder","expr":{"op":"modulo","args":[5,{"ref":"x"}]}}],"rows":[[{"type":"slider","bind":"x"}],[{"type":"stat","bind":"quotient","label":"5 / x"}],[{"type":"stat","bind":"rounded","label":"Rounded"}],[{"type":"stat","bind":"remainder","label":"Remainder"}],[{"type":"button","op":"reset-all","label":"Reset"}]]}[[/ARCSEN_NATIVE]]
 Conditions on leaves: when (visibility); enableWhen only on slider/checkbox/select/button. Use a boolean, a boolean ref, or {op,args}. eq/ne compare scalars; gt/lt/ge/le compare numbers; and/or use two conditions, not uses one. ≤5 deep, up to 120 nodes per panel. textWhen/colorWhen use {"if":condition,"then":string,"else":string} on supported text/icon/value/stat/meter and standard controls. Both text branches MUST be nonempty non-whitespace strings of 1–120 bytes; never empty, null, numbers or booleans. To hide a note use a fixed nonempty label plus when, NOT an empty else. To disable an interactive control use enableWhen, not a text or color branch. Colors are exactly Blue, Green, Purple, Red, Amber, Muted. Chart/table leaves accept when only. Use ge/le, never gte/lte or symbols.
 [[ARCSEN_NATIVE]]{"type":"interactive-panel","states":[{"id":"qty","kind":"number","value":2,"min":0,"max":10,"step":1}],"derived":[{"id":"total","expr":{"op":"multiply","args":[{"ref":"qty"},2.5]},"min":0,"max":25}],"rows":[[{"type":"slider","bind":"qty"}],[{"type":"stat","bind":"total","label":"Total"}],[{"type":"text","textWhen":{"if":{"op":"ge","args":[{"ref":"total"},10]},"then":"Bulk","else":"Regular"},"colorWhen":{"if":{"op":"ge","args":[{"ref":"total"},10]},"then":"Green","else":"Amber"}}],[{"type":"text","label":"Bulk order","when":{"op":"ge","args":[{"ref":"total"},10]}}],[{"type":"button","op":"increment","bind":"qty","label":"Add One","enableWhen":{"op":"and","args":[{"op":"ge","args":[{"ref":"total"},10]},{"op":"lt","args":[{"ref":"qty"},10]}]}},{"type":"button","op":"reset-all","label":"Reset"}]]}[[/ARCSEN_NATIVE]]
-Layout: root/group types stack/column, row/columns, grid (columns:2 or 3), card (optional label), collapse (label, optional boolean open). Use children (1–8) and optional gap 0–16. Tabs use tabs (2–4 distinct {label,content} entries), no children. No conditions on groups. Limit 4 nested groups deep, 16 groups and 24 leaves per panel.
+Layout: root/group types stack/column, row/columns, grid (columns:2 or 3), card (optional label), collapse (label, optional boolean open). Use children (1–8) and optional gap 0–16. Tabs use tabs (2–4 distinct {label,content} entries), no children. Groups also support when. Limit 4 nested groups deep, 16 groups and 24 leaves per panel.
 [[ARCSEN_NATIVE]]{"type":"interactive-panel","states":[],"layout":{"type":"tabs","tabs":[{"label":"Grid","content":{"type":"grid","children":[{"type":"icon","name":"activity"},{"type":"text","label":"Sample"}],"columns":2}},{"label":"More","content":{"type":"collapse","children":[{"type":"divider"}],"label":"Details"}}]}}[[/ARCSEN_NATIVE]]
 Reactive charts are chart leaves. One per rows entry, ≤4 per panel including ≤1 pie. Bar/horizontal-bar/line/pie use series:[{label,bind},...] with 1–6 distinct nonnegative numeric binds (line ≥2). Bar/horizontal-bar/line MUST bind a numeric state or derived state with finite 0 <= min < max declared on that ID, never on the series item. Scale is zero to largest max. A derived total of qty*2.5 for qty 0..10 needs min:0,max:25. Pie does not require bounds but cannot use negative series. Scatter points:[{label,x,y}]; candlestick ohlc:[{label,open,high,low,close}]. Use 1–6 objects with labels ≤32 bytes. Each coordinate is a number or {"ref":"localNumericId"}; optional xLabel/yLabel. Invalid candle ordering displays Unavailable for that sample; valid input restores it. Zero-total pie is allowed.
 Reactive candle example (one object; each rows entry is an array of leaves; ohlc contains objects, close ref is an object; close all arrays and objects before the end marker):
@@ -4692,6 +4693,7 @@ do
         end
         return true
     end
+    schema.validateCondition=validate
     schema.condition=function(expr,values)
         return expr==nil or evaluate(expr,values)==true
     end
@@ -4703,7 +4705,111 @@ end
 
 do
     local schema=loc.API.NativeSchema
-    local containers={stack=true,column=true,row=true,columns=true,grid=true,card=true,tabs=true,collapse=true}
+    local containers={stack=true,column=true,row=true,columns=true,grid=true,card=true,tabs=true,collapse=true,
+        group=true,overlay=true,responsive=true}
+    local function range(min,max)
+        return function(value) return schema.number(value) and value>=min and value<=max end
+    end
+    local function choice(...)
+        local options={}
+        for _,name in ipairs({...}) do options[name]=true end
+        return function(value) return type(value)=="string" and options[value]==true end
+    end
+    local pixels=range(0,480)
+    local function width(value)
+        return pixels(value) or (schema.fields(value,{scale=true}) and range(0.05,1)(value.scale))
+    end
+    local rgb=function(value)
+        if not schema.array(value,3,3) then return false end
+        for _,channel in ipairs(value) do
+            if not schema.number(channel) or channel%1~=0 or channel<0 or channel>255 then return false end
+        end
+        return true
+    end
+    schema.rgb=rgb
+    local styleRules={
+        width={width,"0–480 pixels or {scale:0.05–1}"},
+        height={pixels,"0–480 pixels"},minWidth={pixels,"0–480 pixels"},maxWidth={pixels,"0–480 pixels"},
+        minHeight={pixels,"0–480 pixels"},maxHeight={pixels,"0–480 pixels"},
+        padding={range(0,24),"0–24 pixels"},flex={range(0,8),"0–8 row weight"},
+        wrap={function(v) return type(v)=="boolean" end,"boolean"},
+        horizontal={choice("left","center","right"),"left/center/right"},
+        vertical={choice("top","center","bottom"),"top/center/bottom"},
+        justify={choice("start","center","end","space-between"),"start/center/end/space-between"},
+        aspectRatio={range(0.25,4),"0.25–4 (width / height)"},
+        background={rgb,"[red,green,blue] (0–255)"},
+        transparency={range(0,1),"0–1"},stroke={rgb,"[red,green,blue] (0–255)"},
+        border={range(0,4),"0–4 pixels"},radius={range(0,24),"0–24 pixels"},
+        clip={function(v) return type(v)=="boolean" end,"boolean"},
+        layer={function(v) return range(0,12)(v) and v%1==0 end,"integer 0–12 within an overlay"},
+        breakpoint={range(140,480),"140–480 pixels (responsive containers only)"},
+    }
+    schema.layoutRegistry={types=containers,styles=styleRules}
+    function schema.validateLayoutStyle(style,kind,path,fail)
+        if style==nil then return true end
+        if type(style)~="table" then return fail(path,"LAYOUT_STYLE","Expected a style object.") end
+        for key,value in pairs(style) do
+            local rule=styleRules[key]
+            if not rule then return fail(path,"LAYOUT_STYLE_FIELD","Unsupported layout style property.") end
+            if not rule[1](value) then return fail(path.."."..key,"LAYOUT_STYLE_VALUE","Expected "..rule[2]..".") end
+        end
+        if (style.minWidth or 0)>(style.maxWidth or 480) or (style.minHeight or 0)>(style.maxHeight or 480) then
+            return fail(path,"LAYOUT_STYLE_RANGE","Minimum dimensions must not exceed maximum dimensions.")
+        end
+        if style.breakpoint~=nil and kind~="responsive" then
+            return fail(path..".breakpoint","LAYOUT_STYLE_SCOPE","Breakpoint requires a responsive container.")
+        end
+        if kind=="overlay" and style.height==nil and style.aspectRatio==nil then
+            return fail(path,"OVERLAY_HEIGHT","Supply a fixed height or aspectRatio for an overlay.")
+        end
+        return true
+    end
+    function schema.layoutGuide()
+        local keys={}
+        for key in pairs(styleRules) do keys[#keys+1]=key end
+        table.sort(keys)
+        for i,key in ipairs(keys) do keys[i]=key.." ("..styleRules[key][2]..")" end
+        return "\nCOMPOSABLE LAYOUT: Layout groups and standard leaves may use style. Use group for vertical composition, overlay with style.height or style.aspectRatio, and responsive for row-to-column at style.breakpoint (default 320px). Group visibility uses when. spacer aliases space. Keep text and controls readable on narrow screens. Optional styles: "..table.concat(keys,", ")..".\n"
+    end
+    function schema.fitWidth(style,available,defaultWidth)
+        local value=style.width
+        if type(value)=="table" then value=value.scale*available end
+        return math.floor(math.min(available,math.clamp(value or defaultWidth,style.minWidth or 0,style.maxWidth or math.max(480,available))))
+    end
+    function schema.layoutLines(width,items,kind,columns,gap,style)
+        local lines={{}}
+        local used=0
+        local horizontal=kind=="row" or kind=="columns" or (kind=="responsive" and width>=(style.breakpoint or 320))
+        local grid=kind=="grid"
+        for _,item in ipairs(items) do
+            local line=lines[#lines]
+            local defaultWidth=grid and math.floor((width-(columns-1)*gap)/columns)
+                or horizontal and (style.wrap==false and math.max(1,(width-(#items-1)*gap)/#items) or math.max(96,(width-(#items-1)*gap)/#items))
+                or width
+            item.width=schema.fitWidth(item.style,width,defaultWidth)
+            if #line>0 and ((grid and #line>=columns) or (not horizontal and not grid) or used+gap+item.width>width) then
+                line={}
+                lines[#lines+1]=line
+                used=0
+            end
+            used+=item.width+(#line>0 and gap or 0)
+            line[#line+1]=item
+        end
+        for _,line in ipairs(lines) do
+            local sum,weight=0,0
+            for _,item in ipairs(line) do
+                sum+=item.width
+                weight+=item.style.flex or 0
+            end
+            local spare=math.max(0,width-sum-math.max(0,#line-1)*gap)
+            for _,item in ipairs(line) do
+                if weight>0 and item.style.flex then
+                    item.width=math.floor(math.min(item.style.maxWidth or width,item.width+spare*item.style.flex/weight))
+                end
+            end
+        end
+        return lines
+    end
     schema.isLayout=function(node)
         return type(node)=="table" and type(node.type)=="string" and containers[node.type]==true
     end
@@ -4999,7 +5105,8 @@ loc.API.ValidateNativeInteractivePanel = function(d)
             if total>limits.leaves then return fail(path,"PANEL_LEAF_LIMIT","A panel may have at most 24 controls and display leaves.") end
             if type(c)~="table" then return fail(path,"OBJECT_REQUIRED","Expected a component object.") end
             if c.label~=nil and not short(c.label) then return fail(path..".label","COMPONENT_LABEL","Expected a label of 1–120 bytes.") end
-            local allowed={type=true,bind=true,label=true,align=true}
+            local allowed={type=true,bind=true,label=true,align=true,style=true}
+            if not schema.validateLayoutStyle(c.style,c.type,path..".style",fail) then return false end
             if c.align~=nil and c.align~="left" and c.align~="center" and c.align~="right" then
                 return fail(path..".align","TEXT_ALIGNMENT","Unsupported text alignment.","left, center, right.")
             end
@@ -5030,12 +5137,12 @@ loc.API.ValidateNativeInteractivePanel = function(d)
             elseif kind=="text" then
                 allowed.bind=nil
                 if not c.label and c.textWhen==nil then return fail(path..".label","TEXT_CONTENT","Supply either label or textWhen.") end
-            elseif kind=="divider" or kind=="space" then
-                allowed={type=true}
+            elseif kind=="divider" or kind=="space" or kind=="spacer" then
+                allowed={type=true,style=true}
                 if c.bind~=nil or c.label~=nil or c.align~=nil or c.textWhen~=nil or c.colorWhen~=nil then
                     return fail(path,"UNSUPPORTED_FIELD","Spacing and dividers only support visibility and space height.")
                 end
-                if kind=="space" then
+                if kind=="space" or kind=="spacer" then
                     allowed.height=true
                     if not schema.number(c.height) or c.height%1~=0 or c.height<1 or c.height>24 then
                         return fail(path..".height","SPACE_HEIGHT","Expected an integer from 1 to 24.")
@@ -5088,7 +5195,10 @@ loc.API.ValidateNativeInteractivePanel = function(d)
                 return fail(path,"LAYOUT_BUDGET","Layout exceeds its nesting or container limit.","Depth ≤4 and up to 16 layout groups per panel.")
             end
             local kind=node.type
-            local allowed={type=true,gap=true}
+            local allowed={type=true,gap=true,style=true,when=true}
+            if not schema.validateLayoutStyle(node.style,kind,path..".style",fail) then return false end
+            if kind=="overlay" and not node.style then return fail(path,"OVERLAY_HEIGHT","Supply overlay style.height or style.aspectRatio.") end
+            if node.when~=nil and not schema.validateCondition(node.when,defs,conditionBudget,1,path..".when",fail) then return false end
             if node.gap~=nil and (not schema.number(node.gap) or node.gap%1~=0 or node.gap<0 or node.gap>16) then
                 return fail(path..".gap","LAYOUT_GAP","Expected an integer from 0 to 16.")
             end
@@ -5127,7 +5237,7 @@ loc.API.ValidateNativeInteractivePanel = function(d)
         end
         if d.layout~=nil then
             if not schema.isLayout(d.layout) then
-                return fail("layout.type","LAYOUT_TYPE","The root must be a layout group.","stack, column, row, columns, grid, card, tabs, collapse.")
+                return fail("layout.type","LAYOUT_TYPE","The root must be a layout group.","stack, column, row, columns, grid, card, tabs, collapse, group, overlay, responsive.")
             end
             if not validateNode(d.layout,1,"layout") then return nil end
         else
@@ -6814,7 +6924,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                 tableResets[#tableResets+1]=interactiveTable(host,c)
             elseif c.type=="divider" then
                 frame(host,1,1,colors.Muted).BackgroundTransparency=0.4
-            elseif c.type=="space" then
+            elseif c.type=="space" or c.type=="spacer" then
                 frame(host,1,c.height,nil)
             elseif c.type=="icon" then
                 local line=frame(host,1,0,nil)
@@ -6979,7 +7089,121 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             flow(host,cells,kind,columns,gap)
             return host
         end
-        mount=function(parent,node)
+        local function styled(parent,node)
+            local style=node.style or {}
+            local shell=frame(parent,1,0,nil)
+            shell.Name="NativeLayoutItem"
+            shell.ClipsDescendants=style.clip==true or style.height~=nil or style.maxHeight~=nil or style.aspectRatio~=nil
+            if style.background then
+                shell.BackgroundColor3=Color3.fromRGB(table.unpack(style.background))
+                shell.BackgroundTransparency=style.transparency or 0
+            end
+            if style.radius then Corner(0,style.radius,shell) end
+            if style.border and style.border>0 then
+                local edge=Instance.new("UIStroke")
+                edge.Thickness=style.border
+                edge.Color=style.stroke and Color3.fromRGB(table.unpack(style.stroke)) or color
+                edge.Parent=shell
+            end
+            local content=frame(shell,1,0,nil)
+            local pad=style.padding or 0
+            content.Position=UDim2.fromOffset(pad,pad)
+            content.Size=UDim2.new(1,-2*pad,0,0)
+            stack(content,0)
+            local function measure()
+                if destroyed then return end
+                local width=shell.AbsoluteSize.X
+                local height=style.height or (style.aspectRatio and width/style.aspectRatio) or (content.AbsoluteSize.Y+2*pad)
+                height=math.clamp(height,style.minHeight or 0,style.maxHeight or math.max(480,height))
+                local size=UDim2.new(shell.Size.X.Scale,shell.Size.X.Offset,0,height)
+                if shell.Size~=size then shell.Size=size end
+            end
+            observe(content,"AbsoluteSize",measure)
+            observe(shell,"AbsoluteSize",measure)
+            watch(function() shell.Visible=schema.condition(node.when,values) end)
+            return shell,content,measure
+        end
+        local function compose(parent,node)
+            local style=node.style or {}
+            local gap=node.gap or 4
+            local shell,content,measure=styled(parent,node)
+            local overlay=node.type=="overlay"
+            if overlay then
+                content:FindFirstChildOfClass("UIListLayout"):Destroy()
+                content.AutomaticSize=Enum.AutomaticSize.None
+                content.Size=UDim2.new(1,-2*(style.padding or 0),1,-2*(style.padding or 0))
+            end
+            local cells={}
+            for i,child in ipairs(node.children) do
+                local cell=mount(content,child)
+                cells[i]={cell=cell,style=child.style or {}}
+            end
+            local layout=content:FindFirstChildOfClass("UIListLayout")
+            if layout then layout:Destroy(); content.AutomaticSize=Enum.AutomaticSize.None end
+            local arranging=false
+            local function arrange()
+                local width=math.floor(content.AbsoluteSize.X)
+                if destroyed or arranging or width<1 then return end
+                arranging=true
+                local visible={}
+                for _,entry in ipairs(cells) do
+                    if entry.cell.Visible then visible[#visible+1]=entry end
+                end
+                local function place(item,w,x,y)
+                    local cell=item.cell
+                    local size=UDim2.fromOffset(w,cell.Size.Y.Offset)
+                    local position=UDim2.fromOffset(x,y)
+                    if cell.Size~=size then cell.Size=size end
+                    if cell.Position~=position then cell.Position=position end
+                end
+                if overlay then
+                    for _,item in ipairs(visible) do
+                        local w=schema.fitWidth(item.style,width,width)
+                        local height=content.AbsoluteSize.Y
+                        local x=(width-w)*((style.horizontal=="right" and 1) or (style.horizontal=="center" and 0.5) or 0)
+                        local y=math.max(0,height-item.cell.AbsoluteSize.Y)*((style.vertical=="bottom" and 1) or (style.vertical=="center" and 0.5) or 0)
+                        place(item,w,x,y)
+                        item.cell.ZIndex=shell.ZIndex+(item.style.layer or 0)+1
+                    end
+                else
+                    local columns=schema.gridColumns(width,#visible,node.columns or 1,gap)
+                    local lines=schema.layoutLines(width,visible,node.type,columns,gap,style)
+                    local y=0
+                    for _,line in ipairs(lines) do
+                        local used,height=0,0
+                        for _,item in ipairs(line) do
+                            used+=item.width
+                            height=math.max(height,item.cell.AbsoluteSize.Y)
+                        end
+                        local spare=math.max(0,width-used-math.max(0,#line-1)*gap)
+                        local horizontal=style.justify or style.horizontal
+                        local x=(horizontal=="end" or horizontal=="right") and spare or horizontal=="center" and spare/2 or 0
+                        local lineGap=horizontal=="space-between" and #line>1 and gap+spare/(#line-1) or gap
+                        for _,item in ipairs(line) do
+                            local extra=height-item.cell.AbsoluteSize.Y
+                            local offset=style.vertical=="bottom" and extra or style.vertical=="center" and extra/2 or 0
+                            place(item,item.width,x,y+offset)
+                            x+=item.width+lineGap
+                        end
+                        if #line>0 then y+=height+gap end
+                    end
+                    local size=UDim2.new(1,-2*(style.padding or 0),0,math.max(0,y-gap))
+                    if content.Size~=size then content.Size=size end
+                end
+                measure()
+                arranging=false
+            end
+            observe(content,"AbsoluteSize",arrange)
+            for _,item in ipairs(cells) do
+                observe(item.cell,"AbsoluteSize",arrange)
+                observe(item.cell,"Visible",arrange)
+            end
+            arrange()
+            measure()
+            return shell
+        end
+        local mountExisting
+        mountExisting=function(parent,node)
             if not schema.isLayout(node) then return leaf(parent,node) end
             local kind,gap=node.type,node.gap or 4
             if kind=="tabs" then
@@ -7030,8 +7254,33 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             local rowKind=(kind=="row" or kind=="columns") and "row" or kind
             return group(parent,node.children,rowKind,node.columns or 1,gap)
         end
-        label(p,"Simulated data • local controls",detailSize)
-        if d.layout then mount(p,d.layout)
+        mount=function(parent,node)
+            local kind=node.type
+            local groupNode=schema.isLayout(node)
+            if groupNode and (kind=="group" or kind=="overlay" or kind=="responsive"
+                or (node.style and kind~="tabs" and kind~="card" and kind~="collapse")) then
+                return compose(parent,node)
+            end
+            if not node.style and not (groupNode and node.when~=nil) then return mountExisting(parent,node) end
+            local shell,content,measure=styled(parent,node)
+            mountExisting(content,node)
+            measure()
+            return shell
+        end
+        if #d.states>0 or d.rows then label(p,"Simulated data • local controls",detailSize) end
+        if d.layout then
+            local shell=mount(p,d.layout)
+            if d.layout.style and (d.layout.style.width or d.layout.style.maxWidth) then
+                local function fit()
+                    local w=p.AbsoluteSize.X
+                    if w>0 then
+                        local size=UDim2.new(0,schema.fitWidth(d.layout.style,w,w),shell.Size.Y.Scale,shell.Size.Y.Offset)
+                        if shell.Size~=size then shell.Size=size end
+                    end
+                end
+                observe(p,"AbsoluteSize",fit)
+                fit()
+            end
         else
             for _,row in ipairs(d.rows) do group(p,row,"row",#row,4) end
         end
@@ -7702,6 +7951,11 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
             reference,selectedProfile=loc.API.Workspace.nativeReference(loc.API.NativeResponseFullPrompt,userText)
             loc.API.SystemPromptBase ..= reference
             sections.Native+=#reference
+            if loc.API.NativeSchema.layoutGuide and (selectedProfile=="Combined" or selectedProfile=="Advanced Layout" or selectedProfile=="Conditional Panels") then
+                local layoutGuide=loc.API.NativeSchema.layoutGuide()
+                loc.API.SystemPromptBase ..= layoutGuide
+                sections.Native+=#layoutGuide
+            end
         end
     else
         loc.API.SystemPromptBase ..= "\n\nNative Response is OFF; do not emit native blocks or inline ICON markers."
@@ -15302,7 +15556,7 @@ do
         if enabled then trace.audit() end
     end
     function trace.export()
-        local lines={"Arcsen Pre.44.3 · local rendering diagnostics"}
+        local lines={"Arcsen "..ver.sion:match("pre%.([%d.]+)").." · local rendering diagnostics"}
         for i=1,count do
             local index=(offset-count+i-2)%100+1
             lines[#lines+1]=entries[index]
@@ -21977,7 +22231,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.44.3)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.45)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)

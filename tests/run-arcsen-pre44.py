@@ -70,10 +70,12 @@ core = clip("    CorePrompt = [=[", "]=],").split("[=[",1)[1]
 generative = clip("    GenerativeUIPrompt = [=[", "]=],").split("[=[",1)[1]
 fixture += "\nlocal core443=" + luau(core) + "\nlocal generative443=" + luau(generative)
 fixture += "\n" + (tests / "arcsen-pre443-uat.luau").read_text()
+fixture += "\n" + (tests / "arcsen-pre45-composition.luau").read_text()
 scroll_production = clip("loc.API.CreateChatScrollController=", "\ndo\n    local layout=c_scr:FindFirstChildOfClass")
 scroll = scroll_production + "\nlocal createController=loc.API.CreateChatScrollController\n" + (tests / "arcsen-pre433-scroll.luau").read_text()
 ghost = (tests / "arcsen-pre443-ghost.luau").read_text()
 ghost_production = "\n".join([
+    "local ver={sion=" + luau(re.search(r'sion = "([^"]+)"',source)[1]) + "}",
     clip("-- A session-only diagnostic buffer.", "loc.API.DrawMessageCore ="),
     clip("loc.API.DrawMessage=function", "-- New messages retain their sent timestamp"),
     clip("loc.API.CreateChatScrollController=", "loc.API.RenderChat ="),
