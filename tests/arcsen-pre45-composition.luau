@@ -128,3 +128,21 @@ do
     assert(not bridge.receive and taskCount()==queuedBefore and rectangle.Activated:Count()==0)
     print("PASS 9 local binding and animation checks")
 end
+do
+    local sceneDocument={title="Never executes",scene3d={nodes={{id="cube",class="Part"}}}}
+    local panel={type="interactive-panel",states={},layout={type="group",children={{type="text",label="Local only"}}}}
+    local originalMode,originalScope,originalSunc=loc.API.AllowAIMode,loc.API.ChatLuaAccessMode,loc.API.SUNCMode
+    for _,grant in ipairs({false,true}) do
+        loc.API.AllowAIMode=grant and "Unrestricted" or "Don't"
+        loc.API.ChatLuaAccessMode=grant and "Allow (All Instance access)" or "Don't"
+        loc.API.SUNCMode=grant and "Enable" or "Disable"
+        panel.LocalScriptLua={{id="side",Lua="return 1"}}
+        sceneDocument.scene3d.scripts={}
+        local valid,_,issue=loc.API.ValidateNativeInteractivePanel(panel)
+        assert(not valid and issue.code=="NATIVE_EXEC_DISABLED")
+        local accepted,reason=scene.validate(sceneDocument,48)
+        assert(not accepted and reason:find("SCENE_EXEC_DISABLED",1,true))
+    end
+    loc.API.AllowAIMode,loc.API.ChatLuaAccessMode,loc.API.SUNCMode=originalMode,originalScope,originalSunc
+    print("PASS 4 Native and scene execution denial checks")
+end
