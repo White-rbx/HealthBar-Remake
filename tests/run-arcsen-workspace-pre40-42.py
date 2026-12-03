@@ -79,6 +79,39 @@ loc.API.RenderChat=function(id) loc.API.ActiveChatID=id; loc.API.Workspace.refre
         clip("loc.API.Workspace = {}", "\ndo\n    local w=loc.API.Workspace\n    local sequence=0"),
         clip("-- Welcome is a local sibling", "loc.API.RenderChat = function"),
     ],
+    "4510-editor": [
+        """local chat=Instance.new("Frame")
+chat.AbsoluteSize=Vector2.new(360,600)
+local c_input=Instance.new("Frame")
+c_input.Parent=chat
+c_input.AbsolutePosition=Vector2.new(0,550)
+local c_box=Instance.new("TextBox")
+c_box.Parent=c_input
+c_box.TextEditable=true
+local c_b_more=Instance.new("TextButton")
+c_b_more.Parent=c_input
+function methods:CaptureFocus() self._focused=true end
+function methods:IsFocused() return self._focused end
+local clipboardWritten,clipboardValue
+local clipboardReads=0
+local clipboardReaderAvailable=true
+local function setclipboard(value) clipboardWritten=value end
+local function getclipboard()
+    clipboardReads+=1
+    return clipboardReaderAvailable and clipboardValue or nil
+end
+local lastToast=""
+local function ding(message) lastToast=message end
+loc.CloseWorkspaceMenu=function() end
+loc.API.ChatData={}
+loc.API.ChatPreferences={UserRichText=true}
+""",
+        clip("loc.API.EscapeRichText =", "loc.API.FormatSyntax ="),
+        clip("-- Composer formatting is stored", "loc.API.GetTaskSummary ="),
+        clip("loc.WorkspaceButton=", "loc.WorkspaceMenuPosition="),
+        clip("-- The native TextBox remains", "-- Welcome is a local sibling"),
+        clip("loc.API.ComposeUserContent =", "loc.API.PruneAttachmentQuota ="),
+    ],
     42: [
         "loc.API.Workspace={}\nloc.API.ChatPreferences={}",
         clip("local function meg(txt", '  b_body:SetAttribute("ArcsenIsSyn"') + "\nend",
@@ -93,7 +126,7 @@ args = parser.parse_args()
 simulation = (fixture_dir / "arcsen-pre43-sim-gui.luau").read_text()
 with tempfile.TemporaryDirectory(prefix="arcsen-workspace-") as tmp:
     for milestone, sections in test_sections.items():
-        name = "arcsen-pre457-welcome.luau" if milestone == "457-welcome" else f"arcsen-workspace-pre{milestone}-fixtures.luau"
+        name = f"arcsen-pre{milestone}.luau" if isinstance(milestone, str) else f"arcsen-workspace-pre{milestone}-fixtures.luau"
         fixture = (fixture_dir / name).read_text()
         script = Path(tmp) / f"pre{milestone}.luau"
         script.write_text("\n".join([simulation, shared, *sections, fixture]))

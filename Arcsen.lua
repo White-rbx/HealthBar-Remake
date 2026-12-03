@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.45.9 ",
+	sion = " UIs 7.3.52-pre.45.10 ",
 	logs = [[
+(QA: 03/12/2026) Pre.45.10: Add a local composer toolbar with structured formatting. Development only.
 (QA: 03/12/2026) Pre.45.9: Vary local Welcome messages and add cancellable reveal styles. Development only.
 (QA: 03/12/2026) Pre.45.8: Validate outbound payloads and record field-level generation diagnostics. Development only.
 (QA: 03/12/2026) Pre.45.7: Open a local Welcome screen and archive existing saved drafts. Development only.
@@ -962,7 +963,13 @@ Corner(0,8,c_options)
 -- Forward-declare c_attach so this callback closes over the local variable, not a nil global.
 local c_attach
 
+loc.CloseComposerMore=function()
+    c_state=false
+    c_b_more.Text="•••"
+    c_options.Visible=false
+end
 c_b_more.MouseButton1Click:Connect(function()
+  if loc.API and loc.API.ComposerEditor then loc.API.ComposerEditor.close() end
   if c_state == false then
     c_state = true
     c_b_more.Text = "X"
@@ -972,7 +979,7 @@ c_b_more.MouseButton1Click:Connect(function()
     c_state = false
     c_b_more.Text = "•••"
     Tween(c_options, {Size = UDim2.new(0,300,0,0)}, 0.4).Completed:Wait()
-    c_options.Visible = false
+    if not c_state then c_options.Visible=false end
   end
 end)
 
@@ -1263,6 +1270,7 @@ loc.CloseWorkspaceMenu=function()
 end
 
 loc.OpenWorkspaceMenu=function(anchor,body,controls,color)
+    if loc.API and loc.API.ComposerEditor then loc.API.ComposerEditor.close() end
     if loc.WorkspaceMenu and loc.WorkspaceMenu.anchor==anchor then loc.CloseWorkspaceMenu(); return end
     loc.CloseWorkspaceMenu()
     if not controls.current() or not anchor.Parent or not c_scr.Parent then return end
@@ -1454,8 +1462,8 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
   main.TextEditable = false
   main.ClearTextOnFocus = false
   main.PlaceholderText = "Action..."
-  main.Text = messageOptions.IsSyn and loc.API and type(loc.API.FormatSyntax) == "function"
-      and loc.API.FormatSyntax(messageOptions.RawText) or messageOptions.RawText
+  main.Text = messageOptions.DisplayRichText or (messageOptions.IsSyn and loc.API and type(loc.API.FormatSyntax) == "function"
+      and loc.API.FormatSyntax(messageOptions.RawText) or messageOptions.RawText)
   main.TextSize = 12
   main.LayoutOrder = 1
   main.Parent = meg1
@@ -1980,10 +1988,12 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
     end
 
     inbtn("85495702622937", "Copy", function()
-      loc.API.CopyText = tostring(messageOptions.NativeCopyText or messageOptions.RawText or main.Text)
+      local structured=messageOptions.DisplayRichText
+      local copyRich=messageOptions.CommandChat~=true and loc.API.ChatPreferences and loc.API.ChatPreferences.CopyRichText==true
+      loc.API.CopyText = tostring((structured and copyRich and structured) or messageOptions.NativeCopyText or messageOptions.RawText or main.Text)
       -- Copy the source text, not Roblox's rendered RichText markup. Syntax-highlighted
       -- messages keep their raw source unchanged, including literal angle brackets.
-      if not messageOptions.NativeCopyText and messageOptions.RichText == true and messageOptions.IsSyn ~= true
+      if not structured and not messageOptions.NativeCopyText and messageOptions.RichText == true and messageOptions.IsSyn ~= true
           and loc.API and not (messageOptions.CommandChat ~= true and loc.API.ChatPreferences and loc.API.ChatPreferences.CopyRichText == true)
           and type(loc.API.StripRichText) == "function" then
         local mathEngine=messageOptions.CommandChat ~= true and loc.API.NativeMath
@@ -3079,6 +3089,169 @@ loc.API.FormatSyntax = function(code)
     return table.concat(loc.API.SyntaxOut)
 end
 
+-- Composer formatting is stored as sorted, nonoverlapping byte ranges into UTF-8 source.
+do
+    local model={maxRuns=128,style={Bold=1,Italic=2,Underline=4,Heading1=8,Heading2=16,Heading3=24}}
+    loc.API.InputFormatting=model
+    local function boundary(text,index)
+        local byte=text:byte(index)
+        return byte==nil or byte<128 or byte>=192
+    end
+    local function snap(text,index,forward)
+        index=math.clamp(math.floor(index),1,#text+1)
+        local delta=forward and 1 or -1
+        while not boundary(text,index) do index+=delta end
+        return index
+    end
+    function model.range(text,cursor,anchor)
+        cursor=type(cursor)=="number" and cursor>=1 and cursor or #text+1
+        anchor=type(anchor)=="number" and anchor>=1 and anchor or cursor
+        if cursor==anchor then local pos=snap(text,cursor,false); return pos,pos end
+        local first,last=snap(text,math.min(cursor,anchor),false),snap(text,math.max(cursor,anchor),true)
+        if utf8.graphemes and utf8.len(text) then
+            for a,b in utf8.graphemes(text) do
+                if a<first and first<=b then first=a end
+                if a<last and last<=b then last=b+1 end
+                if a>=last then break end
+            end
+        end
+        return first,last
+    end
+    local function append(output,first,last,mask)
+        if first>=last or mask==0 then return end
+        local previous=output[#output]
+        if previous and previous[2]==first and previous[3]==mask then previous[2]=last
+        else output[#output+1]={first,last,mask} end
+    end
+    function model.valid(text,runs)
+        if type(text)~="string" or type(runs)~="table" or #runs<1 or #runs>model.maxRuns or not utf8.len(text) then return nil end
+        local output={}
+        local ending=1
+        for key in pairs(runs) do
+            if type(key)~="number" or key%1~=0 or key<1 or key>#runs then return nil end
+        end
+        for _,run in ipairs(runs) do
+            if type(run)~="table" then return nil end
+            local first,last,mask=run[1],run[2],run[3]
+            if type(first)~="number" or first%1~=0 or first<ending or type(last)~="number" or last%1~=0
+                or last<=first or last>#text+1 or not boundary(text,first) or not boundary(text,last)
+                or type(mask)~="number" or mask%1~=0 or mask<1 or mask>31 then return nil end
+            append(output,first,last,mask)
+            ending=last
+        end
+        return output
+    end
+    local function segments(runs,first,last,visit)
+        local at=first
+        for _,run in ipairs(runs) do
+            local a,b=math.max(at,run[1]),math.min(last,run[2])
+            if a<b then
+                if at<a then visit(at,a,0) end
+                visit(a,b,run[3])
+                at=b
+            end
+            if at>=last then break end
+        end
+        if at<last then visit(at,last,0) end
+    end
+    function model.maskAt(runs,position)
+        for _,run in ipairs(runs) do
+            if run[1]<=position and position<run[2] then return run[3] end
+            if run[1]>position then break end
+        end
+        return 0
+    end
+    function model.paragraph(text,first,last)
+        local before=text:sub(1,first-1):match(".*()\n")
+        local ending=text:find("\n",math.max(first,last-1),true)
+        return before and before+1 or 1,ending or #text+1
+    end
+    local function has(mask,flag)
+        return flag>=8 and bit32.band(mask,24)==flag or flag<8 and bit32.band(mask,flag)~=0
+    end
+    function model.active(runs,first,last,pending,flag)
+        if first==last then return has(pending or model.maskAt(runs,math.max(1,first-1)),flag) end
+        local enabled=true
+        segments(runs,first,last,function(_,_,mask) enabled=enabled and has(mask,flag) end)
+        return enabled
+    end
+    function model.toggle(runs,first,last,pending,flag)
+        local remove=model.active(runs,first,last,pending,flag)
+        local function change(mask)
+            local bits=flag>=8 and 24 or flag
+            return bit32.bor(bit32.band(mask,bit32.bnot(bits)),remove and 0 or flag)
+        end
+        if first==last then return runs,change(pending or model.maskAt(runs,math.max(1,first-1))) end
+        local output={}
+        for _,run in ipairs(runs) do append(output,run[1],math.min(run[2],first),run[3]) end
+        segments(runs,first,last,function(a,b,mask) append(output,a,b,change(mask)) end)
+        for _,run in ipairs(runs) do append(output,math.max(run[1],last),run[2],run[3]) end
+        if #output>model.maxRuns then return nil end
+        return output,pending
+    end
+    function model.splice(runs,first,last,length,mask)
+        local output={}
+        local offset=first+length-last
+        for _,run in ipairs(runs) do append(output,run[1],math.min(run[2],first),run[3]) end
+        append(output,first,first+length,mask or 0)
+        for _,run in ipairs(runs) do append(output,math.max(run[1],last)+offset,run[2]+offset,run[3]) end
+        return output
+    end
+    function model.reconcile(old,new,runs,pending)
+        if old==new then return runs end
+        if not utf8.len(new) or new=="" then return {} end
+        if #runs==0 and not pending then return runs end
+        local shared=math.min(#old,#new)
+        local first=1
+        while first<=shared and old:byte(first)==new:byte(first) do first+=1 end
+        first=math.min(snap(old,first,false),snap(new,first,false))
+        local suffix=0
+        while suffix<=shared-first and old:byte(#old-suffix)==new:byte(#new-suffix) do suffix+=1 end
+        while suffix>0 and (not boundary(old,#old-suffix+1) or not boundary(new,#new-suffix+1)) do suffix-=1 end
+        local mask=pending or model.maskAt(runs,math.max(1,first-1))
+        if pending==nil and first==1 and old=="" then mask=0 end
+        return model.splice(runs,first,#old-suffix+1,#new-suffix-first+1,mask)
+    end
+    function model.replace(text,runs,first,last,replacement,pending)
+        local value=text:sub(1,first-1)..replacement..text:sub(last)
+        local base=pending or model.maskAt(runs,first)
+        return value,model.splice(runs,first,last,#replacement,base),first+#replacement
+    end
+    local fontSizes={22,18,15}
+    function model.render(text,runs,semantic)
+        if not runs or #runs==0 then return semantic and text or loc.API.EscapeRichText(text) end
+        local output={}
+        local function write(a,b,mask)
+            local value=text:sub(a,b-1)
+            if not semantic then value=loc.API.EscapeRichText(value) end
+            if value:find("%S") then
+                if bit32.btest(mask,4) then value="<u>"..value.."</u>" end
+                if bit32.btest(mask,2) then value=semantic and ("*"..value.."*") or ("<i>"..value.."</i>") end
+                if bit32.btest(mask,1) then value=semantic and ("**"..value.."**") or ("<b>"..value.."</b>") end
+                local heading=bit32.rshift(mask,3)
+                if not semantic and heading>0 then value='<font size="'..fontSizes[heading]..'"><b>'..value..'</b></font>' end
+            end
+            output[#output+1]=value
+        end
+        if not semantic then segments(runs,1,#text+1,write)
+        else
+            local at=1
+            while at<=#text do
+                local ending=text:find("\n",at,true) or #text+1
+                local heading=bit32.rshift(model.maskAt(runs,at),3)
+                if heading>0 and at<ending then output[#output+1]=string.rep("#",heading).." " end
+                segments(runs,at,ending,write)
+                if ending<=#text then output[#output+1]="\n" end
+                at=ending+1
+            end
+        end
+        return table.concat(output)
+    end
+    function model.messageRuns(message)
+        if message.role=="user" and message.richText==true then return model.valid(message.text,message.inputFormats) end
+    end
+end
+
 loc.API.GetTaskSummary = function(userText)
     loc.API.TaskSummary = tostring(userText or ""):gsub("[%c]+", " "):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
     if loc.API.TaskSummary == "" then return "No active user request." end
@@ -3221,7 +3394,7 @@ do
         end
         return copy
     end
-    local messageFields={"role","text","richText","isSyn","timestamp","editedAt","uiResponseRoute",
+    local messageFields={"role","text","richText","inputFormats","isSyn","timestamp","editedAt","uiResponseRoute",
         "imageSources","imageSource","attachments","attachmentPrompt","uiComponent","uiSceneIntent","uiNativeIntent","uiRequestOptions","WorkspaceID","WorkspaceModel","WorkspaceRun",
         "likedByUser","dislikedByUser","likedByAI","dislikedByAI"}
     w.snapshot=function(message,unique)
@@ -3745,6 +3918,7 @@ do
                 if seen[id] then id=w.id(); message.WorkspaceID=id end
                 seen[id]=true
                 if type(message.text)~="string" then message.text="" end
+                if loc.API.InputFormatting then message.inputFormats=loc.API.InputFormatting.messageRuns(message) end
                 if type(message.attachments)~="table" then message.attachments=nil end
                 if type(message.uiComponent)~="table" then message.uiComponent=nil end
                 messages[#messages+1]=message
@@ -17034,6 +17208,8 @@ loc.API.DrawMessageCore = function(chatID, index, message, mount)
         if stamp ~= "" then loc.API.DrawSpeaker = loc.API.DrawSpeaker .. "\n" .. stamp end
     end
     loc.API.DrawSpeakerType = message.role == "assistant" and "ai" or "user"
+    local formatting=loc.API.InputFormatting
+    local inputRuns=formatting and formatting.messageRuns(message)
     local drawnMessageBody = meg(message.text, loc.API.DrawSpeaker, message.role == "assistant" and "Left" or "Right", false,
         message.role == "assistant" and 210 or 100,
         message.role == "assistant" and 210 or 180,
@@ -17098,6 +17274,7 @@ loc.API.DrawMessageCore = function(chatID, index, message, mount)
                 end
             end,
             RichText = message.richText == true,
+            DisplayRichText = inputRuns and formatting.render(message.text,inputRuns,false) or nil,
             IsSyn = message.isSyn == true,
             LikedByUser = message.likedByUser == true,
             DislikedByUser = message.dislikedByUser == true,
@@ -17379,6 +17556,278 @@ do
     end)
 end
 
+-- The native TextBox remains the editable source. The menu shows a local RichText preview.
+do
+    local model=loc.API.InputFormatting
+    local edit={}
+    loc.API.ComposerEditor=edit
+    local source,runs,pending=c_box.Text,{},nil
+    local cursor,anchor=-1,-1
+    local writing=false
+    local menu,veil,preview,status,rows
+    local button=Instance.new("ImageButton")
+    button.Name="ChatEdit"
+    button.Size=UDim2.fromOffset(40,40)
+    button.Position=UDim2.new(1,-130,0,0)
+    button.BorderMode=c_b_more.BorderMode
+    button.BorderSizePixel=c_b_more.BorderSizePixel
+    button.BackgroundColor3=c_b_more.BackgroundColor3
+    button.Image=loc.ResolveArcsenIcon("pencil") or ""
+    button.ScaleType=Enum.ScaleType.Fit
+    button.Parent=c_input
+    local padding=Instance.new("UIPadding")
+    padding.PaddingTop=UDim.new(0,8); padding.PaddingBottom=UDim.new(0,8)
+    padding.PaddingLeft=UDim.new(0,8); padding.PaddingRight=UDim.new(0,8)
+    padding.Parent=button
+    Corner(0,8,button)
+    c_box.Size=UDim2.new(1,-135,1,0)
+    c_box.RichText=false
+
+    local function capture()
+        if c_box.CursorPosition and c_box.CursorPosition>=1 then
+            cursor,anchor=c_box.CursorPosition,c_box.SelectionStart
+        end
+    end
+    local function restore()
+        if not c_box.TextEditable or loc.API.PolicyReadOnly then return end
+        local position,selection=cursor,anchor
+        c_box:CaptureFocus()
+        c_box.CursorPosition=math.clamp(position>=1 and position or #source+1,1,#source+1)
+        c_box.SelectionStart=selection and selection>=1 and math.clamp(selection,1,#source+1) or -1
+    end
+    function edit.close(restoreSelection)
+        if not veil then return end
+        veil:Destroy()
+        menu,veil,preview,status,rows=nil,nil,nil,nil,nil
+        if restoreSelection==true then restore() end
+    end
+    local function enabled()
+        local active=loc.API.ActiveChatID and loc.API.ChatData[loc.API.ActiveChatID]
+        return loc.API.ChatPreferences and loc.API.ChatPreferences.UserRichText==true and not (active and active.IsHereChat)
+    end
+    local function range(flag)
+        local first,last=model.range(source,cursor,anchor)
+        if flag and flag>=8 then first,last=model.paragraph(source,first,last) end
+        return first,last
+    end
+    function edit.refresh()
+        if not menu then return end
+        local allowed=enabled()
+        for name,row in pairs(rows) do
+            local flag=model.style[name]
+            local first,last=range(flag)
+            local active=allowed and model.active(runs,first,last,pending,flag)
+            row.Text=name..(active and " [✓]" or " [×]")
+            row.TextTransparency=allowed and 0 or 0.43
+        end
+        status.Text=allowed and "Formatting preview" or "Enable User Message RichText in Chat Settings to format."
+        local focus=select(1,range())
+        local begin=utf8.offset(source,0,math.max(1,focus-180)) or 1
+        local ending=utf8.offset(source,0,math.min(#source+1,begin+1024)) or #source+1
+        local snippet=source:sub(begin,ending-1)
+        local shown={}
+        for _,run in ipairs(runs) do
+            local first,last=math.max(run[1],begin),math.min(run[2],ending)
+            if first<last then shown[#shown+1]={first-begin+1,last-begin+1,run[3]} end
+        end
+        if source=="" then
+            preview.Text=pending and model.render("Aa",{{1,3,pending}},false) or "Aa"
+        else
+            preview.Text=allowed and model.render(snippet,shown,false) or loc.API.EscapeRichText(snippet)
+        end
+    end
+    local function write(text,styles,typing,at,selection)
+        writing=true
+        local ok=pcall(function() c_box.Text=text end)
+        if not ok or c_box.Text~=text then
+            c_box.Text=source
+            writing=false
+            return false
+        end
+        source,runs,pending=text,styles or {},typing
+        cursor,anchor=at or #source+1,selection or -1
+        writing=false
+        edit.refresh()
+        return true
+    end
+    function edit.reset(text,styles,typing,position,selection)
+        edit.close()
+        local written=write(text or "",model.valid(text or "",styles),typing,position,selection)
+        if written and c_box:IsFocused() then restore() end
+        return written
+    end
+    function edit.snapshot()
+        capture()
+        return {runs=model.valid(source,runs),pending=pending,cursor=cursor,anchor=anchor}
+    end
+    function edit.submitted(text)
+        return enabled() and text==source and model.valid(source,runs) or nil
+    end
+    c_box:GetPropertyChangedSignal("Text"):Connect(function()
+        if writing then return end
+        local value=c_box.Text
+        if not utf8.len(value) then
+            write(source,runs,pending,cursor,anchor)
+            return
+        end
+        runs=model.reconcile(source,value,runs,enabled() and pending or nil)
+        source=value
+        if #runs>model.maxRuns then
+            runs={}
+            ding("Formatting range limit reached. Input text was kept.",3,255,190,100)
+        end
+        edit.refresh()
+    end)
+    for _,key in ipairs({"CursorPosition","SelectionStart"}) do
+        c_box:GetPropertyChangedSignal(key):Connect(function()
+            if not writing and not menu then capture() end
+        end)
+    end
+    local function copy()
+        local set=setclipboard or toclipboard or set_clipboard
+        if type(set)~="function" then
+            edit.close(true)
+            ding("Clipboard writing is unavailable. Select the input and use your device's Copy.",4,255,190,100)
+            return
+        end
+        local first,last=range()
+        if first==last then first,last=1,#source+1 end
+        local text=source:sub(first,last-1)
+        if text=="" then ding("There is no input to copy.",2,205,210,225); return end
+        if pcall(set,text) then ding("Input copied.",2,135,215,185)
+        else ding("Clipboard writing was blocked.",3,255,190,100) end
+    end
+    local function paste()
+        local get=getclipboard or readclipboard or get_clipboard
+        if type(get)~="function" then
+            edit.close(true)
+            ding("Use your device's Paste action in the input.",4,255,190,100)
+            return
+        end
+        local ok,value=pcall(get)
+        if not ok or type(value)~="string" then
+            edit.close(true)
+            ding("Clipboard reading is unavailable. Use your device's Paste action.",4,255,190,100)
+            return
+        end
+        if value=="" then return end
+        if not utf8.len(value) then ding("Clipboard text is not valid UTF-8.",4,255,190,100); return end
+        local first,last=range()
+        if #source-(last-first)+#value>200*1024 then
+            ding("Pasted text exceeds the input limit. Paste a shorter selection.",4,255,190,100)
+            return
+        end
+        local text,styles,position=model.replace(source,runs,first,last,value,enabled() and pending or nil)
+        if not write(text,styles,pending,position,-1) then
+            ding("Roblox could not fit the pasted text. Your input was kept.",4,255,190,100)
+            return
+        end
+        edit.close(true)
+    end
+    local function format(flag)
+        if not enabled() then ding("Enable User Message RichText in Chat Settings to format.",3,255,190,100); return end
+        local first,last=range(flag)
+        local changed,typing=model.toggle(runs,first,last,pending,flag)
+        if not changed then ding("Formatting range limit reached.",3,255,190,100); return end
+        runs,pending=changed,typing
+        edit.refresh()
+    end
+    function edit.position()
+        if not menu then return end
+        local size=chat.AbsoluteSize
+        local maxHeight=c_input.AbsolutePosition.Y-chat.AbsolutePosition.Y-8
+        if size.X<120 or maxHeight<48 then edit.close(); return end
+        local width=math.min(240,size.X-10)
+        menu.Size=UDim2.fromOffset(width,math.min(360,maxHeight))
+        local x=math.clamp(button.AbsolutePosition.X-chat.AbsolutePosition.X+40-width,5,size.X-width-5)
+        menu.Position=UDim2.fromOffset(x,maxHeight+4)
+    end
+    local function open()
+        if veil then edit.close(true); return end
+        if loc.API.PolicyReadOnly or not c_box.TextEditable then return end
+        capture()
+        loc.CloseWorkspaceMenu()
+        if loc.CloseComposerMore then loc.CloseComposerMore() end
+        veil=Instance.new("TextButton")
+        veil.Name="ComposerEditOverlay"
+        veil.BackgroundTransparency=1
+        veil.Text=""
+        veil.AutoButtonColor=false
+        veil.Size=UDim2.fromScale(1,1)
+        veil.ZIndex=80
+        veil.Parent=chat
+        veil.Activated:Connect(function() edit.close() end)
+        menu=Instance.new("ScrollingFrame")
+        menu.Name="ComposerEditMenu"
+        menu.AnchorPoint=Vector2.new(0,1)
+        menu.BackgroundColor3=Color3.fromRGB(28,30,39)
+        menu.BorderMode=Enum.BorderMode.Inset
+        menu.BorderSizePixel=3
+        menu.ScrollBarThickness=3
+        menu.AutomaticCanvasSize=Enum.AutomaticSize.Y
+        menu.ScrollingDirection=Enum.ScrollingDirection.Y
+        menu.CanvasSize=UDim2.fromOffset(0,0)
+        menu.ZIndex=81
+        menu.Parent=veil
+        Corner(0,5,menu)
+        ListLayout(menu,0,3,"HCenter","VTop","SLayout","FillV")
+        local order=0
+        local function mount(row)
+            order+=1
+            row.LayoutOrder=order
+            row.ZIndex=82
+            row.Parent=menu
+            return row
+        end
+        local function label(text,height,rich)
+            local row=Instance.new("TextLabel")
+            row.Size=UDim2.new(1,-12,0,height)
+            row.BackgroundTransparency=1
+            row.Font=Enum.Font.SourceSans
+            row.TextSize=14
+            row.TextWrapped=true
+            row.RichText=rich==true
+            row.TextColor3=Color3.fromRGB(225,230,244)
+            row.Text=text
+            return mount(row)
+        end
+        local function item(name,callback)
+            local row=loc.WorkspaceButton(menu,name,Color3.fromRGB(70,80,108),callback,28)
+            row.AutomaticSize=Enum.AutomaticSize.None
+            row.Size=UDim2.new(1,-12,0,28)
+            return mount(row)
+        end
+        local function divider()
+            local row=Instance.new("Frame")
+            row.Size=UDim2.new(1,-16,0,1)
+            row.BorderSizePixel=0
+            row.BackgroundColor3=Color3.fromRGB(94,100,119)
+            mount(row)
+        end
+        label("My input",23)
+        item("Copy",copy); item("Paste",paste)
+        divider()
+        rows={}
+        for index,name in ipairs({"Bold","Italic","Underline","Heading1","Heading2","Heading3"}) do
+            if index==4 then divider() end
+            local flag=model.style[name]
+            rows[name]=item(name,function() format(flag) end)
+        end
+        status=label("",31)
+        preview=label("",68,true)
+        edit.refresh()
+        edit.position()
+    end
+    button.InputBegan:Connect(capture)
+    button.Activated:Connect(open)
+    chat:GetPropertyChangedSignal("AbsoluteSize"):Connect(edit.position)
+    c_input:GetPropertyChangedSignal("AbsolutePosition"):Connect(edit.position)
+    if s.UserInputService then
+        local ok,changed=pcall(function() return s.UserInputService:GetPropertyChangedSignal("OnScreenKeyboardVisible") end)
+        if ok then changed:Connect(function() edit.close() end) end
+    end
+end
+
 -- Welcome is a local sibling of the message scroller, outside message layout/canvas sizing.
 do
     local w=loc.API.Workspace
@@ -17609,7 +18058,7 @@ do
         selected=nil
         stop()
         if loc.API.EditingMessage then loc.API.CancelMessageEdit(nil,nil,nil,true) end
-        c_box.Text=""
+        if loc.API.ComposerEditor then loc.API.ComposerEditor.reset() else c_box.Text="" end
         loc.API.PendingInputFiles={}
         if loc.API.RefreshPendingAttachmentUI then loc.API.RefreshPendingAttachmentUI() end
         for id,entry in pairs(loc.API.ChatData) do
@@ -17638,6 +18087,7 @@ end
 
 loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
     loc.CloseWorkspaceMenu()
+    if loc.API.ComposerEditor then loc.API.ComposerEditor.close() end
     loc.API.Scene3D.close()
     local w=loc.API.Workspace
     w.renderEpoch=(w.renderEpoch or 0)+1
@@ -17677,7 +18127,7 @@ loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
     loc.API.ActiveChatID = targetChat and targetID or nil
     if activeTabChanged and not loc.API.EditingMessage then
         loc.API.RestoringDraft=true
-        c_box.Text=""
+        if loc.API.ComposerEditor then loc.API.ComposerEditor.reset() else c_box.Text="" end
         loc.API.PendingInputFiles={}
         if loc.API.RefreshPendingAttachmentUI then loc.API.RefreshPendingAttachmentUI() end
         loc.API.RestoringDraft=false
@@ -21064,7 +21514,9 @@ loc.API.ComposeUserContent = function(message)
         or (message.attachmentPrompt~=nil and type(message.attachmentPrompt)~="string") then
         error("Conversation contains invalid text or attachment metadata.",0)
     end
-    loc.API.ComposedText = message.text
+    local formatting=loc.API.InputFormatting
+    local styles=formatting and formatting.messageRuns(message)
+    loc.API.ComposedText = styles and formatting.render(message.text,styles,true) or message.text
     loc.API.ComposedAttachmentPrompt = message.attachmentPrompt or ""
     if loc.API.ComposedAttachmentPrompt ~= "" then
         return (loc.API.ComposedText ~= "" and loc.API.ComposedText .. "\n\n" or "") .. loc.API.ComposedAttachmentPrompt
@@ -21365,7 +21817,7 @@ loc.API.SendMessage = function(rawText)
             meg("Could not send message: " .. tostring(loc.API.HereChatSendReason or "Roblox chat rejected the message."), nil, "Center", true, 255, 90, 90)
             return false
         end
-        c_box.Text = ""
+        loc.API.ComposerEditor.reset()
         return true
     end
     if loc.API.EditingMessage and type(loc.API.SubmitMessageEdit) == "function" then
@@ -21423,6 +21875,7 @@ loc.API.SendMessage = function(rawText)
         attachmentPrompt = loc.API.AttachmentPrompt,
         attachments = loc.API.MessageAttachments,
         richText = loc.API.ChatPreferences.UserRichText == true,
+        inputFormats = loc.API.ComposerEditor.submitted(loc.API.UserText),
         isSyn = false,
         likedByUser = false,
         likedByAI = false,
@@ -21442,7 +21895,7 @@ loc.API.SendMessage = function(rawText)
     loc.API.ActiveChatID = sentChatID
     loc.API.Workspace.refreshWelcome()
     loc.API.RestoringDraft=true
-    c_box.Text = ""
+    loc.API.ComposerEditor.reset()
     loc.API.PendingInputFiles = {}
     loc.API.RefreshPendingAttachmentUI()
     loc.API.RestoringDraft=false
@@ -21544,6 +21997,7 @@ loc.API.SaveChats = function()
                     and savedMessage.uiNativeIntent or nil,
                 uiResponseRoute = savedMessage.role=="user" and (savedMessage.uiResponseRoute=="Generative" or savedMessage.uiResponseRoute=="Native" or savedMessage.uiResponseRoute=="Standard") and savedMessage.uiResponseRoute or nil,
                 text = w.shareText(savedMessage.text),
+                inputFormats = savedMessage.text==w.shareText(savedMessage.text) and loc.API.InputFormatting.messageRuns(savedMessage) or nil,
                 richText = savedMessage.richText == true,
                 isSyn = savedMessage.isSyn == true,
                 likedByUser = savedMessage.likedByUser == true,
@@ -22239,7 +22693,8 @@ loc.API.CancelMessageEdit = function(chatID, messageIndex, editButton, quiet)
     if loc.API.EditCancelButton and loc.API.EditCancelButton.Parent then
         loc.API.EditCancelButton.Image = "rbxassetid://73984153023004"
     end
-    c_box.Text = tostring(editing.DraftText or "")
+    local format=editing.DraftFormat or {}
+    loc.API.ComposerEditor.reset(tostring(editing.DraftText or ""),format.runs,format.pending,format.cursor,format.anchor)
     loc.API.PendingInputFiles = loc.API.CopyAttachmentList(editing.DraftAttachments)
     loc.API.EditingMessage = nil
     if type(loc.API.RefreshPendingAttachmentUI) == "function" then
@@ -22269,6 +22724,7 @@ loc.API.BeginMessageEdit = function(chatID, messageIndex, editButton)
     end
 
     loc.API.EditDraftText = tostring(c_box.Text or "")
+    local draftFormat=loc.API.ComposerEditor.snapshot()
     loc.API.EditDraftFiles = loc.API.CopyAttachmentList(loc.API.PendingInputFiles)
     loc.API.PendingInputFiles = {}
     if type(loc.API.RefreshPendingAttachmentUI) == "function" then
@@ -22297,10 +22753,11 @@ loc.API.BeginMessageEdit = function(chatID, messageIndex, editButton)
         Index = messageIndex,
         OriginalText = tostring(loc.API.EditStartMessage.text or ""),
         DraftText = loc.API.EditDraftText,
+        DraftFormat = draftFormat,
         DraftAttachments = loc.API.EditDraftFiles,
         Button = editButton
     }
-    c_box.Text = tostring(loc.API.EditStartMessage.text or "")
+    loc.API.ComposerEditor.reset(tostring(loc.API.EditStartMessage.text or ""),loc.API.InputFormatting.messageRuns(loc.API.EditStartMessage))
     loc.API.RefreshPendingAttachmentUI()
     meg("You are editing a message in this chat. Edit the text and attachments in the input, then press ✓ to resubmit. Press X on this message to cancel editing.", nil, "Center", true, 150, 210, 255)
     return true
@@ -22361,6 +22818,7 @@ loc.API.SubmitMessageEdit = function(rawText)
     loc.API.EditSubmitMessage.editedAt = os.time()
     loc.API.EditSubmitMessage.text = loc.API.UserText
     loc.API.EditSubmitMessage.richText = loc.API.ChatPreferences.UserRichText == true
+    loc.API.EditSubmitMessage.inputFormats = loc.API.ComposerEditor.submitted(loc.API.UserText)
     loc.API.EditSubmitMessage.attachments = loc.API.EditSubmitAttachments
     loc.API.EditSubmitMessage.attachmentPrompt = loc.API.ComposeAttachmentPrompt(loc.API.PendingInputFiles or {})
     loc.API.EditSubmitMessage.attachmentCount = loc.API.PendingCount
@@ -22376,7 +22834,7 @@ loc.API.SubmitMessageEdit = function(rawText)
     end
 
     loc.API.EditingMessage = nil
-    c_box.Text = ""
+    loc.API.ComposerEditor.reset()
     loc.API.PendingInputFiles = {}
     loc.API.RefreshPendingAttachmentUI()
     if type(loc.API.SaveChats) == "function" then loc.API.SaveChats() end
@@ -22389,7 +22847,7 @@ loc.API.ChatOptionRows = loc.API.ChatOptionRows or {}
 loc.API.ChatOptionRows.ClearInput = addoptions(
     true, "Clear Input", true, "Clear", false, nil,
     function()
-        c_box.Text = ""
+        loc.API.ComposerEditor.reset()
         loc.API.PendingInputFiles = {}
         loc.API.RefreshPendingAttachmentUI()
         meg("Input cleared. Existing chat messages were not changed.", nil, "Center", true, 150, 210, 255)
@@ -23896,6 +24354,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
         rows.StyleType.Button.Text=instant and "Unavailable in Instant" or (p.StyleType or "Normal")
         if instant then rows.StyleType.CloseSelect() end
         rows.UserRichText.Button.Text = p.UserRichText and "On" or "Off"
+        if loc.API.ComposerEditor then loc.API.ComposerEditor.refresh() end
         rows.CopyRichText.Button.Text = p.CopyRichText and "On" or "Off"
         rows.MathRendering.Button.Text = loc.API.NativeMath.enabled(p) and "On" or "Off"
         for _, key in ipairs({"AssistantColor","UserColor"}) do
@@ -23917,7 +24376,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.45.9)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.45.10)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)
