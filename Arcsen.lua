@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.45.1 ",
+	sion = " UIs 7.3.52-pre.45.2 ",
 	logs = [[
+(QA: 03/12/2026) Pre.45.2: Bind geometry and declarative animation to Native panel state. Development only.
 (QA: 03/12/2026) Pre.45.1: Render declarative illustrations with bounded Native graphics primitives. Development only.
 (QA: 03/12/2026) Pre.45: Compose responsive layouts with Native controls and shared local state. Development only.
 (QA: 03/12/2026) Pre.44.3: Unify 3D intent, validate requested UI, retain manual Retry, and instrument chat rendering. Development only.
@@ -4730,7 +4731,7 @@ do
     schema.rgb=rgb
     local styleRules={
         width={width,"0–480 pixels or {scale:0.05–1}"},
-        height={pixels,"0–480 pixels"},minWidth={pixels,"0–480 pixels"},maxWidth={pixels,"0–480 pixels"},
+        height={pixels,"0–480 pixels"},heightBind={schema.id,"local numeric state ID"},minWidth={pixels,"0–480 pixels"},maxWidth={pixels,"0–480 pixels"},
         minHeight={pixels,"0–480 pixels"},maxHeight={pixels,"0–480 pixels"},
         padding={range(0,24),"0–24 pixels"},flex={range(0,8),"0–8 row weight"},
         wrap={function(v) return type(v)=="boolean" end,"boolean"},
@@ -4746,7 +4747,7 @@ do
         breakpoint={range(140,480),"140–480 pixels (responsive containers only)"},
     }
     schema.layoutRegistry={types=containers,styles=styleRules}
-    function schema.validateLayoutStyle(style,kind,path,fail)
+    function schema.validateLayoutStyle(style,kind,path,fail,defs)
         if style==nil then return true end
         if type(style)~="table" then return fail(path,"LAYOUT_STYLE","Expected a style object.") end
         for key,value in pairs(style) do
@@ -4754,13 +4755,16 @@ do
             if not rule then return fail(path,"LAYOUT_STYLE_FIELD","Unsupported layout style property.") end
             if not rule[1](value) then return fail(path.."."..key,"LAYOUT_STYLE_VALUE","Expected "..rule[2]..".") end
         end
+        if style.heightBind and (not defs[style.heightBind] or defs[style.heightBind].kind~="number" or style.height~=nil) then
+            return fail(path..".heightBind","LAYOUT_BIND","Use a declared numeric state without a fixed style.height.")
+        end
         if (style.minWidth or 0)>(style.maxWidth or 480) or (style.minHeight or 0)>(style.maxHeight or 480) then
             return fail(path,"LAYOUT_STYLE_RANGE","Minimum dimensions must not exceed maximum dimensions.")
         end
         if style.breakpoint~=nil and kind~="responsive" then
             return fail(path..".breakpoint","LAYOUT_STYLE_SCOPE","Breakpoint requires a responsive container.")
         end
-        if kind=="overlay" and style.height==nil and style.aspectRatio==nil then
+        if kind=="overlay" and style.height==nil and style.heightBind==nil and style.aspectRatio==nil then
             return fail(path,"OVERLAY_HEIGHT","Supply a fixed height or aspectRatio for an overlay.")
         end
         return true
@@ -5140,8 +5144,37 @@ do
         end
         return checkList(descriptor.shapes,1,path..".shapes")
     end
-    function art.bindingFields() end
-    function art.validateBindings() return true end
+    local paletteNames={Blue=true,Green=true,Purple=true,Red=true,Amber=true,Muted=true}
+    local boundKeys={x="number",y="number",width="number",height="number",fill="choice"}
+    function art.bindingFields(keys,kind)
+        if kind=="rectangle" or kind=="rounded-rectangle" then keys.bindings=true; keys.onActivate=true end
+    end
+    function art.validateBindings(shape,defs,path,fail)
+        if shape.bindings~=nil then
+            if not schema.checkFields(shape.bindings,boundKeys,path..".bindings",fail) then return false end
+            for key,id in pairs(shape.bindings) do
+                local def=schema.id(id) and defs[id]
+                if not def or def.kind~=boundKeys[key] then
+                    return fail(path..".bindings."..key,"ART_BIND","Bind to a declared numeric state or a palette choice for fill.")
+                end
+                if key=="fill" then
+                    for _,option in ipairs(def.options) do
+                        if not paletteNames[option] then return fail(path..".bindings.fill","ART_PALETTE","Use only Blue, Green, Purple, Red, Amber or Muted.") end
+                    end
+                end
+            end
+        end
+        local action=shape.onActivate
+        if action~=nil then
+            if not schema.checkFields(action,{op=true,bind=true},path..".onActivate",fail) then return false end
+            local kind=action.op=="toggle" and "boolean" or (action.op=="increment" or action.op=="decrement") and "number"
+            local def=schema.id(action.bind) and defs[action.bind]
+            if not kind or not def or def.expr or def.kind~=kind then
+                return fail(path..".onActivate","ART_ACTION","Use toggle on a writable boolean or increment/decrement on a writable number.")
+            end
+        end
+        return true
+    end
 
     -- Fixed-cost scan strips fill closed polygonal paths using an even/odd rule.
     function art.fillStrips(points)
@@ -5172,7 +5205,7 @@ do
         table.sort(names)
         return "\nIMAGE BY LAYOUT: Embed an illustration leaf in interactive-panel.layout (states:[] for static art). Fields: type, label (description), viewBox:[width,height], shapes:[...], optional when/style. Coordinates share viewBox units, x right/y down; use 0–1000 and stay in bounds. Shape types: "..table.concat(names,", ")..". Boxes/groups require x,y,width,height; optional rotation, scale, opacity, layer. Shape-specific fields: fill/stroke RGB and strokeWidth on solid boxes; rounded-rectangle radius; gradient fill and endColor; text text/textSize/fill; icon icon/fill; image digit-only assetId/fill. group/layer use children and optional clip at zero rotation. line needs two points, triangle exactly three, polygon 3–12, polyline/path 2–12; points are [x,y]. These support stroke/strokeWidth; fills on triangles, polygons and closed paths only, using coarse scan strips. Paths use straight segments, no SVG. Max depth 3, 48 shapes, 220 geometry units. No scripts or external image generation.\n"
     end
-    function art.render(host,descriptor,font,color,connect,watch,read,colors)
+    function art.render(host,descriptor,font,color,connect,watch,read,colors,activate)
         local canvas=Instance.new("Frame")
         canvas.Name="NativeIllustration"
         canvas.BackgroundTransparency=1
@@ -5203,7 +5236,11 @@ do
                 local family=shapeTypes[kind]
                 local opacity=alpha*(shape.opacity or 1)
                 local class=kind=="text" and "TextLabel" or (kind=="icon" or kind=="image") and "ImageLabel" or "Frame"
-                local object=Instance.new(class)
+                local object=Instance.new(shape.onActivate and "TextButton" or class)
+                if shape.onActivate then
+                    object.Text=""; object.AutoButtonColor=false
+                    connect(object.Activated,function() activate(shape.onActivate) end)
+                end
                 object.Name="Illustration_"..kind
                 drawOrder+=1
                 object.ZIndex=drawOrder
@@ -5344,7 +5381,45 @@ do
         refresh()
         return canvas
     end
-    function art.applyBindings(_,_,_,_,_,x,y,width,height) return x,y,width,height end
+    function art.applyBindings(shape,read,colors,object,_,x,y,width,height)
+        local binding=shape.bindings
+        if not binding then return x,y,width,height end
+        local function bound(key,default,min)
+            return math.clamp(read(binding[key]) or default,min,1000)
+        end
+        if binding.fill then object.BackgroundColor3=colors[read(binding.fill)] end
+        return bound("x",x,0),bound("y",y,0),bound("width",width,1),bound("height",height,1)
+    end
+    function schema.validateAnimations(tracks,defs,fail)
+        if tracks==nil then return true end
+        if not schema.array(tracks,1,3) then return fail("animations","ANIMATION_COUNT","Use 1–3 tracks.") end
+        local writers={}
+        for i,track in ipairs(tracks) do
+            local path=schema.index("animations",i)
+            if not schema.checkFields(track,{bind=true,playBind=true,from=true,to=true,duration=true,loop=true,easing=true},path,fail) then return false end
+            local target=schema.id(track.bind) and defs[track.bind]
+            local control=schema.id(track.playBind) and defs[track.playBind]
+            if not target or target.kind~="number" or target.expr or writers[track.bind] or not control or control.kind~="boolean" then
+                return fail(path,"ANIMATION_BIND","Each track needs its own writable number bind and a boolean playBind.")
+            end
+            local function inRange(value) return schema.number(value) and value>=target.min and value<=target.max end
+            if not inRange(track.from) or not inRange(track.to) or not schema.number(track.duration) or track.duration<0.2 or track.duration>20
+                or (track.loop~=nil and type(track.loop)~="boolean")
+                or (track.easing~=nil and track.easing~="linear" and track.easing~="smooth") then
+                return fail(path,"ANIMATION_RANGE","Use endpoints within the state range, duration 0.2–20 seconds, boolean loop and linear/smooth easing.")
+            end
+            writers[track.bind]=true
+        end
+        return true
+    end
+    function schema.animationValue(track,elapsed)
+        local progress=math.clamp(elapsed/track.duration,0,1)
+        if track.easing=="smooth" then progress=progress*progress*(3-2*progress) end
+        return track.from+(track.to-track.from)*progress
+    end
+    function schema.animationGuide()
+        return "\nLOCAL BEHAVIOR: Up to three panel animations: animations:[{bind,playBind,from,to,duration,loop?,easing?}]. bind is a unique writable number; playBind is a boolean toggled by a checkbox. Endpoints fit the numeric range, duration 0.2–20 seconds, easing linear/smooth. loop defaults false. reset-all rewinds. Rectangle and rounded-rectangle shapes may use bindings:{x?,y?,width?,height?,fill?} (each value an exact local state ID; fill uses the named palette) and onActivate:{op,bind} for toggle, increment or decrement. Group and standard leaf styles can use heightBind (local numeric ID, clamped to 0–480 pixels). Use declarative controls and animation for custom behavior.\n"
+    end
 end
 
 loc.API.ValidateNativeInteractivePanel = function(d)
@@ -5356,7 +5431,7 @@ loc.API.ValidateNativeInteractivePanel = function(d)
         return schema.checkFields(value,allowed,path,fail)
     end
     local function validate()
-        if not fields(d,{type=true,title=true,states=true,rows=true,derived=true,layout=true},"$") then return nil end
+        if not fields(d,{type=true,title=true,states=true,rows=true,derived=true,layout=true,animations=true},"$") then return nil end
         if d.type~="interactive-panel" then return fail("$.type","COMPONENT_TYPE","Expected interactive-panel.") end
         if d.title~=nil and not short(d.title) then return fail("title","PANEL_TITLE","Expected short display text.") end
         if (d.rows==nil)==(d.layout==nil) then return fail("$","PANEL_STRUCTURE","Supply exactly one of rows or layout.") end
@@ -5411,7 +5486,7 @@ loc.API.ValidateNativeInteractivePanel = function(d)
             defs[def.id]={kind="number",expr=def.expr,min=def.min,max=def.max,path=path}
         end
         local order=schema.derivedOrder(defs,d.derived or {},fail)
-        if not order then return nil end
+        if not order or not schema.validateAnimations(d.animations,defs,fail) then return nil end
         local total,charts,pies,tables,containers,illustrations=0,0,0,0,0,0
         local conditionBudget={left=limits.conditionNodes}
         local initial=schema.initial(defs,order)
@@ -5421,7 +5496,7 @@ loc.API.ValidateNativeInteractivePanel = function(d)
             if type(c)~="table" then return fail(path,"OBJECT_REQUIRED","Expected a component object.") end
             if c.label~=nil and not short(c.label) then return fail(path..".label","COMPONENT_LABEL","Expected a label of 1–120 bytes.") end
             local allowed={type=true,bind=true,label=true,align=true,style=true}
-            if not schema.validateLayoutStyle(c.style,c.type,path..".style",fail) then return false end
+            if not schema.validateLayoutStyle(c.style,c.type,path..".style",fail,defs) then return false end
             if c.align~=nil and c.align~="left" and c.align~="center" and c.align~="right" then
                 return fail(path..".align","TEXT_ALIGNMENT","Unsupported text alignment.","left, center, right.")
             end
@@ -5516,7 +5591,7 @@ loc.API.ValidateNativeInteractivePanel = function(d)
             end
             local kind=node.type
             local allowed={type=true,gap=true,style=true,when=true}
-            if not schema.validateLayoutStyle(node.style,kind,path..".style",fail) then return false end
+            if not schema.validateLayoutStyle(node.style,kind,path..".style",fail,defs) then return false end
             if kind=="overlay" and not node.style then return fail(path,"OVERLAY_HEIGHT","Supply overlay style.height or style.aspectRatio.") end
             if node.when~=nil and not schema.validateCondition(node.when,defs,conditionBudget,1,path..".when",fail) then return false end
             if node.gap~=nil and (not schema.number(node.gap) or node.gap%1~=0 or node.gap<0 or node.gap>16) then
@@ -6945,6 +7020,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             end
         end
         local watchers,connections,cleanups,tableResets={},{},{},{}
+        local resetAnimation
         local destroyed=false
         local dragInput,dragMouse,dragRail,dragId,dragAllowed=nil,false,nil,nil,nil
         p.Destroying:Connect(function()
@@ -7241,7 +7317,12 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             end
             watch(function() host.Visible=schema.condition(c.when,values) end)
             if c.type=="illustration" then
-                loc.API.NativeIllustration.render(host,c,font,color,connect,watch,function(id) return values[id] end,colors)
+                loc.API.NativeIllustration.render(host,c,font,color,connect,watch,function(id) return values[id] end,colors,function(action)
+                    if not canAct() then return end
+                    local id=action.bind
+                    if action.op=="toggle" then set(id,not values[id])
+                    else set(id,values[id]+defs[id].step*(action.op=="increment" and 1 or -1)) end
+                end)
             elseif c.type=="interactive-table" then
                 tableResets[#tableResets+1]=interactiveTable(host,c)
             elseif c.type=="divider" then
@@ -7346,6 +7427,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                     if not canAct() or not available() then return end
                     if op=="reset-all" then
                         values=schema.initial(defs,derivedOrder)
+                        if resetAnimation then resetAnimation() end
                         for _,resetTable in ipairs(tableResets) do resetTable() end
                         update()
                     elseif op=="reset" then set(id,def.value)
@@ -7415,7 +7497,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             local style=node.style or {}
             local shell=frame(parent,1,0,nil)
             shell.Name="NativeLayoutItem"
-            shell.ClipsDescendants=style.clip==true or style.height~=nil or style.maxHeight~=nil or style.aspectRatio~=nil
+            shell.ClipsDescendants=style.clip==true or style.height~=nil or style.heightBind~=nil or style.maxHeight~=nil or style.aspectRatio~=nil
             if style.background then
                 shell.BackgroundColor3=Color3.fromRGB(table.unpack(style.background))
                 shell.BackgroundTransparency=style.transparency or 0
@@ -7435,14 +7517,18 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             local function measure()
                 if destroyed then return end
                 local width=shell.AbsoluteSize.X
-                local height=style.height or (style.aspectRatio and width/style.aspectRatio) or (content.AbsoluteSize.Y+2*pad)
+                local bound=style.heightBind and values[style.heightBind]
+                local height=style.height or (bound~=nil and math.clamp(bound,0,480)) or (style.aspectRatio and width/style.aspectRatio) or (content.AbsoluteSize.Y+2*pad)
                 height=math.clamp(height,style.minHeight or 0,style.maxHeight or math.max(480,height))
                 local size=UDim2.new(shell.Size.X.Scale,shell.Size.X.Offset,0,height)
                 if shell.Size~=size then shell.Size=size end
             end
             observe(content,"AbsoluteSize",measure)
             observe(shell,"AbsoluteSize",measure)
-            watch(function() shell.Visible=schema.condition(node.when,values) end)
+            watch(function()
+                shell.Visible=schema.condition(node.when,values)
+                if style.heightBind then measure() end
+            end)
             return shell,content,measure
         end
         local function compose(parent,node)
@@ -7605,6 +7691,75 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             end
         else
             for _,row in ipairs(d.rows) do group(p,row,"row",#row,4) end
+        end
+        if d.animations then
+            local elapsed,ended={},{}
+            local pending,lastTime
+            local function inView()
+                if destroyed or not p.Parent then return false end
+                local owner=p
+                while owner and owner:IsA("GuiObject") do
+                    if not owner.Visible then return false end
+                    if owner:IsA("ScrollingFrame") then
+                        local top,bottom=p.AbsolutePosition.Y,p.AbsolutePosition.Y+p.AbsoluteSize.Y
+                        local startY=owner.AbsolutePosition.Y
+                        if bottom<=startY or top>=startY+owner.AbsoluteSize.Y then return false end
+                    end
+                    owner=owner.Parent
+                end
+                return true
+            end
+            local function stop()
+                if pending then task.cancel(pending); pending=nil end
+                lastTime=nil
+            end
+            local schedule
+            local function tick()
+                pending=nil
+                if not inView() then lastTime=nil; return end
+                local now=os.clock()
+                local dt=math.min(0.15,math.max(0,now-(lastTime or now)))
+                lastTime=now
+                local changed=false
+                for i,track in ipairs(d.animations) do
+                    if values[track.playBind] and not ended[i] then
+                        local current=(elapsed[i] or 0)+dt
+                        if current>=track.duration then
+                            if track.loop then current%=track.duration else current=track.duration; ended[i]=true end
+                        end
+                        elapsed[i]=current
+                        local def=defs[track.bind]
+                        local value=schema.animationValue(track,current)
+                        value=math.clamp(def.min+math.floor((value-def.min)/def.step+0.5)*def.step,def.min,def.max)
+                        if values[track.bind]~=value then values[track.bind]=value; changed=true end
+                    end
+                end
+                if changed then update() end
+                schedule()
+            end
+            schedule=function()
+                local playing=false
+                for i,track in ipairs(d.animations) do
+                    if not values[track.playBind] then
+                        if ended[i] then elapsed[i]=nil; ended[i]=nil end
+                    elseif not ended[i] then playing=true end
+                end
+                if not playing or not inView() then stop(); return end
+                if not pending then
+                    lastTime=lastTime or os.clock()
+                    pending=task.delay(1/24,tick)
+                end
+            end
+            resetAnimation=function() stop(); table.clear(elapsed); table.clear(ended) end
+            cleanups[#cleanups+1]=stop
+            local owner=p
+            while owner and owner:IsA("GuiObject") do
+                observe(owner,"Visible",schedule)
+                if owner:IsA("ScrollingFrame") then observe(owner,"CanvasPosition",schedule) end
+                owner=owner.Parent
+            end
+            observe(p,"AbsoluteSize",schedule)
+            watch(schedule)
         end
         if hasSlider then
             connections[#connections+1]=s.UserInputService.InputChanged:Connect(function(input)
@@ -8275,7 +8430,7 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
             sections.Native+=#reference
             if loc.API.NativeSchema and (selectedProfile=="Combined" or selectedProfile=="Advanced Layout" or selectedProfile=="Conditional Panels") then
                 local layoutGuide=loc.API.NativeSchema.layoutGuide()
-                if loc.API.NativeIllustration then layoutGuide..=loc.API.NativeIllustration.guide() end
+                if loc.API.NativeIllustration then layoutGuide..=loc.API.NativeIllustration.guide()..loc.API.NativeSchema.animationGuide() end
                 loc.API.SystemPromptBase ..= layoutGuide
                 sections.Native+=#layoutGuide
             end
@@ -22554,7 +22709,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.45.1)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.45.2)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)

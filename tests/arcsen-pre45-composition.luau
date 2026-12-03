@@ -86,3 +86,45 @@ do
     parent:Destroy()
     print("PASS 6 illustration checks")
 end
+do
+    local shape={type="rectangle",x=0,y=5,width=20,height=30,bindings={width="size",fill="tint"},onActivate={op="increment",bind="size"}}
+    local document={type="interactive-panel",states={
+        {id="size",kind="number",value=20,min=10,max=120,step=10},
+        {id="play",kind="boolean",value=false},
+        {id="tint",kind="choice",value="Blue",options={"Blue","Amber"}}
+    },animations={{bind="size",playBind="play",from=20,to=100,duration=2,loop=true,easing="smooth"}},
+        layout={type="group",children={{type="checkbox",bind="play"},{type="illustration",label="Resizable block",viewBox={200,100},shapes={shape}}}}}
+    local defs,_,detail=loc.API.ValidateNativeInteractivePanel(document)
+    assert(defs,detail and detail.code)
+    assert(loc.API.NativeSchema.animationValue(document.animations[1],1)==60)
+    document.animations[2]=table.clone(document.animations[1])
+    local rejected,_,issue=loc.API.ValidateNativeInteractivePanel(document)
+    assert(not rejected and issue.code=="ANIMATION_BIND")
+    document.animations[2]=nil
+    local host=Instance.new("Frame")
+    local bridge={values={},publish=function(values) bridgeValue=values.size end}
+    local panel=loc.API.RenderNativeResponse(host,{{kind="block",data=document}},Color3.fromRGB(255,255,255),14,Enum.Font.SourceSans,{sceneBridge=bridge})
+    local function find(object,name)
+        for _,child in ipairs(object:GetChildren()) do
+            if child.Name==name then return child end
+            local nested=find(child,name)
+            if nested then return nested end
+        end
+    end
+    local canvas=find(panel,"NativeIllustration")
+    local rectangle=find(panel,"Illustration_rectangle")
+    assert(canvas and rectangle and rectangle.ClassName=="TextButton")
+    canvas.AbsoluteSize=Vector2.new(200,100)
+    rectangle.Activated:Fire()
+    assert(bridgeValue==30 and rectangle.Size.X.Offset==30)
+    local queuedBefore=taskCount()
+    bridge.receive("play",true)
+    assert(taskCount()==queuedBefore+1)
+    host.Visible=false
+    assert(taskCount()==queuedBefore)
+    host.Visible=true
+    assert(taskCount()==queuedBefore+1)
+    host:Destroy()
+    assert(not bridge.receive and taskCount()==queuedBefore and rectangle.Activated:Count()==0)
+    print("PASS 9 local binding and animation checks")
+end
