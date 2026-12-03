@@ -7,8 +7,8 @@ check("30% cap leaves at least 70% of the attachment-adjusted chat",strip.expans
     and empty.expansion==163 and empty.remaining>=empty.available*0.70)
 local tiny=controller.measure(54,true,150,true)
 check("very small window produces nonnegative attachment and chat dimensions",tiny.input==50 and tiny.remaining==0 and tiny.attachment==0)
-check("keyboard overlap uses the chat rectangle and avoids double deduction",controller.keyboardInset(100,360,600,0,Vector2.new(0,500),Vector2.new(360,300))==200
-    and controller.keyboardInset(100,360,400,0,Vector2.new(0,500),Vector2.new(360,300))==0)
+check("keyboard overlap uses the chat rectangle and avoids double deduction",controller.keyboardInset(100,360,600,0,Vector2.new(0,500),Vector2.new(360,300),Vector2.new(360,800),50)==200
+    and controller.keyboardInset(100,360,400,0,Vector2.new(0,500),Vector2.new(360,300),Vector2.new(360,800),50)==0)
 check("Auto Resize defaults on for old preferences and persists an explicit off value",
     loc.API.NormalizeChatPreferences({}).AutoResizeInput and not loc.API.NormalizeChatPreferences({AutoResizeInput=false}).AutoResizeInput)
 
@@ -19,10 +19,16 @@ local function apply(text)
 end
 local inner=c_input:FindFirstChild("ChatInputScroll")
 check("one line keeps 50 pixels and same native TextBox",apply("a short line")==50 and c_box.Parent==inner)
+check("empty placeholder and one line center vertically in the original 50 px viewport",
+    apply("")==50 and c_box.Position.Y.Offset==0 and c_box.Size.Y.Offset==50
+    and c_box.TextYAlignment==Enum.TextYAlignment.Center and apply("one")==50
+    and c_box.TextYAlignment==Enum.TextYAlignment.Center)
 local multi=apply("line one\nline two\nline three")
-check("explicit lines expand the composer",multi>50 and c_input.Position.Y.Offset==-multi)
+check("explicit lines expand the composer with native top alignment and padding",multi>50
+    and c_input.Position.Y.Offset==-multi and c_box.Position.Y.Offset==7
+    and c_box.TextYAlignment==Enum.TextYAlignment.Top)
 local wrap=apply(string.rep("wrapped words ",16))
-check("wrapping uses the width left for the composer tools",wrap>50 and inner.Size.X.Offset==-135)
+check("wrapping uses the width left for the composer tools",wrap>50 and inner.Size.X.Offset==225 and inner.CanvasSize.X.Offset==225 and c_box.Size.X.Offset==208)
 local long=string.rep("long content\n",100)
 check("overflow caps the outer height and scrolls inside",apply(long)==213 and inner.ScrollingEnabled and inner.CanvasSize.Y.Offset>213)
 c_box._focused=true
@@ -62,10 +68,54 @@ local input=s.UserInputService
 input.GetFocusedTextBox=function() return c_box end
 input.OnScreenKeyboardVisible=true
 input.OnScreenKeyboardPosition=Vector2.new(0,420)
-input.OnScreenKeyboardSize=Vector2.new(250,250)
+input.OnScreenKeyboardSize=Vector2.new(360,250)
 apply(long)
 check("keyboard reduces the usable baseline while keeping the composer above it",c_input.Position.Y.Offset==-339 and c_input.Size.Y.Offset==159)
 input.OnScreenKeyboardVisible=false
 controller.apply()
 check("keyboard closing restores the unexpanded baseline",c_input.Size.Y.Offset==213)
 check("clearing input shrinks without remounting the TextBox",apply("")==50 and c_box.Parent==inner and c_scr.CanvasPosition.Y==170)
+local screen=Vector2.new(360,600)
+check("floating keyboard away from the composer does not shrink the chat",
+    controller.keyboardInset(0,360,600,0,Vector2.new(20,130),Vector2.new(230,230),screen,74)==0)
+check("a partial floating keyboard at the bottom gets bounded lift",
+    controller.keyboardInset(0,360,600,0,Vector2.new(80,350),Vector2.new(200,250),screen,74)==180)
+check("a full-width keyboard away from the screen bottom is not treated as docked",
+    controller.keyboardInset(0,340,600,0,Vector2.new(0,50),Vector2.new(360,260),screen,74)==0)
+check("keyboards outside the chat horizontally leave its height unchanged",
+    controller.keyboardInset(0,140,600,0,Vector2.new(150,500),Vector2.new(200,100),screen,74)==0)
+check("viewport already ending at docked keyboard stays at platform size",
+    controller.keyboardInset(40,360,380,0,Vector2.new(0,420),Vector2.new(360,180),screen,74)==0)
+c_box._focused=false
+chat.AbsoluteSize=Vector2.new(360,600)
+apply(long)
+inner.CanvasPosition=Vector2.new(0,12)
+controller.apply()
+check("a valid internal scroll position survives layout work",inner.CanvasPosition.Y==12)
+inner.CanvasPosition=Vector2.new(125,3000)
+apply(string.rep("shorter overflow\n",12))
+check("a still-overflowing shortened message clamps a stale canvas position to its content",
+    inner.ScrollingEnabled and inner.CanvasPosition.X==0
+    and inner.CanvasPosition.Y==inner.CanvasSize.Y.Offset-c_input.Size.Y.Offset and inner.CanvasPosition.Y>0)
+local previousHeight=c_box.Size.Y.Offset
+c_box.AbsoluteSize=Vector2.new(c_box.Size.X.Offset,previousHeight)
+c_box.TextBounds=Vector2.new(c_box.Size.X.Offset,previousHeight+20)
+runTasks()
+check("matching native TextBounds can grow the textbox to fit the actual content",c_box.Size.Y.Offset==previousHeight+21)
+c_box.AbsoluteSize=Vector2.new(c_box.Size.X.Offset-20,previousHeight)
+controller.apply()
+check("bounds measured at an obsolete width do not inflate composer geometry",c_box.Size.Y.Offset==previousHeight)
+local selection=c_box.SelectionStart
+local cursor=c_box.CursorPosition
+input.OnScreenKeyboardVisible=true
+input.OnScreenKeyboardPosition=Vector2.new(50,385)
+input.OnScreenKeyboardSize=Vector2.new(235,200)
+input:GetPropertyChangedSignal("OnScreenKeyboardPosition"):Fire()
+runTasks()
+local lifted=c_input.Position.Y.Offset+c_input.Size.Y.Offset
+input.OnScreenKeyboardPosition=Vector2.new(55,120)
+input:GetPropertyChangedSignal("OnScreenKeyboardPosition"):Fire()
+runTasks()
+check("moving a floating keyboard upward restores composer placement without mutating selection",
+    lifted<0 and c_input.Position.Y.Offset+c_input.Size.Y.Offset==0 and c_box.SelectionStart==selection
+    and c_box.CursorPosition==cursor and c_scr.CanvasPosition.Y==170)

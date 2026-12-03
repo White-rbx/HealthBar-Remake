@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.45.11 ",
+	sion = " UIs 7.3.52-pre.45.12 ",
 	logs = [[
 (QA: 03/12/2026) Pre.45.11: Adapt composer height to text and attachment-adjusted chat space. Development only.
 (QA: 03/12/2026) Pre.45.10: Add a local composer toolbar with structured formatting. Development only.
@@ -594,6 +594,7 @@ do
         local wasOpen=loc.ChatWasOpen
         loc.ChatWasOpen=isOpen
         if not isOpen and wasOpen then
+            if loc.API.ComposerEditor then loc.API.ComposerEditor.close() end
             if loc.API.ChatScroll then loc.API.ChatScroll.cancel() end
             if loc.API.Scene3D then loc.API.Scene3D.close() end
             local workspace=loc.API.Workspace
@@ -922,7 +923,7 @@ c_box.Parent = c_input
 local c_b_send = Instance.new("TextButton")
 c_b_send.Name = "ChatSend"
 c_b_send.Size = UDim2.new(0,40,0,40)
-c_b_send.Position = UDim2.new(1,-85,0,0)
+c_b_send.Position = UDim2.new(1,-130,0,0)
 c_b_send.BorderMode = Enum.BorderMode.Inset
 c_b_send.BorderSizePixel = 5
 c_b_send.BackgroundColor3 = Color3.new(0,0.5,0)
@@ -965,7 +966,6 @@ loc.CloseComposerMore=function()
     if loc.ComposerLayout and c_state then loc.ComposerLayout.more(false) end
 end
 c_b_more.MouseButton1Click:Connect(function()
-    if loc.API and loc.API.ComposerEditor then loc.API.ComposerEditor.close() end
     if loc.ComposerLayout then loc.ComposerLayout.more(not c_state) end
 end)
 
@@ -1256,7 +1256,6 @@ loc.CloseWorkspaceMenu=function()
 end
 
 loc.OpenWorkspaceMenu=function(anchor,body,controls,color)
-    if loc.API and loc.API.ComposerEditor then loc.API.ComposerEditor.close() end
     if loc.WorkspaceMenu and loc.WorkspaceMenu.anchor==anchor then loc.CloseWorkspaceMenu(); return end
     loc.CloseWorkspaceMenu()
     if not controls.current() or not anchor.Parent or not c_scr.Parent then return end
@@ -3158,11 +3157,18 @@ do
     local function has(mask,flag)
         return flag>=8 and bit32.band(mask,24)==flag or flag<8 and bit32.band(mask,flag)~=0
     end
+    function model.selectionState(runs,first,last,pending,flag)
+        if first==last then
+            return has(pending or model.maskAt(runs,math.max(1,first-1)),flag) and "on" or "off"
+        end
+        local styled,unstyled=false,false
+        segments(runs,first,last,function(_,_,mask)
+            if has(mask,flag) then styled=true else unstyled=true end
+        end)
+        return styled and (unstyled and "mixed" or "on") or "off"
+    end
     function model.active(runs,first,last,pending,flag)
-        if first==last then return has(pending or model.maskAt(runs,math.max(1,first-1)),flag) end
-        local enabled=true
-        segments(runs,first,last,function(_,_,mask) enabled=enabled and has(mask,flag) end)
-        return enabled
+        return model.selectionState(runs,first,last,pending,flag)=="on"
     end
     function model.toggle(runs,first,last,pending,flag)
         local remove=model.active(runs,first,last,pending,flag)
@@ -17573,80 +17579,121 @@ do
     local source,runs,pending=c_box.Text,{},nil
     local cursor,anchor=-1,-1
     local writing=false
-    local menu,veil,preview,status,rows
+    local captureJob
+    local menu,preview,excerpt,rows
+    local connections={}
     local button=Instance.new("ImageButton")
     button.Name="ChatEdit"
     button.Size=UDim2.fromOffset(40,40)
-    button.Position=UDim2.new(1,-130,0,0)
-    button.BorderMode=c_b_more.BorderMode
-    button.BorderSizePixel=c_b_more.BorderSizePixel
+    button.Position=UDim2.new(1,-85,0,0)
+    button.BorderMode=Enum.BorderMode.Inset
+    button.BorderSizePixel=4
     button.BackgroundColor3=c_b_more.BackgroundColor3
-    button.Image=loc.ResolveArcsenIcon("pencil") or ""
-    button.ScaleType=Enum.ScaleType.Fit
+    button.Image=""
+    button.ZIndex=1
     button.Parent=c_input
-    local padding=Instance.new("UIPadding")
-    padding.PaddingTop=UDim.new(0,8); padding.PaddingBottom=UDim.new(0,8)
-    padding.PaddingLeft=UDim.new(0,8); padding.PaddingRight=UDim.new(0,8)
-    padding.Parent=button
     Corner(0,8,button)
-    c_box.RichText=false
+    local icon=Instance.new("ImageLabel")
+    icon.Name="EditIcon"
+    icon.AnchorPoint=Vector2.new(0.5,0.5)
+    icon.Position=UDim2.fromScale(0.5,0.5)
+    icon.Size=UDim2.fromOffset(18,18)
+    icon.BackgroundTransparency=1
+    icon.Image=loc.ResolveArcsenIcon("pencil") or ""
+    icon.Active=false
+    icon.Interactable=false
+    icon.ZIndex=1
+    icon.Parent=button
 
     local function capture()
-        if c_box.CursorPosition and c_box.CursorPosition>=1 then
-            cursor,anchor=c_box.CursorPosition,c_box.SelectionStart
-        end
+        if writing or not c_box:IsFocused() then return end
+        local nextCursor,nextAnchor=c_box.CursorPosition,c_box.SelectionStart
+        if type(nextCursor)~="number" or nextCursor<1 or type(nextAnchor)~="number" then return end
+        if nextCursor==cursor and nextAnchor==anchor then return end
+        cursor,anchor=nextCursor,nextAnchor
+        return true
+    end
+    local function cancelCapture()
+        if captureJob then task.cancel(captureJob); captureJob=nil end
     end
     local function restore()
         if not c_box.TextEditable or loc.API.PolicyReadOnly then return end
-        local position,selection=cursor,anchor
-        local first,last=model.range(source,position,selection)
-        local reverse=selection and selection>=1 and position<selection
-        c_box:CaptureFocus()
-        c_box.CursorPosition=reverse and first or last
-        c_box.SelectionStart=first==last and -1 or (reverse and last or first)
+        cancelCapture()
+        local first,last=model.range(source,cursor,anchor)
+        local reverse=anchor>=1 and cursor<anchor
+        writing=true
+        -- Some IMEs discard programmatic selections. Keep the edit even if native restoration fails.
+        pcall(function()
+            if not c_box:IsFocused() then c_box:CaptureFocus() end
+            c_box.CursorPosition=reverse and first or last
+            c_box.SelectionStart=first==last and -1 or (reverse and last or first)
+        end)
+        writing=false
     end
-    function edit.close(restoreSelection)
-        if not veil then return end
-        veil:Destroy()
-        menu,veil,preview,status,rows=nil,nil,nil,nil,nil
-        if restoreSelection==true then restore() end
+    function edit.isOpen() return menu~=nil end
+    function edit.close()
+        if not menu then return end
+        local owned=menu
+        menu,preview,excerpt,rows=nil,nil,nil,nil
+        owned:Destroy()
+        if loc.ComposerLayout then loc.ComposerLayout.apply() end
     end
     local function enabled()
         local active=loc.API.ActiveChatID and loc.API.ChatData[loc.API.ActiveChatID]
         return loc.API.ChatPreferences and loc.API.ChatPreferences.UserRichText==true and not (active and active.IsHereChat)
     end
-    local function range(flag)
-        local first,last=model.range(source,cursor,anchor)
-        if flag and flag>=8 then first,last=model.paragraph(source,first,last) end
-        return first,last
-    end
+    local stateAppearance={
+        on={"✓",135,227,170},off={"×",248,153,159},mixed={"◐",218,215,230},unavailable={"—",169,173,187},
+    }
     function edit.refresh()
         if not menu then return end
         local allowed=enabled()
-        for name,row in pairs(rows) do
-            local flag=model.style[name]
-            local first,last=range(flag)
-            local active=allowed and model.active(runs,first,last,pending,flag)
-            row.Text=name..(active and " [✓]" or " [×]")
-            row.TextTransparency=allowed and 0 or 0.43
+        local editable=allowed and c_box.TextEditable and not loc.API.PolicyReadOnly
+        local first,last=model.range(source,cursor,anchor)
+        local paragraphStart,paragraphEnd=model.paragraph(source,first,last)
+        for _,row in ipairs(rows) do
+            local start,stop=first,last
+            if row.flag>=8 then start,stop=paragraphStart,paragraphEnd end
+            local state=editable and model.selectionState(runs,start,stop,pending,row.flag) or "unavailable"
+            local appearance=stateAppearance[state]
+            row.indicator.Text=appearance[1]
+            row.indicator.TextColor3=Color3.fromRGB(appearance[2],appearance[3],appearance[4])
+            row.indicator:SetAttribute("FormattingState",state)
         end
-        status.Text=allowed and "Formatting preview" or "Enable User Message RichText in Chat Settings to format."
-        local focus=select(1,range())
-        local begin=utf8.offset(source,0,math.max(1,focus-180)) or 1
-        local ending=utf8.offset(source,0,math.min(#source+1,begin+1024)) or #source+1
-        local snippet=source:sub(begin,ending-1)
-        local shown={}
-        for _,run in ipairs(runs) do
-            local first,last=math.max(run[1],begin),math.min(run[2],ending)
-            if first<last then shown[#shown+1]={first-begin+1,last-begin+1,run[3]} end
+        local snippet=source
+        local shown=runs
+        local truncated=false
+        if #source>600 then
+            local start=math.max(1,first-150)
+            start=select(1,model.range(source,start,start+1))
+            local _,stop=model.range(source,math.min(#source+1,start+450),math.min(#source+1,start+451))
+            truncated=true
+            shown={}
+            if stop-start>700 then
+                snippet="…"
+            else
+                snippet=source:sub(start,stop-1)
+                for _,run in ipairs(runs) do
+                    local a,b=math.max(run[1],start),math.min(run[2],stop)
+                    if a<b then shown[#shown+1]={a-start+1,b-start+1,run[3]} end
+                end
+            end
         end
+        excerpt.Text=truncated and "ChatBox Preview (excerpt)" or "ChatBox Preview"
         if source=="" then
-            preview.Text=pending and model.render("Aa",{{1,3,pending}},false) or "Aa"
-        else
-            preview.Text=allowed and model.render(snippet,shown,false) or loc.API.EscapeRichText(snippet)
+            snippet="Aa"
+            shown=pending and {{1,3,pending}} or nil
         end
+        local rgb=loc.API.ChatPreferences and loc.API.ChatPreferences.UserColor or {100,180,255}
+        local color=Color3.fromRGB(rgb[1],rgb[2],rgb[3])
+        preview.Message.RichText=allowed==true
+        preview.Message.Text=allowed and model.render(snippet,shown,false) or snippet
+        preview.Message.TextColor3=color
+        preview.Message.BackgroundColor3=color
+        if preview.Stroke then preview.Stroke.Color=color end
     end
     local function write(text,styles,typing,at,selection)
+        cancelCapture()
         writing=true
         local ok=pcall(function() c_box.Text=text end)
         if not ok or c_box.Text~=text then
@@ -17661,7 +17708,6 @@ do
         return true
     end
     function edit.reset(text,styles,typing,position,selection)
-        edit.close()
         local written=write(text or "",model.valid(text or "",styles),typing,position,selection)
         if written and c_box:IsFocused() then restore() end
         return written
@@ -17673,7 +17719,10 @@ do
     function edit.submitted(text)
         return enabled() and text==source and model.valid(source,runs) or nil
     end
-    c_box:GetPropertyChangedSignal("Text"):Connect(function()
+    local function connect(signal,fn)
+        connections[#connections+1]=signal:Connect(fn)
+    end
+    connect(c_box:GetPropertyChangedSignal("Text"),function()
         if writing then return end
         local value=c_box.Text
         if not utf8.len(value) then
@@ -17688,19 +17737,31 @@ do
         end
         edit.refresh()
     end)
-    for _,key in ipairs({"CursorPosition","SelectionStart"}) do
-        c_box:GetPropertyChangedSignal(key):Connect(function()
-            if not writing and not menu then capture() end
+    local function captureForAction()
+        if capture() then edit.refresh() end
+    end
+    local function queueCapture()
+        if writing or captureJob then return end
+        -- Roblox can signal the cursor and anchor separately. Read both after the focus/selection change settles.
+        captureJob=task.defer(function()
+            captureJob=nil
+            captureForAction()
         end)
     end
+    for _,key in ipairs({"CursorPosition","SelectionStart"}) do
+        connect(c_box:GetPropertyChangedSignal(key),queueCapture)
+    end
+    connect(c_box.Focused,queueCapture)
+    connect(c_box:GetPropertyChangedSignal("TextEditable"),edit.refresh)
     local function copy()
+        if loc.API.PolicyReadOnly then return end
         local set=setclipboard or toclipboard or set_clipboard
         if type(set)~="function" then
-            edit.close(true)
+            restore()
             ding("Clipboard writing is unavailable. Select the input and use your device's Copy.",4,255,190,100)
             return
         end
-        local first,last=range()
+        local first,last=model.range(source,cursor,anchor)
         if first==last then first,last=1,#source+1 end
         local text=source:sub(first,last-1)
         if text=="" then ding("There is no input to copy.",2,205,210,225); return end
@@ -17708,21 +17769,22 @@ do
         else ding("Clipboard writing was blocked.",3,255,190,100) end
     end
     local function paste()
+        if not c_box.TextEditable or loc.API.PolicyReadOnly then return end
         local get=getclipboard or readclipboard or get_clipboard
         if type(get)~="function" then
-            edit.close(true)
+            restore()
             ding("Use your device's Paste action in the input.",4,255,190,100)
             return
         end
         local ok,value=pcall(get)
         if not ok or type(value)~="string" then
-            edit.close(true)
+            restore()
             ding("Clipboard reading is unavailable. Use your device's Paste action.",4,255,190,100)
             return
         end
         if value=="" then return end
         if not utf8.len(value) then ding("Clipboard text is not valid UTF-8.",4,255,190,100); return end
-        local first,last=range()
+        local first,last=model.range(source,cursor,anchor)
         if #source-(last-first)+#value>200*1024 then
             ding("Pasted text exceeds the input limit. Paste a shorter selection.",4,255,190,100)
             return
@@ -17732,106 +17794,195 @@ do
             ding("Roblox could not fit the pasted text. Your input was kept.",4,255,190,100)
             return
         end
-        edit.close(true)
+        restore()
     end
     local function format(flag)
+        if not c_box.TextEditable or loc.API.PolicyReadOnly then return end
         if not enabled() then ding("Enable User Message RichText in Chat Settings to format.",3,255,190,100); return end
-        local first,last=range(flag)
+        local first,last=model.range(source,cursor,anchor)
+        if flag>=8 then first,last=model.paragraph(source,first,last) end
         local changed,typing=model.toggle(runs,first,last,pending,flag)
         if not changed then ding("Formatting range limit reached.",3,255,190,100); return end
         runs,pending=changed,typing
         edit.refresh()
+        restore()
     end
-    function edit.position()
+    function edit.position(otherWidth)
         if not menu then return end
         local size=chat.AbsoluteSize
-        local maxHeight=c_input.AbsolutePosition.Y-chat.AbsolutePosition.Y-8
-        if size.X<120 or maxHeight<48 then edit.close(); return end
-        local width=math.min(240,size.X-10)
-        menu.Size=UDim2.fromOffset(width,math.min(360,maxHeight))
-        local x=math.clamp(button.AbsolutePosition.X-chat.AbsolutePosition.X+40-width,5,size.X-width-5)
-        menu.Position=UDim2.fromOffset(x,maxHeight+4)
+        local bottom=math.floor(size.Y+c_input.Position.Y.Offset)-4
+        local top=math.max(5,c_scr.Position.Y.Offset)
+        local height=math.clamp(bottom-top,0,336)
+        local right=math.floor(size.X)-5-(otherWidth and otherWidth+5 or 0)
+        local width=math.clamp(right-5,0,232)
+        menu.Visible=c_input.Visible and not loc.API.PolicyReadOnly and width>36 and height>32
+        menu.Size=UDim2.fromOffset(width,height)
+        menu.Position=UDim2.fromOffset(right-width,bottom)
     end
     local function open()
-        if veil then edit.close(true); return end
+        if menu then edit.close(); return end
         if loc.API.PolicyReadOnly or not c_box.TextEditable then return end
         capture()
-        loc.CloseWorkspaceMenu()
-        if loc.CloseComposerMore then loc.CloseComposerMore() end
-        veil=Instance.new("TextButton")
-        veil.Name="ComposerEditOverlay"
-        veil.BackgroundTransparency=1
-        veil.Text=""
-        veil.AutoButtonColor=false
-        veil.Size=UDim2.fromScale(1,1)
-        veil.ZIndex=80
-        veil.Parent=chat
-        veil.Activated:Connect(function() edit.close() end)
         menu=Instance.new("ScrollingFrame")
         menu.Name="ComposerEditMenu"
         menu.AnchorPoint=Vector2.new(0,1)
-        menu.BackgroundColor3=Color3.fromRGB(28,30,39)
+        menu.BackgroundColor3=c_options.BackgroundColor3
         menu.BorderMode=Enum.BorderMode.Inset
-        menu.BorderSizePixel=3
+        menu.BorderSizePixel=2
         menu.ScrollBarThickness=3
         menu.AutomaticCanvasSize=Enum.AutomaticSize.Y
         menu.ScrollingDirection=Enum.ScrollingDirection.Y
         menu.CanvasSize=UDim2.fromOffset(0,0)
-        menu.ZIndex=81
-        menu.Parent=veil
+        menu.ClipsDescendants=true
+        menu.ZIndex=1
+        -- Mount after ChatFrame and ChatInput so sibling ordering puts the panel above the chat background.
+        menu.Parent=chat
+        local owned=menu
+        owned.Destroying:Connect(function()
+            if menu==owned then menu,preview,excerpt,rows=nil,nil,nil,nil end
+        end)
         Corner(0,5,menu)
-        ListLayout(menu,0,3,"HCenter","VTop","SLayout","FillV")
+        ListLayout(menu,0,2,"HCenter","VTop","SLayout","FillV")
         local order=0
-        local function mount(row)
+        local function mount(row,height)
             order+=1
             row.LayoutOrder=order
-            row.ZIndex=82
+            row.ZIndex=1
+            row.Size=UDim2.new(1,-14,0,height)
             row.Parent=menu
             return row
         end
-        local function label(text,height,rich)
-            local row=Instance.new("TextLabel")
-            row.Size=UDim2.new(1,-12,0,height)
-            row.BackgroundTransparency=1
-            row.Font=Enum.Font.SourceSans
-            row.TextSize=14
-            row.TextWrapped=true
-            row.RichText=rich==true
-            row.TextColor3=Color3.fromRGB(225,230,244)
-            row.Text=text
-            return mount(row)
+        local function label(parent,name,caption,position,size)
+            local item=Instance.new("TextLabel")
+            item.Name=name
+            item.Text=caption
+            item.Position=position
+            item.Size=size
+            item.BackgroundTransparency=1
+            item.Font=Enum.Font.SourceSans
+            item.TextSize=15
+            item.TextXAlignment=Enum.TextXAlignment.Left
+            item.TextTruncate=Enum.TextTruncate.AtEnd
+            item.TextColor3=c_box.TextColor3
+            item.ZIndex=1
+            item.Parent=parent
+            return item
         end
-        local function item(name,callback)
-            local row=loc.WorkspaceButton(menu,name,Color3.fromRGB(70,80,108),callback,28)
-            row.AutomaticSize=Enum.AutomaticSize.None
-            row.Size=UDim2.new(1,-12,0,28)
-            return mount(row)
+        local function category(caption)
+            local section=mount(Instance.new("Frame"),22)
+            section.BackgroundTransparency=1
+            local title=label(section,"Category",caption,UDim2.fromOffset(4,0),UDim2.new(1,-8,1,0))
+            title.Font=Enum.Font.SourceSansSemibold
+            return title,section
         end
         local function divider()
-            local row=Instance.new("Frame")
-            row.Size=UDim2.new(1,-16,0,1)
+            local row=mount(Instance.new("Frame"),1)
             row.BorderSizePixel=0
-            row.BackgroundColor3=Color3.fromRGB(94,100,119)
-            mount(row)
+            row.BackgroundColor3=c_box.TextColor3
+            row.BackgroundTransparency=0.68
         end
-        label("My input",23)
-        item("Copy",copy); item("Paste",paste)
-        divider()
-        rows={}
-        for index,name in ipairs({"Bold","Italic","Underline","Heading1","Heading2","Heading3"}) do
-            if index==4 then divider() end
+        local function item(name,asset,sample,callback)
+            local row=mount(Instance.new("TextButton"),30)
+            row.Name=name
+            row.Text=""
+            row.BorderSizePixel=0
+            row.BackgroundColor3=c_b_more.BackgroundColor3
+            Corner(0,4,row)
             local flag=model.style[name]
-            rows[name]=item(name,function() format(flag) end)
+            label(row,"Title",name,UDim2.fromOffset(31,0),UDim2.new(1,flag and -59 or -35,1,0))
+            if asset then
+                local glyph=Instance.new("ImageLabel")
+                glyph.Name="RowIcon"
+                glyph.Image=loc.ResolveArcsenIcon(asset) or ""
+                glyph.Position=UDim2.new(0,7,0.5,-8)
+                glyph.Size=UDim2.fromOffset(16,16)
+                glyph.BackgroundTransparency=1
+                glyph.ImageColor3=c_box.TextColor3
+                glyph.ZIndex=1
+                glyph.Parent=row
+            else
+                local glyph=label(row,"RowIcon",sample,UDim2.fromOffset(6,0),UDim2.new(0,20,1,0))
+                glyph.RichText=true
+                glyph.TextXAlignment=Enum.TextXAlignment.Center
+            end
+            if flag then
+                local indicator=label(row,"State","",UDim2.new(1,-24,0.5,-9),UDim2.fromOffset(18,18))
+                indicator.TextXAlignment=Enum.TextXAlignment.Center
+                indicator.TextSize=17
+                indicator.BackgroundColor3=c_options.BackgroundColor3
+                indicator.BackgroundTransparency=0
+                Corner(1,0,indicator)
+                rows[#rows+1]={indicator=indicator,flag=flag}
+            end
+            row.InputBegan:Connect(captureForAction)
+            row.Activated:Connect(callback)
+            return row
         end
-        status=label("",31)
-        preview=label("",68,true)
-        preview.TextTruncate=Enum.TextTruncate.AtEnd
-        preview.TextYAlignment=Enum.TextYAlignment.Top
+        rows={}
+        local title,header=category("My Input")
+        header.Size=UDim2.new(1,-14,0,32)
+        title.Size=UDim2.new(1,-64,1,0)
+        local close=Instance.new("TextButton")
+        close.Name="Close"
+        close.Text="Close"
+        close.Size=UDim2.fromOffset(55,30)
+        close.Position=UDim2.new(1,-55,0,0)
+        close.TextColor3=c_box.TextColor3
+        close.TextSize=14
+        close.BackgroundColor3=c_b_more.BackgroundColor3
+        close.BorderSizePixel=0
+        close.ZIndex=1
+        close.Parent=header
+        Corner(0,4,close)
+        close.Activated:Connect(edit.close)
+        item("Copy","copy",nil,copy)
+        item("Paste","file-text",nil,paste)
+        divider()
+        category("Formatting")
+        for _,style in ipairs({{"Bold","<b>B</b>"},{"Italic","<i>I</i>"},{"Underline","<u>U</u>"}}) do
+            local flag=model.style[style[1]]
+            item(style[1],nil,style[2],function() format(flag) end)
+        end
+        divider()
+        category("Headings")
+        for level=1,3 do
+            local name="Heading"..level
+            local flag=model.style[name]
+            item(name,nil,"H"..level,function() format(flag) end)
+        end
+        divider()
+        excerpt=category("ChatBox Preview")
+        local bubble=mount(Instance.new("ScrollingFrame"),78)
+        bubble.Name="ChatBoxPreview"
+        bubble.BackgroundColor3=c_scr.BackgroundColor3
+        bubble.BorderSizePixel=0
+        bubble.ScrollBarThickness=3
+        bubble.CanvasSize=UDim2.fromOffset(0,0)
+        bubble.AutomaticCanvasSize=Enum.AutomaticSize.Y
+        bubble.ScrollingDirection=Enum.ScrollingDirection.Y
+        Corner(0,5,bubble)
+        local _,view=meg("Aa","","Right",false,100,180,255,nil,{PresentationParent=bubble,SpeakerType="user"})
+        preview=view
+        view.Name.Visible=false
+        view.Direction.Size=UDim2.new(1,-8,0,0)
+        view.Out.Size=UDim2.fromScale(1,0)
+        view.Out.AutomaticSize=Enum.AutomaticSize.Y
+        view.Message.Size=UDim2.fromScale(1,0)
+        view.Message.AutomaticSize=Enum.AutomaticSize.Y
+        for _,child in ipairs(bubble:GetDescendants()) do
+            if child:IsA("GuiObject") then child.ZIndex=1 end
+        end
         edit.refresh()
-        edit.position()
+        if loc.ComposerLayout then loc.ComposerLayout.apply() end
     end
-    button.InputBegan:Connect(capture)
+    c_box.RichText=false
+    button.InputBegan:Connect(captureForAction)
     button.Activated:Connect(open)
+    c_box.Destroying:Connect(function()
+        cancelCapture()
+        if menu then menu:Destroy() end
+        for _,connection in ipairs(connections) do connection:Disconnect() end
+    end)
 end
 
 -- Adaptive composer layout keeps the attachment strip above the measured chat viewport.
@@ -17852,17 +18003,25 @@ do
             offset=offset,available=available,remaining=available-extra,expansion=extra,limit=limit,
         }
     end
-    function controller.keyboardInset(y,width,height,x,position,keyboardSize)
-        if not position or not keyboardSize or keyboardSize.Y<=0 or keyboardSize.X<=0
-            or position.X>=x+width or position.X+keyboardSize.X<=x or position.Y+keyboardSize.Y<=y then return 0 end
-        return math.clamp(y+height-position.Y,0,height)
+    function controller.keyboardInset(y,width,height,x,position,keyboardSize,screen,composerHeight)
+        if not position or not keyboardSize or keyboardSize.Y<=0 or keyboardSize.X<=0 then return 0 end
+        local bottom=y+height
+        local keyboardRight=position.X+keyboardSize.X
+        local keyboardBottom=position.Y+keyboardSize.Y
+        if position.X>=x+width or keyboardRight<=x or position.Y>=bottom or keyboardBottom<=y then return 0 end
+        local screenWidth=screen and screen.X>0 and screen.X or width
+        local screenBottom=screen and screen.Y>0 and screen.Y or bottom
+        local docked=keyboardSize.X>=screenWidth*0.82 and keyboardBottom>=screenBottom-24
+        if docked then return math.clamp(bottom-position.Y,0,height) end
+        -- A floating IME only warrants a lift when it intersects the composer itself.
+        if keyboardBottom<=bottom-composerHeight then return 0 end
+        return math.clamp(bottom-position.Y,0,height*0.30)
     end
 
     local viewport=Instance.new("ScrollingFrame")
     viewport.Name="ChatInputScroll"
     viewport.BackgroundTransparency=1
     viewport.BorderSizePixel=0
-    viewport.Size=UDim2.new(1,-135,1,0)
     viewport.ScrollingDirection=Enum.ScrollingDirection.Y
     viewport.AutomaticCanvasSize=Enum.AutomaticSize.None
     viewport.ScrollBarThickness=3
@@ -17873,7 +18032,7 @@ do
     viewport.Parent=c_input
     c_box.TextScaled=false
     c_box.TextWrapped=true
-    c_box.TextYAlignment=Enum.TextYAlignment.Top
+    c_box.BorderSizePixel=0
     c_box.Parent=viewport
 
     local left,right,vertical=6,11,7
@@ -17911,7 +18070,7 @@ do
         desired=math.clamp(desired,0,math.max(0,current.canvas-current.input))
         if desired~=y then viewport.CanvasPosition=Vector2.new(0,desired) end
     end
-    local function keyboardInset()
+    local function keyboardInset(composerHeight)
         local service=s.UserInputService
         local ok,position,size=pcall(function()
             if not service.OnScreenKeyboardVisible then return nil end
@@ -17921,26 +18080,42 @@ do
         end)
         if not ok or not position then return 0 end
         local pos,bounds=chat.AbsolutePosition,chat.AbsoluteSize
-        return math.floor(controller.keyboardInset(pos.Y,bounds.X,bounds.Y,pos.X,position,size))
+        local camera=workspace and workspace.CurrentCamera
+        local screen=camera and camera.ViewportSize
+        return math.floor(controller.keyboardInset(pos.Y,bounds.X,bounds.Y,pos.X,position,size,screen,composerHeight))
+    end
+    local tools={c_b_send,c_b_more,c_input:FindFirstChild("ChatEdit")}
+    local function toolsWidth(width)
+        local start=width
+        for _,tool in ipairs(tools) do
+            start=math.min(start,tool.Position.X.Scale*width+tool.Position.X.Offset)
+        end
+        return math.max(1,math.floor(start-5))
     end
     function controller.apply()
         if destroyed then return end
         if pending then task.cancel(pending); pending=nil end
         local size=chat.AbsoluteSize
         if size.X<1 or size.Y<1 then return end
-        local keyboard=keyboardInset()
-        local height=math.max(0,size.Y-keyboard)
-        local width=math.max(1,math.floor(size.X-135-left-right))
+        local viewportWidth=toolsWidth(size.X)
+        local width=math.max(1,viewportWidth-left-right)
         local text=c_box.Text
-        local lineHeight
-        if current and current.text==text and current.width==width and current.font==c_box.Font and current.size==c_box.TextSize then
-            lineHeight=current.lineHeight
-        else
-            lineHeight=textHeight(text,width)
+        local sameText=current and current.text==text and current.width==width
+            and current.font==c_box.Font and current.size==c_box.TextSize
+        local oneLine=sameText and current.oneLine or textHeight("Mg",100000)
+        local measured=sameText and current.measured or textHeight(text,width)
+        local lineHeight=measured
+        if sameText and c_box.AbsoluteSize.X==width and c_box.TextBounds then
+            lineHeight=math.max(measured,math.ceil(c_box.TextBounds.Y))
         end
+        local multi=text~="" and (text:find("\n",1,true)~=nil or lineHeight>oneLine)
+        local required=multi and lineHeight+2*vertical or oneLine+2*vertical
         local preferences=loc.API.ChatPreferences
-        local layout=controller.measure(height,#(loc.API.PendingInputFiles or {})>0,lineHeight+2*vertical,
-            not preferences or preferences.AutoResizeInput~=false)
+        local attachments=#(loc.API.PendingInputFiles or {})>0
+        local resize=not preferences or preferences.AutoResizeInput~=false
+        local natural=controller.measure(size.Y,attachments,required,resize)
+        local keyboard=keyboardInset(natural.input)
+        local layout=keyboard==0 and natural or controller.measure(size.Y-keyboard,attachments,required,resize)
         local surface=UDim2.new(1,0,0,layout.frame)
         local scrollOffset=UDim2.fromOffset(0,layout.offset)
         local scrollSize=UDim2.new(1,0,1,-layout.offset)
@@ -17953,22 +18128,30 @@ do
         set(c_attach,"Size",UDim2.new(1,0,0,layout.attachment))
         set(c_scr,"Position",scrollOffset)
         set(c_scr,"Size",scrollSize)
-        local menuWidth=math.min(300,math.max(0,math.floor(size.X)-10))
+        local editor=loc.API.ComposerEditor
+        local sideBySide=c_state and editor and editor.isOpen and editor.isOpen()
+        local menuWidth=math.min(300,math.max(0,math.floor(sideBySide and size.X*0.52 or size.X-10)))
         local menuY=math.max(5,layout.offset)
+        local showMore=c_state and layout.frame>menuY+5
         set(c_options,"Position",UDim2.new(1,-menuWidth-5,0,menuY))
-        set(c_options,"Size",UDim2.fromOffset(menuWidth,c_state and math.max(0,layout.frame-menuY-5) or 0))
-        set(c_options,"Visible",c_state and layout.frame>menuY+5)
-        local top=math.max(vertical,math.floor((layout.input-lineHeight)/2))
-        local canvas=math.max(layout.input,top+lineHeight+vertical)
+        set(c_options,"Size",UDim2.fromOffset(menuWidth,showMore and layout.frame-menuY-5 or 0))
+        set(c_options,"Visible",showMore)
+        local top=multi and vertical or 0
+        local boxHeight=multi and lineHeight+1 or math.max(layout.input,oneLine+1)
+        local canvas=math.max(layout.input,top+boxHeight+(multi and vertical or 0))
+        set(viewport,"Size",UDim2.new(0,viewportWidth,1,0))
+        set(viewport,"CanvasSize",UDim2.fromOffset(viewportWidth,canvas))
         set(c_box,"Position",UDim2.fromOffset(left,top))
-        set(c_box,"Size",UDim2.new(1,-left-right,0,lineHeight+1))
-        set(viewport,"CanvasSize",UDim2.fromOffset(0,canvas))
+        set(c_box,"Size",UDim2.fromOffset(width,boxHeight))
+        set(c_box,"TextYAlignment",multi and Enum.TextYAlignment.Top or Enum.TextYAlignment.Center)
         set(viewport,"ScrollingEnabled",canvas>layout.input)
         set(viewport,"ScrollBarImageTransparency",canvas>layout.input and 0.25 or 1)
-        current={text=text,width=width,font=c_box.Font,size=c_box.TextSize,lineHeight=lineHeight,
+        current={text=text,width=width,font=c_box.Font,size=c_box.TextSize,oneLine=oneLine,measured=measured,
             top=top,canvas=canvas,input=layout.input}
-        if not viewport.ScrollingEnabled and viewport.CanvasPosition.Y~=0 then viewport.CanvasPosition=Vector2.new(0,0) end
-        if loc.API.ComposerEditor then loc.API.ComposerEditor.position() end
+        local scroll=viewport.CanvasPosition
+        local clamped=math.clamp(scroll.Y,0,canvas-layout.input)
+        if scroll.X~=0 or scroll.Y~=clamped then viewport.CanvasPosition=Vector2.new(0,clamped) end
+        if editor then editor.position(showMore and menuWidth or nil) end
         if changed then
             caret=true
             if loc.API.GhostTrace then loc.API.GhostTrace.record("composer-viewport") end
@@ -17991,9 +18174,10 @@ do
         connect(c_box:GetPropertyChangedSignal(key),function() caret=true; controller.queue() end)
     end
     for _,key in ipairs({"AbsoluteSize","AbsolutePosition"}) do connect(chat:GetPropertyChangedSignal(key),controller.queue) end
-    connect(c_input:GetPropertyChangedSignal("AbsolutePosition"),function()
-        if loc.API.ComposerEditor then loc.API.ComposerEditor.position() end
-    end)
+    for _,key in ipairs({"TextBounds","AbsoluteSize"}) do
+        connect(c_box:GetPropertyChangedSignal(key),controller.queue)
+    end
+    connect(c_input:GetPropertyChangedSignal("Visible"),controller.queue)
     connect(c_box.Focused,function() caret=true; controller.queue() end)
     connect(c_box.FocusLost,controller.queue)
     connect(viewport:GetPropertyChangedSignal("AbsoluteCanvasSize"),function() if caret then controller.queue() end end)
@@ -18002,11 +18186,14 @@ do
         local ok,changed=pcall(function() return service:GetPropertyChangedSignal(key) end)
         if ok then connect(changed,controller.queue) end
     end
-    viewport.Destroying:Connect(function()
+    local function cleanup()
+        if destroyed then return end
         destroyed=true
         if pending then task.cancel(pending); pending=nil end
         for _,connection in ipairs(connections) do connection:Disconnect() end
-    end)
+    end
+    connect(viewport.Destroying,cleanup)
+    connect(c_box.Destroying,cleanup)
     controller.queue()
 end
 
@@ -18073,6 +18260,7 @@ do
     end
     local frame=Instance.new("Frame")
     frame.Name="ArcsenWelcome"
+    frame.ZIndex=1
     frame.BackgroundTransparency=1
     frame.BorderSizePixel=0
     frame.Active=false
@@ -18090,7 +18278,7 @@ do
         label.TextWrapped=true
         label.RichText=true
         label.Active=false
-        label.ZIndex=2
+        label.ZIndex=1
         label.Parent=frame
         return label
     end
@@ -18269,7 +18457,6 @@ end
 
 loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
     loc.CloseWorkspaceMenu()
-    if loc.API.ComposerEditor then loc.API.ComposerEditor.close() end
     loc.API.Scene3D.close()
     local w=loc.API.Workspace
     w.renderEpoch=(w.renderEpoch or 0)+1
@@ -18314,6 +18501,7 @@ loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
         if loc.API.RefreshPendingAttachmentUI then loc.API.RefreshPendingAttachmentUI() end
         loc.API.RestoringDraft=false
     end
+    if loc.API.ComposerEditor then loc.API.ComposerEditor.refresh() end
     w.refreshWelcome()
     if w.renderEpoch~=epoch then return end
     w.syncTabs(loc.API.ActiveChatID)

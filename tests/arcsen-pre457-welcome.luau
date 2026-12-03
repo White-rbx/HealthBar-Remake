@@ -21,6 +21,10 @@ check("new chat clears composer without creating a tab",not loc.API.ActiveChatID
     and not loc.API.ChatData.unsent and loc.API.ChatData.working and loc.API.ChatData.history==accepted)
 local frame=c_fr:FindFirstChild("ArcsenWelcome")
 check("welcome renders outside chat history and appears locally",frame and frame.Visible and frame:FindFirstChild("Greeting").Text=="Afternoon, White")
+check("Welcome frame and both labels use ZIndex 1 and follow the chat scroller as siblings",
+    frame.ZIndex==1 and frame:FindFirstChild("Greeting").ZIndex==1
+    and frame:FindFirstChild("WelcomePrompt").ZIndex==1 and frame.Parent==c_scr.Parent
+    and table.find(c_fr:GetChildren(),frame)>table.find(c_fr:GetChildren(),c_scr))
 loc.API.ActiveChatID="history"
 w.refreshWelcome()
 check("opening existing History switches to conversation view",not frame.Visible and loc.API.ChatData.history==accepted)

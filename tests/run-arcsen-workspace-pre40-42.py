@@ -50,6 +50,36 @@ local function addchat(_,_,id)
     return tab
 end
 """
+composer = """
+local chat=Instance.new("Frame")
+chat.AbsoluteSize=Vector2.new(360,600)
+local c_input=Instance.new("Frame")
+c_fr.Parent=chat
+c_input.Parent=chat
+local c_box=Instance.new("TextBox")
+c_box.Parent=c_input
+c_box.TextEditable=true
+c_box.TextSize=22
+c_box.Font=Enum.Font.SourceSans
+c_box.CursorPosition=1
+c_box.SelectionStart=-1
+c_box.Focused=signal()
+c_box.FocusLost=signal()
+function methods:CaptureFocus() self._focused=true end
+function methods:IsFocused() return self._focused end
+local c_attach=Instance.new("ScrollingFrame")
+c_attach.Parent=c_fr
+local c_options=Instance.new("ScrollingFrame")
+c_options.Parent=c_fr
+local c_b_send=Instance.new("TextButton")
+local c_b_more=Instance.new("TextButton")
+c_b_send.Parent=c_input
+c_b_more.Parent=c_input
+local c_state=false
+local workspace={CurrentCamera={ViewportSize=Vector2.new(360,600)}}
+loc.API.PendingInputFiles={}
+""" + clip("c_b_send.Position =", "c_b_send.BorderMode") + clip("c_b_more.Position =", "c_b_more.BorderMode")
+
 test_sections = {
     40: [clip("loc.WorkspaceButton=", "-- meg() message rendering")],
     41: [
@@ -80,18 +110,8 @@ loc.API.RenderChat=function(id) loc.API.ActiveChatID=id; loc.API.Workspace.refre
         clip("-- Welcome is a local sibling", "loc.API.RenderChat = function"),
     ],
     "4510-editor": [
-        """local chat=Instance.new("Frame")
-chat.AbsoluteSize=Vector2.new(360,600)
-local c_input=Instance.new("Frame")
-c_input.Parent=chat
-c_input.AbsolutePosition=Vector2.new(0,550)
-local c_box=Instance.new("TextBox")
-c_box.Parent=c_input
-c_box.TextEditable=true
-local c_b_more=Instance.new("TextButton")
-c_b_more.Parent=c_input
-function methods:CaptureFocus() self._focused=true end
-function methods:IsFocused() return self._focused end
+        composer,
+        """local utf8=table.clone(utf8)
 local clipboardWritten,clipboardValue
 local clipboardReads=0
 local clipboardReaderAvailable=true
@@ -102,38 +122,24 @@ local function getclipboard()
 end
 local lastToast=""
 local function ding(message) lastToast=message end
-loc.CloseWorkspaceMenu=function() end
 loc.API.ChatData={}
 loc.API.ChatPreferences={UserRichText=true}
+local gpt=Instance.new("Frame")
+loc.IsArcsenChatOpen=function() return gpt.Position.X.Offset==0 end
+loc.ResetMessageCounter=function() end
+loc.UpdateMessageCounter=function() end
+loc.ChatWasOpen=true
 """,
+        clip("    gpt:GetPropertyChangedSignal(\"Position\"):Connect", "\n\n    loc.ResetMessageCounter()"),
         clip("loc.API.EscapeRichText =", "loc.API.FormatSyntax ="),
         clip("-- Composer formatting is stored", "loc.API.GetTaskSummary ="),
-        clip("loc.WorkspaceButton=", "loc.WorkspaceMenuPosition="),
-        clip("-- The native TextBox remains", "-- Adaptive composer layout"),
+        clip("local function meg(txt", '  b_body:SetAttribute("ArcsenIsSyn"') + "\nend",
+        clip("-- The native TextBox remains", "-- Welcome is a local sibling"),
         clip("loc.API.ComposeUserContent =", "loc.API.PruneAttachmentQuota ="),
     ],
     "4511-layout": [
-        """local chat=Instance.new("Frame")
-chat.AbsoluteSize=Vector2.new(360,600)
-local c_input=Instance.new("Frame")
-c_input.Parent=chat
-local c_box=Instance.new("TextBox")
-c_box.Parent=c_input
-c_box.TextSize=22
-c_box.Font=Enum.Font.SourceSans
-c_box.CursorPosition=1
-c_box.Focused=signal()
-c_box.FocusLost=signal()
-function methods:IsFocused() return self._focused end
-local c_attach=Instance.new("ScrollingFrame")
-c_fr.Parent=chat
-c_attach.Parent=c_fr
-local c_options=Instance.new("ScrollingFrame")
-c_options.Parent=c_fr
-local c_b_more=Instance.new("TextButton")
-local c_state=false
-loc.API.PendingInputFiles={}
-local positions=0
+        composer,
+        """local positions=0
 loc.API.ComposerEditor={position=function() positions+=1 end}
 loc.API.InputFormatting={range=function(_,position) return position end}
 local changes=0

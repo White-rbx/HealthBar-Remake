@@ -72,10 +72,22 @@ local methods={}
 function methods:SetAttribute(key,value) self._attributes[key]=value end
 function methods:GetAttribute(key) return self._attributes[key] end
 function methods:GetChildren() return table.clone(self._children) end
+function methods:GetDescendants()
+    local descendants={}
+    local function collect(parent)
+        for _,child in ipairs(parent._children) do
+            table.insert(descendants,child)
+            collect(child)
+        end
+    end
+    collect(self)
+    return descendants
+end
 function methods:IsA(class)
     if class=="GuiObject" then
         return self.ClassName=="Frame" or self.ClassName=="TextLabel" or self.ClassName=="TextBox"
             or self.ClassName=="ImageLabel" or self.ClassName=="TextButton"
+            or self.ClassName=="ImageButton" or self.ClassName=="ScrollingFrame"
     end
     return self.ClassName==class
 end
