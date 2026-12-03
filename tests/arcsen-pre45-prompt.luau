@@ -75,6 +75,14 @@ do
         not calc.check({op="load",args={1}},{},{x=true},{left=48},"$",function() return false end)
         and not calc.check({var="y"},{},{x=true},{left=48},"$",function() return false end))
     verify("Thai function plot requests select the plotting schema",turn("fresh","ช่วยพล็อตฟังก์ชัน").NativeIntent=="plot")
+    local _,endo=graph.energy({x={min=0,max=1},energy={reactant=20,product=70,barrierAboveHigher=50,catalystReduction=30}},{})
+    local curves,exo=graph.energy({x={min=0,max=1},energy={reactant=70,product=30,barrierAboveHigher=80,catalystReduction=100}},{})
+    verify("endothermic fixture exactly matches energy differences and activation barriers",
+        endo.peak==120 and endo.forward==100 and endo.reverse==50 and endo.delta==50 and endo.catalyst==90)
+    verify("exothermic fixture preserves endpoints and bounds catalyst reduction",
+        exo.peak==150 and exo.forward==80 and exo.reverse==120 and exo.delta==-40 and exo.catalyst==70
+        and curves[4].points[1][2]==70 and curves[4].points[5][2]==30)
+    verify("scientific intent selects the scientific guide",turn("fresh","Make an energy profile graph").NativeIntent=="science")
     local colorRoute,colorPrompt=turn("fresh","Create a color picker")
     verify("color picker selects the Native guide",colorRoute.NativeIntent=="colors" and colorPrompt:find('"type":"color-picker"',1,true))
     local sample

@@ -1,0 +1,483 @@
+[
+  {
+    "type": "interactive-panel",
+    "title": "Illustrative exothermic profile",
+    "states": [],
+    "layout": {
+      "type": "group",
+      "children": [
+        {
+          "type": "graph",
+          "x": {
+            "min": 0,
+            "max": 1,
+            "label": "Reaction progress"
+          },
+          "y": {
+            "min": 0,
+            "max": 180,
+            "label": "Energy (illustrative units)"
+          },
+          "energy": {
+            "reactant": 70,
+            "product": 30,
+            "barrierAboveHigher": 80,
+            "catalystReduction": 35
+          }
+        }
+      ]
+    }
+  },
+  {
+    "type": "interactive-panel",
+    "title": "Illustrative reaction rate graph",
+    "states": [],
+    "layout": {
+      "type": "group",
+      "children": [
+        {
+          "type": "graph",
+          "x": {
+            "min": 0,
+            "max": 5,
+            "label": "Initial concentration (arbitrary units)"
+          },
+          "y": {
+            "min": 0,
+            "max": 50,
+            "label": "Rate (arbitrary units)"
+          },
+          "series": [
+            {
+              "kind": "line",
+              "label": "Illustrative quadratic",
+              "points": [
+                [
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  2
+                ],
+                [
+                  2,
+                  8
+                ],
+                [
+                  3,
+                  18
+                ],
+                [
+                  4,
+                  32
+                ],
+                [
+                  5,
+                  50
+                ]
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "type": "interactive-panel",
+    "title": "Illustrative concentration–time graph",
+    "states": [],
+    "layout": {
+      "type": "group",
+      "children": [
+        {
+          "type": "graph",
+          "x": {
+            "min": 0,
+            "max": 10,
+            "label": "Time (s)"
+          },
+          "y": {
+            "min": 0,
+            "max": 1,
+            "label": "Concentration (relative)"
+          },
+          "series": [
+            {
+              "kind": "line",
+              "label": "First-order model",
+              "points": [
+                [
+                  0,
+                  1.0
+                ],
+                [
+                  1,
+                  0.7788007830714049
+                ],
+                [
+                  2,
+                  0.6065306597126334
+                ],
+                [
+                  3,
+                  0.4723665527410147
+                ],
+                [
+                  4,
+                  0.36787944117144233
+                ],
+                [
+                  5,
+                  0.2865047968601901
+                ],
+                [
+                  6,
+                  0.22313016014842982
+                ],
+                [
+                  7,
+                  0.17377394345044514
+                ],
+                [
+                  8,
+                  0.1353352832366127
+                ],
+                [
+                  9,
+                  0.10539922456186433
+                ],
+                [
+                  10,
+                  0.0820849986238988
+                ]
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "type": "interactive-panel",
+    "title": "Illustrative heating curve",
+    "states": [],
+    "layout": {
+      "type": "group",
+      "children": [
+        {
+          "type": "graph",
+          "x": {
+            "min": 0,
+            "max": 8,
+            "label": "Energy supplied (relative)"
+          },
+          "y": {
+            "min": -10,
+            "max": 120,
+            "label": "Temperature (°C)"
+          },
+          "series": [
+            {
+              "kind": "line",
+              "label": "Conceptual pure water at 1 atm",
+              "points": [
+                [
+                  0,
+                  -10
+                ],
+                [
+                  1,
+                  0
+                ],
+                [
+                  2,
+                  0
+                ],
+                [
+                  4,
+                  100
+                ],
+                [
+                  7,
+                  100
+                ],
+                [
+                  8,
+                  115
+                ]
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "type": "interactive-panel",
+    "title": "Illustrative titration curve",
+    "states": [],
+    "layout": {
+      "type": "group",
+      "children": [
+        {
+          "type": "graph",
+          "x": {
+            "min": 0,
+            "max": 50,
+            "label": "Added volume (mL)"
+          },
+          "y": {
+            "min": 0,
+            "max": 14,
+            "label": "pH"
+          },
+          "series": [
+            {
+              "kind": "line",
+              "label": "Conceptual strong acid/base approach",
+              "points": [
+                [
+                  0,
+                  1
+                ],
+                [
+                  10,
+                  1.4
+                ],
+                [
+                  20,
+                  2
+                ],
+                [
+                  24,
+                  3
+                ],
+                [
+                  24.9,
+                  4
+                ],
+                [
+                  25,
+                  7
+                ],
+                [
+                  25.1,
+                  10
+                ],
+                [
+                  26,
+                  11
+                ],
+                [
+                  30,
+                  12
+                ],
+                [
+                  50,
+                  13
+                ]
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "type": "interactive-panel",
+    "title": "Illustrative Maxwell–Boltzmann shape",
+    "states": [],
+    "layout": {
+      "type": "group",
+      "children": [
+        {
+          "type": "graph",
+          "x": {
+            "min": 0,
+            "max": 4,
+            "label": "Reduced speed"
+          },
+          "y": {
+            "min": 0,
+            "max": 0.83,
+            "label": "Probability density in reduced units"
+          },
+          "series": [
+            {
+              "kind": "line",
+              "label": "Normalized illustrative speed density",
+              "points": [
+                [
+                  0.0,
+                  0.0
+                ],
+                [
+                  0.25,
+                  0.132502
+                ],
+                [
+                  0.5,
+                  0.439391
+                ],
+                [
+                  0.75,
+                  0.723297
+                ],
+                [
+                  1.0,
+                  0.830215
+                ],
+                [
+                  1.25,
+                  0.739129
+                ],
+                [
+                  1.5,
+                  0.535186
+                ],
+                [
+                  1.75,
+                  0.323247
+                ],
+                [
+                  2.0,
+                  0.165336
+                ],
+                [
+                  2.25,
+                  0.072316
+                ],
+                [
+                  2.5,
+                  0.027229
+                ],
+                [
+                  2.75,
+                  0.008867
+                ],
+                [
+                  3.0,
+                  0.002507
+                ],
+                [
+                  3.25,
+                  0.000617
+                ],
+                [
+                  3.5,
+                  0.000132
+                ],
+                [
+                  3.75,
+                  2.5e-05
+                ],
+                [
+                  4.0,
+                  4e-06
+                ]
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "type": "interactive-panel",
+    "title": "Illustrative wave visualization",
+    "states": [],
+    "layout": {
+      "type": "group",
+      "children": [
+        {
+          "type": "graph",
+          "x": {
+            "min": 0,
+            "max": 7,
+            "label": "Phase (rad)"
+          },
+          "y": {
+            "min": -1.1,
+            "max": 1.1,
+            "label": "Relative displacement"
+          },
+          "series": [
+            {
+              "kind": "function",
+              "label": "sin(x)",
+              "domain": [
+                0,
+                6.283185307179586
+              ],
+              "expr": {
+                "op": "sin",
+                "args": [
+                  {
+                    "var": "x"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "type": "interactive-panel",
+    "title": "Illustrative vector visualization",
+    "states": [],
+    "layout": {
+      "type": "group",
+      "children": [
+        {
+          "type": "graph",
+          "x": {
+            "min": -2,
+            "max": 2,
+            "label": "X"
+          },
+          "y": {
+            "min": -2,
+            "max": 2,
+            "label": "Y"
+          },
+          "equalUnits": true,
+          "series": [
+            {
+              "kind": "vectors",
+              "label": "Component vectors",
+              "points": [
+                [
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  0
+                ],
+                [
+                  1,
+                  0
+                ],
+                [
+                  1,
+                  1
+                ],
+                [
+                  0,
+                  0
+                ],
+                [
+                  1,
+                  1
+                ]
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  }
+]

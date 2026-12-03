@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.45.16 ",
+	sion = " UIs 7.3.52-pre.45.17 ",
 	logs = [[
 (QA: 03/12/2026) Pre.45.11: Adapt composer height to text and attachment-adjusted chat space. Development only.
 (QA: 03/12/2026) Pre.45.10: Add a local composer toolbar with structured formatting. Development only.
@@ -2782,6 +2782,7 @@ ARCSEN MESSAGE OPTIONS:
 For palettes or theme controls, use Native color swatches, gradients, or a local RGB/HEX picker. Bind multiple leaves to the same declared color state for synchronized previews. Use table color cells to make a palette readable alongside labels.
 Use an existing Native chart for its supported preset; use a Native graph leaf for custom coordinates, polar charts, vectors, and annotated series. Plot functions with a bounded expression and explicit domain; bind numeric parameters to existing sliders. Use exact ranges and units and label illustrative data.
 Use scene-local Native 3D plots for spatial scatter, curves, vectors, and wireframe surfaces when the user asks for 3D exploration. Label axes, bound samples, and expose supported parameters through the scene's Native panel.
+Use scientific graphs for educational models, state their assumptions and units, and distinguish conceptual curves from measured data. Use the energy profile recipe for consistent activation energies and catalyst comparisons.
 ]=],
     GenerativeUIPrompt = [=[
 CHAT UI GENERATOR — SINGLE WIRE CONTRACT:
@@ -4211,6 +4212,7 @@ loc.API.NativeResponseFullPrompt = [=[
 NATIVE SCHEMA REFERENCE
 Graph leaf in interactive-panel.layout: type:"graph", optional label, space:"cartesian" (default) or "polar", height 100–360, equalUnits (linear axes), x/y each {min,max,label?,unit?,ticks?:2–8,scale?:"linear"|"log"}. Log requires positive limits. Polar uses X in radians (0 to 2π), Y from 0 to positive radius. series 1–8 {kind,label,points,color?,colorBind?,opacity?}. Points [x,y] are finite numbers or {"ref":"numericId"}, maximum 48 per series. kinds: line (optional dashed/smooth), dots, bars (width in X units, optional baseline), region (stepped fill above optional baseline), vectors, segments, and rects (sequential endpoint pairs; segments may be dashed; rects are Cartesian). Notes up to 8 {at:[x,y],text}. Use 200 graphical units per graph. Use real values, simplify marks before cutting data, and label illustrative datasets.
 Function series: {kind:"function",label,domain:[min,max],expr,samples?:8–64,color?,colorBind?,opacity?}. Use Cartesian axes and a domain inside X. expr is a number, {"var":"x"}, {"ref":"numericId"}, or {op,args}. Binary add, subtract, multiply, divide and pow. Unary sin, cos, tan (radians), exp, ln, log10, sqrt, abs. Max depth 6 and 48 expression nodes per graph. Undefined samples and intervals that could cross discontinuities create gaps. Use Native Math in the caption and descriptive legend text.
+Scientific figures: use existing graph series for kinetics, concentration–time, heating, titration, distributions, waves and vectors. For conceptual energy profiles use graph.energy {reactant,product,barrierAboveHigher,catalystReduction?} in place of series, Cartesian linear axes. Values are finite numbers or local numeric refs. Peak = max(Er,Ep)+barrierAboveHigher. Ea1=peak−Er, Ea2=peak−Ep, ΔE=Ep−Er. A catalyst reduces the barrier without changing Er or Ep. Label conceptual/sample data and units.
 Color leaves: color-swatch uses color:[r,g,b] or bind to a color state; optional size 12–64 and radius 0–24. gradient-swatch uses stops:[{at,color}] (2–6, ascending 0 to 1 including both endpoints), optional rotation 0–359, size and radius. color-picker uses bind to {id,kind:"color",value:[r,g,b]} and provides local RGB/HEX entry and copy. Color state is panel-local.
 Wire limits: 12 blocks, 16 KB each, JSON depth ≤64, 96 inline icons. Text-only leaves use plain text. Static table: 1–6 headers, 0–20 equal-width rows of scalars or {"color":[r,g,b]} cells. Static charts: 1–32 samples (pie 1–12), finite numbers, equal label/data counts. Pie and horizontal bar require nonnegative data; static pie needs a positive sum. Static candle high ≥ open/close, low ≤ open/close. Optional title is text. Other static objects: heading {text}, divider {}, stat {label,value}, progress {label,value:0–100}, image {assetId,caption?} with a genuine digit-only Roblox image ID (≤20 digits).
 Interactive table: headers (1–6 distinct), rows (0–60), optional pageSize 1–8 and 1-based filterColumn. Cells: text ≤120 bytes, boolean, number with |value| ≤1e12, or {"color":[r,g,b]} with integer 0–255 channels. Use title at top level, label and optional when in a panel. Up to 2 per panel.
@@ -5829,9 +5831,38 @@ do
         if schema.number(value) then return true end
         return schema.fields(value,{ref=true}) and schema.id(value.ref) and defs[value.ref] and defs[value.ref].kind=="number"
     end
+    function graph.energy(node,values)
+        local energy=node.energy
+        local er=graph.scalar(energy.reactant,values)
+        local ep=graph.scalar(energy.product,values)
+        local margin=graph.scalar(energy.barrierAboveHigher,values)
+        local reduction=energy.catalystReduction and graph.scalar(energy.catalystReduction,values)
+        if not (schema.number(er) and schema.number(ep) and schema.number(margin) and margin>=0) then return {} end
+        local peak=math.max(er,ep)+margin
+        if not schema.number(peak) then return {} end
+        local delta=ep-er
+        local x=function(f) return node.x.min+(node.x.max-node.x.min)*f end
+        local function profile(height)
+            return {{x(0),er},{x(0.2),er},{x(0.5),height},{x(0.8),ep},{x(1),ep}}
+        end
+        local series={
+            {kind="line",smooth=true,label="Illustrative uncatalyzed pathway",points=profile(peak),color={250,175,102}},
+            {kind="segments",dashed=true,label="Reactant, product and peak levels",
+                points={{x(0),er},{x(1),er},{x(0),ep},{x(1),ep},{x(0.13),peak},{x(0.87),peak}},opacity=0.55},
+            {kind="vectors",label="Ea1, Ea2 and ΔE",points={{x(0.13),er},{x(0.13),peak},{x(0.87),ep},{x(0.87),peak},
+                {x(0.69),er},{x(0.69),ep}},color={111,208,250}},
+        }
+        if energy.catalystReduction~=nil then
+            local points={}
+            if schema.number(reduction) then points=profile(peak-math.clamp(reduction,0,margin)) end
+            series[#series+1]={kind="line",smooth=true,label="Illustrative catalyzed pathway",points=points,color={110,226,170}}
+        end
+        return series,{reactant=er,product=ep,peak=peak,forward=peak-er,reverse=peak-ep,delta=delta,
+            catalyst=schema.number(reduction) and peak-math.clamp(reduction,0,margin) or nil}
+    end
     function graph.validate(node,defs,path,fail)
         if not schema.checkFields(node,{type=true,label=true,style=true,when=true,space=true,x=true,y=true,series=true,notes=true,
-            height=true,equalUnits=true},path,fail) then return false end
+            height=true,equalUnits=true,energy=true},path,fail) then return false end
         local polar=node.space=="polar"
         if node.space~=nil and node.space~="cartesian" and not polar then
             return fail(path..".space","GRAPH_SPACE","Use cartesian or polar.")
@@ -5857,10 +5888,23 @@ do
         if node.equalUnits and (node.x.scale=="log" or node.y.scale=="log") then
             return fail(path..".equalUnits","GRAPH_ASPECT","Equal units requires linear scale.")
         end
-        if not schema.array(node.series,1,8) then return fail(path..".series","GRAPH_SERIES","Expected 1–8 graphical series.") end
+        if node.energy~=nil then
+            local cfg=node.energy
+            if node.series~=nil or polar or node.x.scale=="log" or node.y.scale=="log" or not schema.fields(cfg,
+                {reactant=true,product=true,barrierAboveHigher=true,catalystReduction=true})
+                or not graph.numeric(cfg.reactant,defs) or not graph.numeric(cfg.product,defs)
+                or not graph.numeric(cfg.barrierAboveHigher,defs)
+                or (cfg.catalystReduction~=nil and not graph.numeric(cfg.catalystReduction,defs))
+                or (type(cfg.barrierAboveHigher)=="number" and cfg.barrierAboveHigher<0) then
+                return fail(path..".energy","GRAPH_ENERGY","Use Cartesian linear axes and declare reactant, product, barrierAboveHigher and optional catalystReduction. Omit series.")
+            end
+        elseif not schema.array(node.series,1,8) then
+            return fail(path..".series","GRAPH_SERIES","Expected 1–8 graphical series.")
+        end
         local expressionBudget={left=48}
         local cost=polar and 48 or (node.x.ticks or 4)+(node.y.ticks or 4)+2
-        for i,series in ipairs(node.series) do
+        if node.energy then cost+=55 end
+        for i,series in ipairs(node.series or {}) do
             local field=schema.index(path..".series",i)
             if not schema.fields(series,{kind=true,label=true,color=true,colorBind=true,points=true,dashed=true,smooth=true,
                 width=true,baseline=true,opacity=true,expr=true,domain=true,samples=true})
@@ -6016,7 +6060,13 @@ do
             for i=0,(axis.ticks or 4) do ticks[#ticks+1]=string.format("%.4g",axisValue(axis,i/(axis.ticks or 4))) end
             axes[#axes+1]=(axis.label or name)..(axis.unit and " ("..axis.unit..")" or "").."  "..table.concat(ticks," · ")
         end
-        for i,series in ipairs(node.series) do legends[i]=label(host,series.label,textSize) end
+        local energyStatus
+        if node.energy then
+            energyStatus=label(host,"",textSize)
+            for i=1,(node.energy.catalystReduction~=nil and 4 or 3) do legends[i]=label(host,"",textSize) end
+        else
+            for i,series in ipairs(node.series) do legends[i]=label(host,series.label,textSize) end
+        end
         for _,text in ipairs(axes) do caption(host,text) end
         local annotation={}
         for i,note in ipairs(node.notes or {}) do
@@ -6065,7 +6115,19 @@ do
                     segment(0,y,1,y,grid,0.45)
                 end
             end
-            for i,series in ipairs(node.series) do
+            local seriesList=node.series
+            if node.energy then
+                local summary
+                seriesList,summary=graph.energy(node,values)
+                energyStatus.Text=summary and string.format("Er %.5g   Ep %.5g   Peak %.5g\nEa1 %.5g   Ea2 %.5g   ΔE %+.5g",
+                    summary.reactant,summary.product,summary.peak,summary.forward,summary.reverse,summary.delta) or "Energy values unavailable"
+                if summary and summary.catalyst then
+                    energyStatus.Text..=string.format("\nCatalyzed peak %.5g · same reactant and product energies",summary.catalyst)
+                end
+                for i,legend in ipairs(legends) do legend.Visible=seriesList[i]~=nil end
+            end
+            for i,series in ipairs(seriesList) do
+                legends[i].Text=series.label
                 local rgb=series.color or (series.colorBind and values[series.colorBind])
                 local tint=rgb and Color3.fromRGB(table.unpack(rgb)) or colors[(i-1)%#colors+1]
                 local opacity=series.opacity or 1
@@ -6475,7 +6537,12 @@ loc.API.NativeResponsePlain = function(parts)
                             end
                         elseif c.type=="graph" then
                             lines[#lines+1]=c.label or "Graph"
-                            for _,series in ipairs(c.series) do
+                            if c.energy then
+                                local _,summary=loc.API.NativeGraph.energy(c,values)
+                                if summary then lines[#lines+1]=string.format("Er %.5g; Ep %.5g; peak %.5g; Ea1 %.5g; Ea2 %.5g; ΔE %+.5g",
+                                    summary.reactant,summary.product,summary.peak,summary.forward,summary.reverse,summary.delta) end
+                            end
+                            for _,series in ipairs(c.series or {}) do
                                 lines[#lines+1]=series.label
                                 if series.kind=="function" then
                                     lines[#lines+1]="Domain: "..schema.display(series.domain[1]).." to "..schema.display(series.domain[2])
@@ -9200,6 +9267,9 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
 end
 
 loc.API.NativeCapabilityExamples = {
+    science = [=[
+[[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Endothermic energy profile (illustrative)","states":[{"id":"product","kind":"number","value":70,"min":30,"max":90,"step":10}],"layout":{"type":"group","children":[{"type":"slider","bind":"product","label":"Product energy"},{"type":"graph","label":"Conceptual pathway","x":{"min":0,"max":1,"label":"Reaction progress"},"y":{"min":0,"max":160,"label":"Illustrative energy","unit":"units"},"energy":{"reactant":20,"product":{"ref":"product"},"barrierAboveHigher":50,"catalystReduction":30}}]}}[[/ARCSEN_NATIVE]]
+]=],
     plot = [=[
 [[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Quadratic explorer","states":[{"id":"a","kind":"number","min":-2,"max":2,"step":1,"value":1}],"layout":{"type":"group","children":[{"type":"slider","bind":"a","label":"Leading coefficient"},{"type":"graph","label":"$y=ax^2$","x":{"min":-3,"max":3},"y":{"min":-20,"max":20},"series":[{"kind":"function","label":"Quadratic","domain":[-3,3],"expr":{"op":"multiply","args":[{"ref":"a"},{"op":"pow","args":[{"var":"x"},2]}]}}]}]}}[[/ARCSEN_NATIVE]]
 ]=],
@@ -9273,7 +9343,8 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
     elseif nativeIntent then
         local deliverable={composition="an interactive-panel with a complete layout",illustration="an illustration leaf in an interactive-panel layout",
             animation="an interactive-panel layout with a complete animations array",
-            colors="a color swatch or picker in an interactive-panel layout",graph="a graph leaf in an interactive-panel layout",plot="a graph with a bounded function series in an interactive-panel layout"}
+            colors="a color swatch or picker in an interactive-panel layout",graph="a graph leaf in an interactive-panel layout",plot="a graph with a bounded function series in an interactive-panel layout",
+            science="an appropriately labeled scientific graph or conceptual energy profile"}
         loc.API.SystemPromptBase ..= "\nNATIVE OUTPUT REQUIRED: "..deliverable[nativeIntent]..". Use only local declarative behavior."
     end
     local useGenerativeGuide = uiAllowed and not (sceneIntent and (sceneIntent.unsupported or sceneIntent.combinedSpatial))
@@ -13535,6 +13606,10 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
         end
     end
 
+    if nativeOn and not compare and any({"energy profile","reaction rate graph","concentration-time","concentration–time",
+        "heating curve","titration curve","maxwell-boltzmann","wave visualization","โปรไฟล์พลังงาน","กราฟพลังงาน","กราฟไทเทรต"}) then
+        return "Native",false,false,nil,"science"
+    end
     if nativeOn and not compare and any({"plot the function","plot a function","plot y","graph y","function plot",
         "plot the quadratic","plot a quadratic","กราฟฟังก์ชัน","พล็อตฟังก์ชัน"}) then
         return "Native",false,false,nil,"plot"
@@ -21613,11 +21688,13 @@ function loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeP
                     end
                     if part.kind=="block" and part.data.type=="interactive-panel" and part.data.layout then
                         if kind=="composition" then found=true
-                        elseif kind=="graph" or kind=="plot" then
+                        elseif kind=="graph" or kind=="plot" or kind=="science" then
                             loc.API.NativeSchema.walkLeaves(part.data,function(leaf)
                                 if leaf.type~="graph" then return end
-                                if kind=="graph" then found=true end
-                                for _,series in ipairs(leaf.series) do if series.kind=="function" then found=true end end
+                                if kind=="graph" or kind=="science" then found=true end
+                                if kind=="plot" then
+                                    for _,series in ipairs(leaf.series or {}) do if series.kind=="function" then found=true end end
+                                end
                             end)
                         elseif kind=="colors" then
                             loc.API.NativeSchema.walkLeaves(part.data,function(leaf)

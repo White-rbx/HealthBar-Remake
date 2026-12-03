@@ -76,8 +76,12 @@ fixture += "\n" + (tests / "arcsen-pre45-composition.luau").read_text()
 native_examples = dict((raw, json.loads(raw)) for raw in re.findall(
     r"\[\[ARCSEN_NATIVE\]\](\{.*?\})\[\[/ARCSEN_NATIVE\]\]",
     clip("loc.API.NativeCapabilityExamples =", "loc.API.BuildSystemPrompt ="), re.S))
-graph_examples=json.loads((tests / "arcsen-pre4514-graphs.json").read_text())
-native_examples.update({json.dumps(document,separators=(",",":")):document for document in graph_examples})
+graph_examples = [
+    document
+    for filename in ("arcsen-pre4514-graphs.json", "arcsen-pre4517-science.json")
+    for document in json.loads((tests / filename).read_text())
+]
+native_examples.update({json.dumps(document,ensure_ascii=False,separators=(",",":")):document for document in graph_examples})
 fixture += "\nlocal nativeExamples=" + luau(native_examples)
 fixture += "\nloc.API.NativeResponsePrompt=[=[" + clip("loc.API.NativeResponsePrompt = [=[", "]=]").split("[=[", 1)[1] + "]=]"
 fixture += "\nloc.API.NativeResponseFullPrompt=[=[" + clip("loc.API.NativeResponseFullPrompt = [=[", "]=]").split("[=[", 1)[1] + "]=]"
