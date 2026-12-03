@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.45.19 ",
+	sion = " UIs 7.3.52-pre.45.20 ",
 	logs = [[
+(QA: 04/12/2026) Pre.45.20: Add Settings icons, local search and usage-based category ordering. Development only.
 (QA: 03/12/2026) Pre.45.19: Opt in to bounded JSON recovery while preserving manual Retry. Development only.
 (QA: 03/12/2026) Pre.45.18: Consolidate rendering controls, adaptive quality, presets and local benchmarking. Development only.
 (QA: 03/12/2026) Pre.45.17: Compose educational scientific figures and consistent reaction energy profiles. Development only.
@@ -602,6 +603,7 @@ do
         local isOpen = loc.IsArcsenChatOpen()
         local wasOpen=loc.ChatWasOpen
         loc.ChatWasOpen=isOpen
+        if isOpen~=wasOpen and loc.SettingsIndex and loc.SettingsIndex.window then loc.SettingsIndex.window(isOpen) end
         if isOpen~=wasOpen and loc.API.RenderPolicy and loc.API.RenderPolicy.monitor then loc.API.RenderPolicy.monitor(isOpen) end
         if not isOpen and wasOpen then
             if loc.API.UIRecovery and loc.API.UIRecovery.cancelActive then loc.API.UIRecovery.cancelActive() end
@@ -855,16 +857,19 @@ set.MouseButton1Click:Connect(function()
   -- Signed UI Policy may restrict chat, but must never restrict Settings/Appeal.
   if loc.API.PolicyReadOnly == true then
     oset = true
+    if loc.SettingsIndex then loc.SettingsIndex.lifecycle(true) end
     set.Image = "rbxassetid://99070092445366"
     Tween(inf2, {Position = UDim2.new(0,0,-1,-5)})
     return
   end
   if oset == false then
     oset = true
+    if loc.SettingsIndex then loc.SettingsIndex.lifecycle(true) end
     set.Image = "rbxassetid://99070092445366"
     Tween(inf2, {Position = UDim2.new(0,0,-1,-5)})
   else
     oset = false
+    if loc.SettingsIndex then loc.SettingsIndex.lifecycle(false) end
       set.Image = "rbxassetid://109951202940492"
     Tween(inf2, {Position = UDim2.new(0,0,0,0)})
   end
@@ -2305,9 +2310,17 @@ end
 
 --————————————————————————————————————————————
 
+local settingsPage=Instance.new("Frame")
+settingsPage.Name="SettingsPage"
+settingsPage.Size=UDim2.fromScale(1,1)
+settingsPage.LayoutOrder=1
+settingsPage.BackgroundTransparency=1
+settingsPage.Parent=inf2
+
 local settings  = Instance.new("ScrollingFrame")
 settings.Name = "Settings"
-settings.Size = UDim2.new(1,0,1,0)
+settings.Size = UDim2.new(1,0,1,-42)
+settings.Position = UDim2.fromOffset(0,42)
 settings.BackgroundTransparency = 1
 settings.BorderMode = Enum.BorderMode.Inset
 settings.BorderSizePixel = 5
@@ -2315,7 +2328,7 @@ settings.CanvasSize = UDim2.new(0,0,0,0)
 settings.ScrollingDirection = Enum.ScrollingDirection.Y
 settings.ScrollBarThickness = 0
 settings.AutomaticCanvasSize = Enum.AutomaticSize.Y
-settings.Parent = inf2
+settings.Parent = settingsPage
 ListLayout(settings, 0,5, "HLeft", "VTop", "SLayout", "FillV")
 
 -- Static Roblox asset references from https://www.icons.rest/ (Lucide icon artwork: https://lucide.dev/).
@@ -2400,8 +2413,574 @@ loc.ResolveArcsenIcon = function(name)
     local id = loc.ArcsenLucideIcons[normalized]
     return id and ("rbxassetid://" .. id) or nil
 end
+-- Settings discovery only reads authored category and row captions.
+loc.SettingsIndex = {}
+do
+    local index=loc.SettingsIndex
+    local defaultOrder={"API","ChatSettings","NativeRendering","Personalization","Memory","WorkspaceHistory",
+        "SavedResponses","WorkspaceUsage","AllowAI","ArcsenSandbox","AllowAIFileDownloads","Commands","Updates","BetaFeatures","ArcScriptCenter"}
+    local known={}
+    for order,id in ipairs(defaultOrder) do known[id]=order end
+    local aliases={
+        API="provider model",ChatSettings="composer text appearance",NativeRendering="graphics performance",
+        Personalization="profile welcome nickname",Memory="memory summary",WorkspaceHistory="history management",
+        SavedResponses="bookmarks",WorkspaceUsage="context tokens",ArcsenSandbox="sandbox permissions",
+        ArcScriptCenter="feedback appeal account",Commands="command slash",Updates="updates release notes",
+        BetaFeatures="debug diagnostics",
+    }
+    local rowAliases={
+        ["Put API here"]="api key provider credential",["Token limit"]="output tokens",
+        ["Adjust Input Text Size"]="composer font size",["Restore Default Input Text Size"]="reset composer font",
+        ["Auto Resize Input"]="composer height",["Check JSON Structure After Failed Response"]="json recovery retry",
+        ["Intelligent UI (New AI Response)"]="native response",["Image by Layout"]="illustration",
+        ["Native 3D Rendering"]="viewport",["Rendering Quality"]="resolution graphics quality",
+    }
+    local optionIcons={
+        ["Select Model"]="file-sliders",
+        ["Temperature"]="file-sliders",
+        ["Personality"]="file-sliders",
+        ["Style Type"]="file-sliders",
+        ["Chat Style"]="file-sliders",
+        ["Export Format"]="file-sliders",
+        ["Sort"]="file-sliders",
+        ["Rendering Quality"]="file-sliders",
+        ["Active GUI Budget"]="file-sliders",
+        ["Resource Budget"]="file-sliders",
+        ["Curve Resolution"]="file-sliders",
+        ["UI Limit"]="file-sliders",
+        ["Level"]="file-sliders",
+        ["Put API here"]="key",
+        ["Tavily Search API Key"]="key",
+        ["Token limit"]="calculator",
+        ["Open Chat Context Budget"]="calculator",
+        ["Adjust Input Text Size"]="calculator",
+        ["Submit"]="save",
+        ["Save"]="save",
+        ["Save Preset"]="save",
+        ["Export Preset"]="save",
+        ["Export Open Chat"]="save",
+        ["Export Selected Response"]="save",
+        ["Set to Default"]="refresh-cw",
+        ["Restore Default"]="refresh-cw",
+        ["Restore Default Input Text Size"]="refresh-cw",
+        ["Restore Default Input Size"]="refresh-cw",
+        ["Restore Rendering Defaults"]="refresh-cw",
+        ["Check JSON Structure After Failed Response"]="refresh-cw",
+        ["Live Web Search"]="globe",
+        ["Response Language"]="globe",
+        ["Create Lua Script"]="code",
+        ["sUNC Enable"]="code",
+        ["Create Lua Script In The Chat"]="code",
+        ["Control your character"]="gamepad",
+        ["Modify File"]="file-text",
+        ["Native Math Rendering"]="file-text",
+        ["Allow User message use RichText"]="file-text",
+        ["Response Length"]="file-text",
+        ["Custom Instructions"]="file-text",
+        ["All File access"]="folder",
+        ["Media path"]="folder",
+        ["Load Preset"]="folder",
+        ["Import Preset JSON"]="folder",
+        ["Source Conversation"]="folder",
+        ["Allow this file / folder"]="shield-check",
+        ["Revoke file / folder"]="shield-check",
+        ["Feedback & Appeal (Beta Feature)"]="shield-check",
+        ["Violation"]="shield-check",
+        ["Check Existing Case"]="shield-check",
+        ["Remove all local media permissions"]="trash-2",
+        ["Erase Memory"]="trash-2",
+        ["Delete Preset"]="trash-2",
+        ["Clear Search"]="trash-2",
+        ["File Downloads"]="upload",
+        ["Review Current Memory"]="brain",
+        ["Open Chat Global Memory"]="brain",
+        ["AI Nickname"]="brain",
+        ["Modify Memory"]="pencil",
+        ["Rename Open Chat"]="pencil",
+        ["Rename Preset"]="pencil",
+        ["User Nickname"]="user",
+        ["Preset name"]="user",
+        ["Welcome Message"]="message-square-text",
+        ["Dynamic Greeting Messages"]="message-square-text",
+        ["Dynamic Subtitle Messages"]="message-square-text",
+        ["Feedback"]="message-square-text",
+        ["Emoji Usage"]="heart",
+        ["Welcome Animation"]="play",
+        ["Animation Style"]="play",
+        ["UI Animations"]="play",
+        ["Search"]="search",
+        ["Search Saved Responses"]="search",
+        ["Arcsen message color"]="palette",
+        ["User message color"]="palette",
+        ["UI Gradients"]="palette",
+        ["Allow copy comes with RichText"]="copy",
+        ["Copy Generation Diagnostics"]="copy",
+        ["Ghosting Diagnostics"]="copy",
+        ["Chat UI Generator"]="layout-grid",
+        ["Intelligent UI (New AI Response)"]="layout-grid",
+        ["Auto Resize Input"]="layout-grid",
+        ["Native Charts"]="line-chart",
+        ["Smooth Curves"]="line-chart",
+        ["Image by Layout"]="image",
+        ["Illustration Detail"]="image",
+        ["Native 3D Rendering"]="camera",
+        ["3D Detail"]="camera",
+        ["UI Strokes"]="brush",
+        ["Adaptive Performance"]="cpu",
+        ["Performance Monitor"]="monitor",
+        ["Animation FPS Cap"]="timer",
+        ["Rendering Benchmark"]="timer",
+        ["Stop Benchmark"]="pause",
+        ["Generation Debug Mode"]="bug",
+        ["Ghosting Debug Mode"]="bug",
+        ["Capture Next Failed Descriptor Structure"]="alert-circle",
+    }
+    function index.icon(category,caption)
+        if not category then return nil end
+        return optionIcons[caption] or (category.id=="Commands" and "command")
+            or (category.id=="ArcScriptCenter" and "shield-check")
+    end
+    local categories,byBody,records,containers={},{},{},{}
+    local counts={}
+    local active,query=false,""
+    local words={}
+    local job,saveJob,restoreBounds
+    local savedScroll
+    local searchConnection
+    local publish
+    local usageFile="ExperienceSettings/Arcsen/SettingsUsage.json"
+
+    local function folded(text)
+        return text:gsub("<[^>]*>"," "):lower()
+    end
+    function index.keywords(text)
+        local normalized=text:sub(1,256)
+        if not utf8.len(normalized) then
+            local edge=utf8.offset(text,0,257)
+            normalized=edge and text:sub(1,edge-1) or ""
+        end
+        local result={}
+        for word in normalized:lower():gmatch("%S+") do result[#result+1]=word end
+        return result
+    end
+    local function matches(caption)
+        for _,word in ipairs(words) do if not caption:find(word,1,true) then return false end end
+        return true
+    end
+    function index.normalizeUsage(raw)
+        local out={}
+        if type(raw)~="table" or raw.version~=1 or type(raw.counts)~="table" then return out end
+        for id in pairs(known) do
+            local n=raw.counts[id]
+            if type(n)=="number" and n%1==0 and n>0 then out[id]=math.min(n,1000000) end
+        end
+        return out
+    end
+    function index.order()
+        local ordered=table.clone(categories)
+        table.sort(ordered,function(a,b)
+            local left,right=counts[a.id] or 0,counts[b.id] or 0
+            if left~=right then return left>right end
+            return a.order<b.order
+        end)
+        for order,category in ipairs(ordered) do category.body.LayoutOrder=order end
+    end
+    local function storeUsage()
+        local workspace=loc.API and loc.API.Workspace
+        if workspace then workspace.write(usageFile,{version=1,counts=counts},4096) end
+    end
+    function index.loadUsage()
+        local workspace=loc.API.Workspace
+        counts=index.normalizeUsage(workspace.read(usageFile,4096))
+        index.order()
+    end
+    function index.used(category)
+        if not active or not category or not known[category.id] then return end
+        counts[category.id]=math.min(1000000,(counts[category.id] or 0)+1)
+        if saveJob then return end
+        saveJob=task.delay(0.4,function()
+            saveJob=nil
+            storeUsage()
+        end)
+    end
+    local function queue()
+        if job or #words==0 then return end
+        job=task.defer(function()
+            job=nil
+            if active and #words>0 then index.apply() end
+        end)
+    end
+    local function setVisible(record,value)
+        record.applied=value
+        if record.object.Visible~=value then record.object.Visible=value end
+    end
+    local function observe(object)
+        local record=records[object]
+        if record then return record end
+        record={object=object,available=object.Visible,applied=object.Visible}
+        records[object]=record
+        record.signal=object:GetPropertyChangedSignal("Visible"):Connect(function()
+            if object.Visible==record.applied then return end
+            record.available=object.Visible
+            record.applied=object.Visible
+            queue()
+        end)
+        record.destroy=object.Destroying:Connect(function()
+            record.signal:Disconnect()
+            record.destroy:Disconnect()
+            local list=containers[object]
+            if list then
+                list.add:Disconnect()
+                list.remove:Disconnect()
+                containers[object]=nil
+            end
+            if record.captionSignal then record.captionSignal:Disconnect() end
+            if record.category then
+                local at=table.find(record.category.options,record)
+                if at then table.remove(record.category.options,at) end
+            end
+            records[object]=nil
+            queue()
+        end)
+        return record
+    end
+    function index.setAvailable(object,value)
+        local record=records[object]
+        if not record then object.Visible=value; return end
+        record.available=value
+        -- Availability changes during filtering can remove a result even when
+        -- the current Visible property already equals false.
+        local category=index.categoryFor(object)
+        if #words==0 or (category and category.manual) then
+            setVisible(record,value)
+            local selector=loc.ActiveSelectUI
+            if not value and selector and selector.Frame:IsDescendantOf(object) then selector.CloseSelect() end
+        else
+            if not value then
+                setVisible(record,false)
+                local selector=loc.ActiveSelectUI
+                if selector and (selector.Frame==object or selector.Frame:IsDescendantOf(object)) then selector.CloseSelect() end
+            end
+            queue()
+        end
+    end
+    local function observeChildren(parent)
+        if containers[parent] then return end
+        local list={children={}}
+        containers[parent]=list
+        local function add(child)
+            local owner=records[parent]
+            local ui=owner and owner.ui
+            if child:IsA("GuiObject") and (not ui or child==ui.Inside) then
+                list.children[child]=observe(child)
+                queue()
+            end
+        end
+        for _,child in ipairs(parent:GetChildren()) do add(child) end
+        list.add=parent.ChildAdded:Connect(add)
+        list.remove=parent.ChildRemoved:Connect(function(child) list.children[child]=nil; queue() end)
+    end
+    function index.categoryFor(parent)
+        while parent and parent~=settings do
+            if byBody[parent] then return byBody[parent] end
+            parent=parent.Parent
+        end
+    end
+    function index.category(id,body,inside,caption)
+        local category={id=id,body=body,inside=inside,options={},order=known[id] or #defaultOrder+#categories+1,
+            manual=id=="ArcScriptCenter"}
+        byBody[body]=category
+        categories[#categories+1]=category
+        body.LayoutOrder=category.order
+        category.record=observe(body)
+        local content=observe(inside)
+        content.expandable=true
+        category.content=content
+        if not category.manual then observeChildren(inside) end
+        local function readCaption()
+            category.caption=folded(caption.Text.." "..(aliases[id] or ""))
+            queue()
+        end
+        readCaption()
+        category.record.captionSignal=caption:GetPropertyChangedSignal("Text"):Connect(readCaption)
+        body.Destroying:Connect(function()
+            local at=table.find(categories,category)
+            if at then table.remove(categories,at) end
+            byBody[body]=nil
+        end)
+        return category
+    end
+    function index.register(category,object,caption,base,ui)
+        if not category or category.manual then return end
+        local row=observe(object)
+        row.category=category
+        row.ui=ui
+        row.path={}
+        local id={base}
+        local parent=object.Parent
+        while parent and parent~=category.inside do
+            local ancestor=observe(parent)
+            row.path[#row.path+1]=ancestor
+            id[#id+1]=ancestor.id or parent.Name
+            observeChildren(parent)
+            parent=parent.Parent
+        end
+        row.id=category.id.."/"..table.concat(id,"/")
+        category.options[#category.options+1]=row
+        local function readCaption()
+            row.caption=folded(base.." "..(caption and caption.Text or "").." "..(rowAliases[base] or ""))
+            queue()
+        end
+        readCaption()
+        if caption then row.captionSignal=caption:GetPropertyChangedSignal("Text"):Connect(readCaption) end
+    end
+    function index.heading(object)
+        observe(object).heading=true
+    end
+    function index.expandable(object)
+        observe(object).expandable=true
+    end
+    function index.isVisible(object)
+        while object and object~=settings do
+            if object:IsA("GuiObject") and not object.Visible then return false end
+            object=object.Parent
+        end
+        return object==settings
+    end
+    function index.apply()
+        local allow={}
+        local reached={}
+        local resultCount=0
+        local searching=#words>0
+        if searching then
+            for _,category in ipairs(categories) do
+                if not category.record.available then continue end
+                local matched=matches(category.caption)
+                if category.manual then
+                    if matched then allow[category.body]=true; resultCount+=1 end
+                    continue
+                end
+                reached[category.inside]=matched
+                for _,row in ipairs(category.options) do
+                    if not row.available or not (matched or matches(row.caption)) then continue end
+                    local eligible=true
+                    for _,ancestor in ipairs(row.path) do
+                        if not ancestor.available and not ancestor.expandable then eligible=false; break end
+                    end
+                    if not eligible then continue end
+                    resultCount+=1
+                    allow[category.body]=true
+                    allow[row.object]=true
+                    for _,ancestor in ipairs(row.path) do
+                        allow[ancestor.object]=true
+                        reached[ancestor.object]=matched
+                    end
+                end
+                if matched and #category.options==0 then
+                    allow[category.body]=true
+                    resultCount+=1
+                end
+                if allow[category.body] then allow[category.inside]=true end
+            end
+        end
+        -- Visibility of the actual row remains the application's source of truth.
+        -- Search may temporarily expand container records only; it cannot enable rows.
+        for _,category in ipairs(categories) do
+            setVisible(category.record,category.record.available and (not searching or allow[category.body]==true))
+            if not category.manual then
+                setVisible(category.content,searching and allow[category.inside]==true or (not searching and category.content.available))
+            end
+        end
+        for parent,list in pairs(containers) do
+            for object,record in pairs(list.children) do
+                local included=allow[object]==true or record.heading and allow[parent]==true
+                    or (reached[parent]==true and not record.category)
+                local visible
+                if record.expandable then visible=searching and included or (not searching and record.available)
+                else visible=record.available and (not searching or included) end
+                setVisible(record,visible)
+            end
+        end
+        local selected=loc.ActiveSelectUI
+        if selected and selected.Frame:IsDescendantOf(settings) and not index.isVisible(selected.Frame) then
+            selected.CloseSelect()
+        end
+        if publish then publish(searching,resultCount) end
+    end
+    local function stopJob()
+        if job then task.cancel(job); job=nil end
+        if restoreBounds then restoreBounds:Disconnect(); restoreBounds=nil end
+    end
+    function index.search(text)
+        local nextWords=index.keywords(text)
+        local wasSearching=#words>0
+        if not wasSearching and #nextWords>0 then
+            savedScroll=settings.CanvasPosition
+            settings.CanvasPosition=Vector2.new(0,0)
+        end
+        words=nextWords
+        query=text
+        stopJob()
+        index.apply()
+        if wasSearching and #words==0 and savedScroll then
+            local position=savedScroll
+            savedScroll=nil
+            local function restore()
+                stopJob()
+                if not active or #words>0 or not settings.Parent then return end
+                local max=math.max(0,settings.AbsoluteCanvasSize.Y-settings.AbsoluteWindowSize.Y)
+                settings.CanvasPosition=Vector2.new(0,math.clamp(position.Y,0,max))
+            end
+            restoreBounds=settings:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(function()
+                if settings.AbsoluteCanvasSize.Y-settings.AbsoluteWindowSize.Y>=position.Y then restore() end
+            end)
+            job=task.delay(0.12,function()
+                job=nil
+                restore()
+            end)
+        end
+    end
+    function index.clear()
+        index.searchBox.Text=""
+        if #words>0 then index.search("") end
+    end
+    function index.hasQuery() return #words>0 end
+    function index.isActive() return active end
+    function index.lifecycle(open)
+        if active==open then return end
+        active=open
+        if open then
+            searchConnection=index.searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+                if index.searchBox.Text~=query then index.search(index.searchBox.Text) end
+            end)
+            index.order()
+            index.apply()
+            return
+        end
+        if searchConnection then searchConnection:Disconnect(); searchConnection=nil end
+        index.search("")
+        stopJob()
+        index.searchBox.Text=""
+        if index.searchBox:IsFocused() then index.searchBox:ReleaseFocus(false) end
+        local selected=loc.ActiveSelectUI
+        if selected and selected.Frame:IsDescendantOf(settings) then selected.CloseSelect() end
+        if saveJob then task.cancel(saveJob); saveJob=nil; storeUsage() end
+    end
+    function index.attach(page,box,render)
+        index.searchBox,publish=box,render
+        page.Destroying:Connect(function()
+            index.lifecycle(false)
+            stopJob()
+        end)
+    end
+end
+
+-- The search bar is a sibling of the scrolling list, so it stays in reach.
+do
+    local index=loc.SettingsIndex
+    local bar=Instance.new("Frame")
+    bar.Name="SettingsSearchBar"
+    bar.Size=UDim2.new(1,-8,0,25)
+    bar.Position=UDim2.fromOffset(4,0)
+    bar.BackgroundColor3=Color3.fromRGB(42,50,65)
+    bar.BorderSizePixel=0
+    bar.Parent=settingsPage
+    Corner(0,5,bar)
+
+    local function searchIcon(parent,size)
+        local glyph=Instance.new("ImageLabel")
+        glyph.Name="SearchIcon"
+        glyph.Size=UDim2.fromOffset(size,size)
+        glyph.BackgroundTransparency=1
+        glyph.Image=loc.ResolveArcsenIcon("search")
+        glyph.ImageColor3=Color3.fromRGB(184,207,238)
+        glyph.Active=false
+        glyph.Interactable=false
+        glyph.Parent=parent
+        return glyph
+    end
+    searchIcon(bar,16).Position=UDim2.fromOffset(5,4)
+    local box=Instance.new("TextBox")
+    box.Name="SearchSettings"
+    box.Size=UDim2.new(1,-34,1,0)
+    box.Position=UDim2.fromOffset(25,0)
+    box.BackgroundTransparency=1
+    box.TextColor3=Color3.fromRGB(226,238,254)
+    box.PlaceholderColor3=Color3.fromRGB(176,194,217)
+    box.PlaceholderText="Search Settings..."
+    box.Text=""
+    box.RichText=false
+    box.ClearTextOnFocus=false
+    box.TextSize=15
+    box.TextXAlignment=Enum.TextXAlignment.Left
+    box.Parent=bar
+
+    local clear=Instance.new("TextButton")
+    clear.Name="ClearSettingsQuery"
+    clear.Size=UDim2.fromOffset(28,25)
+    clear.Position=UDim2.new(1,-28,0,0)
+    clear.BackgroundTransparency=1
+    clear.TextColor3=box.TextColor3
+    clear.TextSize=19
+    clear.Text="×"
+    clear.Visible=false
+    clear.Parent=bar
+    clear.Activated:Connect(index.clear)
+
+    local function text(parent,value,size)
+        local label=Instance.new("TextLabel")
+        label.Size=UDim2.new(1,0,0,size+3)
+        label.BackgroundTransparency=1
+        label.TextColor3=box.TextColor3
+        label.TextSize=size
+        label.Text=value
+        label.Parent=parent
+        return label
+    end
+    local count=text(settingsPage,"",12)
+    count.Name="SettingsSearchCount"
+    count.Position=UDim2.fromOffset(5,26)
+    count.TextXAlignment=Enum.TextXAlignment.Left
+    count.Visible=false
+
+    local empty=Instance.new("Frame")
+    empty.Name="SettingsNoResults"
+    empty.BackgroundTransparency=1
+    empty.Size=UDim2.new(1,-10,0,96)
+    empty.LayoutOrder=0
+    empty.Visible=false
+    empty.Parent=settings
+    ListLayout(empty,0,4,"HCenter","VTop","SLayout","FillV")
+    searchIcon(empty,17).LayoutOrder=1
+    text(empty,"No matching settings",15).LayoutOrder=2
+    text(empty,"Try another keyword.",13).LayoutOrder=3
+    local reset=Instance.new("TextButton")
+    reset.Size=UDim2.fromOffset(96,24)
+    reset.LayoutOrder=4
+    reset.BackgroundColor3=bar.BackgroundColor3
+    reset.TextColor3=box.TextColor3
+    reset.TextSize=13
+    reset.Text="Clear Search"
+    reset.Parent=empty
+    Corner(0,4,reset)
+    reset.Activated:Connect(index.clear)
+    index.attach(settingsPage,box,function(searching,total)
+        clear.Visible=box.Text~=""
+        box.Size=UDim2.new(1,clear.Visible and -55 or -34,1,0)
+        count.Visible=searching
+        count.Text=string.format("%d %s",total,total==1 and "match" or "matches")
+        empty.Visible=searching and total==0
+    end)
+    local function fitActiveSelector()
+        local ui=loc.ActiveSelectUI
+        if ui and ui.Frame:IsDescendantOf(settings) and ui.FitSelect then ui.FitSelect() end
+    end
+    settings:GetPropertyChangedSignal("CanvasPosition"):Connect(fitActiveSelector)
+    settings:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitActiveSelector)
+    index.window=function(open) index.lifecycle(open and oset) end
+end
+
 local function addset(name, gname, r, g, b, uiandfunction)
-  local More_s = false
   
   local Body_s = Instance.new("Frame")
   Body_s.Name = tostring(name or "UnknownGroup")
@@ -2466,12 +3045,14 @@ local function addset(name, gname, r, g, b, uiandfunction)
   fm.Visible = false
   fm.Parent = Body_s
 
+  local index=loc.SettingsIndex
+  index.category(tostring(name),Body_s,fm,tp)
+  local function updateArrow()
+    btn_s.Image=fm.Visible and "rbxassetid://76063966669126" or "rbxassetid://106910450665586"
+  end
+  fm:GetPropertyChangedSignal("Visible"):Connect(updateArrow)
   btn_s.MouseButton1Click:Connect(function()
-    -- Read current visibility because Signed Policy can open a section automatically.
-    More_s = not fm.Visible
-    fm.Visible = More_s
-    btn_s.Image = More_s and "rbxassetid://76063966669126"
-        or "rbxassetid://106910450665586"
+    if not index.hasQuery() or name=="ArcScriptCenter" then index.setAvailable(fm,not fm.Visible) end
   end)
 
   if type(uiandfunction) == "function" then
@@ -2490,7 +3071,7 @@ local function addset(name, gname, r, g, b, uiandfunction)
   
 end
 
-local function o(parent, fill, option_, isrt, isb, tb, isselect, isi, tih, scriptFN, callback)
+local function o(parent, fill, option_, isrt, isb, tb, isselect, isi, tih, scriptFN, callback, icon)
     isb = isb == true
     isi = isi == true
     isselect = isselect == true
@@ -2604,12 +3185,35 @@ local function o(parent, fill, option_, isrt, isb, tb, isselect, isi, tih, scrip
     inside.Visible = false
     inside.Parent = frame
 
+    local index=loc.SettingsIndex
+    local category=index.categoryFor(parent)
+    local caption=txt.Text
+    local asset=loc.ResolveArcsenIcon(icon or index.icon(category,caption))
+    local glyph
+    if asset then
+        glyph=Instance.new("ImageLabel")
+        glyph.Name="OptionIcon"
+        glyph.Size=UDim2.fromOffset(16,16)
+        glyph.Position=UDim2.fromOffset(2,2)
+        glyph.BackgroundTransparency=1
+        glyph.Image=asset
+        glyph.Active=false
+        glyph.Interactable=false
+        glyph.Parent=frame
+        local inset=Instance.new("UIPadding")
+        inset.PaddingLeft=UDim.new(0,22)
+        inset.Parent=txt
+        local function tintIcon() glyph.ImageColor3=txt.TextColor3 end
+        tintIcon()
+        txt:GetPropertyChangedSignal("TextColor3"):Connect(tintIcon)
+    end
     local ui = {
         Parent = parent,
         Frame = frame,  -- Outer Body: background and LayoutOrder
         Body = frame,
         Inside = inside, -- Put expandable children here
         Label = txt,
+        Icon = glyph,
         Button = btn_o,  -- Backward-compatible alias for selector rows
         SelectButton = isselect and btn_o or nil,
         Input = box_o,
@@ -2617,6 +3221,101 @@ local function o(parent, fill, option_, isrt, isb, tb, isselect, isi, tih, scrip
         SelectOptions = {},
         SelectedValue = nil
     }
+
+    local interaction
+    function ui.MarkUsed()
+        if interaction and not interaction.counted and category then
+            interaction.counted=true
+            index.used(category)
+        end
+    end
+    local function invoke(value,source,enter)
+        if type(callback)~="function" then return end
+        if source~="input" and category and (not index.isActive() or not index.isVisible(frame)) then return end
+        local previous=interaction
+        interaction={}
+        local ok,result
+        if source=="input" then ok,result=pcall(callback,value,source,ui,enter)
+        else ok,result=pcall(callback,value,source,ui) end
+        interaction=previous
+        if not ok then error(result,0) end
+    end
+    local function indicator(name,text)
+        if not btn_o:FindFirstChildOfClass("UIPadding") then
+            local padding=Instance.new("UIPadding")
+            padding.PaddingRight=UDim.new(0,17)
+            padding.Parent=btn_o
+        end
+        local mark=Instance.new("TextLabel")
+        mark.Name=name
+        mark.Size=UDim2.fromOffset(16,20)
+        mark.ZIndex=btn_o.ZIndex+1
+        local function follow()
+            mark.Position=UDim2.new(btn_o.Position.X.Scale,btn_o.Position.X.Offset+btn_o.Size.X.Offset-17,
+                btn_o.Position.Y.Scale,btn_o.Position.Y.Offset)
+            mark.Visible=btn_o.Visible and mark.Text~=""
+        end
+        btn_o:GetPropertyChangedSignal("Position"):Connect(follow)
+        btn_o:GetPropertyChangedSignal("Size"):Connect(follow)
+        btn_o:GetPropertyChangedSignal("Visible"):Connect(follow)
+        follow()
+        mark.BackgroundTransparency=1
+        mark.TextColor3=Color3.fromRGB(194,204,224)
+        mark.TextSize=14
+        mark.Text=text
+        mark.Active=false
+        mark.Interactable=false
+        mark.Parent=frame
+        return mark
+    end
+    if category and isselect then
+        indicator("SelectIndicator","▾")
+    end
+    local state
+    function ui.SetToggle(value)
+        if not state then state=indicator("ToggleState","") end
+        state.Text=value==nil and "" or (value and "✓" or "×")
+        state.Visible=value~=nil and btn_o.Visible
+        if value==nil then return end
+        state.TextColor3=value and Color3.fromRGB(144,228,173) or Color3.fromRGB(187,195,211)
+        btn_o.Text=value and "On" or "Off"
+    end
+    if glyph and category and caption~="Media path" and caption~="Modify Memory"
+        and caption~="Feedback & Appeal (Beta Feature)" then
+        local function fit()
+            local width=math.floor(frame.AbsoluteSize.X)
+            if width<1 then return end
+            local control=(isb or isi or isselect)
+            local both=isb and isi
+            local wrap=both and width<258 or (not both and control and width<157)
+            if not wrap then
+                if frame:GetAttribute("ArcsenCompactOption") then
+                    txt.Size=UDim2.new(1,-reserve,0,20)
+                    btn_o.Size=UDim2.fromOffset(100,20)
+                    box_o.Size=UDim2.fromOffset(100,20)
+                    btn_o.Position=UDim2.new(1,-100,0,0)
+                    box_o.Position=UDim2.new(1,both and -205 or -100,0,0)
+                    inside.Position=UDim2.fromOffset(0,25)
+                    frame:SetAttribute("ArcsenCompactOption",false)
+                end
+                return
+            end
+            frame:SetAttribute("ArcsenCompactOption",true)
+            local buttonWidth=math.max(0,math.min(100,both and math.floor((width-5)/2) or width))
+            txt.Size=UDim2.new(1,-4,0,20)
+            btn_o.Size=UDim2.fromOffset(buttonWidth,20)
+            box_o.Size=UDim2.fromOffset(buttonWidth,20)
+            btn_o.Position=UDim2.new(1,-buttonWidth,0,22)
+            box_o.Position=UDim2.new(1,both and -2*buttonWidth-5 or -buttonWidth,0,22)
+            inside.Position=UDim2.fromOffset(0,47)
+        end
+        fit()
+        frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+    end
+    if category and not category.manual then
+        index.register(category,frame,txt,caption,ui)
+        index.expandable(inside)
+    end
 
     -- The selector's lifecycle is independent of Inside expansion.
     -- Keep one selector open at a time within this Arcsen instance.
@@ -2627,13 +3326,30 @@ local function o(parent, fill, option_, isrt, isb, tb, isselect, isi, tih, scrip
         if sd then sd.Visible = false end
         if loc.ActiveSelectUI == ui then loc.ActiveSelectUI = nil end
     end
+    function ui.FitSelect()
+        if not sd or not category or settings.AbsoluteSize.X<1 then return end
+        local width=math.floor(math.min(200,settings.AbsoluteSize.X-4))
+        if width<1 then return end
+        local bounds=settings.AbsolutePosition
+        local pos=btn_o.AbsolutePosition
+        local below=math.max(0,bounds.Y+settings.AbsoluteSize.Y-pos.Y-btn_o.AbsoluteSize.Y-5)
+        local above=math.max(0,pos.Y-bounds.Y-5)
+        local flip=below<120 and above>below
+        local height=math.max(20,math.floor(math.min(220,flip and above or below)))
+        local right=pos.X+btn_o.AbsoluteSize.X
+        local left=math.clamp(right-width,bounds.X+2,bounds.X+settings.AbsoluteSize.X-width-2)
+        sd.Size=UDim2.fromOffset(width,height)
+        sd.Position=UDim2.fromOffset(left-pos.X,flip and -height-3 or btn_o.AbsoluteSize.Y+3)
+    end
     ui.OpenSelect = function()
         if not sd or not btn_o.Parent or not btn_o.Active
-            or not btn_o.Visible or not frame.Visible then return false end
+            or not btn_o.Visible or not frame.Visible
+            or (category and not index.isVisible(frame)) then return false end
         if loc.ActiveSelectUI and loc.ActiveSelectUI ~= ui
             and type(loc.ActiveSelectUI.CloseSelect) == "function" then
             loc.ActiveSelectUI.CloseSelect()
         end
+        ui.FitSelect()
         sd.Visible = true
         loc.ActiveSelectUI = ui
         return true
@@ -2671,13 +3387,12 @@ local function o(parent, fill, option_, isrt, isb, tb, isselect, isi, tih, scrip
         ui.SelectOptions[value] = btnb
 
         btnb.MouseButton1Click:Connect(function()
+            if category and (not index.isActive() or not ui.IsSelectOpen() or not index.isVisible(frame)) then return end
             ui.SelectedValue = value
             btn_o.Text = displayText
             ui.CloseSelect()
 
-            if type(callback) == "function" then
-                callback(value, "select", ui)
-            end
+            invoke(value,"select")
         end)
 
         return btnb
@@ -2688,15 +3403,11 @@ local function o(parent, fill, option_, isrt, isb, tb, isselect, isi, tih, scrip
     btn_o.MouseButton1Click:Connect(function()
         if isselect then
             ui.ToggleSelect()
-        elseif type(callback) == "function" then
-            callback(btn_o.Text, "button", ui)
-        end
+        else invoke(btn_o.Text,"button") end
     end)
 
     box_o.FocusLost:Connect(function(enterPressed)
-        if type(callback) == "function" then
-            callback(box_o.Text, "input", ui, enterPressed)
-        end
+        invoke(box_o.Text,"input",enterPressed)
     end)
 
     if type(scriptFN) == "function" then
@@ -10347,9 +11058,10 @@ loc.API.SettingsFrame = addset("API", "API Settings", 80, 200, 255, function(fra
             end
             ui.Button.Text = loc.API.Draft.Model
         end,
-        function(value, source)
-            if source == "select" then
+        function(value, source, ui)
+            if source == "select" and loc.API.Draft.Model~=value then
                 loc.API.Draft.Model = value
+                ui.MarkUsed()
                 loc.API.Draft.Token = math.clamp(
                     math.floor(tonumber(loc.API.Draft.Token) or 4096),
                     1,
@@ -11369,6 +12081,7 @@ loc.API.AllowAISettingsFrame = addset("AllowAI", "Allow AI", 255, 175, 85, funct
         end,
         function(value, source, ui)
             if source ~= "select" then return end
+            if (value=="Don't" or value=="Allow") and loc.API.WebSearchMode~=value then ui.MarkUsed() end
             loc.API.WebSearchMode = value == "Don't" and "Don't" or "Allow"
             if ui and ui.Button then ui.Button.Text = loc.API.WebSearchMode == "Don't" and "Don't" or "Allow" end
             ding("Allow AI · Live Web Search: " .. (loc.API.WebSearchMode == "Don't" and "Don't" or "Allow"), 3, 100, 190, 255)
@@ -11679,7 +12392,9 @@ loc.API.SandboxSettingsFrame = addset("ArcsenSandbox", "Arcsen's sandbox permiss
         end,
         function(value, source, ui)
             if source ~= "select" then return end
-            loc.API.ChatUILimit = value == "Unlimited" and "Unlimited" or "Limit"
+            local nextLimit=value=="Unlimited" and "Unlimited" or "Limit"
+            if loc.API.ChatUILimit~=nextLimit then ui.MarkUsed() end
+            loc.API.ChatUILimit=nextLimit
             ui.Button.Text = loc.API.ChatUILimit
             if type(loc.API.SaveChats) == "function" then loc.API.SaveChats() end
         end
@@ -11752,15 +12467,17 @@ loc.API.SandboxSettingsFrame = addset("ArcsenSandbox", "Arcsen's sandbox permiss
     loc.API.LocalMediaPathInputRow.Label.Size = UDim2.new(0.3, -5, 0, 23)
 
     loc.API.MediaApproveRow = o(frame, "None", "Allow this file / folder", false, true, "Approve", false, false, nil, nil,
-        function(_, source)
+        function(_, source, ui)
             if source ~= "button" then return end
             local ok, result = loc.API.ApproveLocalMediaPath(loc.API.LocalMediaPathInputRow.Input.Text)
+            if ok then ui.MarkUsed() end
             ding(result, 6, ok and 100 or 255, ok and 230 or 135, ok and 160 or 100)
         end)
     loc.API.MediaRevokeRow = o(frame, "None", "Revoke file / folder", false, true, "Revoke", false, false, nil, nil,
-        function(_, source)
+        function(_, source, ui)
             if source ~= "button" then return end
             local ok, result = loc.API.RevokeLocalMediaPath(loc.API.LocalMediaPathInputRow.Input.Text)
+            if ok then ui.MarkUsed() end
             ding(result, 5, ok and 120 or 255, ok and 210 or 135, ok and 255 or 100)
         end)
     loc.API.MediaRevokeAllRow = o(frame, "None", "Remove all local media permissions", false, true, "Clear all", false, false, nil, nil,
@@ -25785,6 +26502,13 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
             end)
         end)
     end
+    local instructions=Instance.new("Frame")
+    instructions.Name="CustomInstructions"
+    instructions.Size=UDim2.fromScale(1,0)
+    instructions.AutomaticSize=Enum.AutomaticSize.Y
+    instructions.BackgroundTransparency=1
+    instructions.Parent=frame
+    ListLayout(instructions,0,3,"HLeft","VTop","SLayout","FillV")
     local instruction=Instance.new("TextLabel")
     instruction.Text="Custom Instructions"
     instruction.TextSize=14
@@ -25792,8 +26516,8 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
     instruction.BackgroundTransparency=1
     instruction.TextXAlignment=Enum.TextXAlignment.Left
     instruction.TextColor3=Color3.fromRGB(220,228,249)
-    instruction.Parent=frame
-    local custom=w.settingsText(frame,"TextBox",UDim2.new(1,-8,0,96),Color3.fromRGB(54,60,76))
+    instruction.Parent=instructions
+    local custom=w.settingsText(instructions,"TextBox",UDim2.new(1,-8,0,96),Color3.fromRGB(54,60,76))
     custom.MultiLine=true
     custom.ClearTextOnFocus=false
     custom.PlaceholderText="Instructions for new responses"
@@ -25801,13 +26525,16 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
     custom.Text=draft.CustomInstructions
     custom:GetPropertyChangedSignal("Text"):Connect(function() draft.CustomInstructions=custom.Text end)
     rows.CustomInstructions={Input=custom}
+    loc.SettingsIndex.register(loc.SettingsIndex.categoryFor(frame),instructions,instruction,"Custom Instructions")
     for _,entry in ipairs({{"Personality","Personality"},{"ResponseLength","Response Length"},
         {"EmojiUsage","Emoji Usage"},{"ResponseLanguage","Response Language"}}) do
         local key,caption=entry[1],entry[2]
         rows[key]=o(frame,nil,caption,false,false,draft[key],true,false,nil,function(ui)
             for _,choice in ipairs(w.choices[key]) do ui.AddSelect(choice) end
-        end,function(value,source)
-            if source=="select" and table.find(w.choices[key],value) then draft[key]=value; refresh() end
+        end,function(value,source,ui)
+            if source=="select" and table.find(w.choices[key],value) and draft[key]~=value then
+                draft[key]=value; ui.MarkUsed(); refresh()
+            end
         end)
     end
     local welcomeChoices={}
@@ -25816,14 +26543,18 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         welcomeChoices[key]=o(frame,nil,caption,false,true,draft[key] and "On" or "Off",false,false,nil,nil,function(_,source,ui)
             if source=="button" then
                 draft[key]=not draft[key]
-                ui.Button.Text=draft[key] and "On" or "Off"
+                ui.SetToggle(draft[key])
+                ui.MarkUsed()
             end
         end)
+        welcomeChoices[key].SetToggle(draft[key])
     end
     local animation=o(frame,nil,"Animation Style",false,false,draft.WelcomeAnimationStyle,true,false,nil,function(ui)
         for _,choice in ipairs(w.welcomeStyles) do ui.AddSelect(choice) end
-    end,function(value,source)
-        if source=="select" and table.find(w.welcomeStyles,value) then draft.WelcomeAnimationStyle=value end
+    end,function(value,source,ui)
+        if source=="select" and table.find(w.welcomeStyles,value) and draft.WelcomeAnimationStyle~=value then
+            draft.WelcomeAnimationStyle=value; ui.MarkUsed()
+        end
     end)
     local _,updatePreview=w.buildPreview(frame)
     w.personalPreview=updatePreview
@@ -25834,12 +26565,12 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         for key,row in pairs(rows) do
             if w.choices[key] then row.Button.Text=draft[key] else row.Input.Text=draft[key] end
         end
-        for key,row in pairs(welcomeChoices) do row.Button.Text=draft[key] and "On" or "Off" end
+        for key,row in pairs(welcomeChoices) do row.SetToggle(draft[key]) end
         animation.Button.Text=draft.WelcomeAnimationStyle
         syncing=false
         refresh()
     end
-    o(frame,nil,"Save",false,true,"Save",false,false,nil,nil,function(_,source)
+    o(frame,nil,"Save",false,true,"Save",false,false,nil,nil,function(_,source,ui)
         if source~="button" then return end
         for _,key in ipairs({"AINickname","UserNickname","CustomInstructions","WelcomePrompt"}) do
             local custom=key=="CustomInstructions"
@@ -25848,7 +26579,11 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
                 return
             end
         end
-        w.personal=w.personalize(draft)
+        local nextPersonal=w.personalize(draft)
+        for key,value in pairs(nextPersonal) do
+            if key~="Version" and value~=w.personal[key] then ui.MarkUsed(); break end
+        end
+        w.personal=nextPersonal
         draft=table.clone(w.personal); sync()
         w.refreshWelcome(true)
         if loc.API.RefreshChatPreferencesUI then loc.API.RefreshChatPreferencesUI() end
@@ -25884,13 +26619,16 @@ loc.API.WorkspaceHistoryFrame=addset("WorkspaceHistory","Chat History",130,190,2
     end)
     o(frame,nil,"Sort",false,false,sortBy,true,false,nil,function(ui)
         ui.AddSelect("Recent Activity"); ui.AddSelect("Creation Date")
-    end,function(value,source)
-        if source=="select" then sortBy=value; refresh() end
+    end,function(value,source,ui)
+        if source=="select" and sortBy~=value then sortBy=value; ui.MarkUsed(); refresh() end
     end)
     o(frame,nil,"Rename Open Chat",false,true,"Rename",false,true,"New chat title",nil,function(_,source,ui)
         local chat=loc.API.ChatData[tostring(loc.API.ActiveChatID or "")]
         if source=="button" and chat and not chat.IsHereChat and not chat.IsDraft and not loc.API.PolicyReadOnly then
-            if w.rename(chat,ui.Input.Text) then loc.API.SaveChats(); refresh()
+            local previous=chat.Title
+            if w.rename(chat,ui.Input.Text) then
+                if chat.Title~=previous then ui.MarkUsed() end
+                loc.API.SaveChats(); refresh()
             else ding("Enter a valid title.",3,255,190,80) end
         end
     end)
@@ -25950,13 +26688,14 @@ loc.API.SavedResponsesFrame=addset("SavedResponses","Saved Responses",235,190,12
     local search=o(frame,nil,"Search Saved Responses",false,false,"",false,true,"Search titles or responses")
     o(frame,nil,"Export Format",false,false,w.exportFormat,true,false,nil,function(ui)
         for _,choice in ipairs({"Plain Text","Markdown","JSON"}) do ui.AddSelect(choice) end
-    end,function(value,source)
-        if source=="select" then w.exportFormat=value end
+    end,function(value,source,ui)
+        if source=="select" and w.exportFormat~=value then w.exportFormat=value; ui.MarkUsed() end
     end)
-    o(frame,nil,"Export Open Chat",false,true,"Export",false,false,nil,nil,function(_,source)
+    o(frame,nil,"Export Open Chat",false,true,"Export",false,false,nil,nil,function(_,source,ui)
         local chat=loc.API.ChatData[tostring(loc.API.ActiveChatID or "")]
         if source=="button" and chat and not chat.IsHereChat and not loc.API.PolicyReadOnly then
             local path,reason=w.export(chat)
+            if path then ui.MarkUsed() end
             ding(path and ("Saved "..path) or reason,4,150,210,255)
         end
     end)
@@ -26062,17 +26801,17 @@ loc.API.WorkspaceUsageFrame=addset("WorkspaceUsage","Context and Token Usage",15
     end
     budget=o(frame,nil,"Open Chat Context Budget",false,false,"48 KB",true,false,nil,function(ui)
         for _,label in ipairs({"16 KB","48 KB","96 KB"}) do ui.AddSelect(label) end
-    end,function(value,source)
+    end,function(value,source,ui)
         local chat=current()
-        if source=="select" and chat and not loc.API.PolicyReadOnly then
-            chat.ContextBudget=w.contextSetting(value); loc.API.SaveChats()
+        if source=="select" and chat and not loc.API.PolicyReadOnly and w.contextSetting(chat.ContextBudget)~=w.contextSetting(value) then
+            chat.ContextBudget=w.contextSetting(value); ui.MarkUsed(); loc.API.SaveChats()
         end
         if w.refreshUsage then w.refreshUsage() end
     end)
-    memory=o(frame,nil,"Open Chat Global Memory",false,true,"On",false,false,nil,nil,function(_,source)
+    memory=o(frame,nil,"Open Chat Global Memory",false,true,"On",false,false,nil,nil,function(_,source,ui)
         local chat=current()
         if source=="button" and chat and not loc.API.PolicyReadOnly then
-            chat.NoGlobalMemory=not chat.NoGlobalMemory; loc.API.SaveChats()
+            chat.NoGlobalMemory=not chat.NoGlobalMemory; ui.MarkUsed(); loc.API.SaveChats()
         end
         if w.refreshUsage then w.refreshUsage() end
     end)
@@ -26130,7 +26869,8 @@ loc.API.WorkspaceUsageFrame=addset("WorkspaceUsage","Context and Token Usage",15
     w.refreshUsage=function()
         local chat=current()
         budget.Button.Text=chat and w.contextSetting(chat.ContextBudget) or "Open a chat"
-        memory.Button.Text=chat and (chat.NoGlobalMemory and "Off" or "On") or "Open a chat"
+        if chat then memory.SetToggle(not chat.NoGlobalMemory)
+        else memory.SetToggle(nil); memory.Button.Text="Open a chat" end
         if not frame.Visible then return end
         local today,last=loc.API.DailyTokenUsage or {},loc.API.LastTokenUsage or {}
         local m=w.usageMetrics(today,last)
@@ -26166,25 +26906,28 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
         function(ui)
             for _, style in ipairs({"Instant", "Each Text", "Each Line"}) do ui.AddSelect(style) end
         end,
-        function(value, source)
-            if source ~= "select" then return end
+        function(value, source, ui)
+            if source ~= "select" or loc.API.ChatPreferences.Style==value then return end
             loc.API.ChatPreferences.Style = value
+            ui.MarkUsed()
             saved()
         end)
     rows.StyleType = o(frame, nil, "Style Type", false, false, "Normal", true, false, nil,
         function(ui)
             for _,effect in ipairs({"Normal","Bouncy","Random Alphabet","01 Hacker","Random Alphabet - Colorful","Big last letter"}) do ui.AddSelect(effect) end
         end,
-        function(value,source)
-            if source~="select" then return end
-            if loc.API.ChatPreferences.Style~="Instant" then loc.API.ChatPreferences.StyleType=value end
+        function(value,source,ui)
+            if source~="select" or loc.API.ChatPreferences.Style=="Instant" or loc.API.ChatPreferences.StyleType==value then return end
+            loc.API.ChatPreferences.StyleType=value
+            ui.MarkUsed()
             saved()
         end)
     local function toggle(key, label)
         return o(frame, nil, label, false, true, "Off", false, false, nil, nil,
-            function(_, source)
+            function(_, source, ui)
                 if source ~= "button" then return end
                 loc.API.ChatPreferences[key] = not loc.API.ChatPreferences[key]
+                ui.MarkUsed()
                 saved()
             end)
     end
@@ -26202,6 +26945,9 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
                     end
                     return
                 end
+                local old=loc.API.ChatPreferences[key]
+                if not old and rgb or old and not rgb or old and rgb and
+                    (old[1]~=rgb[1] or old[2]~=rgb[2] or old[3]~=rgb[3]) then ui.MarkUsed() end
                 colorFormats[key] = format
                 loc.API.ChatPreferences[key] = rgb
                 saved()
@@ -26231,19 +26977,23 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
                 ding("Enter a whole input text size from 12 to 32.",3,255,190,100)
                 return
             end
+            if loc.API.ChatPreferences.InputTextSize==size then return end
             loc.API.ChatPreferences.InputTextSize=size
+            ui.MarkUsed()
             saved()
         end)
-    o(frame,nil,"Restore Default Input Text Size",false,true,"Restore",false,false,nil,nil,function(_,source)
-        if source=="button" then
+    o(frame,nil,"Restore Default Input Text Size",false,true,"Restore",false,false,nil,nil,function(_,source,ui)
+        if source=="button" and loc.API.ChatPreferences.InputTextSize~=loc.API.NormalizeInputTextSize() then
             loc.API.ChatPreferences.InputTextSize=loc.API.NormalizeInputTextSize()
+            ui.MarkUsed()
             saved()
         end
     end)
     rows.AutoResizeInput = toggle("AutoResizeInput", "Auto Resize Input")
-    o(frame,nil,"Restore Default Input Size",false,true,"Restore",false,false,nil,nil,function(_,source)
-        if source=="button" then
+    o(frame,nil,"Restore Default Input Size",false,true,"Restore",false,false,nil,nil,function(_,source,ui)
+        if source=="button" and loc.API.ChatPreferences.AutoResizeInput~=true then
             loc.API.ChatPreferences.AutoResizeInput=true
+            ui.MarkUsed()
             saved()
         end
     end)
@@ -26274,10 +27024,10 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
         rows.StyleType.Button.TextTransparency=instant and 0.35 or 0
         rows.StyleType.Button.Text=instant and "Unavailable in Instant" or (p.StyleType or "Normal")
         if instant then rows.StyleType.CloseSelect() end
-        rows.UserRichText.Button.Text = p.UserRichText and "On" or "Off"
+        rows.UserRichText.SetToggle(p.UserRichText)
         if loc.API.ComposerEditor then loc.API.ComposerEditor.refresh() end
-        rows.CopyRichText.Button.Text = p.CopyRichText and "On" or "Off"
-        rows.AutoResizeInput.Button.Text = p.AutoResizeInput~=false and "On" or "Off"
+        rows.CopyRichText.SetToggle(p.CopyRichText)
+        rows.AutoResizeInput.SetToggle(p.AutoResizeInput~=false)
         rows.InputTextSize.Input.Text=tostring(p.InputTextSize)
         if loc.ComposerLayout then loc.ComposerLayout.apply() end
         for _, key in ipairs({"AssistantColor","UserColor"}) do
@@ -26303,6 +27053,30 @@ loc.API.NativeRenderingFrame=addset("NativeRendering","Intelligent and Native UI
     ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
     local policy=loc.API.RenderPolicy
     local rows={}
+    local page=frame
+    local sectionOrder=0
+    local function section(title)
+        sectionOrder+=1
+        frame=Instance.new("Frame")
+        frame.Name=title
+        frame.LayoutOrder=sectionOrder
+        frame.Size=UDim2.fromScale(1,0)
+        frame.AutomaticSize=Enum.AutomaticSize.Y
+        frame.BackgroundTransparency=1
+        frame.Parent=page
+        ListLayout(frame,0,4,"HLeft","VTop","SLayout","FillV")
+        local heading=Instance.new("TextLabel")
+        heading.Size=UDim2.new(1,-4,0,19)
+        heading.LayoutOrder=-1
+        heading.BackgroundTransparency=1
+        heading.TextXAlignment=Enum.TextXAlignment.Left
+        heading.TextColor3=Color3.fromRGB(169,209,247)
+        heading.TextSize=14
+        heading.Font=Enum.Font.SourceSansSemibold
+        heading.Text=title
+        heading.Parent=frame
+        loc.SettingsIndex.heading(heading)
+    end
     local function preferences()
         local p=loc.API.ChatPreferences
         p.Rendering=p.Rendering or policy.normalize()
@@ -26320,7 +27094,7 @@ loc.API.NativeRenderingFrame=addset("NativeRendering","Intelligent and Native UI
                 row.Button.Active=p.Rendering.Quality=="Custom"
                 row.Button.Text=p.Rendering.Quality=="Custom" and "Set" or "Custom only"
             else
-                row.Button.Text=type(value)=="boolean" and (value and "On" or "Off") or value
+                if type(value)=="boolean" then row.SetToggle(value) else row.Button.Text=value end
             end
         end
     end
@@ -26335,54 +27109,41 @@ loc.API.NativeRenderingFrame=addset("NativeRendering","Intelligent and Native UI
         end
     end
     local function switch(key,caption,legacy,remount)
-        rows[key]=o(frame,nil,caption,false,true,"On",false,false,nil,nil,function(_,source)
+        rows[key]=o(frame,nil,caption,false,true,"On",false,false,nil,nil,function(_,source,ui)
             if source~="button" then return end
             local p=preferences()
             local parent=legacy and p or p.Rendering
             parent[key]=not parent[key]
+            ui.MarkUsed()
             save(remount)
         end)
     end
+    section("Rendering")
     switch("NewAIResponse","Intelligent UI (New AI Response)",true,true)
     switch("MathRendering","Native Math Rendering",true,true)
     switch("Charts","Native Charts",false,true)
     switch("Illustrations","Image by Layout",false,true)
     switch("Scene3D","Native 3D Rendering",false,true)
+    section("Visual Effects")
     switch("Animations","UI Animations",false,false)
     switch("SmoothCurves","Smooth Curves",false,false)
     switch("Gradients","UI Gradients",false,true)
     switch("Strokes","UI Strokes",false,true)
+    section("Performance")
     switch("Adaptive","Adaptive Performance",false,false)
     switch("Monitor","Performance Monitor",false,false)
     local function choose(key,caption,choices)
         rows[key]=o(frame,nil,caption,false,false,choices[1],true,false,nil,function(ui)
             for _,choice in ipairs(choices) do ui.AddSelect(choice) end
-        end,function(value,source)
-            if source=="select" and table.find(choices,value) then
-                preferences().Rendering[key]=value; save(false)
+        end,function(value,source,ui)
+            if source=="select" and table.find(choices,value) and preferences().Rendering[key]~=value then
+                preferences().Rendering[key]=value; ui.MarkUsed(); save(false)
             end
         end)
     end
     choose("Quality","Rendering Quality",policy.qualities)
     choose("Budget","Resource Budget",policy.budgets)
-    local recoveryRow
-    recoveryRow=o(frame,nil,"Check JSON Structure After Failed Response",false,false,"Disabled",true,false,nil,function(ui)
-        ui.AddSelect("Disabled")
-        for i=1,5 do ui.AddSelect("Loop: "..i) end
-    end,function(value,source)
-        if source~="select" then return end
-        local count=policy.recoveryLimit(tonumber(value:match("^Loop: (%d+)$")))
-        preferences().JSONRecovery=count
-        recoveryRow.Button.Text=count>0 and "Loop: "..count or "Disabled"
-        save(false)
-        if count>0 then ding("AI-assisted recovery can consume additional provider tokens.",4,235,195,120)
-        elseif loc.API.UIRecovery.cancelActive then loc.API.UIRecovery.cancelActive() end
-    end)
-    frame:GetPropertyChangedSignal("Visible"):Connect(function()
-        if not frame.Visible then return end
-        local count=policy.recoveryLimit(preferences().JSONRecovery)
-        recoveryRow.Button.Text=count>0 and "Loop: "..count or "Disabled"
-    end)
+    section("Customize")
     for _,entry in ipairs({{"CurveResolution","Curve Resolution"},{"ActiveGUIBudget","Active GUI Budget"},
         {"IllustrationDetail","Illustration Detail"},{"AnimationFPS","Animation FPS Cap"},{"Detail3D","3D Detail"}}) do
         local key,caption=entry[1],entry[2]
@@ -26394,55 +27155,95 @@ loc.API.NativeRenderingFrame=addset("NativeRendering","Intelligent and Native UI
                 ding("Enter a whole number from "..rule[1].." to "..rule[2]..".",3,255,190,100)
                 return
             end
-            preferences().Rendering[key]=value; save(false)
+            if preferences().Rendering[key]==value then return end
+            preferences().Rendering[key]=value; ui.MarkUsed(); save(false)
         end)
     end
-    o(frame,nil,"Restore Rendering Defaults",false,true,"Restore",false,false,nil,nil,function(_,source)
-        if source=="button" then preferences().Rendering=policy.normalize(); save(true) end
+    section("Reliability")
+    local recoveryRow
+    recoveryRow=o(frame,nil,"Check JSON Structure After Failed Response",false,false,"Disabled",true,false,nil,function(ui)
+        ui.AddSelect("Disabled")
+        for i=1,5 do ui.AddSelect("Loop: "..i) end
+    end,function(value,source,ui)
+        if source~="select" then return end
+        local count=policy.recoveryLimit(tonumber(value:match("^Loop: (%d+)$")))
+        if count==policy.recoveryLimit(preferences().JSONRecovery) then return end
+        preferences().JSONRecovery=count
+        ui.MarkUsed()
+        recoveryRow.Button.Text=count>0 and "Loop: "..count or "Disabled"
+        save(false)
+        if count>0 then ding("AI-assisted recovery can consume additional provider tokens.",4,235,195,120)
+        elseif loc.API.UIRecovery.cancelActive then loc.API.UIRecovery.cancelActive() end
+    end)
+    page:GetPropertyChangedSignal("Visible"):Connect(function()
+        if not page.Visible then return end
+        local count=policy.recoveryLimit(preferences().JSONRecovery)
+        recoveryRow.Button.Text=count>0 and "Loop: "..count or "Disabled"
+    end)
+    section("Preset Management")
+    o(frame,nil,"Restore Rendering Defaults",false,true,"Restore",false,false,nil,nil,function(_,source,ui)
+        if source~="button" then return end
+        local p=preferences()
+        local defaults=policy.normalize()
+        for key,value in pairs(defaults) do
+            if p.Rendering[key]~=value then
+                p.Rendering=defaults
+                ui.MarkUsed()
+                save(true)
+                return
+            end
+        end
     end)
     local nameRow=o(frame,nil,"Preset name",false,false,"",false,true,"Name",nil,nil)
     local function preset(name)
         for i,entry in ipairs(preferences().RenderPresets) do if entry.name==name then return entry,i end end
     end
     local function presetAction(caption,fn)
-        o(frame,nil,caption,false,true,caption,false,false,nil,nil,function(_,source)
+        o(frame,nil,caption,false,true,caption,false,false,nil,nil,function(_,source,ui)
             if source~="button" then return end
             local name=policy.name(nameRow.Input.Text)
             if not name then ding("Enter a preset name of up to 40 bytes.",3,255,190,100); return end
             local entry,index=preset(name)
-            fn(name,entry,index)
+            fn(name,entry,index,ui)
         end)
     end
     local function report(text)
         ding(text,3,160,212,250)
     end
-    presetAction("Save Preset",function(name,entry,index)
+    presetAction("Save Preset",function(name,entry,index,ui)
         local list=preferences().RenderPresets
         if not entry and #list>=8 then report("The eight preset slots are full."); return end
-        list[index or #list+1]={version=policy.version,name=name,settings=policy.normalize(preferences().Rendering)}
+        local config=policy.normalize(preferences().Rendering)
+        if entry then
+            local same=true
+            for key,value in pairs(config) do if entry.settings[key]~=value then same=false; break end end
+            if same then report("Preset already matches these settings."); return end
+        end
+        list[index or #list+1]={version=policy.version,name=name,settings=config}
+        ui.MarkUsed()
         save(false); report("Preset saved.")
     end)
-    presetAction("Load Preset",function(_,entry)
+    presetAction("Load Preset",function(_,entry,_,ui)
         if not entry then report("Preset not found."); return end
-        preferences().Rendering=policy.normalize(entry.settings); save(true); report("Preset loaded.")
+        preferences().Rendering=policy.normalize(entry.settings); ui.MarkUsed(); save(true); report("Preset loaded.")
     end)
-    presetAction("Delete Preset",function(_,entry,index)
+    presetAction("Delete Preset",function(_,entry,index,ui)
         if not entry then report("Preset not found."); return end
-        table.remove(preferences().RenderPresets,index); save(false); report("Preset deleted.")
+        table.remove(preferences().RenderPresets,index); ui.MarkUsed(); save(false); report("Preset deleted.")
     end)
     o(frame,nil,"Rename Preset",false,true,"Rename",false,true,"New name",nil,function(_,source,ui)
         if source~="button" then return end
         local entry=preset(policy.name(nameRow.Input.Text))
         local newName=policy.name(ui.Input.Text)
         if not entry or not newName or preset(newName) then report("Use an existing name and a new unique name."); return end
-        entry.name=newName; nameRow.Input.Text=newName; save(false); report("Preset renamed.")
+        entry.name=newName; nameRow.Input.Text=newName; ui.MarkUsed(); save(false); report("Preset renamed.")
     end)
     local exchange=o(frame,nil,"Import Preset JSON",false,true,"Import",false,true,"Preset JSON",nil,function(_,source,ui)
         if source~="button" then return end
         local entry=policy.import(ui.Input.Text)
         local p=preferences()
         if not entry or #p.RenderPresets>=8 or preset(entry.name) then report("Import needs a valid unique preset and a free slot."); return end
-        table.insert(p.RenderPresets,entry); nameRow.Input.Text=entry.name; save(false); report("Preset imported.")
+        table.insert(p.RenderPresets,entry); nameRow.Input.Text=entry.name; ui.MarkUsed(); save(false); report("Preset imported.")
     end)
     presetAction("Export Preset",function(_,entry)
         if not entry then report("Preset not found."); return end
@@ -26453,6 +27254,7 @@ loc.API.NativeRenderingFrame=addset("NativeRendering","Intelligent and Native UI
         if type(copy)=="function" and pcall(copy,value) then report("Preset copied.")
         else report("Preset JSON is in the Import field.") end
     end)
+    section("Benchmark")
     local status=loc.API.Workspace.settingsText(frame,"TextLabel",UDim2.new(1,-8,0,112),Color3.fromRGB(38,53,70))
     status.AutomaticSize=Enum.AutomaticSize.Y
     status.Size=UDim2.new(1,-8,0,0)
@@ -26528,11 +27330,11 @@ loc.API.NativeRenderingFrame=addset("NativeRendering","Intelligent and Native UI
     o(frame,nil,"Stop Benchmark",false,true,"Stop",false,false,nil,nil,function(_,source)
         if source=="button" and policy.stopBenchmark then policy.stopBenchmark("Stopped") end
     end)
-    frame:GetPropertyChangedSignal("Visible"):Connect(function()
-        if frame.Visible then refresh()
+    page:GetPropertyChangedSignal("Visible"):Connect(function()
+        if page.Visible then refresh()
         elseif policy.stopBenchmark then policy.stopBenchmark("Closed") end
     end)
-    frame.Destroying:Connect(function() if policy.stopBenchmark then policy.stopBenchmark("Closed") end end)
+    page.Destroying:Connect(function() if policy.stopBenchmark then policy.stopBenchmark("Closed") end end)
     loc.API.RefreshNativeResponsePreference=refresh
     refresh()
 end)
@@ -26579,11 +27381,13 @@ end
 loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     local generation=loc.API.GenerationTrace
-    o(frame,nil,"Generation Debug Mode",false,true,"OFF",false,false,nil,nil,function(_,source,ui)
+    local generationRow=o(frame,nil,"Generation Debug Mode",false,true,"Off",false,false,nil,nil,function(_,source,ui)
         if source~="button" then return end
         generation.set(not generation.enabled)
-        ui.Button.Text=generation.enabled and "ON" or "OFF"
+        ui.SetToggle(generation.enabled)
+        ui.MarkUsed()
     end)
+    generationRow.SetToggle(generation.enabled)
     o(frame,nil,"Capture Next Failed Descriptor Structure",false,true,"Arm",false,false,nil,nil,function(_,source)
         if source~="button" then return end
         if not generation.enabled then ding("Turn on Generation Debug Mode first.",3,230,180,100); return end
@@ -26598,11 +27402,13 @@ loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features", 196, 160, 24
         else ding("Clipboard is unavailable in this client.",3,230,180,100) end
     end)
     local trace=loc.API.GhostTrace
-    o(frame,nil,"Ghosting Debug Mode",false,true,"OFF",false,false,nil,nil,function(_,source,ui)
+    local traceRow=o(frame,nil,"Ghosting Debug Mode",false,true,"Off",false,false,nil,nil,function(_,source,ui)
         if source~="button" then return end
         trace.set(not trace.enabled)
-        ui.Button.Text=trace.enabled and "ON" or "OFF"
+        ui.SetToggle(trace.enabled)
+        ui.MarkUsed()
     end)
+    traceRow.SetToggle(trace.enabled)
     o(frame,nil,"Ghosting Diagnostics",false,true,"Copy",false,false,nil,nil,function(_,source)
         if source~="button" then return end
         trace.audit()
@@ -26617,6 +27423,7 @@ loc.API.LoadGlobalMemory()
 if type(loc.API.RefreshMemoryReviewText) == "function" then loc.API.RefreshMemoryReviewText() end
 loc.API.RefreshPendingAttachmentUI()
 loc.API.LoadChats()
+loc.SettingsIndex.loadUsage()
 loc.API.Workspace.startWelcome()
 ding("Current model: " .. tostring(loc.API.Active.Model), 4, 150, 210, 255)
 do
@@ -30335,10 +31142,12 @@ More information in discord you can find the link at About or on the ScriptBlox/
 
     local function showSettings()
         oset = true
+        loc.SettingsIndex.lifecycle(true)
+        loc.SettingsIndex.clear()
         set.Image = "rbxassetid://99070092445366"
         Tween(inf2,{Position=UDim2.new(0,0,-1,-5)},0.2)
         if typeof(group) == "Instance" then
-            group.Visible = true
+            loc.SettingsIndex.setAvailable(group,true)
             local moreButton = group.Parent and group.Parent:FindFirstChild("more")
             if moreButton and moreButton:IsA("ImageButton") then
                 moreButton.Image = "rbxassetid://76063966669126"
