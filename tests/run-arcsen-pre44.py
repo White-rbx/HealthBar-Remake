@@ -28,7 +28,8 @@ def luau(value):
 simulation = (tests / "arcsen-pre43-sim-gui.luau").read_text()
 production = clip("-- Scene fields and constructors", "loc.API.ValidateChatUIComponent =")
 native = clip("loc.API.ValidateNativeRecoveryObject =", "loc.API.BuildSystemPrompt =")
-fixture = (tests / "arcsen-pre44-viewport.luau").read_text().replace("-- PRODUCTION", native+"\n"+production)
+diagnostics = clip("-- Generation diagnostics and outbound JSON validation.", "-- ===== API backend")
+fixture = (tests / "arcsen-pre44-viewport.luau").read_text().replace("-- PRODUCTION", diagnostics+"\n"+native+"\n"+production)
 examples = []
 for marker in re.finditer(r"\[\[ARCSEN_UI:(?=\{)", production):
     tail=production[marker.end():]
@@ -80,6 +81,23 @@ fixture += "\nloc.API.NativeResponseFullPrompt=[=[" + clip("loc.API.NativeRespon
 fixture += "\ndo local w=loc.API.Workspace\n" + clip(
     "    local function contains(text,phrases)", "    w.estimate=") + "\nend"
 fixture += "\n" + (tests / "arcsen-pre45-prompt.luau").read_text()
+fixture += "\n" + clip("loc.API.GetTaskSummary = function", "-- Workspace preferences")
+fixture += "\ndo local w=loc.API.Workspace\n" + clip("    w.prefix=function(value,limit)", "    w.dates=function") + "\nend"
+fixture += "\n" + (tests / "arcsen-pre458-reliability.luau").read_text()
+fixture += "\ndo local w=loc.API.Workspace\n" + clip(
+    "    w.contextLimits=", "    local function contains(text,phrases)") + "\nend"
+fixture += "\n" + clip("loc.API.ComposeUserContent =", "loc.API.PruneAttachmentQuota =")
+fixture += """
+local base64={encode=function() return "iVBORw0KGgpmaXh0dXJl" end}
+local function readfile(path)
+    if path=="synthetic.png" then return "\\137PNG\\r\\n\\26\\nfixture" end
+    if path=="synthetic.pdf" then return "%PDF-fixture" end
+    error("Unknown attachment")
+end
+"""
+fixture += "\n" + clip("loc.API.EncodeAttachmentBase64 =", "-- Attachment file discovery")
+fixture += "\n" + clip("loc.API.ResponseGuard =", "loc.API.ParseAssistantResponse =")
+fixture += "\n" + (tests / "arcsen-pre458-transport.luau").read_text()
 scroll_production = clip("loc.API.CreateChatScrollController=", "\ndo\n    local layout=c_scr:FindFirstChildOfClass")
 scroll = scroll_production + "\nlocal createController=loc.API.CreateChatScrollController\n" + (tests / "arcsen-pre433-scroll.luau").read_text()
 ghost = (tests / "arcsen-pre443-ghost.luau").read_text()
@@ -91,7 +109,47 @@ ghost_production = "\n".join([
 ghost = ghost.replace("-- PRODUCTION EXCERPTS", ghost_production)
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("luau")
+parser.add_argument("--descriptor", type=Path, help="locally inspect a sanitized JSON descriptor from disk")
+parser.add_argument("--descriptor-kind", choices=["scene", "native"], help="envelope for a detached descriptor")
 args = parser.parse_args()
+if args.descriptor:
+    raw = args.descriptor.read_text()
+    try:
+        document = json.loads(raw)
+    except ValueError:
+        document = None
+    kind = args.descriptor_kind or ("scene" if isinstance(document, dict) and "scene3d" in document else "native")
+    fixture += "\nlocal inspectedRaw=" + luau(raw) + "\nlocal inspectedDoc=" + luau(document)
+    native = "true" if kind == "native" else "false"
+    fixture += """
+do
+    local trace=loc.API.GenerationTrace
+    trace.set(true)
+    trace.inspectNext=true
+    s.HttpService.JSONDecode=function(_,raw)
+        assert(raw==inspectedRaw or raw:match("^%s*(.-)%s*$")==inspectedRaw:match("^%s*(.-)%s*$"))
+        return assert(inspectedDoc,"Invalid JSON")
+    end
+    loc.API.ChatUIMode="Allow"
+    loc.API.ChatPreferences.NewAIResponse=true
+    local native=KIND
+    local wire=native and "[[ARCSEN_NATIVE]]"..inspectedRaw.."[[/ARCSEN_NATIVE]]" or "[[ARCSEN_UI:"..inspectedRaw.."]]"
+    local meta={ChatUIMode="Allow",ExpectsChatUI=not native,NativeResponseEnabled=true,NativeIntent=native and "composition" or nil}
+    local text,parts=loc.API.ProtectNativeResponse(wire,{finishReason="STOP"})
+    local spec,_,failure,issue=loc.API.ResolveUIResponse(text,nil,meta,parts)
+    if native and failure and issue and issue.code=="NATIVE_COMPONENT_REQUIRED" then
+        local parsed,_,nativeIssue=loc.API.ParseNativeResponse(loc.API.RestoreNativeResponse(text,parts))
+        for _,part in ipairs(parsed) do if part.kind=="block" then failure=nil; issue=nil; break end end
+        if nativeIssue then issue=nativeIssue end
+    end
+    if failure then
+        trace.record(meta,issue and issue.stage or "Descriptor validation",issue)
+        print(trace.export())
+    else
+        print("LOCAL DESCRIPTOR ACCEPTED ("..(native and "Native" or "scene")..")")
+    end
+end
+""".replace("KIND",native)
 with tempfile.TemporaryDirectory(prefix="arcsen-pre44-") as tmp:
     for name, script in [("viewport", fixture), ("scroll", scroll), ("ghost", ghost)]:
         path = Path(tmp) / (name + ".luau")
