@@ -91,6 +91,8 @@ fixture += "\n" + (tests / "arcsen-pre45-prompt.luau").read_text()
 fixture += "\n" + clip("loc.API.GetTaskSummary = function", "-- Workspace preferences")
 fixture += "\ndo local w=loc.API.Workspace\n" + clip("    w.prefix=function(value,limit)", "    w.dates=function") + "\nend"
 fixture += "\n" + (tests / "arcsen-pre458-reliability.luau").read_text()
+fixture += "\n" + clip("loc.API.UIRecovery={}", "loc.API.FailGeneration = function")
+fixture += "\n" + (tests / "arcsen-pre4519-recovery.luau").read_text()
 fixture += "\ndo local w=loc.API.Workspace\n" + clip(
     "    w.contextLimits=", "    local function contains(text,phrases)") + "\nend"
 fixture += "\n" + clip("loc.API.ComposeUserContent =", "loc.API.PruneAttachmentQuota =")
