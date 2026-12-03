@@ -38,6 +38,7 @@ local vectorType={
 function Vector2.new(x,y) return setmetatable({X=x,Y=y},vectorType) end
 local function rgb(...) return setmetatable({...},{__simType="Color3"}) end
 local Color3={fromRGB=rgb,fromHSV=rgb,new=rgb}
+local ColorSequence={new=function(...) return {...} end}
 local realTypeof=typeof
 local function typeof(value)
     local mt=type(value)=="table" and getmetatable(value)

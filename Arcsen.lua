@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.45 ",
+	sion = " UIs 7.3.52-pre.45.1 ",
 	logs = [[
+(QA: 03/12/2026) Pre.45.1: Render declarative illustrations with bounded Native graphics primitives. Development only.
 (QA: 03/12/2026) Pre.45: Compose responsive layouts with Native controls and shared local state. Development only.
 (QA: 03/12/2026) Pre.44.3: Unify 3D intent, validate requested UI, retain manual Retry, and instrument chat rendering. Development only.
 (QA: 02/12/2026) Pre.44.2: Harden scene cleanup and add bounded declarative animation with capability-specific prompts. Development only.
@@ -5032,6 +5033,320 @@ do
     end
 end
 
+do
+    local schema=loc.API.NativeSchema
+    local art={maxShapes=48,maxParts=220,maxDepth=3,maxPoints=12}
+    loc.API.NativeIllustration=art
+    local function range(low,high)
+        return function(value) return schema.number(value) and value>=low and value<=high end
+    end
+    local bounds=range(0,1000)
+    local dimension=range(1,1000)
+    local function asset(value) return type(value)=="string" and #value<=20 and value:match("^%d+$")~=nil end
+    local function boolean(value) return type(value)=="boolean" end
+    local function layer(value) return bounds(value) and value<=12 and value%1==0 end
+    local shapeTypes={
+        rectangle="box",["rounded-rectangle"]="box",circle="box",ellipse="box",
+        triangle="points",polygon="points",line="points",polyline="points",path="points",
+        text="box",icon="box",image="box",gradient="box",group="group",layer="group",
+    }
+    local attributes={
+        x=bounds,y=bounds,width=dimension,height=dimension,rotation=range(-180,180),scale=range(0.25,2),
+        opacity=range(0,1),fill=schema.rgb,stroke=schema.rgb,strokeWidth=range(1,24),layer=layer,
+        radius=range(1,80),text=schema.short,textSize=range(8,80),assetId=asset,icon=schema.short,
+        endColor=schema.rgb,closed=boolean,clip=boolean
+    }
+    local common={opacity=true,layer=true}
+    local frameKeys={x=true,y=true,width=true,height=true,rotation=true,scale=true}
+    local colored={rectangle=true,["rounded-rectangle"]=true,circle=true,ellipse=true,gradient=true}
+    local fillable={triangle=true,polygon=true,path=true}
+    local function point(value)
+        return schema.array(value,2,2) and bounds(value[1]) and bounds(value[2])
+    end
+    function art.validate(descriptor,path,fail,defs)
+        if not schema.checkFields(descriptor,{type=true,label=true,viewBox=true,shapes=true,when=true,style=true},path,fail) then return false end
+        if not schema.short(descriptor.label) then return fail(path..".label","ART_LABEL","Add a short description of the illustration.") end
+        if not schema.array(descriptor.viewBox,2,2) or not dimension(descriptor.viewBox[1]) or not dimension(descriptor.viewBox[2])
+            or descriptor.viewBox[1]/descriptor.viewBox[2]<0.5 or descriptor.viewBox[1]/descriptor.viewBox[2]>4 then
+            return fail(path..".viewBox","ART_VIEWBOX","Use [width,height] in 1–1000 with aspect ratio 0.5–4.")
+        end
+        local count,parts=0,0
+        local function checkList(shapes,depth,at)
+            if depth>art.maxDepth or not schema.array(shapes,1,art.maxShapes) then
+                return fail(at,"ART_SHAPES","Expected a nonempty array of shapes with nesting depth ≤3.")
+            end
+            for i,shape in ipairs(shapes) do
+                local at=schema.index(at,i)
+                local kind=type(shape)=="table" and type(shape.type)=="string" and shape.type
+                local family=kind and shapeTypes[kind]
+                if not family then return fail(at..".type","ART_TYPE","Unsupported illustration primitive.") end
+                count+=1
+                parts+=1
+                local keys=table.clone(common)
+                keys.type=true
+                if family~="points" then
+                    for key in pairs(frameKeys) do keys[key]=true end
+                    for _,key in ipairs({"x","y","width","height"}) do
+                        if shape[key]==nil then return fail(at.."."..key,"ART_GEOMETRY","Rectangular shapes and groups require x, y, width and height.") end
+                    end
+                end
+                if colored[kind] then keys.fill=true; keys.stroke=true; keys.strokeWidth=true end
+                if kind=="ellipse" then parts+=32 end
+                if kind=="rounded-rectangle" then keys.radius=true end
+                if kind=="gradient" then keys.endColor=true end
+                if kind=="text" then keys.text=true; keys.textSize=true; keys.fill=true end
+                if kind=="icon" then keys.icon=true; keys.fill=true end
+                if kind=="image" then keys.assetId=true; keys.fill=true end
+                if family=="group" then keys.children=true; keys.clip=true end
+                if family=="points" then
+                    keys.points=true; keys.stroke=true; keys.strokeWidth=true
+                    if fillable[kind] then keys.fill=true end
+                    if kind=="path" then keys.closed=true end
+                end
+                art.bindingFields(keys,kind)
+                if not schema.checkFields(shape,keys,at,fail) then return false end
+                for key,value in pairs(shape) do
+                    local check=attributes[key]
+                    if check and not check(value) then return fail(at.."."..key,"ART_PROPERTY","Invalid illustration property.") end
+                end
+                if not art.validateBindings(shape,defs,at,fail) then return false end
+                if (kind=="text" and not shape.text) or (kind=="icon" and not shape.icon)
+                    or (kind=="image" and not shape.assetId) or (kind=="gradient" and (not shape.fill or not shape.endColor)) then
+                    return fail(at,"ART_REQUIRED","Supply text, icon, assetId or both gradient colors for this primitive.")
+                end
+                if kind=="circle" and shape.width~=shape.height then return fail(at,"ART_CIRCLE","Use equal width and height for a circle.") end
+                if family=="group" then
+                    if shape.clip and (shape.rotation or 0)~=0 then
+                        return fail(at,"ART_CLIP_ROTATION","A clipping group must have zero rotation.")
+                    end
+                    if not checkList(shape.children,depth+1,at..".children") then return false end
+                elseif family=="points" then
+                    local min=(kind=="triangle" or kind=="polygon") and 3 or 2
+                    local max=kind=="line" and 2 or kind=="triangle" and 3 or art.maxPoints
+                    if not schema.array(shape.points,min,max) then return fail(at..".points","ART_POINTS","Supply the required array of [x,y] points.") end
+                    for _,value in ipairs(shape.points) do
+                        if not point(value) then return fail(at..".points","ART_POINT","Each point is [x,y] in 0–1000.") end
+                    end
+                    if shape.fill and kind=="path" and (not shape.closed or #shape.points<3) then
+                        return fail(at..".fill","ART_PATH_FILL","Fill needs a closed path with at least three points.")
+                    end
+                    parts+=#shape.points+(shape.fill and 12*math.floor(#shape.points/2) or 0)
+                end
+                if count>art.maxShapes or parts>art.maxParts then
+                    return fail(at,"ART_BUDGET","Illustration exceeds its shape or geometry budget.")
+                end
+            end
+            return true
+        end
+        return checkList(descriptor.shapes,1,path..".shapes")
+    end
+    function art.bindingFields() end
+    function art.validateBindings() return true end
+
+    -- Fixed-cost scan strips fill closed polygonal paths using an even/odd rule.
+    function art.fillStrips(points)
+        local low,high=math.huge,-math.huge
+        for _,point in ipairs(points) do low=math.min(low,point[2]); high=math.max(high,point[2]) end
+        local step=(high-low)/12
+        local strips={}
+        if step==0 then return strips end
+        for band=0,11 do
+            local y=low+(band+0.5)*step
+            local crossings={}
+            for i,p in ipairs(points) do
+                local q=points[i%#points+1]
+                if (p[2]<=y and q[2]>y) or (q[2]<=y and p[2]>y) then
+                    crossings[#crossings+1]=p[1]+(q[1]-p[1])*(y-p[2])/(q[2]-p[2])
+                end
+            end
+            table.sort(crossings)
+            for i=1,#crossings-1,2 do
+                strips[#strips+1]={crossings[i],y-step/2,crossings[i+1]-crossings[i],step}
+            end
+        end
+        return strips
+    end
+    function art.guide()
+        local names={}
+        for name in pairs(shapeTypes) do names[#names+1]=name end
+        table.sort(names)
+        return "\nIMAGE BY LAYOUT: Embed an illustration leaf in interactive-panel.layout (states:[] for static art). Fields: type, label (description), viewBox:[width,height], shapes:[...], optional when/style. Coordinates share viewBox units, x right/y down; use 0–1000 and stay in bounds. Shape types: "..table.concat(names,", ")..". Boxes/groups require x,y,width,height; optional rotation, scale, opacity, layer. Shape-specific fields: fill/stroke RGB and strokeWidth on solid boxes; rounded-rectangle radius; gradient fill and endColor; text text/textSize/fill; icon icon/fill; image digit-only assetId/fill. group/layer use children and optional clip at zero rotation. line needs two points, triangle exactly three, polygon 3–12, polyline/path 2–12; points are [x,y]. These support stroke/strokeWidth; fills on triangles, polygons and closed paths only, using coarse scan strips. Paths use straight segments, no SVG. Max depth 3, 48 shapes, 220 geometry units. No scripts or external image generation.\n"
+    end
+    function art.render(host,descriptor,font,color,connect,watch,read,colors)
+        local canvas=Instance.new("Frame")
+        canvas.Name="NativeIllustration"
+        canvas.BackgroundTransparency=1
+        canvas.BorderSizePixel=0
+        canvas.ClipsDescendants=true
+        canvas.Size=UDim2.fromScale(1,0)
+        canvas.Parent=host
+        local drawing=Instance.new("Frame")
+        drawing.BackgroundTransparency=1
+        drawing.BorderSizePixel=0
+        drawing.AnchorPoint=Vector2.new(0.5,0.5)
+        drawing.Position=UDim2.fromScale(0.5,0.5)
+        drawing.Parent=canvas
+        local box=descriptor.viewBox
+        local function tint(rgb) return rgb and Color3.fromRGB(table.unpack(rgb)) or color end
+        local updates={}
+        local drawOrder=canvas.ZIndex
+        local function drawList(parent,shapes,alpha,inheritedScale)
+            local ordered=table.clone(shapes)
+            local order={}
+            for i,shape in ipairs(ordered) do order[shape]=i end
+            table.sort(ordered,function(a,b)
+                local al,bl=a.layer or 0,b.layer or 0
+                return al==bl and order[a]<order[b] or al<bl
+            end)
+            for _,shape in ipairs(ordered) do
+                local kind=shape.type
+                local family=shapeTypes[kind]
+                local opacity=alpha*(shape.opacity or 1)
+                local class=kind=="text" and "TextLabel" or (kind=="icon" or kind=="image") and "ImageLabel" or "Frame"
+                local object=Instance.new(class)
+                object.Name="Illustration_"..kind
+                drawOrder+=1
+                object.ZIndex=drawOrder
+                object.BackgroundTransparency=1
+                object.BorderSizePixel=0
+                object.Parent=parent
+                if family=="points" then
+                    object.Size=UDim2.fromScale(1,1)
+                    local geometry={}
+                    local function piece(x,y,w,h,rotation,rgb,center)
+                        local segment=Instance.new("Frame")
+                        segment.Name="IllustrationSegment"
+                        segment.ZIndex=object.ZIndex
+                        segment.BorderSizePixel=0
+                        segment.BackgroundColor3=tint(rgb)
+                        segment.BackgroundTransparency=1-opacity
+                        segment.AnchorPoint=center and Vector2.new(0.5,0.5) or Vector2.new(0,0)
+                        segment.Rotation=rotation
+                        segment.Parent=object
+                        geometry[#geometry+1]={segment,x,y,w,h}
+                    end
+                    if shape.fill then
+                        for _,strip in ipairs(art.fillStrips(shape.points)) do
+                            piece(strip[1],strip[2],strip[3],strip[4],0,shape.fill)
+                        end
+                    end
+                    if not shape.fill or shape.stroke then
+                        local closed=kind=="triangle" or kind=="polygon" or shape.closed==true
+                        for i=1,#shape.points-(closed and 0 or 1) do
+                            local p,q=shape.points[i],shape.points[i%#shape.points+1]
+                            local dx,dy=q[1]-p[1],q[2]-p[2]
+                            if dx~=0 or dy~=0 then
+                                piece((p[1]+q[1])/2,(p[2]+q[2])/2,math.sqrt(dx*dx+dy*dy),shape.strokeWidth or 2,
+                                    math.deg(math.atan2(dy,dx)),shape.stroke,true)
+                            end
+                        end
+                    end
+                    updates[#updates+1]=function(scale)
+                        for _,part in ipairs(geometry) do
+                            part[1].Position=UDim2.fromOffset(part[2]*scale*inheritedScale,part[3]*scale*inheritedScale)
+                            part[1].Size=UDim2.fromOffset(part[4]*scale*inheritedScale,math.max(0.6,part[5]*scale*inheritedScale))
+                        end
+                    end
+                else
+                    object.Rotation=shape.rotation or 0
+                    local corner,edge
+                    local oval
+                    if kind=="ellipse" then
+                        oval={}
+                        for i=1,16 do
+                            local strip=Instance.new("Frame")
+                            strip.BorderSizePixel=0; strip.ZIndex=object.ZIndex
+                            strip.BackgroundColor3=tint(shape.fill); strip.BackgroundTransparency=1-opacity
+                            strip.Parent=object
+                            oval[i]={fill=strip}
+                            if shape.stroke then
+                                local outline=Instance.new("Frame")
+                                outline.BorderSizePixel=0; outline.ZIndex=object.ZIndex+1
+                                outline.AnchorPoint=Vector2.new(0.5,0.5)
+                                outline.BackgroundColor3=tint(shape.stroke); outline.BackgroundTransparency=1-opacity
+                                outline.Parent=object
+                                oval[i].outline=outline
+                            end
+                        end
+                        if shape.stroke then drawOrder+=1 end
+                    elseif colored[kind] then
+                        object.BackgroundTransparency=1-opacity
+                        object.BackgroundColor3=kind=="gradient" and Color3.new(1,1,1) or tint(shape.fill)
+                        if kind=="circle" or kind=="rounded-rectangle" then
+                            corner=Instance.new("UICorner"); corner.Parent=object
+                            corner.CornerRadius=UDim.new(1,0)
+                        end
+                        if shape.stroke then
+                            edge=Instance.new("UIStroke")
+                            edge.Color=tint(shape.stroke); edge.Transparency=1-opacity; edge.Parent=object
+                        end
+                        if kind=="gradient" then
+                            local gradient=Instance.new("UIGradient")
+                            gradient.Color=ColorSequence.new(tint(shape.fill),tint(shape.endColor))
+                            gradient.Parent=object
+                        end
+                    elseif kind=="text" then
+                        object.Text=shape.text; object.Font=font
+                        object.TextWrapped=true; object.RichText=false
+                        object.TextColor3=tint(shape.fill); object.TextTransparency=1-opacity
+                    elseif kind=="icon" or kind=="image" then
+                        object.Image=kind=="image" and "rbxassetid://"..shape.assetId or loc.ResolveArcsenIcon(shape.icon) or loc.ResolveArcsenIcon("info") or ""
+                        object.ImageColor3=shape.fill and tint(shape.fill) or Color3.new(1,1,1)
+                        object.ImageTransparency=1-opacity; object.ScaleType=Enum.ScaleType.Fit
+                    else
+                        object.ClipsDescendants=shape.clip==true
+                        drawList(object,shape.children,opacity,inheritedScale*(shape.scale or 1))
+                    end
+                    updates[#updates+1]=function(scale)
+                        scale*=inheritedScale
+                        local size=shape.scale or 1
+                        local x,y=shape.x,shape.y
+                        local width,height=shape.width,shape.height
+                        x,y,width,height=art.applyBindings(shape,read,colors,object,alpha,x,y,width,height)
+                        object.Position=UDim2.fromOffset(x*scale,y*scale)
+                        object.Size=UDim2.fromOffset(width*scale*size,height*scale*size)
+                        if oval then
+                            local w,h=width*scale*size,height*scale*size
+                            for i,band in ipairs(oval) do
+                                local ratio=math.sqrt(1-((i-0.5)/8-1)^2)
+                                band.fill.Position=UDim2.fromScale((1-ratio)/2,(i-1)/16)
+                                band.fill.Size=UDim2.new(ratio,0,1/16,0.3)
+                                if band.outline then
+                                    local a,b=(i-1)*math.pi/8,i*math.pi/8
+                                    local x1,y1=math.cos(a)*w/2,math.sin(a)*h/2
+                                    local x2,y2=math.cos(b)*w/2,math.sin(b)*h/2
+                                    band.outline.Position=UDim2.fromOffset(w/2+(x1+x2)/2,h/2+(y1+y2)/2)
+                                    band.outline.Size=UDim2.fromOffset(math.sqrt((x2-x1)^2+(y2-y1)^2)+0.5,math.max(1,(shape.strokeWidth or 2)*scale))
+                                    band.outline.Rotation=math.deg(math.atan2(y2-y1,x2-x1))
+                                end
+                            end
+                        end
+                        if corner and kind=="rounded-rectangle" then corner.CornerRadius=UDim.new(0,(shape.radius or 8)*scale) end
+                        if edge then edge.Thickness=math.max(1,(shape.strokeWidth or 2)*scale) end
+                        if kind=="text" then object.TextSize=math.clamp((shape.textSize or 20)*scale,8,42) end
+                    end
+                end
+            end
+        end
+        drawList(drawing,descriptor.shapes,1,1)
+        local function refresh()
+            local available=math.floor(canvas.AbsoluteSize.X)
+            if available<1 then return end
+            local scale=math.min(available/box[1],360/box[2])
+            local height=math.ceil(box[2]*scale)
+            local size=UDim2.new(1,0,0,height)
+            if canvas.Size~=size then canvas.Size=size end
+            drawing.Size=UDim2.fromOffset(box[1]*scale,box[2]*scale)
+            for _,update in ipairs(updates) do update(scale) end
+        end
+        connect(canvas:GetPropertyChangedSignal("AbsoluteSize"),refresh)
+        watch(refresh)
+        refresh()
+        return canvas
+    end
+    function art.applyBindings(_,_,_,_,_,x,y,width,height) return x,y,width,height end
+end
+
 loc.API.ValidateNativeInteractivePanel = function(d)
     local schema=loc.API.NativeSchema
     local limits,array,short,idx=schema.limits,schema.array,schema.short,schema.index
@@ -5097,7 +5412,7 @@ loc.API.ValidateNativeInteractivePanel = function(d)
         end
         local order=schema.derivedOrder(defs,d.derived or {},fail)
         if not order then return nil end
-        local total,charts,pies,tables,containers=0,0,0,0,0
+        local total,charts,pies,tables,containers,illustrations=0,0,0,0,0,0
         local conditionBudget={left=limits.conditionNodes}
         local initial=schema.initial(defs,order)
         local function validateLeaf(c,rowSize,path)
@@ -5119,7 +5434,12 @@ loc.API.ValidateNativeInteractivePanel = function(d)
                 if writable and def.expr then return fail(path..".bind","READ_ONLY_BIND","Derived state cannot be changed by a control.") end
                 return true
             end
-            if kind=="interactive-table" then
+            if kind=="illustration" then
+                illustrations+=1
+                if illustrations>2 then return fail(path,"ART_PANEL_BUDGET","At most two illustrations per panel.") end
+                return loc.API.NativeIllustration.validate(c,path,fail,defs)
+                    and schema.validatePresentation(c,{},defs,conditionBudget,path,fail)
+            elseif kind=="interactive-table" then
                 tables+=1
                 if tables>limits.tables then return fail(path,"PANEL_TABLE_LIMIT","A panel may have at most 2 interactive tables.") end
                 return schema.validateTable(c,true,path,fail) and schema.validatePresentation(c,{},defs,conditionBudget,path,fail)
@@ -6920,7 +7240,9 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                 if c.align then alignText(b) end
             end
             watch(function() host.Visible=schema.condition(c.when,values) end)
-            if c.type=="interactive-table" then
+            if c.type=="illustration" then
+                loc.API.NativeIllustration.render(host,c,font,color,connect,watch,function(id) return values[id] end,colors)
+            elseif c.type=="interactive-table" then
                 tableResets[#tableResets+1]=interactiveTable(host,c)
             elseif c.type=="divider" then
                 frame(host,1,1,colors.Muted).BackgroundTransparency=0.4
@@ -7951,8 +8273,9 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
             reference,selectedProfile=loc.API.Workspace.nativeReference(loc.API.NativeResponseFullPrompt,userText)
             loc.API.SystemPromptBase ..= reference
             sections.Native+=#reference
-            if loc.API.NativeSchema.layoutGuide and (selectedProfile=="Combined" or selectedProfile=="Advanced Layout" or selectedProfile=="Conditional Panels") then
+            if loc.API.NativeSchema and (selectedProfile=="Combined" or selectedProfile=="Advanced Layout" or selectedProfile=="Conditional Panels") then
                 local layoutGuide=loc.API.NativeSchema.layoutGuide()
+                if loc.API.NativeIllustration then layoutGuide..=loc.API.NativeIllustration.guide() end
                 loc.API.SystemPromptBase ..= layoutGuide
                 sections.Native+=#layoutGuide
             end
@@ -22231,7 +22554,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     loc.API.RefreshChatPreferencesUI()
 end)
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.45)", 196, 160, 245, function(frame)
+loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features (Pre.45.1)", 196, 160, 245, function(frame)
     ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
     loc.API.NewAIResponseRow = o(frame, nil, "New AI Response", false, true, "OFF", false, false, nil, nil,
         function(_, source)
