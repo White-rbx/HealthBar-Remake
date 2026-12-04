@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.45.21 ",
+	sion = " UIs 7.3.52-pre.45.22 ",
 	logs = [[
 (QA: 04/12/2026) Pre.45.20: Add Settings icons, local search and usage-based category ordering. Development only.
 (QA: 03/12/2026) Pre.45.19: Opt in to bounded JSON recovery while preserving manual Retry. Development only.
@@ -1521,7 +1521,11 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
     local view=nativeView and parts or {{kind="text",text=hasNative and main.Text or raw}}
     local mathEligible=messageOptions.SpeakerType=="ai" or
         (messageOptions.SpeakerType=="user" and type(messageOptions.OnBeginEdit)=="function")
-    local hasMath
+    local hasMath,hasMarkdown
+    if messageOptions.SpeakerType=="ai" and not messageOptions.RichText and
+        (loc.API.ChatPreferences or {}).MarkdownRendering~=false then
+      view,hasMarkdown=loc.API.Markdown.project(view)
+    end
     local renderRich=messageOptions.RichText and not hasNative
     if mathEngine and mathEligible and mathEngine.enabled(loc.API.ChatPreferences) then
       view,hasMath=mathEngine.prepare(view,nativeView and messageOptions.RichText)
@@ -1530,11 +1534,11 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
         if part.kind=="text" then part.text=mathEngine.stripProse(part.text) end
       end
     end
-    if nativeView or hasMath then
+    if nativeView or hasMath or hasMarkdown then
       local flows={}
       local function render()
         return loc.API.RenderNativeResponse(meg1,view,main.TextColor3,main.TextSize,main.Font,{
-          scope=hasMath and mathEngine.newRenderScope(),rich=renderRich,right=dir=="Right",flows=flows,
+          scope=hasMath and mathEngine.newRenderScope(),rich=renderRich,right=dir=="Right",flows=flows,markdown=hasMarkdown,
         })
       end
       local ok,rendered=pcall(render)
@@ -1551,7 +1555,7 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
         end
         -- Settings redraw history through the same path. Live TextBox color
         -- changes can be reflected without rebuilding interactive Native controls.
-        if hasMath then mathEngine.followStyle(nativeContent,main,flows) end
+        if hasMath or hasMarkdown then mathEngine.followStyle(nativeContent,main,flows) end
       else
         local failed=meg1:FindFirstChild("NativeResponse")
         if failed then failed:Destroy() end
@@ -2474,6 +2478,7 @@ do
         ["Control your character"]="gamepad",
         ["Modify File"]="file-text",
         ["Native Math Rendering"]="file-text",
+        ["Native Markdown Rendering"]="file-text",
         ["Allow User message use RichText"]="file-text",
         ["Response Length"]="file-text",
         ["Custom Instructions"]="file-text",
@@ -7511,6 +7516,146 @@ loc.API.NativeResponsePlain = function(parts)
 end
 
 -- Native Math consumes display text only. Its AST never reaches an action parser.
+-- A bounded display projection. Stored messages keep their original source.
+loc.API.Markdown={}
+do
+    local md=loc.API.Markdown
+    local function escape(value)
+        return (value:gsub("&","&amp;"):gsub("<","&lt;"):gsub(">","&gt;"):gsub('"',"&quot;"))
+    end
+    md.escape=escape
+    local tags={["***"]="b,i",["___"]="b,i",["**"]="b",["__"]="b",["~~"]="s",["*"]="i",["_"]="i"}
+    function md.inline(source,rich,depth)
+        depth=depth or 0
+        if depth>=6 or #source>8192 then return rich and escape(source) or source end
+        local out,i={},1
+        local function literal(value) out[#out+1]=rich and escape(value) or value end
+        while i<=#source do
+            local ch=source:sub(i,i)
+            local nextByte=source:sub(i+1,i+1)
+            local run=ch=="`" and source:match("^`+",i)
+            local marker=(ch=="*" or ch=="_" or ch=="~") and source:match("^"..(ch=="*" and "%*" or ch).."+",i)
+            if ch=="\\" and nextByte:match("%p") then
+                literal(nextByte); i+=2
+            elseif run then
+                local a,b=md.closingRun(source,run,i+#run)
+                if a then
+                    local value=source:sub(i+#run,a-1)
+                    out[#out+1]=rich and ('<font face="Code">'..escape(value)..'</font>') or value
+                    i=b+1
+                else literal(run); i+=#run end
+            elseif marker and tags[marker] and nextByte~="" and not source:sub(i+#marker,i+#marker):match("%s") then
+                local a,b=md.closingRun(source,marker,i+#marker)
+                if a and a>i+#marker and not source:sub(a-1,a-1):match("%s") then
+                    local inner=md.inline(source:sub(i+#marker,a-1),rich,depth+1)
+                    local tag=tags[marker]
+                    out[#out+1]=not rich and inner or tag=="b,i" and ("<b><i>"..inner.."</i></b>") or ("<"..tag..">"..inner.."</"..tag..">")
+                    i=b+1
+                else literal(marker); i+=#marker end
+            elseif ch=="[" then
+                local title,url,after=source:match("^%[([^%[%]\r\n]+)%]%((https?://[^%)%s<>]+)%)()",i)
+                if title and #url<=2048 then
+                    out[#out+1]=md.inline(title,rich,depth+1)
+                    literal(" ("..url..")")
+                    i=after
+                else literal(ch); i+=1 end
+            else literal(ch); i+=1 end
+        end
+        return table.concat(out)
+    end
+    function md.closingRun(source,delimiter,first)
+        while first<=#source do
+            local a,b=source:find(delimiter,first,true)
+            if not a then return end
+            local char=delimiter:sub(1,1)
+            local escapes,p=0,a-1
+            while char~="`" and p>0 and source:sub(p,p)=="\\" do escapes+=1; p-=1 end
+            if escapes%2==0 and source:sub(a-1,a-1)~=char and source:sub(b+1,b+1)~=char then return a,b end
+            first=b+1
+        end
+    end
+    local function fence(line)
+        local run,info=line:match("^ ? ? ?([`~]+)(.-)\r?$")
+        if run and #run>=3 and run==string.rep(run:sub(1,1),#run) and (run:sub(1,1)~="`" or not info:find("`",1,true)) then
+            return run,info:match("^%s*(.-)%s*$")
+        end
+    end
+    function md.blocks(source)
+        if #source>65536 then return nil end
+        local result,first={},1
+        while first<=#source do
+            local nextLine=source:find("\n",first,true)
+            local line=source:sub(first,(nextLine or #source+1)-1)
+            local run,info=fence(line)
+            if run then
+                local start=nextLine and nextLine+1 or #source+1
+                local close,after=start,#source+1
+                while close<=#source do
+                    local newline=source:find("\n",close,true)
+                    local closing,rest=fence(source:sub(close,(newline or #source+1)-1))
+                    if closing and rest=="" and #closing>=#run and closing:sub(1,1)==run:sub(1,1) then
+                        after=newline and newline+1 or #source+1
+                        break
+                    end
+                    close=newline and newline+1 or #source+1
+                end
+                local last=close-1
+                if source:sub(last,last)=="\n" then
+                    last-=1
+                    if source:sub(last,last)=="\r" then last-=1 end
+                end
+                result[#result+1]={kind="fence",text=source:sub(start,last),info=info,source=source:sub(first,after-1)}
+                first=after
+            else
+                local marks,heading=line:match("^ ? ? ?(#+)%s+(.+)$")
+                local indent,bullet,item=line:match("^(%s*)([-+*])%s+(.+)$")
+                if not bullet then indent,bullet,item=line:match("^(%s*)(%d+[.)])%s+(.+)$") end
+                local quote=line:match("^ ? ? ?>%s?(.*)$")
+                local compact=line:gsub("%s","")
+                local rule=#compact>=3 and (compact:match("^-+$") or compact:match("^%*+$") or compact:match("^_+$"))
+                if line:sub(-1)=="\r" then line=line:sub(1,-2) end
+                local part={kind="line",text=line}
+                if marks and #marks<=6 then part.kind="heading"; part.level=#marks; part.text=heading:gsub("%s+#+%s*$","")
+                elseif rule then part.kind="rule"
+                elseif quote then part.kind="quote"; part.text=quote
+                elseif bullet and #bullet<12 then
+                    part.kind="list"; part.level=math.min(4,math.floor(#indent/2))
+                    local task,body=item:match("^%[([ xX])%]%s+(.+)$")
+                    part.prefix=task and (task==" " and "☐ " or "☑ ") or (#bullet==1 and "• " or bullet.." ")
+                    part.text=body or item
+                end
+                result[#result+1]=part
+                first=nextLine and nextLine+1 or #source+1
+            end
+            if #result>160 then return nil end
+        end
+        return result
+    end
+    function md.project(parts)
+        local result,active={},false
+        for _,part in ipairs(parts) do
+            local blocks
+            if part.kind=="text" and part.text:find("[#*`~_>+%-%[\\]") then blocks=md.blocks(part.text) end
+            if blocks then
+                local plain={}
+                local function flush()
+                    if #plain>0 then result[#result+1]={kind="text",text=table.concat(plain,"\n")}; plain={} end
+                end
+                for _,block in ipairs(blocks) do
+                    if block.kind=="line" then plain[#plain+1]=block.text
+                    else
+                        flush()
+                        result[#result+1]={kind="markdown",data=block}
+                    end
+                end
+                flush()
+                active=true
+            else result[#result+1]=part end
+        end
+        return result,active
+    end
+end
+
 loc.API.NativeMath = {}
 do
     local api=loc.API.NativeMath
@@ -9988,14 +10133,22 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
         ListLayout(p,0,2,"HLeft","VTop","SLayout","FillV")
         return p
     end
-    local function mathFlow(host,items,display)
+    local function mathFlow(host,items,display,baseSize)
         local engine=loc.API.NativeMath
         local disconnect
         local function paint(tint,size,useFont,budget)
             if not host.Parent then return end
             if disconnect then disconnect(); disconnect=nil end
             for _,child in ipairs(host:GetChildren()) do child:Destroy() end
+            size+= (baseSize or textSize)-textSize
             local options={scope=budget,rich=mathOptions.rich,right=mathOptions.right}
+            if mathOptions.markdown then
+                local plain={}
+                for index,item in ipairs(items) do
+                    plain[index]=item.kind=="text" and not item.plain and {kind="text",text=loc.API.Markdown.inline(item.text,false),atomic=item.atomic} or item
+                end
+                items=plain
+            end
             disconnect=engine.renderFlow(host,items,tint,size,useFont,options,display)
             if not disconnect then
                 host.AutomaticSize=Enum.AutomaticSize.Y
@@ -10027,8 +10180,17 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
         local joined=table.concat(plain)
         if not joined:find("%S") then return end
         if not hasIcon then
-            local prose=label(paragraphBlock(),joined)
-            prose.RichText=mathOptions.rich==true
+            local display=joined
+            if mathOptions.markdown then
+                local pieces={}
+                for _,item in ipairs(items) do
+                    pieces[#pieces+1]=item.plain and loc.API.Markdown.escape(item.text)
+                        or loc.API.Markdown.inline(item.text,true)
+                end
+                display=table.concat(pieces)
+            end
+            local prose=label(paragraphBlock(),display)
+            prose.RichText=mathOptions.rich==true or mathOptions.markdown==true
             if mathOptions.right then prose.TextXAlignment=Enum.TextXAlignment.Right end
             return
         end
@@ -10163,6 +10325,34 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             flushParagraph()
             proseGroup=nil
             pendingStats[#pendingStats+1]=part.data
+        elseif part.kind=="markdown" then
+            flushStats()
+            flushParagraph()
+            proseGroup=nil
+            local data=part.data
+            local host=block()
+            if data.kind=="rule" then
+                frame(host,1,1,color)
+            elseif data.kind=="fence" then
+                local code=label(host,data.text)
+                code.Font=Enum.Font.Code
+            else
+                local value=(data.kind=="quote" and "│  " or data.kind=="list" and string.rep(" ",data.level)..data.prefix or "")..data.text
+                local size=textSize+(data.kind=="heading" and math.max(1,8-data.level) or 0)
+                local items,hasMath
+                local engine=loc.API.NativeMath
+                if engine.enabled(loc.API.ChatPreferences) then
+                    items,hasMath=engine.prepare({{kind="text",text=value}})
+                end
+                if hasMath then
+                    mathOptions.scope=mathOptions.scope or engine.newRenderScope()
+                    mathFlow(host,items,false,size)
+                else
+                    local formatted=loc.API.Markdown.inline(value,true)
+                    local caption=label(host,data.kind=="heading" and "<b>"..formatted.."</b>" or formatted,size)
+                    caption.RichText=true
+                end
+            end
         elseif part.kind=="math" then
             flushStats()
             if part.display then
@@ -23928,7 +24118,7 @@ loc.API.RetryFrom = function(chatID,assistantIndex)
 end
 
 -- Chat preferences are UI-only and contain no API credentials.
-loc.API.ChatPreferences = {Style = "Instant", StyleType = "Normal", UserRichText = false, CopyRichText = false, NewAIResponse = false, MathRendering = true, AutoResizeInput = true, InputTextSize = 22}
+loc.API.ChatPreferences = {Style = "Instant", StyleType = "Normal", UserRichText = false, CopyRichText = false, NewAIResponse = false, MathRendering = true, MarkdownRendering = true, AutoResizeInput = true, InputTextSize = 22}
 loc.API.NormalizeInputTextSize = function(value)
     if type(value)=="number" and value%1==0 and value>=12 and value<=32 then return value end
     return 22
@@ -23951,7 +24141,7 @@ loc.API.NormalizeChatPreferences = function(value)
     return {Style=style, StyleType=effect, UserRichText=v.UserRichText == true,
         Rendering=render and render.normalize(v.Rendering), RenderPresets=render and render.presets(v.RenderPresets),
         JSONRecovery=render and render.recoveryLimit(v.JSONRecovery) or 0,
-        CopyRichText=v.CopyRichText == true, NewAIResponse=v.NewAIResponse == true, MathRendering=v.MathRendering~=false,
+        CopyRichText=v.CopyRichText == true, NewAIResponse=v.NewAIResponse == true, MathRendering=v.MathRendering~=false, MarkdownRendering=v.MarkdownRendering~=false,
         AutoResizeInput=v.AutoResizeInput~=false, InputTextSize=loc.API.NormalizeInputTextSize(v.InputTextSize), AssistantColor=rgb(v.AssistantColor), UserColor=rgb(v.UserColor)}
 end
 
@@ -27241,6 +27431,7 @@ loc.API.NativeRenderingFrame=addset("NativeRendering","Intelligent and Native UI
     section("Rendering")
     switch("NewAIResponse","Intelligent UI (New AI Response)",true,true)
     switch("MathRendering","Native Math Rendering",true,true)
+    switch("MarkdownRendering","Native Markdown Rendering",true,true)
     switch("Charts","Native Charts",false,true)
     switch("Illustrations","Image by Layout",false,true)
     switch("Scene3D","Native 3D Rendering",false,true)

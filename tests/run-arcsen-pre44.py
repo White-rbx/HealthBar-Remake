@@ -74,6 +74,7 @@ fixture += "\ndo local mathRenderer=loc.API.NativeMath\n" + (tests / "arcsen-pre
 fixture += "\nloc.API.NativeMath=mathRenderer\nend"
 fixture += "\n" + (tests / "arcsen-pre45-composition.luau").read_text()
 fixture += "\n" + (tests / "arcsen-pre4521-math.luau").read_text()
+fixture += "\n" + (tests / "arcsen-pre4522-markdown.luau").read_text()
 native_examples = dict((raw, json.loads(raw)) for raw in re.findall(
     r"\[\[ARCSEN_NATIVE\]\](\{.*?\})\[\[/ARCSEN_NATIVE\]\]",
     clip("loc.API.NativeCapabilityExamples =", "loc.API.BuildSystemPrompt ="), re.S))
