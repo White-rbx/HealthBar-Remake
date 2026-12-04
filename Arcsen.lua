@@ -1,6 +1,7 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.45.28 ",
+	sion = " UIs 7.3.52-pre.45.29 ",
 	logs = [[
+(QA: 04/12/2026) Pre.45.29: Verify compatibility combinations and preserve the owner validation gate. Development only.
 (QA: 04/12/2026) Pre.45.28: Stabilize mixed responses, Recovery diagnostics, preview formatting and scaled chat layout. Development only.
 (QA: 04/12/2026) Pre.45.21–Pre.45.27: Extend math, compose Markdown and content previews, improve diagnostics and add offline syntax highlighting. Development only.
 (QA: 04/12/2026) Pre.45.20: Add Settings icons, local search and usage-based category ordering. Development only.
