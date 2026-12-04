@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.45.23 ",
+	sion = " UIs 7.3.52-pre.45.24 ",
 	logs = [[
 (QA: 04/12/2026) Pre.45.20: Add Settings icons, local search and usage-based category ordering. Development only.
 (QA: 03/12/2026) Pre.45.19: Opt in to bounded JSON recovery while preserving manual Retry. Development only.
@@ -3422,10 +3422,10 @@ loc.API = {
     -- CorePrompt is not rendered in Settings. Client-side source can still be inspected by users.
     CorePrompt = [=[
 ARCSEN RESPONSE CAPABILITIES
-- Standard answers use prose. Native Math uses supported LaTeX when Math Rendering is on.
+- Use prose for ordinary answers. Native Markdown supports headings, lists, quotes, dividers and emphasis. Use fenced blocks for literal code or examples, including examples of Arcsen markers. Native Math uses supported LaTeX, including fractions, matrices and indexed expressions, when Math Rendering is on.
 - New AI Response enables Native UI (tables, charts and controls), Intelligent UI (responsive local layouts), and Image by Layout (drawings made from shapes). Use one complete JSON object between [[ARCSEN_NATIVE]] and [[/ARCSEN_NATIVE]] per component. Local state, derived values and declarative animation can connect controls, layouts and graphics. No script or Chat UI Generator permission is needed.
 - Chat UI Generator allows Generative UI using [[ARCSEN_UI:{"title":"…","root":{…}}]]. Use it for requested GUI behavior that needs its own tree, including games. When the reviewed Hybrid guide is present, its restricted behavior applies only inside that Generative root. Layout With Script for Native layouts, illustrations and scenes is unavailable.
-- Native 3D uses [[ARCSEN_UI:{"title":"…","scene3d":{…}}]] with Chat UI Generator allowed. The viewport loads on Open. Use documented camera modes, Mobile/PC controls and local motions. Camera controls default to Auto/Mobile/PC and built-in keybinds. With New AI Response enabled, scene3d.native supports one panel and one placement, including a projected anchor or a fixed HUD; projected labels can accompany either. True SurfaceGui rendering, scene scripts, arbitrary imports and Workspace physics are unavailable.
+- Native 3D uses [[ARCSEN_UI:{"title":"…","scene3d":{…}}]] with Chat UI Generator allowed. The viewport loads on Open. Use camera.mode "orbit" for user-driven inspection of a stationary model. Use scene3d.motions only for requested automatic movement of supported local objects. Camera controls default to Auto/Mobile/PC and built-in keybinds. With New AI Response enabled, scene3d.native supports one panel and one placement, including a projected anchor or a fixed HUD; projected labels can accompany either. True SurfaceGui rendering, scene scripts, arbitrary imports and Workspace physics are unavailable.
 - Read the requested deliverable and previous component when resolving revisions. Choose the simplest capability that keeps every explicitly requested feature. Users need not name protocols. Plan a narrow-screen layout, declare local IDs before referencing them, and check the exact fields, limits, marker and JSON delimiters against the supplied guide. Omit invented markers, types, keys and actions. Only the client can confirm rendering.
 
 You are an AI assistant inside Roblox created by @5teve3019D. He is your creator.
@@ -14074,6 +14074,21 @@ end
 
 -- 429 is not always a short-term rate limit. Prefer quota identifiers over
 -- generic "resource exhausted" wording; unknown limits fail closed.
+loc.API.ProviderHTTPFailure=function(status)
+    local statusText={
+        [400]={"INVALID_REQUEST","The provider rejected the request. Review the selected model and attachments."},
+        [401]={"AUTHENTICATION_FAILED","The provider rejected authentication. Check the configured credential."},
+        [403]={"ACCESS_DENIED","The provider denied access. Check the account and model permissions."},
+        [404]={"RESOURCE_NOT_FOUND","The provider could not find the requested endpoint or model. Check the configuration."},
+        [429]={"USAGE_LIMIT","The provider returned a rate or quota limit."},
+        [500]={"INTERNAL_SERVER_ERROR","The provider reported an internal error. Retry manually."},
+        [503]={"SERVICE_UNAVAILABLE","The service could not handle this request. Retry manually later."},
+        [504]={"GATEWAY_TIMEOUT","A gateway timed out waiting for the request. Retry manually."},
+    }
+    local pair=statusText[status] or {"HTTP_ERROR","The provider returned an unsuccessful HTTP status."}
+    return "HTTP_"..pair[1],"HTTP "..tostring(status).." · "..pair[2]
+end
+
 loc.API.ClassifyProviderLimit = function(status, body)
     if tonumber(status) ~= 429 then return nil end
     local value = tostring(body or ""):lower()
@@ -14141,17 +14156,24 @@ loc.API.SendHTTP = function(url, method, headers, payload, requestMeta)
     loc.API.HTTPResponse = loc.API.BoundedTransport(function()
         return requestFn(options)
     end,timeout,requestMeta,prepare)
-    if type(loc.API.HTTPResponse) ~= "table" then error("The HTTP request returned an invalid response.") end
+    if type(loc.API.HTTPResponse) ~= "table" then
+        loc.API.RequestStage(requestMeta,"HTTP transport","HTTP_RESPONSE_TYPE","$.transport","An HTTP response object",loc.API.HTTPResponse)
+        error("The HTTP transport returned an invalid response.",0)
+    end
     loc.API.HTTPStatus = tonumber(loc.API.HTTPResponse.StatusCode or loc.API.HTTPResponse.Status)
     loc.API.HTTPBody = tostring(loc.API.HTTPResponse.Body or "")
     --  is tied to tracked token usage, not rate-limit headers.
     if loc.API.HTTPStatus and (loc.API.HTTPStatus < 200 or loc.API.HTTPStatus >= 300) then
+        local code,message=loc.API.ProviderHTTPFailure(loc.API.HTTPStatus)
+        local detail=loc.API.RequestStage(requestMeta,"HTTP transport",code,"$.status","A 2xx HTTP status",loc.API.HTTPStatus)
+        detail.httpStatus=loc.API.HTTPStatus
+        detail.correction=message
         if loc.API.HTTPStatus == 429 then
             local kind = loc.API.ClassifyProviderLimit(loc.API.HTTPStatus, loc.API.HTTPBody)
             if type(requestMeta) == "table" then requestMeta.LimitKind = kind end
             error(loc.API.DescribeProviderLimit(kind), 0)
         end
-        error("HTTP " .. tostring(loc.API.HTTPStatus) .. " · Check provider access, model settings, and connectivity.",0)
+        error(message,0)
     end
     return loc.API.HTTPBody
 end
@@ -14799,15 +14821,19 @@ loc.API.GetSceneIntent=function(value,chatID,userIndex)
     move=move or vertical or boost
     local labels=has({"world label","world labels","spatial labels","spatial label","ป้ายในฉาก","ป้ายสามมิติ"})
     local hud=has({"hud","heads-up display","แผง hud"})
-    local motion=has({"animate","animated","animation","motion tracks","orbiting","orbits","orbit","playback","หมุนอัตโนมัติ","โคจร","แอนิเมชัน","เคลื่อนไหว"})
+    local orbitCamera=has({"orbit camera","camera orbit","orbit controls","orbit around the model","กล้องหมุนรอบ","หมุนกล้องรอบ"})
+    local objectMotion=has({"object motion","motion tracks","orbiting planets","planets orbit","automatically rotate",
+        "auto-rotate","spinning model","หมุนอัตโนมัติ","ให้ดาวโคจร","ดาวเคราะห์โคจร"})
+    local motion=(objectMotion or (not orbitCamera and has({"animate","animated","animation","orbiting","orbits",
+        "playback","โคจร","แอนิเมชัน","เคลื่อนไหว"})))
         and not has({"no animation","without animation","do not animate","ไม่ต้องเคลื่อนไหว"})
     if (creation or graph) and (explicit or graph or (spatial and not twoD)) then
         local unsupported=has({"import the model","import a model","import an asset","use physics simulation","run a scene script",
             "execute lua","นำเข้าโมเดล","จำลองฟิสิกส์จริง"})
             and not has({"without scripts","do not execute lua","ไม่ต้องนำเข้า","ไม่ใช้ฟิสิกส์จริง"})
-        return {graph=graph,native=native or cameraBinding or projected or hud or beside,motion=motion,unsupported=unsupported,cameraBinding=cameraBinding,playback=native and playback,move=move,projected=projected,labels=labels,hud=hud,beside=beside,vertical=vertical,boost=boost,zoom=zoom,combinedSpatial=projected and hud}
+        return {graph=graph,orbitCamera=orbitCamera,native=native or cameraBinding or projected or hud or beside,motion=motion,unsupported=unsupported,cameraBinding=cameraBinding,playback=native and playback,move=move,projected=projected,labels=labels,hud=hud,beside=beside,vertical=vertical,boost=boost,zoom=zoom,combinedSpatial=projected and hud}
     end
-    local revision=move or projected or labels or hud or has({"retry","try again","add controls","previous model","make it","rotate faster","rotate slower","zoom",
+    local revision=orbitCamera or move or projected or labels or hud or has({"retry","try again","add controls","previous model","make it","rotate faster","rotate slower","zoom",
         "camera","change the color","ลองใหม่","อีกครั้ง","หมุนเร็วขึ้น","หมุนช้าลง","ปรับกล้อง","เพิ่มปุ่ม","เพิ่มตัวควบคุม","โมเดลก่อนหน้า","โมเดลเมื่อกี้"})
     local chat=chatID and loc.API.ChatData and loc.API.ChatData[tostring(chatID)]
     if not chat or not revision or twoD or #text>300 then return nil end
@@ -14837,7 +14863,7 @@ loc.API.GetSceneIntent=function(value,chatID,userIndex)
     end
     if not previous then return nil end
     local controls=has({"add controls","เพิ่มตัวควบคุม","เพิ่มปุ่ม"})
-    return {graph=graph or previous.graph==true,native=native or controls or cameraBinding or projected or hud or beside or previous.native==true,motion=motion or previous.motion==true,
+    return {graph=graph or previous.graph==true,orbitCamera=orbitCamera or previous.orbitCamera==true,native=native or controls or cameraBinding or projected or hud or beside or previous.native==true,motion=motion or previous.motion==true,
         move=move or previous.move==true,projected=projected or (not hud and not beside and previous.projected==true),
         labels=labels or previous.labels==true,hud=hud or (not projected and not beside and previous.hud==true),
         beside=beside or (not hud and not projected and previous.beside==true),
@@ -16879,17 +16905,25 @@ do
         end
         if spec.motions~=nil then
             local count=array(spec.motions,4)
-            if not count or count==0 then return nil,"SCENE_MOTION · Supply 1–4 motion tracks." end
+            local function motionError(code,path,expected,value)
+                return rejected(sceneIssue("SCENE_MOTION_"..code,"scene3d.motions"..path,expected,value,
+                    "Use one bounded spin or orbit track per local BasePart; use camera orbit for inspection."))
+            end
+            if not count or count==0 then return motionError("COUNT","","1–4 motion tracks",spec.motions) end
             local animated={}
-            for _,motion in ipairs(spec.motions) do
-                if not fields(motion,{object=true,kind=true,axis=true,rate=true,center=true})
-                    or not id(motion.object) or not byID[motion.object] or not parts[byID[motion.object].class]
-                    or animated[motion.object] or not finite(motion.rate,-90,90)
-                    or (motion.axis~="X" and motion.axis~="Y" and motion.axis~="Z")
-                    or (motion.kind~="spin" and motion.kind~="orbit")
-                    or (motion.kind=="orbit" and not vector(motion.center,3,-256,256))
-                    or (motion.kind=="spin" and motion.center~=nil) then
-                    return nil,"SCENE_MOTION · Provide one bounded spin/orbit track per local BasePart."
+            for index,motion in ipairs(spec.motions) do
+                local at="["..index.."]"
+                if not fields(motion,{object=true,kind=true,axis=true,rate=true,center=true}) then
+                    return motionError("FIELDS",at,"Object with object, kind, axis, rate and optional center",motion)
+                end
+                if not id(motion.object) or not byID[motion.object] or not parts[byID[motion.object].class] or animated[motion.object] then
+                    return motionError("TARGET",at..".object","An unused local BasePart node ID",motion.object)
+                end
+                if not finite(motion.rate,-90,90) then return motionError("RATE",at..".rate","Finite degrees/sec from -90 to 90",motion.rate) end
+                if motion.axis~="X" and motion.axis~="Y" and motion.axis~="Z" then return motionError("AXIS",at..".axis","X, Y or Z",motion.axis) end
+                if motion.kind~="spin" and motion.kind~="orbit" then return motionError("KIND",at..".kind","spin or orbit",motion.kind) end
+                if (motion.kind=="orbit" and not vector(motion.center,3,-256,256)) or (motion.kind=="spin" and motion.center~=nil) then
+                    return motionError("CENTER",at..".center",motion.kind=="orbit" and "A three-number center bounded to ±256" or "Omitted for spin",motion.center)
                 end
                 animated[motion.object]=true
             end
@@ -16930,7 +16964,7 @@ nodes: ordered array of {id,class,parent?,name?,properties?}. Use unique ASCII I
 
 Types: rgb [r,g,b] (0–255); vec [x,y,z] (-256–256); size [x,y,z] (0.05–128); pose [x,y,z,rx,ry,rz] with XYZ Euler angles in degrees; asset a Roblox asset URI; ref local node ID; scale 0.05–4; tile 0.05–64; alpha 0–1. Enums use Roblox item names from the scene allowlist. UDim2 is for ordinary 2D Generative UI only; scene height and layout are client-managed.
 Use strict JSON, quoted keys, balanced arrays and braces, no fences. Close the marker with ]] after the JSON object. You may include short prose afterward. If permissions or capabilities are missing, explain what can be shown in prose. Do not emit Native markers, regular root or Hybrid code alongside a scene. motions (optional) supports 1–4 tracks {object,kind:"spin"|"orbit",axis:"X"|"Y"|"Z",rate} with degrees/sec -90–90. orbit also requires center:[x,y,z]. The client advances motion only when visible and throttles to roughly 30 Hz. No automatic physics, imported models or animation asset playback.
-Camera modes: camera.mode static, orbit (default), free, first-person, top-down, or custom. Free/first-person/custom use a scene-local moving camera; top-down maintains its overhead angle. Movement needs interaction.AllowMove; optionally AllowVertical/AllowBoost. Optional camera options: speed 1–40, sensitivity 0.25–3, joystickSize 36–88, joystickColor RGB, bounds:{min:[x,y,z],max:[x,y,z]} only for free/first-person/custom. Omit keybinds unless explicitly requested. The built-in Auto/Mobile/PC selector, joysticks, and W/S/A/D/E/Q/LeftShift need no descriptor. Custom keybind names: forward/back/left/right/up/down/boost. Supported keys: W A S D Q E I J K L U O Up Down Left Right LeftShift RightShift LeftControl RightControl. Use distinct keys including defaults. Auto, Mobile and PC input modes are client controls; PC movement requires Focus Camera and Escape exits. Mobile offers Move/Look joysticks as allowed, drag/pinch, and optional Up/Down/Boost.
+Camera modes: camera.mode static, orbit (default), free, first-person, top-down, or custom. For mouse/touch orbit controls, use camera.mode "orbit" and interaction.AllowRotation. Omit motions for a stationary model. Motion targets must be local BasePart IDs from nodes, never generated graph geometry. Free/first-person/custom use a scene-local moving camera; top-down maintains its overhead angle. Movement needs interaction.AllowMove; optionally AllowVertical/AllowBoost. Optional camera options: speed 1–40, sensitivity 0.25–3, joystickSize 36–88, joystickColor RGB, bounds:{min:[x,y,z],max:[x,y,z]} only for free/first-person/custom. Omit keybinds unless explicitly requested. The built-in Auto/Mobile/PC selector, joysticks, and W/S/A/D/E/Q/LeftShift need no descriptor. Custom keybind names: forward/back/left/right/up/down/boost. Supported keys: W A S D Q E I J K L U O Up Down Left Right LeftShift RightShift LeftControl RightControl. Use distinct keys including defaults. Auto, Mobile and PC input modes are client controls; PC movement requires Focus Camera and Escape exits. Mobile offers Move/Look joysticks as allowed, drag/pinch, and optional Up/Down/Boost.
 Classes and properties: ]=])..table.concat(listed," ")..[=[
 .
 Complete camera examples:
@@ -22951,6 +22985,10 @@ function loc.API.ValidateRequestedUI(spec,meta,info,markerError,descriptorError,
         end
         if intent.move and (not scene.interaction or not scene.interaction.AllowMove or not scene.interaction.AllowRotation or not scene.interaction.ResetView) then
             return "Output contract · CAMERA_INPUT_REQUIRED · Enable movement, rotation and Reset View on a scene-local moving camera."
+        end
+        if intent.orbitCamera and not intent.move and (not scene.camera or scene.camera.mode~="orbit"
+            or not scene.interaction or not scene.interaction.AllowRotation) then
+            return "Output contract · CAMERA_ORBIT_REQUIRED · Set camera.mode to orbit and enable interaction.AllowRotation."
         end
         if intent.projected and (not scene.native or scene.native.placement~="anchor") then
             return "Output contract · ANCHOR_REQUIRED · Supply a projected Native panel and a local anchor."
