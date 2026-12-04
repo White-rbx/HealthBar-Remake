@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1 ",
+	sion = " UIs 7.3.52-rc.1.1 ",
 	channel = "Release Candidate",
 	logs = [[
+(QA: 04/12/2026) RC.1.1: keep active chats when toggling the window and clarify when Native UI is appropriate. Development only.
 (:04/12/2026: U) UIs 7.3.52-rc.1 | Release Candidate. Generation and Ghosting diagnostics now live in Intelligent and Native UI → Reliability.
 (QA: 04/12/2026) Pre.45.29: Verify compatibility combinations and preserve the owner validation gate. Development only.
 (QA: 04/12/2026) Pre.45.28: Stabilize mixed responses, Recovery diagnostics, preview formatting and scaled chat layout. Development only.
@@ -615,13 +616,18 @@ do
             if loc.API.ComposerEditor then loc.API.ComposerEditor.close() end
             if loc.API.ChatScroll then loc.API.ChatScroll.cancel() end
             if loc.API.Scene3D then loc.API.Scene3D.close() end
+            -- Hiding the window is not New Chat. Keep the selected conversation,
+            -- composer, attachments and message tree. Existing cleanup stays active.
             local workspace=loc.API.Workspace
-            if workspace and workspace.startWelcome then workspace.startWelcome() end
+            if workspace and workspace.refreshWelcome then workspace.refreshWelcome() end
         end
         if isOpen then
             loc.ResetMessageCounter()
-            if not wasOpen and loc.API.Workspace and loc.API.Workspace.startWelcome then
-                loc.API.Workspace.startWelcome()
+            if not wasOpen then
+                local workspace=loc.API.Workspace
+                if workspace and workspace.refreshWelcome then workspace.refreshWelcome() end
+                local scroll=loc.API.ChatScroll
+                if loc.API.ActiveChatID and scroll and scroll.following then scroll.seek("bottom") end
             end
             if loc.API and type(loc.API.AcknowledgeChatNotifications) == "function" then
                 loc.API.AcknowledgeChatNotifications(tostring(loc.API.ActiveChatID or ""))
@@ -3442,7 +3448,7 @@ loc.API = {
     -- CorePrompt is not rendered in Settings. Client-side source can still be inspected by users.
     CorePrompt = [=[
 ARCSEN RESPONSE CAPABILITIES
-- Use prose for ordinary answers. Native Markdown supports headings, lists, quotes, dividers and emphasis. Use fenced blocks for literal code or examples, including examples of Arcsen markers. Native Math uses supported LaTeX, including fractions, matrices, accents, indexed expressions, and \aleph, when Math Rendering is on. Use documented LaTeX commands only. No custom macros or packages.
+- Use prose for ordinary answers. Respond naturally and briefly to standalone greetings, emoji and casual reactions. Do not invent a visualization, panel, scene, or action merely because a message contains an emoji or a metaphor. Native Markdown supports headings, lists, quotes, dividers and emphasis. Use fenced blocks for literal code or examples, including examples of Arcsen markers. Native Math uses supported LaTeX, including fractions, matrices, accents, indexed expressions, and \aleph, when Math Rendering is on. Use documented LaTeX commands only. No custom macros or packages.
 - New AI Response enables Native UI (tables, charts and controls), Intelligent UI (responsive local layouts), and Image by Layout (drawings made from shapes). Use one complete JSON object between [[ARCSEN_NATIVE]] and [[/ARCSEN_NATIVE]] per component. Local state, derived values and declarative animation can connect controls, layouts and graphics. No script or Chat UI Generator permission is needed.
 - Chat UI Generator allows Generative UI using [[ARCSEN_UI:{"title":"…","root":{…}}]]. Use it for requested GUI behavior that needs its own tree, including games. When the reviewed Hybrid guide is present, its restricted behavior applies only inside that Generative root. Layout With Script for Native layouts, illustrations and scenes is unavailable.
 - Native 3D uses [[ARCSEN_UI:{"title":"…","scene3d":{…}}]] with Chat UI Generator allowed. The viewport loads on Open. Use camera.mode "orbit" for user-driven inspection of a stationary model. Use scene3d.motions only for requested automatic movement of supported local objects. Camera controls default to Auto/Mobile/PC and built-in keybinds. With New AI Response enabled, scene3d.native supports one panel and one placement, including a projected anchor or a fixed HUD; projected labels can accompany either. True SurfaceGui rendering, scene scripts, arbitrary imports and Workspace physics are unavailable.
@@ -4868,7 +4874,8 @@ end
 -- properties, external URLs, or permissions from native response markers.
 loc.API.NativeResponsePrompt = [=[
 NATIVE RESPONSE (New AI Response ON):
-Keep the required state marker first. Wrap one valid JSON object in [[ARCSEN_NATIVE]] and [[/ARCSEN_NATIVE]]. Close each block before prose or another block. No fences, comments, trailing commas, nested markers, RichText or executable fields. Label sample data. Unsupported requests can use prose.
+Native UI is available, not required. For ordinary conversation, standalone greetings and emoji reactions, answer in prose with the required state marker only; do not emit a UI descriptor. Use Native blocks only when the requested answer or established task genuinely benefits from them. Interactive-panel uses states and rows or layout, never root (root belongs to Generative UI).
+Keep the required state marker first. For a Native component, wrap one valid JSON object in [[ARCSEN_NATIVE]] and [[/ARCSEN_NATIVE]]. Close each block before prose or another block. No fences, comments, trailing commas, nested markers, RichText or executable fields. Label sample data. Unsupported requests can use prose.
 Before writing a panel, silently plan its registry of state IDs, derived IDs and bounds. Declare every ID once; then use those exact case-sensitive IDs for all bind/ref fields. Choose the simplest supported layout, check leaf/chart budgets and exact field types, then verify all JSON objects/arrays close in reverse order and both markers are present. You may indent JSON with whitespace and newlines; no code fences. For large dashboards use fewer entries or genuinely independent panels. Do not imply panels share state. For corrections use the requested format and any prior validation diagnostic as a clue, not as permission; emit a fresh complete block rather than a partial patch.
 For a titled literal preview, use type code-block with title (1–100 UTF-8 bytes), content (0–12,000 UTF-8 bytes, JSON-escaped), optional language (a short identifier), and optional boolean highlight. For ordinary samples or literal Arcsen marker examples, use a Markdown fence.
 Use table for static data, interactive-table for local search/filter/sort, and interactive-panel for state, layouts and reactive charts. Static chartType: bar, horizontal-bar, line, pie (labels and values), scatter (points [[x,y],...]), candlestick (labels and ohlc [[open,high,low,close],...]). Render a requested chart even with custom UI/Lua permissions off. For “That's a table”, use the original chart type and data.
@@ -11342,6 +11349,9 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
         .. ". Math Rendering: " .. (mathOn and "ON" or "OFF")
         .. ". Markdown Rendering: " .. (((loc.API.ChatPreferences or {}).MarkdownRendering~=false) and "ON" or "OFF")
         .. ". The hint is not permission and does not override the user's actual request."
+    if route=="Standard" and not includeGenerative and not sceneIntent and not nativeIntent then
+        loc.API.SystemPromptBase ..= "\nPrefer ordinary prose. Do not create unsolicited UI for greetings or casual reactions; use a visual only when it materially serves the actual request."
+    end
     if nativeOn and policy then
         if not policy.enabled("Charts") then loc.API.SystemPromptBase..="\nNative chart display is off. Offer readable text data." end
         if not policy.enabled("Illustrations") then loc.API.SystemPromptBase..="\nImage by Layout is off. Describe the illustration if requested." end
