@@ -108,6 +108,8 @@ end
 """
 fixture += "\n" + clip("loc.API.EncodeAttachmentBase64 =", "-- Attachment file discovery")
 fixture += "\n" + clip("loc.API.ResponseGuard =", "loc.API.ParseAssistantResponse =")
+fixture += "\n" + clip("loc.API.ParseAssistantResponse =", "-- Maintain the legacy parsed-response fields used by image search and state UI.") + "\nreturn loc.API.ParsedMessages\nend"
+fixture += "\n" + (tests / "arcsen-pre4523-response.luau").read_text()
 fixture += "\n" + (tests / "arcsen-pre458-transport.luau").read_text()
 transport = diagnostics + "\n" + (tests / "arcsen-pre45121-http.luau").read_text().replace(
     "-- PRODUCTION", clip("loc.API.ResponseGuard =", "loc.API.ContentText ="))

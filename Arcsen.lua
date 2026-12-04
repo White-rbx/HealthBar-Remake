@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.45.22 ",
+	sion = " UIs 7.3.52-pre.45.23 ",
 	logs = [[
 (QA: 04/12/2026) Pre.45.20: Add Settings icons, local search and usage-based category ordering. Development only.
 (QA: 03/12/2026) Pre.45.19: Opt in to bounded JSON recovery while preserving manual Retry. Development only.
@@ -1497,48 +1497,21 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
   -- extraction, history, retry, styling preferences and editing keep their original data.
   local nativeContent
   if not system and messageOptions.CommandChat ~= true and not messageOptions.IsSyn and loc.API then
-    local raw=messageOptions.RawText
-    local parts,hasNative
     local mathEngine=loc.API.NativeMath
-    if messageOptions.SpeakerType=="ai" and type(loc.API.ParseNativeResponse)=="function" then
-      parts,hasNative=loc.API.ParseNativeResponse(raw,messageOptions.RichText and not mathEngine)
-    end
-    if hasNative then
-      if messageOptions.RichText and mathEngine then
-        local copyParts={}
-        for i,part in ipairs(parts) do
-          copyParts[i]=part.kind=="text" and {kind="text",text=mathEngine.stripProse(part.text)} or part
-        end
-        main.Text=loc.API.NativeResponsePlain(copyParts)
-      else
-        main.Text=loc.API.NativeResponsePlain(parts)
-      end
+    local view=loc.API.ResponseView.project(messageOptions.RawText,{
+      SpeakerType=messageOptions.SpeakerType,RichText=messageOptions.RichText,Native=nativeBeta,
+      EditableUser=messageOptions.SpeakerType=="user" and type(messageOptions.OnBeginEdit)=="function",
+    })
+    if view.copy then
+      main.Text=view.copy
       main.RichText=false
-      messageOptions.NativeCopyText=main.Text
+      messageOptions.NativeCopyText=view.copy
     end
-
-    local nativeView=nativeBeta and hasNative
-    local view=nativeView and parts or {{kind="text",text=hasNative and main.Text or raw}}
-    local mathEligible=messageOptions.SpeakerType=="ai" or
-        (messageOptions.SpeakerType=="user" and type(messageOptions.OnBeginEdit)=="function")
-    local hasMath,hasMarkdown
-    if messageOptions.SpeakerType=="ai" and not messageOptions.RichText and
-        (loc.API.ChatPreferences or {}).MarkdownRendering~=false then
-      view,hasMarkdown=loc.API.Markdown.project(view)
-    end
-    local renderRich=messageOptions.RichText and not hasNative
-    if mathEngine and mathEligible and mathEngine.enabled(loc.API.ChatPreferences) then
-      view,hasMath=mathEngine.prepare(view,nativeView and messageOptions.RichText)
-    elseif nativeView and messageOptions.RichText and mathEngine then
-      for _,part in ipairs(view) do
-        if part.kind=="text" then part.text=mathEngine.stripProse(part.text) end
-      end
-    end
-    if nativeView or hasMath or hasMarkdown then
+    if view.native or view.math or view.markdown then
       local flows={}
       local function render()
-        return loc.API.RenderNativeResponse(meg1,view,main.TextColor3,main.TextSize,main.Font,{
-          scope=hasMath and mathEngine.newRenderScope(),rich=renderRich,right=dir=="Right",flows=flows,markdown=hasMarkdown,
+        return loc.API.RenderNativeResponse(meg1,view.parts,main.TextColor3,main.TextSize,main.Font,{
+          scope=(view.math or view.markdown) and mathEngine.newRenderScope(),rich=view.rich,right=dir=="Right",flows=flows,markdown=view.markdown,
         })
       end
       local ok,rendered=pcall(render)
@@ -1555,7 +1528,7 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
         end
         -- Settings redraw history through the same path. Live TextBox color
         -- changes can be reflected without rebuilding interactive Native controls.
-        if hasMath or hasMarkdown then mathEngine.followStyle(nativeContent,main,flows) end
+        if view.math or view.markdown then mathEngine.followStyle(nativeContent,main,flows) end
       else
         local failed=meg1:FindFirstChild("NativeResponse")
         if failed then failed:Destroy() end
@@ -7656,6 +7629,108 @@ do
     end
 end
 
+loc.API.ResponseView={}
+do
+    local view=loc.API.ResponseView
+    -- Keep the display source, a marker-safe view with matching byte offsets,
+    -- and the legacy prose conversion separate from each other.
+    local function literalRanges(source)
+        local ranges,cursor,opened={},1,nil
+        while cursor<=#source do
+            local newline=source:find("\n",cursor,true) or #source+1
+            local line=source:sub(cursor,newline-1)
+            local run=line:match("^%s*(```+)") or line:match("^%s*(~~~+)")
+            if run then
+                if not opened then opened={run=run,at=cursor}
+                elseif run:sub(1,1)==opened.run:sub(1,1) and #run>=#opened.run then
+                    ranges[#ranges+1]={opened.at,newline-1}; opened=nil
+                end
+            elseif not opened then
+                if line:match("^%s*>") or line:match("^    ") or line:match("^\t") then
+                    ranges[#ranges+1]={cursor,newline-1}
+                else
+                    local at=1
+                    while at<=#line do
+                        local first,_,token=line:find("([\\`])",at)
+                        if not first then break end
+                        if token=="\\" then
+                            ranges[#ranges+1]={cursor+first-1,math.min(newline-1,cursor+first)}
+                            at=first+2
+                        else
+                            local ticks=line:match("^`+",first)
+                            local _,last=loc.API.Markdown.closingRun(line,ticks,first+#ticks)
+                            ranges[#ranges+1]={cursor+first-1,cursor+(last or #line)-1}
+                            at=(last or #line)+1
+                        end
+                    end
+                end
+            end
+            cursor=newline+1
+        end
+        if opened then ranges[#ranges+1]={opened.at,#source} end
+        return ranges
+    end
+    function view.mask(source,preserve)
+        if not source:find("[`~>\\]") and not source:find("\n ",1,true) and not source:match("^%s") then
+            return source,function(result) return result end
+        end
+        local ranges=literalRanges(source)
+        local result,literals,start={}, {},1
+        local prefix="\2ARCSENLITERAL"
+        while preserve and source:find(prefix,1,true) do prefix=prefix.."L" end
+        for _,range in ipairs(ranges) do
+            local a,b=range[1],range[2]
+            result[#result+1]=source:sub(start,a-1)
+            if preserve then
+                literals[#literals+1]=source:sub(a,b)
+                result[#result+1]=prefix..#literals.."\3"
+            else
+                result[#result+1]=source:sub(a,b):gsub("[^\n]"," ")
+            end
+            start=b+1
+        end
+        result[#result+1]=source:sub(start)
+        return table.concat(result),function(text)
+            if #literals==0 then return text end
+            return (text:gsub(prefix.."(%d+)\3",function(index) return literals[tonumber(index)] end))
+        end
+    end
+
+    function view.project(raw,options)
+        local api=loc.API
+        local engine=api.NativeMath
+        local assistant=options.SpeakerType=="ai"
+        local parts,hasNative
+        if assistant and type(api.ParseNativeResponse)=="function" then
+            parts,hasNative=api.ParseNativeResponse(raw,options.RichText and not engine)
+        end
+        local copy
+        if hasNative then
+            local fallback={}
+            for i,part in ipairs(parts) do
+                fallback[i]=options.RichText and engine and part.kind=="text"
+                    and {kind="text",text=engine.stripProse(part.text)} or part
+            end
+            copy=api.NativeResponsePlain(fallback)
+        end
+        local native=options.Native and hasNative
+        local segments=native and parts or {{kind="text",text=copy or raw}}
+        local preferences=api.ChatPreferences or {}
+        local markdown,hasMath
+        if assistant and not options.RichText and preferences.MarkdownRendering~=false then
+            segments,markdown=api.Markdown.project(segments)
+        end
+        if engine and (assistant or options.EditableUser) and engine.enabled(preferences) then
+            segments,hasMath=engine.prepare(segments,native and options.RichText)
+        elseif native and options.RichText and engine then
+            for _,part in ipairs(segments) do
+                if part.kind=="text" then part.text=engine.stripProse(part.text) end
+            end
+        end
+        return {parts=segments,copy=copy,native=native,math=hasMath,markdown=markdown,rich=options.RichText and not hasNative}
+    end
+end
+
 loc.API.NativeMath = {}
 do
     local api=loc.API.NativeMath
@@ -12275,10 +12350,10 @@ loc.API.CharacterApplyAction = function(action)
     return false,"Unknown action; use observe, move_to, jump, look_at, or stop."
 end
 
-loc.API.CharacterExtractAction = function(response)
+loc.API.CharacterExtractAction = function(response,markerAt)
     if type(response) ~= "string" then return nil end
     local startMarker, endMarker = "[[ARCSEN_CHARACTER_ACTION]]", "[[/ARCSEN_CHARACTER_ACTION]]"
-    local start = response:find(startMarker,1,true)
+    local start = markerAt == nil and response:find(startMarker,1,true) or markerAt
     if not start then return nil end
     local bodyStart = start + #startMarker
     local stop = response:find(endMarker,bodyStart,true)
@@ -14403,7 +14478,8 @@ loc.API.Request = function(messages, systemPrompt, config, requestMeta, usagePur
 end
 
 loc.API.ParseAssistantResponse = function(raw)
-    loc.API.ParsedText = tostring(raw or "")
+    local masked,restore=loc.API.ResponseView.mask(tostring(raw or ""),true)
+    loc.API.ParsedText = masked
     loc.API.ParsedImageSources = {}
     loc.API.ParsedImageSeen = {}
     loc.API.StoreParsedImage = function(imageURL)
@@ -14529,6 +14605,7 @@ loc.API.ParseAssistantResponse = function(raw)
     loc.API.ParsedText = loc.API.ParsedText:gsub("%[%[ARCSEN_DISLIKE_LAST_USER%]%]", "")
     loc.API.ParsedText = loc.API.ParsedText:gsub("%[%[ARCSEN_STATE:[^%]]+%]%]", "")
     loc.API.ParsedText = loc.API.ParsedText:gsub("^%s+", ""):gsub("%s+$", "")
+    loc.API.ParsedText=restore(loc.API.ParsedText)
     return loc.API.ParsedText, loc.API.ParsedRichText, loc.API.ParsedLikeLastUser, loc.API.ParsedState, loc.API.ParsedStateBackground, loc.API.ParsedStateText, loc.API.ParsedIsSyn
 end
 
@@ -14537,13 +14614,14 @@ end
 -- through the existing chat-history pipeline.
 loc.API.ParseAssistantMessages = function(raw)
     loc.API.MultiRaw = tostring(raw or "")
+    local markerText=loc.API.ResponseView.mask(loc.API.MultiRaw)
     loc.API.MultiMarker = "[[ARCSEN_MESSAGE_BREAK]]"
     loc.API.MultiParts = {}
     loc.API.MultiCursor = 1
     loc.API.MultiHadMarker = false
 
     while true do
-        loc.API.MultiStart, loc.API.MultiEnd = string.find(loc.API.MultiRaw, loc.API.MultiMarker, loc.API.MultiCursor, true)
+        loc.API.MultiStart, loc.API.MultiEnd = string.find(markerText, loc.API.MultiMarker, loc.API.MultiCursor, true)
         if not loc.API.MultiStart then
             table.insert(loc.API.MultiParts, loc.API.MultiRaw:sub(loc.API.MultiCursor))
             break
@@ -22131,9 +22209,9 @@ loc.API.ShouldCreateLuaScript = function(userText)
     return loc.API.LuaIntentHasActionVerb and loc.API.LuaIntentHasGameTarget
 end
 
-loc.API.ExtractLuaScriptResponse = function(raw)
+loc.API.ExtractLuaScriptResponse = function(raw,markerAt)
     loc.API.LuaRawResponse = tostring(raw or "")
-    loc.API.LuaMarkerStart = loc.API.LuaRawResponse:find(loc.API.LuaScriptStartMarker, 1, true)
+    loc.API.LuaMarkerStart = markerAt == nil and loc.API.LuaRawResponse:find(loc.API.LuaScriptStartMarker,1,true) or markerAt
     if not loc.API.LuaMarkerStart then return nil, nil, false, "" end
     loc.API.LuaMarkerStartEnd = loc.API.LuaMarkerStart + #loc.API.LuaScriptStartMarker - 1
     loc.API.LuaMarkerEnd = loc.API.LuaRawResponse:find(loc.API.LuaScriptEndMarker, loc.API.LuaMarkerStartEnd + 1, true)
@@ -22322,10 +22400,10 @@ loc.API.ChooseEditorFileEdit = function(chatID, index, approve)
     return false
 end
 
-loc.API.ExtractEditorFileEdit = function(raw)
+loc.API.ExtractEditorFileEdit = function(raw,markerAt)
     loc.API.EditorRawResponse = tostring(raw or "")
     loc.API.EditorStartMarker = '[[ARCSEN_FILE_EDIT filename="'
-    loc.API.EditorMarkerStart = loc.API.EditorRawResponse:find(loc.API.EditorStartMarker, 1, true)
+    loc.API.EditorMarkerStart = markerAt == nil and loc.API.EditorRawResponse:find(loc.API.EditorStartMarker,1,true) or markerAt
     if not loc.API.EditorMarkerStart then return nil end
     loc.API.EditorHeaderEnd = loc.API.EditorRawResponse:find('"]]', loc.API.EditorMarkerStart + #loc.API.EditorStartMarker, true)
     if not loc.API.EditorHeaderEnd then return {error = "Malformed file-edit marker header."} end
@@ -22413,11 +22491,11 @@ loc.API.ProcessEditorFileEditResponse = function(chatID, edit, requestMeta)
 end
 
 -- Workspace file actions are marker-based so AI text cannot directly call executor filesystem APIs.
-loc.API.ExtractWorkspaceFileAction = function(raw)
+loc.API.ExtractWorkspaceFileAction = function(raw,markerAt)
     local response = tostring(raw or "")
     local openMarker = "[[ARCSEN_FILE_ACTION]]"
     local closeMarker = "[[/ARCSEN_FILE_ACTION]]"
-    local first = response:find(openMarker, 1, true)
+    local first = markerAt == nil and response:find(openMarker,1,true) or markerAt
     if not first then return nil end
     local contentStart = first + #openMarker
     local last = response:find(closeMarker, contentStart, true)
@@ -23582,13 +23660,20 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         end)
         if not current() then return end
         local nativeProtected
+        local actionText
         local function protectCurrentReply()
             nativeProtected=nil
-            if responseOK then responseText,nativeProtected=loc.API.ProtectNativeResponse(responseText,responseInfo) end
+            if responseOK then
+                responseText,nativeProtected=loc.API.ProtectNativeResponse(responseText,responseInfo)
+                actionText=loc.API.ResponseView.mask(tostring(responseText or ""))
+            end
         end
         protectCurrentReply()
+        local function actionMarker(marker)
+            return actionText:find(marker,1,true) or false
+        end
         local function hasUIWire()
-            return type(responseText)=="string" and responseText:find("[[ARCSEN_UI",1,true)~=nil
+            return type(actionText)=="string" and actionText:find("[[ARCSEN_UI",1,true)~=nil
         end
         local function rejectUnknown()
             if hasUIWire() then return false end
@@ -23609,8 +23694,8 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         -- A UI descriptor and its Lua strings are data, not another tool request.
         -- Allow a separate web search response, never a marker embedded in UI JSON.
         if not requestMeta.WorkspaceRetry and responseOK and type(responseText) == "string" and not uiTurn() and not nativeProtected
-            and responseText:find("[[ARCSEN_WEB_SEARCH:", 1, true) then
-            local query = responseText:match("%[%[ARCSEN_WEB_SEARCH:([^%]]+)%]%]")
+            and actionText:find("[[ARCSEN_WEB_SEARCH:", 1, true) then
+            local query = actionText:match("%[%[ARCSEN_WEB_SEARCH:([^%]]+)%]%]")
             if query then
                 loc.API.SetThinkingStatus(chatID, "Searching the live web…")
                 local results, searchError = loc.API.PerformLiveWebSearch(
@@ -23635,7 +23720,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
                         end)
                         if not current() then return end
                         protectCurrentReply()
-                        if responseOK and not hasUIWire() and not nativeProtected and tostring(responseText or ""):find("[[ARCSEN_WEB_SEARCH:", 1, true) then
+                        if responseOK and not hasUIWire() and not nativeProtected and actionText:find("[[ARCSEN_WEB_SEARCH:", 1, true) then
                             responseOK = false
                             responseText = "Arcsen requested another web search, but only one search per message is permitted."
                         end
@@ -23657,7 +23742,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         -- One bounded observation tool round-trip, only if permission and request still valid.
         -- This lets the model *actually receive* the newly observed scene; no API polling loop.
         if responseOK and type(responseText)=="string" and not displayOnlyTurn() then
-            local observeAction=loc.API.CharacterExtractAction(responseText)
+            local observeAction=loc.API.CharacterExtractAction(responseText,actionMarker("[[ARCSEN_CHARACTER_ACTION]]"))
             if observeAction and not observeAction.error and observeAction.action=="observe"
                 and requestMeta.CharacterControlMode~="Don't" and loc.API.CharacterControlEnabled()
                 and requestMeta.AllowAIMode==loc.API.AllowAIMode
@@ -23675,7 +23760,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
                 end)
                 if not current() then return end
                 protectCurrentReply()
-                if responseOK and not nativeProtected and tostring(responseText):find('"action"%s*:%s*"observe"') then
+                if responseOK and not nativeProtected and actionText:find('"action"%s*:%s*"observe"') then
                     responseOK=false
                     responseText="Arcsen requested a second observation; limited to one per user message."
                 end
@@ -23741,7 +23826,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         loc.API.ChatData[chatID].ThinkingStartedAt = nil
         local isUIResponse=uiTurn()
         local isDisplayOnlyResponse=displayOnlyTurn()
-        loc.API.CharacterAction = not isDisplayOnlyResponse and loc.API.CharacterExtractAction(responseText) or nil
+        loc.API.CharacterAction = not isDisplayOnlyResponse and loc.API.CharacterExtractAction(responseText,actionMarker("[[ARCSEN_CHARACTER_ACTION]]")) or nil
         if loc.API.CharacterAction then
             loc.API.CharacterProcessResponse(chatID, loc.API.CharacterAction, requestMeta)
             if not current() then return end
@@ -23757,7 +23842,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
             end
             return
         end
-        loc.API.WorkspaceFileAction = not isDisplayOnlyResponse and loc.API.ExtractWorkspaceFileAction(responseText) or nil
+        loc.API.WorkspaceFileAction = not isDisplayOnlyResponse and loc.API.ExtractWorkspaceFileAction(responseText,actionMarker("[[ARCSEN_FILE_ACTION]]")) or nil
         if loc.API.WorkspaceFileAction then
             loc.API.ProcessWorkspaceFileActionResponse(chatID, loc.API.WorkspaceFileAction, requestMeta)
             if not current() then return end
@@ -23773,7 +23858,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
             end
             return
         end
-        loc.API.EditorExtractedEdit = not isDisplayOnlyResponse and loc.API.ExtractEditorFileEdit(responseText) or nil
+        loc.API.EditorExtractedEdit = not isDisplayOnlyResponse and loc.API.ExtractEditorFileEdit(responseText,actionMarker("[[ARCSEN_FILE_EDIT filename=\"")) or nil
         if loc.API.EditorExtractedEdit then
             loc.API.ProcessEditorFileEditResponse(chatID, loc.API.EditorExtractedEdit, requestMeta)
             if not current() then return end
@@ -23792,7 +23877,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         loc.API.LuaResponseCode, loc.API.LuaResponseExtractError, loc.API.LuaResponseHasMarker, loc.API.LuaResponseDescription = nil,nil,false,nil
         if not isDisplayOnlyResponse then
             loc.API.LuaResponseCode, loc.API.LuaResponseExtractError, loc.API.LuaResponseHasMarker, loc.API.LuaResponseDescription =
-                loc.API.ExtractLuaScriptResponse(responseText)
+                loc.API.ExtractLuaScriptResponse(responseText,actionMarker("[[ARCSEN_LUA_SCRIPT]]"))
         end
         if loc.API.LuaResponseHasMarker then
             loc.API.LuaProcessResult = loc.API.ProcessLuaScriptResponse(chatID, loc.API.LuaResponseCode, loc.API.LuaResponseExtractError,
