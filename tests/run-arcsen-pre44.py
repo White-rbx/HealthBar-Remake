@@ -27,7 +27,7 @@ def luau(value):
 
 simulation = (tests / "arcsen-pre43-sim-gui.luau").read_text()
 production = clip("-- Scene fields and constructors", "loc.API.ValidateChatUIComponent =")
-native = clip("loc.API.RenderPolicy=", "loc.API.BuildSystemPrompt =")
+native = clip("-- Absolute GUI measurements", "loc.API.NativeResponseFullPrompt =") + "\n" + clip("loc.API.RenderPolicy=", "loc.API.BuildSystemPrompt =")
 diagnostics = clip("-- Generation diagnostics and outbound JSON validation.", "-- ===== API backend")
 fixture = (tests / "arcsen-pre44-viewport.luau").read_text().replace("-- PRODUCTION", diagnostics+"\n"+native+"\n"+production)
 examples = []
@@ -72,7 +72,7 @@ generative = clip("    GenerativeUIPrompt = [=[", "]=],").split("[=[",1)[1]
 fixture += "\nlocal core443=" + luau(core) + "\nlocal generative443=" + luau(generative)
 fixture += "\ndo local mathRenderer=loc.API.NativeMath\n" + (tests / "arcsen-pre443-uat.luau").read_text()
 fixture += "\nloc.API.NativeMath=mathRenderer\nend"
-fixture += "\n" + clip("loc.API.SyntaxGlobals =", "-- Remove supported Roblox RichText formatting")
+fixture += "\n" + clip("loc.API.SyntaxGlobals =", "-- Composer formatting")
 fixture += "\n" + (tests / "arcsen-pre45-composition.luau").read_text()
 fixture += "\n" + (tests / "arcsen-pre4521-math.luau").read_text()
 fixture += "\n" + (tests / "arcsen-pre4522-markdown.luau").read_text()
@@ -118,7 +118,7 @@ fixture += "\n" + (tests / "arcsen-pre4525-diagnostics.luau").read_text()
 fixture += "\n" + (tests / "arcsen-pre458-transport.luau").read_text()
 transport = diagnostics + "\n" + (tests / "arcsen-pre45121-http.luau").read_text().replace(
     "-- PRODUCTION", clip("loc.API.ResponseGuard =", "loc.API.ContentText ="))
-scroll_production = clip("loc.API.CreateChatScrollController=", "\ndo\n    local layout=c_scr:FindFirstChildOfClass")
+scroll_production = clip("-- Absolute GUI measurements", "loc.API.NativeResponseFullPrompt =") + "\n" + clip("loc.API.CreateChatScrollController=", "\ndo\n    local layout=c_scr:FindFirstChildOfClass")
 scroll = scroll_production + "\nlocal createController=loc.API.CreateChatScrollController\n" + (tests / "arcsen-pre433-scroll.luau").read_text()
 ghost = (tests / "arcsen-pre443-ghost.luau").read_text()
 ghost_production = "\n".join([
@@ -133,6 +133,7 @@ parser.add_argument("--descriptor", type=Path, help="locally inspect a sanitized
 parser.add_argument("--descriptor-kind", choices=["scene", "native"], help="envelope for a detached descriptor")
 args = parser.parse_args()
 fixture += "\n" + (tests / "arcsen-pre4527-prompt.luau").read_text()
+fixture += "\n" + (tests / "arcsen-pre4528-stabilization.luau").read_text()
 if args.descriptor:
     raw = args.descriptor.read_text()
     try:

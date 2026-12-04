@@ -158,3 +158,30 @@ check("new font size also applies with Auto Resize off, preserving the 50 px bas
 apply("")
 check("deleting long text clears native auto sizing and the previous scroll offset",
     c_box.AutomaticSize==Enum.AutomaticSize.None and inner.CanvasPosition.Y==0 and c_box.TextYAlignment==Enum.TextYAlignment.Center)
+
+do
+    local shell=Instance.new("Frame")
+    chat.Parent=shell
+    local outer=Instance.new("UIScale")
+    outer.Parent=shell
+    local own=Instance.new("UIScale")
+    own.Parent=chat
+    own.Scale=1
+    apply(long)
+    local expected=c_input.Size.Y.Offset
+    for _,value in ipairs({1,0.5,0.75,1,1.5,1}) do
+        outer.Scale=value
+        chat.AbsoluteSize=Vector2.new(360*value,600*value)
+        controller.apply()
+        assert(c_input.Size.Y.Offset==expected)
+        assert(c_fr.Size.Y.Offset+c_input.Size.Y.Offset+5==600)
+        assert(c_box.Parent==inner and c_box.Text==long)
+    end
+    own.Scale=0.8
+    outer.Scale=1.25
+    assert(loc.API.LayoutUnits.scale(chat)==1)
+    check("existing nested UIScale factors are composed once and chats retain the full logical region",
+        c_scr.CanvasPosition.Y==170)
+    own:Destroy()
+    outer:Destroy()
+end

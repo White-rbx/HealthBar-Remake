@@ -147,6 +147,7 @@ loc.API.ChatScroll={viewportChanging=function() changes+=1 end}
 c_scr.CanvasPosition=Vector2.new(0,170)
 """,
         clip("-- Shared offline lexer.", "loc.API.NativeComponentIssue ="),
+        clip("-- Absolute GUI measurements", "loc.API.NativeResponseFullPrompt ="),
         clip("loc.API.ChatPreferences = {", "-- Accept either HEX or RGB"),
         clip("-- Adaptive composer layout", "-- Welcome is a local sibling"),
     ],

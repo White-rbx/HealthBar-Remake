@@ -63,3 +63,34 @@ runTasks()
 ticks(10)
 assert(frame.CanvasPosition.Y==90 and heartbeat:Count()==0,"a queued layout update must not scroll a new chat")
 print("PASS stale viewport resize cannot scroll a switched conversation")
+
+do
+    local ancestor=Instance.new("Frame")
+    local scale=Instance.new("UIScale")
+    scale.Scale=1
+    scale.Parent=ancestor
+    frame.Parent=ancestor
+    frame.AbsolutePosition=Vector2.new(0,100)
+    frame.CanvasPosition=Vector2.new(13,35)
+    local visible=Instance.new("Frame")
+    visible.Visible=true
+    visible.AbsolutePosition=Vector2.new(0,95)
+    visible.AbsoluteSize=Vector2.new(100,80)
+    visible:SetAttribute("ArcsenViewMessageIndex",1)
+    visible.Parent=frame
+    controller.changed()
+    runTasks()
+    scale.Scale=0.5
+    frame.AbsoluteCanvasSize=Vector2.new(100,400)
+    frame.AbsoluteWindowSize=Vector2.new(100,100)
+    visible.AbsolutePosition=Vector2.new(0,110)
+    controller.viewportChanging()
+    runTasks()
+    assert(controller.owner()=="anchor@3")
+    ticks(5)
+    assert(frame.CanvasPosition.Y>35 and frame.CanvasPosition.Y<60 and not controller.following)
+    controller.cancel(true)
+    ticks(30)
+    assert(heartbeat:Count()==0)
+    print("PASS scale reflow keeps the visible message anchor through the existing cancellable scroll owner")
+end
