@@ -104,13 +104,34 @@ fixture += "\n" + clip("loc.API.ComposeUserContent =", "loc.API.PruneAttachmentQ
 fixture += """
 local base64={encode=function() return "iVBORw0KGgpmaXh0dXJl" end}
 local function readfile(path)
-    if path=="synthetic.png" then return "\\137PNG\\r\\n\\26\\nfixture" end
-    if path=="synthetic.pdf" then return "%PDF-fixture" end
+    if path=="synthetic.png" or path=="image.custom" then return "\\137PNG\\r\\n\\26\\nfixture" end
+    if path=="synthetic.pdf" or path=="paper" then return "%PDF-fixture" end
+    if path=="changed" then return "text replacing an approved binary" end
     error("Unknown attachment")
 end
 """
 fixture += "\n" + clip("loc.API.NormaliseWorkspacePath =", "loc.API.IsProtectedWorkspaceFile =")
 fixture += "\n" + clip("loc.API.TextAttachmentExtensions =", "loc.API.AddInputFile =")
+fixture += """
+do
+    local image={path="image.custom",kind="image",mimeType="image/png"}
+    local pdf={path="paper",kind="document",mimeType="application/pdf"}
+    local binary,missing=loc.API.LoadMultimodalAttachments({attachments={image,pdf}},"Gemini")
+    assert(#binary==2 and #missing==0 and binary[1].mimeType=="image/png" and binary[2].mimeType=="application/pdf")
+    print("PASS submitted binary transport uses validated metadata for extensionless and unknown-extension files")
+    local okDeep,whyDeep=pcall(loc.API.LoadMultimodalAttachments,{attachments={image}},"DeepSeek")
+    local okOpen,whyOpen=pcall(loc.API.LoadMultimodalAttachments,{attachments={pdf}},"OpenAI")
+    assert(not okDeep and whyDeep:find("text-only",1,true) and not okOpen and whyOpen:find("PDF attachments are not supported",1,true))
+    print("PASS provider limitations still apply to content-sniffed media")
+    binary,missing=loc.API.LoadMultimodalAttachments({attachments={
+        {path="changed",kind="image",mimeType="image/png"},
+        {path="ExperienceSettings/Arcsen/private.bin",kind="image",mimeType="image/png"},
+    }},"Gemini")
+    assert(#binary==0 and #missing==2 and missing[1].reason:find("does not match",1,true)
+        and missing[2].reason:find("Protected",1,true))
+    print("PASS media is revalidated for signature and path ownership before payload construction")
+end
+"""
 fixture += "\n" + clip("loc.API.ResponseGuard =", "loc.API.ParseAssistantResponse =")
 fixture += "\n" + clip("loc.API.ParseAssistantResponse =", "-- Maintain the legacy parsed-response fields used by image search and state UI.") + "\nreturn loc.API.ParsedMessages\nend"
 fixture += "\n" + (tests / "arcsen-pre4523-response.luau").read_text()

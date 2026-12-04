@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.2 ",
+	sion = " UIs 7.3.52-rc.1.2.1 ",
 	channel = "Release Candidate",
 	logs = [[
+(QA: 05/12/2026) RC.1.2.1: improve Attachment File List layout, directory discovery, and content-based compatibility. Development only.
 (QA: 04/12/2026) RC.1.2: improve Native UI response handling, move Clear Input to My Input, and add a local Attachment File List. Development only.
 (QA: 04/12/2026) RC.1.1: keep active chats when toggling the window and clarify when Native UI is appropriate. Development only.
 (:04/12/2026: U) UIs 7.3.52-rc.1 | Release Candidate. Generation and Ghosting diagnostics now live in Intelligent and Native UI → Reliability.
@@ -11549,8 +11550,9 @@ loc.API.GetFilePermissionSnapshot = function()
     }
 end
 
-loc.API.NormaliseWorkspacePath = function(path, allowRoot)
-    local value = tostring(path or ""):gsub("\\", "/"):gsub("^%s+", ""):gsub("%s+$", "")
+loc.API.NormaliseWorkspacePath = function(path, allowRoot, preserveSpaces)
+    local value = tostring(path or ""):gsub("\\", "/")
+    if not preserveSpaces then value=value:match("^%s*(.-)%s*$") end
     if #value > 512 then return nil, "Path exceeds the 512-character safety limit." end
     if value == "" then
         if allowRoot == true then return "" end
@@ -26422,11 +26424,10 @@ loc.API.TextAttachmentExtensions = {
 }
 loc.API.ImageAttachmentMimes = {png="image/png", jpg="image/jpeg", jpeg="image/jpeg", webp="image/webp"}
 loc.API.GetAttachmentInfo = function(path)
-    loc.API.AttachmentPathLower = tostring(path or ""):lower():gsub("\\", "/")
-    loc.API.AttachmentExt = loc.API.AttachmentPathLower:match("%.([%w]+)$") or ""
-    if loc.API.TextAttachmentExtensions[loc.API.AttachmentExt] then return "text", "text/plain" end
-    if loc.API.ImageAttachmentMimes[loc.API.AttachmentExt] then return "image", loc.API.ImageAttachmentMimes[loc.API.AttachmentExt] end
-    if loc.API.AttachmentExt == "pdf" then return "document", "application/pdf" end
+    local extension=tostring(path or ""):lower():match("%.([%w]+)$")
+    if loc.API.TextAttachmentExtensions[extension] then return "text", "text/plain" end
+    if loc.API.ImageAttachmentMimes[extension] then return "image", loc.API.ImageAttachmentMimes[extension] end
+    if extension=="pdf" then return "document", "application/pdf" end
     return nil, nil
 end
 
@@ -26487,9 +26488,11 @@ loc.API.LoadMultimodalAttachments = function(message, provider,requestMeta)
                         if not loc.API.FileReadOK or type(loc.API.FileBinary) ~= "string" or #loc.API.FileBinary == 0 then
                             loc.API.AttachmentMissingReason = "file is missing or unreadable"
                         else
-                            local kind,mime=loc.API.GetAttachmentInfo(loc.API.AttachmentPathNow)
+                            local _,extensionMime=loc.API.GetAttachmentInfo(loc.API.AttachmentPathNow)
+                            local mime=attachment.mimeType or extensionMime
+                            local kind=loc.API.AttachmentKindNow
                             local valid,why=loc.API.AttachmentFiles.checkData(kind,mime,loc.API.FileBinary)
-                            if not valid or kind~=loc.API.AttachmentKindNow then
+                            if not valid then
                                 loc.API.AttachmentMissingReason=why or "attachment type changed"
                             else loc.API.AttachmentBinaryReady = true end
                         end
@@ -26522,17 +26525,7 @@ loc.API.LoadMultimodalAttachments = function(message, provider,requestMeta)
                             error(loc.API.GenerationTrace.format(issue),0)
                         end
                     end
-                    loc.API.FileMimeNow = tostring(attachment.mimeType or select(2, loc.API.GetAttachmentInfo(loc.API.AttachmentPathNow)) or "")
-                    if loc.API.AttachmentKindNow == "image" then
-                        loc.API.FileSignatureOK = (loc.API.FileMimeNow == "image/png" and loc.API.FileBinary:sub(1,8) == "\137PNG\r\n\26\n")
-                            or (loc.API.FileMimeNow == "image/jpeg" and loc.API.FileBinary:byte(1) == 255 and loc.API.FileBinary:byte(2) == 216)
-                            or (loc.API.FileMimeNow == "image/webp" and loc.API.FileBinary:sub(1,4) == "RIFF" and loc.API.FileBinary:sub(9,12) == "WEBP")
-                        if not loc.API.FileSignatureOK then error("Attached file is not a valid PNG, JPEG, or WebP image: " .. loc.API.AttachmentNameNow) end
-                    else
-                        if loc.API.FileMimeNow ~= "application/pdf" or loc.API.FileBinary:sub(1,5) ~= "%PDF-" then
-                            error("Attached document is not a valid PDF file: " .. loc.API.AttachmentNameNow)
-                        end
-                    end
+                    loc.API.FileMimeNow = attachment.mimeType or select(2, loc.API.GetAttachmentInfo(loc.API.AttachmentPathNow))
                     loc.API.ProviderAttachments[#loc.API.ProviderAttachments + 1] = {
                         kind = loc.API.AttachmentKindNow,
                         mimeType = loc.API.FileMimeNow,
@@ -26610,9 +26603,12 @@ do
     local api=loc.API
     local files=api.AttachmentFiles
     local private={account=true,accounts=true,auth=true,credentials=true,secrets=true,sessions=true,
+        token=true,tokens=true,credential=true,password=true,passwords=true,apikey=true,apikeys=true,
+        session=true,secret=true,authorization=true,authentication=true,passphrase=true,passphrases=true,
+        [".pem"]=true,[".key"]=true,[".p12"]=true,[".pfx"]=true,[".keystore"]=true,
         ["draft.json"]=true,["arcsenchats.json"]=true,["savelogin.json"]=true}
     function files.path(value,allowRoot)
-        local path,why=api.NormaliseWorkspacePath(value,allowRoot)
+        local path,why=api.NormaliseWorkspacePath(value,allowRoot,true)
         if not path then return nil,why end
         if not utf8.len(path) or path:find("[:<>?|*%[%]]") then return nil,"Invalid Workspace path." end
         local lower=path:lower()
@@ -26620,14 +26616,14 @@ do
             and lower:sub(1,26)~="experiencesettings/editor/" then
             return nil,"Protected application data cannot be attached."
         end
-        for part in lower:gmatch("[^/]+") do
-            local base=part:match("^(.-)%.") or part
-            if part:sub(1,1)=="." or part:match("[. ]$") or private[part] or private[base]
-                or part:find("token",1,true) or part:find("credential",1,true)
-                or part:find("password",1,true) or part:find("apikey",1,true)
-                or part:find("api_key",1,true) or part:find("session",1,true)
-                or part:find("secret",1,true) or part:find("authorization",1,true) then
+        for part in path:gmatch("[^/]+") do
+            local name=part:lower()
+            if part:match("^%s*%.") or part:match("[. ]$") or private[name] or private[name:match("(%.[%w]+)$")] then
                 return nil,"Protected application data cannot be attached."
+            end
+            local words=part:gsub("(%l)(%u)","%1 %2"):lower():gsub("api[ ._%-]+key","apikey")
+            for word in words:gmatch("[%a]+") do
+                if private[word] then return nil,"Protected application data cannot be attached." end
             end
         end
         return path
@@ -26640,90 +26636,167 @@ do
         local id,edit,pending=files.owner()
         return not api.PolicyReadOnly and id==owner.id and edit==owner.edit and pending==owner.pending
     end
-    function files.pending(path)
+    function files.pending(path,verifyAliases,current)
+        local name=path:lower()
         for _,entry in ipairs(api.PendingInputFiles) do
             local existing=files.path(entry.path,false)
-            if existing and existing:lower()==path:lower() then return true end
+            if existing==path then return true end
+            if existing and existing:lower()==name and verifyAliases then
+                -- Treat differently cased paths as distinct only when the host listed both spellings.
+                local folder=path:match("^(.*)/") or ""
+                local a,b=false,false
+                for _,candidate in ipairs(files.list(folder,current,nil,true) or {}) do
+                    a=a or candidate.path==path
+                    b=b or candidate.path==existing
+                end
+                if not (a and b) then return true end
+            end
         end
         return false
     end
 
+    local extensions={
+        lua="code",luau="code",js="code",ts="code",py="code",html="code",css="code",
+        json="data",jsonc="data",xml="data",csv="data",yaml="data",yml="data",toml="data",
+        mp3="audio",wav="audio",ogg="audio",flac="audio",m4a="audio",aac="audio",
+        mp4="video",mov="video",webm="video",mkv="video",avi="video",
+        zip="archive",rar="archive",gz="archive",tar="archive",["7z"]="archive",
+    }
+    function files.presentation(path)
+        local extension=path:lower():match("%.([%w]+)$")
+        return extensions[extension] or api.GetAttachmentInfo(path) or "other"
+    end
+
+    -- Bound retained metadata even when the host supplies an unusually large single-page result.
+    -- The legacy recursive lookup supplies its own smaller budget.
     function files.list(folder,current,maxEntries,batch)
         local path,why=files.path(folder,true)
         if not path then return nil,why end
-        if type(listfiles)~="function" or type(isfolder)~="function" then
-            return nil,"File List unavailable in this client. Use Manual Path."
-        end
+        if type(listfiles)~="function" then return nil,"File List unavailable in this client. Use Manual Path." end
         if current and not current() then return end
         local ok,result=pcall(listfiles,path)
         if current and not current() then return end
         if not ok or type(result)~="table" then return nil,"Folder unavailable or access denied. Use Manual Path." end
         local entries,seen={},{}
         local prefix=path=="" and "" or path.."/"
-        maxEntries=math.min(maxEntries or 1500,1500)
-        for index=1,math.min(#result,maxEntries) do
-            if batch and index>1 and index%64==1 then task.wait() end
+        maxEntries=math.min(maxEntries or 12000,12000)
+        local inspected=0
+        local incomplete=false
+        -- Some hosts return sparse tables. Ignore their keys and inspect the actual entries.
+        for _,value in pairs(result) do
+            if inspected>=maxEntries then incomplete=true; break end
+            if batch and inspected>0 and inspected%128==0 then task.wait() end
             if current and not current() then return end
-            local value=result[index]
-            local full=type(value)=="string" and files.path(value,false)
-            if full and prefix~="" and not full:find("/",1,true) then full=files.path(prefix..full,false) end
+            inspected+=1
+            local full
+            if type(value)=="string" then
+                local normalised=api.NormaliseWorkspacePath(value,false,true)
+                if normalised then
+                    full=normalised
+                    if prefix~="" and not full:find("/",1,true) then full=prefix..full end
+                    full=files.path(full,false)
+                else
+                    incomplete=true
+                end
+            else
+                incomplete=true
+            end
             if full and full:sub(1,#prefix)==prefix then
                 local name=full:sub(#prefix+1)
-                if name~="" and not name:find("/",1,true) and not seen[full:lower()] then
-                    local readable,isDir=pcall(isfolder,full)
-                    if current and not current() then return end
-                    if readable then
-                        local kind=isDir and "folder" or api.GetAttachmentInfo(full)
-                        seen[full:lower()]=true
-                        entries[#entries+1]={name=name,path=full,kind=kind}
+                if name~="" and not name:find("/",1,true) and not seen[full] then
+                    local resolve,directory=false,false
+                    if type(isfolder)=="function" then resolve,directory=pcall(isfolder,full) end
+                    if not resolve or type(directory)~="boolean" then
+                        local checked,regular=false,false
+                        if type(isfile)=="function" then checked,regular=pcall(isfile,full) end
+                        incomplete=incomplete or not (checked and regular==true)
+                        directory=false
                     end
+                    if current and not current() then return end
+                    seen[full]=true
+                    entries[#entries+1]={name=name,sortKey=name:lower(),path=full,
+                        kind=directory and "folder" or files.presentation(full)}
                 end
+            elseif full then
+                incomplete=true
             end
         end
         table.sort(entries,function(a,b)
             if (a.kind=="folder")~=(b.kind=="folder") then return a.kind=="folder" end
-            return a.name:lower()<b.name:lower()
+            if a.sortKey==b.sortKey then return a.name<b.name end
+            return a.sortKey<b.sortKey
         end)
-        return entries,nil,#result>maxEntries
+        return entries,nil,incomplete
     end
 
     -- Kept only for explicit, legacy filename lookup. The browser never calls it.
     function api.ScanAttachFiles(current)
-        local entries,why=files.list("",current)
-        if not entries then return {},why end
         local output,remaining={},1500
-        local function walk(items,depth)
-            for _,entry in ipairs(items or {}) do
-                if remaining<=0 or (current and not current()) then return end
+        local function walk(path,depth)
+            if remaining<=0 or depth>8 then return false end
+            local entries,_,incomplete=files.list(path,current,remaining,true)
+            if not entries then return false end
+            local complete=not incomplete
+            for _,entry in ipairs(entries) do
+                if remaining<=0 or (current and not current()) then return false end
                 remaining-=1
                 if entry.kind=="folder" then
-                    if depth<8 and remaining>0 then walk(files.list(entry.path,current,remaining),depth+1) end
-                elseif entry.kind then output[#output+1]=entry end
+                    if not walk(entry.path,depth+1) then complete=false end
+                else output[#output+1]=entry end
             end
+            return complete
         end
-        walk(entries,0)
-        return output
+        local complete=walk("",0)
+        return output,not complete and "Filename search was incomplete. Enter its relative Workspace path." or nil
+    end
+
+    local function binaryFormat(data)
+        if data:sub(1,8)=="\137PNG\r\n\26\n" then return "image","image/png" end
+        if data:byte(1)==255 and data:byte(2)==216 then return "image","image/jpeg" end
+        if data:sub(1,4)=="RIFF" and data:sub(9,12)=="WEBP" then return "image","image/webp" end
+        if data:sub(1,5)=="%PDF-" then return "document","application/pdf" end
     end
 
     function files.checkData(kind,mime,data)
         if type(data)~="string" then return false,"File removed or could not be read." end
         if kind=="text" then
             local redact=api.Workspace and api.Workspace.redact
+            local lower=data:lower()
             if (redact and redact(data)~=data) or data:find("-----BEGIN [A-Z ]*PRIVATE KEY-----")
-                or data:lower():find('["\']?api[_%-]?key["\']?%s*[:=]%s*["\']?[%w_%-]+')
-                or data:lower():find('["\']?password["\']?%s*[:=]%s*["\']?[%w_%-]+') then
+                or lower:find('["\']?api[_%-]?key["\']?%s*[:=]%s*["\']?[%w_%-]+')
+                or lower:find('["\']?password["\']?%s*[:=]%s*["\']?[%w_%-]+') then
                 return false,"File appears to contain credentials and was not attached."
             end
-            if not utf8.len(data) or data:find("%z") then return false,"Expected a UTF-8 text or code file." end
         else
             if #data>4*1024*1024 then return false,"Images and PDFs must be 4 MB or smaller." end
-            local valid=(mime=="image/png" and data:sub(1,8)=="\137PNG\r\n\26\n")
-                or (mime=="image/jpeg" and data:byte(1)==255 and data:byte(2)==216)
-                or (mime=="image/webp" and data:sub(1,4)=="RIFF" and data:sub(9,12)=="WEBP")
-                or (mime=="application/pdf" and data:sub(1,5)=="%PDF-")
-            if not valid then return false,"File content does not match its image or PDF type." end
+            local actualKind,actualMime=binaryFormat(data)
+            if actualKind~=kind or actualMime~=mime then return false,"File content does not match its image or PDF type." end
         end
         return true
+    end
+
+    function files.classify(path,data)
+        if type(data)~="string" then return nil,"File removed or could not be read." end
+        local kind,mime=binaryFormat(data)
+        if kind then
+            local valid,why=files.checkData(kind,mime,data)
+            if valid then return kind,mime,"" end
+            return nil,why
+        end
+        local hinted=api.GetAttachmentInfo(path)
+        if hinted=="image" or hinted=="document" then
+            return nil,"File content does not match a supported PNG, JPEG, WebP or PDF signature."
+        end
+        -- Confirm that the file is text before truncating, including binary bytes beyond the text prefix.
+        if not utf8.len(data) or data:find("[%z\1-\8\11\12\14-\31\127]") then
+            return nil,"Unsupported binary content. Attach UTF-8 text, PNG, JPEG, WebP or PDF."
+        end
+        local truncated=#data>api.Editor.MaxReadChars
+        local content=truncated and api.Workspace.prefix(data,api.Editor.MaxReadChars) or data
+        local valid,why=files.checkData("text","text/plain",content)
+        if not valid then return nil,why end
+        if truncated then content..="\n\n[FILE CONTENT TRUNCATED BY ARCSEN CONTEXT LIMIT]" end
+        return "text","text/plain",content
     end
 
     function api.AddSingleInputFile(value,quietSuccess,exact,guard)
@@ -26736,7 +26809,6 @@ do
         local path,why=files.path(value,false)
         if not path then return fail(why) end
         if not current() then return false end
-        if not api.GetAttachmentInfo(path) then return fail("Unsupported attachment type.") end
         if #owner.pending>=api.MaxAttachmentsPerRequest then return fail("You can attach up to 3 files to one message.") end
         if type(readfile)~="function" then return fail("This client cannot read attachments.") end
         if type(isfile)=="function" then
@@ -26752,26 +26824,21 @@ do
                         match=entry.path
                     end
                 end
-                if not match then return fail(note or "File not found. Enter its relative Workspace path.") end
+                if note or not match then return fail(note or "File not found. Enter its relative Workspace path.") end
                 path=match
             elseif not exists then return fail("Selected file was removed or is no longer accessible.") end
         end
         if not current() then return false end
-        if files.pending(path) then return fail("That file is already attached to this input.") end
-        local kind,mime=api.GetAttachmentInfo(path)
+        if files.pending(path,true,current) then return fail("That file is already attached to this input.") end
+        if not current() then return false end
         local ok,data=pcall(readfile,path)
         if not current() then return false end
         if not ok then return fail("File removed or could not be read. Check Workspace permissions.") end
-        local truncated=kind=="text" and type(data)=="string" and #data>api.Editor.MaxReadChars
-        if truncated then data=api.Workspace.prefix(data,api.Editor.MaxReadChars) end
-        local valid,problem=files.checkData(kind,mime,data)
-        if not valid then return fail(problem) end
-        if files.pending(path) then return fail("That file is already attached to this input.") end
+        local kind,mime,content=files.classify(path,data)
+        if not kind then return fail(mime) end
+        if files.pending(path,true,current) then return fail("That file is already attached to this input.") end
+        if not current() then return false end
         if #owner.pending>=api.MaxAttachmentsPerRequest then return fail("You can attach up to 3 files to one message.") end
-        local content=""
-        if kind=="text" then
-            content=truncated and (data.."\n\n[FILE CONTENT TRUNCATED BY ARCSEN CONTEXT LIMIT]") or data
-        end
         local name=path:match("([^/]+)$")
         owner.pending[#owner.pending+1]={name=name,path=path,kind=kind,mimeType=mime,content=content}
         api.RefreshPendingAttachmentUI()
@@ -26790,7 +26857,7 @@ loc.API.AddInputFile = function(value)
         local path=raw:match("^%s*(.-)%s*$")
         if path~="" then
             local normalized=files.path(path,false)
-            local key=(normalized or path):lower()
+            local key=normalized or path
             if not seen[key] and not (normalized and files.pending(normalized)) then
                 seen[key]=true; inputs[#inputs+1]=path
             end
@@ -27033,7 +27100,9 @@ do
         viewport.ScrollingDirection=Enum.ScrollingDirection.Y
         viewport.ScrollBarThickness=4
         viewport.CanvasSize=UDim2.fromOffset(0,0)
+        viewport.CanvasPosition=Vector2.new(0,0)
         viewport.ScrollingEnabled=false
+
         local panel=Instance.new("Frame")
         panel.Name="AttachmentFileList"
         panel.Size=UDim2.fromScale(1,1)
@@ -27041,7 +27110,7 @@ do
         panel.BorderSizePixel=0
         panel.ClipsDescendants=true
         panel.ZIndex=4
-        Corner(0,6,panel)
+        Corner(0,8,panel)
         local id,edit,pending=files.owner()
         local session={viewport=viewport,id=id,edit=edit,pending=pending,path="",selected={},generation=0}
         active=session
@@ -27051,129 +27120,176 @@ do
         viewport.Destroying:Connect(function()
             if active==session then active=nil end
         end)
-        local function resize()
-            local height=viewport.AbsoluteSize.Y
-            local compact=height>0 and height<350
-            viewport.CanvasSize=UDim2.fromOffset(0,compact and 350 or 0)
-            viewport.ScrollingEnabled=compact
-            panel.Size=compact and UDim2.new(1,-5,0,350) or UDim2.fromScale(1,1)
-            if not compact then viewport.CanvasPosition=Vector2.new(0,0) end
-        end
-        viewport:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
-        resize()
-        local function text(parent,class,caption,x,w)
+
+        local ink,control,accent=c_box.TextColor3,c_b_more.BackgroundColor3,vers.BackgroundColor3
+        local function element(parent,class,name,caption,position,size)
             local item=Instance.new(class)
-            item.Name=caption
+            item.Name=name
             item.Text=caption
-            item.TextColor3=c_box.TextColor3
-            item.TextSize=14
+            item.TextColor3=ink
+            item.TextSize=15
             item.Font=Enum.Font.SourceSans
             item.TextTruncate=Enum.TextTruncate.AtEnd
-            item.Position=x
-            item.Size=w
-            item.BackgroundColor3=c_b_more.BackgroundColor3
-            item.BackgroundTransparency=class=="TextLabel" and 1 or 0
+            item.Position=position
+            item.Size=size
+            item.BackgroundColor3=control
+            item.BackgroundTransparency=1
             item.ZIndex=parent.ZIndex+1
             item.BorderSizePixel=0
             item.Parent=parent
-            if class~="TextLabel" then Corner(0,4,item) end
             return item
         end
-        local function fixed(class,caption,x,y,w,h)
-            return text(panel,class,caption,UDim2.new(x,4,0,y),UDim2.new(w,-8,0,h))
+        local function activate(button,callback,cancels)
+            button.Activated:Connect(function()
+                if current() and button.Interactable and (cancels or not session.attaching) then callback() end
+            end)
         end
-        local function button(caption,x,y,w,callback)
-            local control=fixed("TextButton",caption,x,y,w,27)
-            control.Activated:Connect(function() if current() and not session.attaching then callback() end end)
-            return control
+        local function enabled(button,on)
+            button.Interactable=on
+            button.AutoButtonColor=on
+            button.TextTransparency=on and 0 or 0.48
+            local glyph=button:FindFirstChild("ButtonIcon")
+            if glyph then glyph.ImageTransparency=button.TextTransparency end
         end
-        local title=fixed("TextLabel","Attachments · File List",0,3,0.7,26)
-        title.TextXAlignment=Enum.TextXAlignment.Left
-        button("Cancel",0.72,3,0.28,picker.close)
-        local pathLabel=fixed("TextLabel","Workspace",0,33,1,24)
-        pathLabel.Name="CurrentFolder"
-        pathLabel.TextXAlignment=Enum.TextXAlignment.Left
-        local search=fixed("TextBox","",0,88,0.73,27)
-        search.Name="AttachmentSearch"
-        search.PlaceholderText="Search files and folders..."
+        local function icon(parent,name,asset,position,size)
+            local glyph=Instance.new("ImageLabel")
+            glyph.Name=name
+            glyph.Image=loc.ResolveArcsenIcon(asset) or ""
+            glyph.ImageColor3=ink
+            glyph.BackgroundTransparency=1
+            glyph.Position=position
+            glyph.Size=UDim2.fromOffset(size,size)
+            glyph.ZIndex=parent.ZIndex+1
+            glyph.Parent=parent
+            return glyph
+        end
+        local function iconButton(parent,name,asset,fallback,position,callback,cancels)
+            local button=element(parent,"TextButton",name,fallback,position,UDim2.fromOffset(34,32))
+            button.TextSize=22
+            if asset and loc.ResolveArcsenIcon(asset) then
+                button.Text=""
+                icon(button,"ButtonIcon",asset,UDim2.new(0.5,-9,0.5,-9),18)
+            end
+            activate(button,callback,cancels)
+            return button
+        end
+        local function label(parent,name,caption,position,size,textSize)
+            local item=element(parent,"TextLabel",name,caption,position,size)
+            item.TextSize=textSize
+            item.TextXAlignment=Enum.TextXAlignment.Left
+            return item
+        end
+        local title=label(panel,"Title","Attachments",UDim2.fromOffset(12,2),UDim2.new(1,-58,0,33),20)
+        title.Font=Enum.Font.SourceSansSemibold
+        iconButton(panel,"Close",nil,"×",UDim2.new(1,-39,0,3),picker.close,true)
+
+        local page,category=1,1
+        local entries,shown,rows={},{},{}
+        local filters={
+            {"All Files"},{"Text & Code","text"},{"Images","image"},{"Documents","document"},
+            {"Audio","audio"},{"Video","video"},{"Archives","archive"},{"Other","other"},
+        }
+        local directoryStatus,attachmentStatus="",nil
+        local load,filterRows,updateState
+        local back=iconButton(panel,"Back",nil,"‹",UDim2.fromOffset(6,36),function()
+            session.path=session.path:match("^(.*)/") or ""
+            load(true)
+        end)
+        local refresh=iconButton(panel,"Refresh","refresh-cw","↻",UDim2.new(1,-39,0,36),function() load() end)
+        local root=element(panel,"TextButton","Workspace","Workspace",UDim2.fromOffset(44,37),UDim2.fromOffset(85,30))
+        root.Font=Enum.Font.SourceSansSemibold
+        activate(root,function() session.path=""; load(true) end)
+        local breadcrumb=label(panel,"CurrentFolder","",UDim2.fromOffset(133,36),UDim2.new(1,-177,0,32),15)
+        breadcrumb.TextTransparency=0.2
+
+        local searchSurface=Instance.new("Frame")
+        searchSurface.Name="SearchField"
+        searchSurface.Position=UDim2.fromOffset(8,71)
+        searchSurface.Size=UDim2.new(1,-121,0,32)
+        searchSurface.BackgroundColor3=control
+        searchSurface.BackgroundTransparency=0.63
+        searchSurface.BorderSizePixel=0
+        searchSurface.ZIndex=5
+        searchSurface.Parent=panel
+        Corner(0,5,searchSurface)
+        icon(searchSurface,"SearchIcon","search",UDim2.new(0,7,0.5,-8),16)
+        local search=element(searchSurface,"TextBox","AttachmentSearch","",UDim2.fromOffset(29,0),UDim2.new(1,-34,1,0))
+        search.TextXAlignment=Enum.TextXAlignment.Left
+        search.PlaceholderText="Search files and folders…"
+        search.PlaceholderColor3=ink
         search.ClearTextOnFocus=false
-        local status=fixed("TextLabel","Loading files…",0,115,1,20)
+        local filter=element(panel,"TextButton","FileFilter","All Files",UDim2.new(1,-106,0,71),UDim2.fromOffset(98,32))
+        filter.BackgroundTransparency=0.52
+        Corner(0,5,filter)
+        activate(filter,function()
+            category=category%#filters+1
+            filter.Text=filters[category][1]
+            page=1
+            filterRows()
+        end)
+        local status=label(panel,"ListingStatus","Loading files…",UDim2.fromOffset(10,105),UDim2.new(1,-20,0,22),14)
+        status.TextTransparency=0.17
+        local listTop=130
         local scroll=Instance.new("ScrollingFrame")
         scroll.Name="FileRows"
-        scroll.Position=UDim2.fromOffset(4,137)
-        scroll.Size=UDim2.new(1,-8,1,-258)
+        scroll.Position=UDim2.fromOffset(8,listTop)
         scroll.BackgroundTransparency=1
         scroll.ZIndex=5
         scroll.BorderSizePixel=0
         scroll.ScrollBarThickness=4
+        scroll.ScrollingDirection=Enum.ScrollingDirection.Y
         scroll.AutomaticCanvasSize=Enum.AutomaticSize.Y
         scroll.CanvasSize=UDim2.fromOffset(0,0)
         scroll.Parent=panel
-        ListLayout(scroll,0,3,"HLeft","VTop","SLayout","FillV")
+        ListLayout(scroll,0,2,"HLeft","VTop","SLayout","FillV")
+
         local bottom=Instance.new("Frame")
         bottom.Name="SelectedFiles"
-        bottom.Size=UDim2.new(1,0,0,116)
-        bottom.Position=UDim2.new(0,0,1,-116)
         bottom.BackgroundTransparency=1
         bottom.ZIndex=5
         bottom.Parent=panel
-        local selectedLabel=text(bottom,"TextLabel","Selected Files",UDim2.fromOffset(4,0),UDim2.new(1,-8,0,20))
-        local function action(caption,x,w,fn)
-            local control=text(bottom,"TextButton",caption,UDim2.new(x,4,0,84),UDim2.new(w,-8,0,28))
-            control.Activated:Connect(function() if current() and not session.attaching then fn() end end)
-            return control
-        end
-        local rows={}
-        local page,category,entries=1,1,{}
-        local filters={{label="All",kind=nil},{label="Text",kind="text"},{label="Images",kind="image"},{label="PDF",kind="document"}}
-        local manifestStatus=""
-        local render
-        local load
-        local function change(path)
-            session.path=path
-            search.Text=""
-            load()
-        end
-        button("Back",0,59,0.3,function()
-            if session.path~="" then change(session.path:match("^(.*)/") or "") end
+        local selectedLabel=label(bottom,"SelectedCount","",UDim2.fromOffset(10,0),UDim2.new(1,-158,0,28),14)
+        local paginator=label(bottom,"PageNumber","",UDim2.new(1,-114,0,0),UDim2.fromOffset(74,28),14)
+        paginator.TextXAlignment=Enum.TextXAlignment.Center
+        local prev=iconButton(bottom,"Previous",nil,"‹",UDim2.new(1,-150,0,-2),function()
+            page-=1
+            filterRows()
         end)
-        button("Workspace",0.3,59,0.4,function() change("") end)
-        button("Refresh",0.7,59,0.3,function() load() end)
-        local filter
-        filter=button("All",0.73,88,0.27,function()
-            category=category%#filters+1
-            filter.Text=filters[category].label
-            page=1; render()
+        local nextPage=iconButton(bottom,"Next",nil,"›",UDim2.new(1,-37,0,-2),function()
+            page+=1
+            filterRows()
         end)
-        local function icon(row,kind)
-            local name=({folder="folder",image="image",document="file-text",text="code"})[kind] or "alert-circle"
-            local glyph=Instance.new("ImageLabel")
-            glyph.Image=loc.ResolveArcsenIcon(name) or ""
-            glyph.ImageColor3=c_box.TextColor3
-            glyph.BackgroundTransparency=1
-            glyph.Size=UDim2.fromOffset(16,16)
-            glyph.Position=UDim2.fromOffset(6,7)
-            glyph.ZIndex=row.ZIndex+1
-            glyph.Parent=row
-            local spacing=Instance.new("UIPadding")
-            spacing.PaddingLeft=UDim.new(0,28)
-            spacing.Parent=row
-        end
+        local actionY=30
         local picks={}
         for i=1,api.MaxAttachmentsPerRequest do
-            local row=text(bottom,"TextButton","",UDim2.fromOffset(4,19+(i-1)*21),UDim2.new(1,-8,0,20))
-            row.TextXAlignment=Enum.TextXAlignment.Left
-            row.Activated:Connect(function()
-                if current() and not session.attaching and session.selected[i] then table.remove(session.selected,i); render() end
+            local row=element(bottom,"TextButton","RemoveSelection"..i,"",UDim2.fromOffset(10,actionY+(i-1)*27),UDim2.new(1,-20,0,25))
+            row.BackgroundTransparency=0.65
+            Corner(0,4,row)
+            label(row,"RemoveIcon","×",UDim2.fromOffset(7,0),UDim2.fromOffset(20,25),18)
+            local caption=label(row,"Title","",UDim2.fromOffset(29,0),UDim2.new(1,-39,1,0),14)
+            picks[i]={button=row,caption=caption}
+            activate(row,function()
+                if session.selected[i] then table.remove(session.selected,i); updateState() end
             end)
-            picks[i]=row
         end
-        action("Previous",0,0.25,function() page=math.max(1,page-1); render() end)
-        action("Next",0.25,0.2,function() page+=1; render() end)
-        action("Attach",0.45,0.22,function()
+        local manual=element(bottom,"TextButton","Manual Path","Manual Path",UDim2.fromOffset(8,0),UDim2.new(0.42,-11,0,34))
+        manual.BackgroundTransparency=0.53
+        Corner(0,5,manual)
+        activate(manual,function()
+            picker.close()
+            if loc.ComposerLayout then loc.ComposerLayout.more(true) end
+            local row=api.ChatOptionRows and api.ChatOptionRows.AddFile
+            if row and row.Box then row.Box:CaptureFocus() end
+        end)
+        local attach=element(bottom,"TextButton","Attach","Attach",UDim2.fromOffset(0,0),UDim2.new(0.58,-9,0,34))
+        attach.BackgroundColor3=accent
+        attach.TextColor3=vers.TextColor3
+        attach.Font=Enum.Font.SourceSansSemibold
+        Corner(0,5,attach)
+        activate(attach,function()
             if #session.selected==0 then return end
             session.attaching=true
-            status.Text="Checking selected files…"
+            updateState()
             local selected=table.clone(session.selected)
             task.spawn(function()
                 local added,failed=0,0
@@ -27191,95 +27307,155 @@ do
                     picker.close()
                     ding("Attached "..added.." file(s).",3,120,210,160)
                 else
-                    manifestStatus="Attached "..added.." · "..failed.." failed. Check notifications."
-                    render()
+                    attachmentStatus="Attached "..added.." · "..failed.." failed. Check notifications."
+                    updateState()
                 end
             end)
         end)
-        action("Manual Path",0.67,0.33,function()
-            picker.close()
-            if loc.ComposerLayout then loc.ComposerLayout.more(true) end
-            local row=api.ChatOptionRows and api.ChatOptionRows.AddFile
-            if row and row.Box then row.Box:CaptureFocus() end
-        end)
-        local n=16
-        render=function()
-            if not current() then return end
-            local query=search.Text:lower():sub(1,160)
-            local shown={}
-            local kind=filters[category].kind
-            for _,entry in ipairs(entries) do
-                if (entry.kind=="folder" or not kind or entry.kind==kind)
-                    and entry.name:lower():find(query,1,true) then shown[#shown+1]=entry end
+        local function resize()
+            local scale=api.LayoutUnits and api.LayoutUnits.scale(viewport) or 1
+            local height=viewport.AbsoluteSize.Y/scale
+            local footer=actionY+#session.selected*27+39
+            local minHeight=listTop+footer+75
+            local compact=height>0 and height<minHeight
+            viewport.CanvasSize=UDim2.fromOffset(0,compact and minHeight or 0)
+            viewport.ScrollingEnabled=compact
+            panel.Size=compact and UDim2.new(1,-5,0,minHeight) or UDim2.fromScale(1,1)
+            if not compact and viewport.CanvasPosition.Y~=0 then viewport.CanvasPosition=Vector2.new(0,0) end
+            bottom.Size=UDim2.new(1,0,0,footer)
+            bottom.Position=UDim2.new(0,0,1,-footer)
+            scroll.Size=UDim2.new(1,-16,1,-listTop-footer)
+            manual.Position=UDim2.fromOffset(8,footer-38)
+            attach.Position=UDim2.new(0.42,1,0,footer-38)
+        end
+        viewport:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
+        local presentation={
+            folder={"folder","Folder"},text={"file-text","Text"},code={"code","Code"},data={"database","Data"},
+            image={"image","Image"},document={"file-text","PDF"},audio={"music","Audio"},video={"play","Video"},
+            archive={"database","Archive"},other={"file-text","Unknown type"},
+        }
+        local pageSize=16
+        local pageCount=1
+        local function selectEntry(entry)
+            if entry.kind=="folder" then session.path=entry.path; load(true); return end
+            local selected=table.find(session.selected,entry)
+            -- Refreshing a directory can replace entry tables while leaving the selected paths intact.
+            if not selected then
+                for index,file in ipairs(session.selected) do if file.path==entry.path then selected=index; break end end
             end
-            local pages=math.max(1,math.ceil(#shown/n))
-            page=math.clamp(page,1,pages)
-            for _,row in ipairs(rows) do row:Destroy() end
+            if selected then table.remove(session.selected,selected)
+            elseif files.pending(entry.path) then ding("Already attached.",3,255,175,110)
+            elseif #session.selected+#session.pending>=api.MaxAttachmentsPerRequest then
+                ding("Three-file limit reached. Remove an attachment or selection first.",4,255,175,110)
+            else session.selected[#session.selected+1]=entry end
+            attachmentStatus=nil
+            updateState()
+        end
+        updateState=function()
+            if not current() then return end
+            local locked=session.attaching==true
+            local count=#session.selected
+            local capacity=math.max(0,api.MaxAttachmentsPerRequest-#session.pending)
+            selectedLabel.Text="Selected "..count.."/"..capacity
+            paginator.Text=page.." / "..pageCount
+            enabled(back,session.path~="" and not locked)
+            enabled(root,session.path~="" and not locked)
+            enabled(refresh,not locked)
+            enabled(filter,not locked)
+            enabled(prev,page>1 and not locked)
+            enabled(nextPage,page<pageCount and not locked)
+            enabled(manual,not locked)
+            enabled(attach,count>0 and not locked)
+            search.TextEditable=not locked
+            attach.Text=locked and "Checking…" or (count>0 and ("Attach ("..count..")") or "Attach")
+            attach.BackgroundTransparency=attach.Interactable and 0 or 0.78
+            local picked={}
+            for i,view in ipairs(picks) do
+                local entry=session.selected[i]
+                view.button.Visible=entry~=nil
+                if entry then picked[entry.path]=true; view.caption.Text=entry.path end
+            end
+            for _,view in ipairs(rows) do
+                local entry=view.entry
+                local folder=entry.kind=="folder"
+                local selected=picked[entry.path]
+                local attached=not folder and files.pending(entry.path)
+                view.row.BackgroundColor3=selected and accent or control
+                view.row.BackgroundTransparency=selected and 0.52 or 0.89
+                view.state.Text=folder and "›" or (attached and "✓" or selected and "✓" or "○")
+                view.metadata.Text=attached and "Attached" or (selected and "Selected" or presentation[entry.kind][2])
+            end
+            local listingText=directoryStatus~="" and directoryStatus
+                or (#entries==0 and "Empty folder" or (#shown==0 and "No search results" or (#shown.." entries")))
+            status.Text=locked and "Checking selected files…" or attachmentStatus or listingText
+            if attachmentStatus and directoryStatus~="" and not locked then status.Text=attachmentStatus.." · "..directoryStatus end
+            resize()
+        end
+        local function showPage()
+            pageCount=math.max(1,math.ceil(#shown/pageSize))
+            page=math.clamp(page,1,pageCount)
+            for _,view in ipairs(rows) do view.row:Destroy() end
             table.clear(rows)
-            for i=(page-1)*n+1,math.min(#shown,page*n) do
+            for i=(page-1)*pageSize+1,math.min(#shown,page*pageSize) do
                 local entry=shown[i]
-                local selected
-                for index,file in ipairs(session.selected) do
-                    if file.path:lower()==entry.path:lower() then selected=index; break end
-                end
-                local caption=entry.name
-                if selected then caption="✓ "..caption
-                elseif not entry.kind then caption..=" · Unsupported"
-                elseif entry.kind~="folder" and files.pending(entry.path) then caption..=" · Attached" end
-                local row=text(scroll,"TextButton",caption,UDim2.fromOffset(0,0),UDim2.new(1,-6,0,29))
-                row.TextXAlignment=Enum.TextXAlignment.Left
+                local row=element(scroll,"TextButton","FileRow","",UDim2.fromOffset(0,0),UDim2.new(1,-6,0,38))
                 row.LayoutOrder=i
-                icon(row,entry.kind)
-                rows[#rows+1]=row
-                row.Activated:Connect(function()
-                    if not current() or session.attaching then return end
-                    if entry.kind=="folder" then change(entry.path); return end
-                    if selected then table.remove(session.selected,selected)
-                    elseif not entry.kind then ding("This file type cannot be attached.",3,255,175,110)
-                    elseif files.pending(entry.path) then ding("Already attached.",3,255,175,110)
-                    elseif #session.selected+#session.pending>=api.MaxAttachmentsPerRequest then
-                        ding("Three-file limit reached. Remove an attachment or selection first.",4,255,175,110)
-                    else session.selected[#session.selected+1]=entry end
-                    render()
-                end)
+                Corner(0,4,row)
+                icon(row,"RowIcon",presentation[entry.kind][1],UDim2.new(0,9,0.5,-10),20)
+                local caption=label(row,"Title",entry.name,UDim2.fromOffset(39,1),UDim2.new(1,-75,0,21),16)
+                caption.Font=Enum.Font.SourceSansSemibold
+                local metadata=label(row,"Type","",UDim2.fromOffset(39,21),UDim2.new(1,-75,0,15),13)
+                metadata.TextTransparency=0.14
+                local state=label(row,"State","",UDim2.new(1,-29,0,0),UDim2.fromOffset(24,38),20)
+                state.TextXAlignment=Enum.TextXAlignment.Center
+                rows[#rows+1]={row=row,entry=entry,state=state,metadata=metadata}
+                activate(row,function() selectEntry(entry) end)
             end
             scroll.CanvasPosition=Vector2.new(0,0)
-            local capacity=math.max(0,api.MaxAttachmentsPerRequest-#session.pending)
-            selectedLabel.Text="Selected Files "..#session.selected.."/"..capacity
-            for i,row in ipairs(picks) do
-                local entry=session.selected[i]
-                row.Visible=entry~=nil
-                row.Text=entry and ("×  "..entry.path) or ""
-            end
-            status.Text=manifestStatus~="" and manifestStatus
-                or (#shown==0 and (#entries==0 and "Empty folder" or "No search results")
-                or ("Page "..page.."/"..pages))
+            updateState()
         end
-        load=function()
+        filterRows=function()
+            local query=search.Text:lower():sub(1,160)
+            local kind=filters[category][2]
+            table.clear(shown)
+            for _,entry in ipairs(entries) do
+                local matches=entry.kind==kind or (kind=="text" and (entry.kind=="code" or entry.kind=="data"))
+                if (entry.kind=="folder" or not kind or matches) and entry.sortKey:find(query,1,true) then
+                    shown[#shown+1]=entry
+                end
+            end
+            showPage()
+        end
+        load=function(resetSearch)
             if not current() then return end
             session.generation+=1
             local turn=session.generation
             local path=session.path
-            pathLabel.Text=path=="" and "Workspace" or "Workspace / "..path
-            entries={}; page=1; manifestStatus="Loading files…"
-            render()
+            if resetSearch then search.Text="" end
+            breadcrumb.Text=path=="" and "" or (" / "..path)
+            entries={}; page=1
+            attachmentStatus=nil
+            directoryStatus="Loading files…"
+            filterRows()
             requestListing({session=session,run=function()
                 local function owned() return current() and session.generation==turn end
                 if not owned() then return end
-                local ok,result,why,limited=pcall(files.list,path,owned,nil,true)
+                local ok,result,why,incomplete=pcall(files.list,path,owned,nil,true)
                 if not owned() then return end
                 entries=ok and result or {}
-                manifestStatus=(not ok and "File List could not be read. Use Manual Path.")
-                    or why or (limited and "First 1,500 directory entries · use Manual Path for others" or "")
-                render()
+                directoryStatus=(not ok and "File List could not be read. Use Manual Path.")
+                    or why or (incomplete and ("Listing incomplete · "..#entries.." entries · Manual Path available") or "")
+                filterRows()
             end})
         end
         local queued=false
         search:GetPropertyChangedSignal("Text"):Connect(function()
-            page=1
             if queued then return end
             queued=true
-            task.defer(function() queued=false; render() end)
+            task.defer(function()
+                queued=false
+                if current() then page=1; filterRows() end
+            end)
         end)
         load()
     end
@@ -27287,7 +27463,7 @@ end
 
 loc.API.ChatOptionRows = loc.API.ChatOptionRows or {}
 loc.API.ChatOptionRows.AddFile = addoptions(
-    true, "Add File (max 3; text/code/images/PDF)", true, "Attach", true, "Path(s), separate with ;",
+    true, "Add File (max 3)", true, "Attach", true, "Path(s), separate with ;",
     function(box)
         loc.API.AddInputFile(box and box.Text or "")
         if box then box.Text = "" end

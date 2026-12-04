@@ -47,7 +47,7 @@ fixture = fixture.replace("-- NATIVE SETTINGS", "\n".join(sections))
 fixture = fixture.replace("-- RC SETTINGS", (tests / "arcsen-rc1-settings.luau").read_text())
 assert "BetaFeatures" not in source and 'addset("Beta Features"' not in source
 print("PASS retired category has no production registration, icon or discovery entry")
-assert 'sion = " UIs 7.3.52-rc.1.2 "' in source and 'channel = "Release Candidate"' in source
+assert 'sion = " UIs 7.3.52-rc.1.2.1 "' in source and 'channel = "Release Candidate"' in source
 assert "ver.sion" in clip('vers.Name = "Version"', "local set =")
 assert "ver.channel" in clip("loc.API.RefreshChangeLogs = function()", "-- Command catalog:")
 assert 'UIs 7.3.52-rc.1 | Release Candidate.' in source
