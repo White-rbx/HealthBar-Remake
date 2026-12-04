@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.2.1 ",
+	sion = " UIs 7.3.52-rc.1.2.2 ",
 	channel = "Release Candidate",
 	logs = [[
+(QA: 05/12/2026) RC.1.2.2: add optional local image thumbnails and image preview to Attachment File List. Development only.
 (QA: 05/12/2026) RC.1.2.1: improve Attachment File List layout, directory discovery, and content-based compatibility. Development only.
 (QA: 04/12/2026) RC.1.2: improve Native UI response handling, move Clear Input to My Input, and add a local Attachment File List. Development only.
 (QA: 04/12/2026) RC.1.1: keep active chats when toggling the window and clarify when Native UI is appropriate. Development only.
@@ -1015,6 +1016,17 @@ c_attach.Parent = c_fr
 ListLayout(c_attach,0,3,"HLeft", "VTop", "SLayout", "FillH")
 Corner(0,8,c_attach)
 
+-- Application-owned attachment rendering. This is separate from the generated Lua sandbox.
+local function loadLocalAttachmentAsset(path, onlyLocal)
+  if path == "" or type(getcustomasset) ~= "function" then return nil, "Local image loading is unavailable." end
+  local ok, asset = pcall(getcustomasset, path)
+  if not ok or type(asset) ~= "string" or asset == "" or (onlyLocal
+      and (#asset > 2048 or not asset:match("^rbxasset://[^%c]+$") or asset:find("://",12,true))) then
+    return nil, "The local asset could not be opened."
+  end
+  return asset
+end
+
 local function addattach(attachedFile, removeCallback)
   attachedFile = type(attachedFile) == "table" and attachedFile or {}
   local a_file = Instance.new("Frame")
@@ -1038,17 +1050,15 @@ local function addattach(attachedFile, removeCallback)
     -- The configured image icon is a fallback, not the normal preview.
     m_icon.Image = "rbxassetid://73784066517360"
     local imagePath = tostring(attachedFile.path or "")
-    if imagePath ~= "" and type(getcustomasset) == "function" then
-      local imageAssetOK, imageAssetResult = pcall(getcustomasset, imagePath)
-      if imageAssetOK and type(imageAssetResult) == "string" and imageAssetResult ~= "" then
-        m_icon.Image = imageAssetResult
-        task.spawn(function()
-          task.wait(3)
-          if m_icon.Parent and not m_icon.IsLoaded then
-            m_icon.Image = "rbxassetid://73784066517360"
-          end
-        end)
-      end
+    local imageAsset = loadLocalAttachmentAsset(imagePath)
+    if imageAsset then
+      m_icon.Image = imageAsset
+      task.spawn(function()
+        task.wait(3)
+        if m_icon.Parent and not m_icon.IsLoaded then
+          m_icon.Image = "rbxassetid://73784066517360"
+        end
+      end)
     end
   elseif tostring(attachedFile.name or ""):lower():match("%.lua$") or tostring(attachedFile.name or ""):lower():match("%.luau$") then
     m_icon.Image = "rbxassetid://138746261931224"
@@ -1776,18 +1786,14 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
           local visualKey = "file:" .. attachmentKey
           if not renderedImageKeys[visualKey] then
             renderedImageKeys[visualKey] = true
-            local imageAsset = nil
-            local imageAssetOK = false
-            if attachmentPath ~= "" and type(getcustomasset) == "function" then
-              imageAssetOK, imageAsset = pcall(getcustomasset, attachmentPath)
-            end
+            local imageAsset = loadLocalAttachmentAsset(attachmentPath)
             if not viewAlive() then
               if b_body.Parent then b_body:Destroy() end
               return nil
             end
             -- Render only a valid local asset. Do not insert a fallback ImageLabel;
             -- the actual image may load lazily when the user scrolls to this message.
-            if imageAssetOK and type(imageAsset) == "string" and imageAsset ~= "" then
+            if imageAsset then
               local attachedImage = Instance.new("ImageLabel")
               attachedImage.Name = "AttachedImage"
               attachedImage.BackgroundTransparency = 0.8
@@ -26799,6 +26805,27 @@ do
         return "text","text/plain",content
     end
 
+    function files.localImage(value,current)
+        local path=files.path(value,false)
+        if not path or not current() then return nil,"The image is unavailable in Workspace." end
+        if type(getcustomasset)~="function" or type(readfile)~="function" then
+            return nil,"This client cannot load local images."
+        end
+        if type(isfile)=="function" then
+            local ok,exists=pcall(isfile,path)
+            if not current() then return end
+            if not ok or exists~=true then return nil,"The image was removed or cannot be read." end
+        end
+        local ok,data=pcall(readfile,path)
+        if not current() then return end
+        if not ok or type(data)~="string" then return nil,"The image was removed or cannot be read." end
+        if #data>4*1024*1024 then return nil,"Local image preview is limited to 4 MB." end
+        local kind,mime=binaryFormat(data)
+        local _,expected=api.GetAttachmentInfo(path)
+        if kind~="image" or (expected and expected~=mime) then return nil,"Expected a valid PNG, JPEG or WebP image." end
+        return loadLocalAttachmentAsset(path,true)
+    end
+
     function api.AddSingleInputFile(value,quietSuccess,exact,guard)
         local owner={id=api.ActiveChatID,edit=api.EditSession,pending=api.PendingInputFiles}
         local function current() return files.current(owner) and (not guard or guard()) end
@@ -27065,6 +27092,34 @@ do
     local active
     local queuedListing
     local listing=false
+    local thumbnailsEnabled=false
+    local mediaQueued=false
+    local mediaRunning=false
+    -- One worker across picker sessions. A host call that is already running
+    -- keeps the slot until it returns, even when its UI owner has disappeared.
+    local function queueMedia()
+        if mediaQueued or mediaRunning then return end
+        mediaQueued=true
+        task.defer(function()
+            mediaQueued=false
+            mediaRunning=true
+            while active and active.nextMedia do
+                local job=active.nextMedia()
+                if not job then break end
+                job()
+            end
+            mediaRunning=false
+        end)
+    end
+    local function showLocalImage(image,asset,current)
+        if not current() then return end
+        if not pcall(function() image.Image=asset end) then return false end
+        for _=1,30 do
+            if not current() or image.IsLoaded then break end
+            task.wait(0.1)
+        end
+        return current() and image.IsLoaded
+    end
     local function requestListing(job)
         queuedListing=job
         if listing then return end
@@ -27113,12 +27168,16 @@ do
         Corner(0,8,panel)
         local id,edit,pending=files.owner()
         local session={viewport=viewport,id=id,edit=edit,pending=pending,path="",selected={},generation=0}
+        local preview,closePreview,releaseMedia
         active=session
         panel.Parent=viewport
         viewport.Parent=chat
         local function current() return active==session and viewport.Parent==chat and files.current(session) end
         viewport.Destroying:Connect(function()
             if active==session then active=nil end
+            session.nextMedia=nil
+            if closePreview then closePreview(false) end
+            if releaseMedia then releaseMedia() end
         end)
 
         local ink,control,accent=c_box.TextColor3,c_b_more.BackgroundColor3,vers.BackgroundColor3
@@ -27141,7 +27200,7 @@ do
         end
         local function activate(button,callback,cancels)
             button.Activated:Connect(function()
-                if current() and button.Interactable and (cancels or not session.attaching) then callback() end
+                if current() and button.Interactable and (cancels or (not preview and not session.attaching)) then callback() end
             end)
         end
         local function enabled(button,on)
@@ -27178,6 +27237,18 @@ do
             item.TextSize=textSize
             item.TextXAlignment=Enum.TextXAlignment.Left
             return item
+        end
+        local function imageFallback(parent,position,size,preferred)
+            local glyph=icon(parent,"ImageFallback",preferred,position,size)
+            if glyph.Image=="" then glyph.Image=loc.ResolveArcsenIcon("file-text") or "" end
+            local textPosition=UDim2.new(position.X.Scale,position.X.Offset-8,position.Y.Scale,position.Y.Offset)
+            local words=label(parent,"ImageFallbackText","IMG",textPosition,UDim2.fromOffset(size+16,size),12)
+            words.TextXAlignment=Enum.TextXAlignment.Center
+            local function sync() words.Visible=glyph.Visible and not glyph.IsLoaded end
+            glyph:GetPropertyChangedSignal("IsLoaded"):Connect(sync)
+            glyph:GetPropertyChangedSignal("Visible"):Connect(sync)
+            sync()
+            return glyph
         end
         local title=label(panel,"Title","Attachments",UDim2.fromOffset(12,2),UDim2.new(1,-58,0,33),20)
         title.Font=Enum.Font.SourceSansSemibold
@@ -27229,7 +27300,11 @@ do
         end)
         local status=label(panel,"ListingStatus","Loading files…",UDim2.fromOffset(10,105),UDim2.new(1,-20,0,22),14)
         status.TextTransparency=0.17
-        local listTop=130
+        local thumbnails=element(panel,"TextButton","ImageThumbnails",
+            "Image Thumbnails: "..(thumbnailsEnabled and "ON" or "OFF"),UDim2.fromOffset(8,130),UDim2.fromOffset(170,26))
+        thumbnails.BackgroundTransparency=0.63
+        Corner(0,5,thumbnails)
+        local listTop=159
         local scroll=Instance.new("ScrollingFrame")
         scroll.Name="FileRows"
         scroll.Position=UDim2.fromOffset(8,listTop)
@@ -27240,8 +27315,176 @@ do
         scroll.ScrollingDirection=Enum.ScrollingDirection.Y
         scroll.AutomaticCanvasSize=Enum.AutomaticSize.Y
         scroll.CanvasSize=UDim2.fromOffset(0,0)
+        scroll.CanvasPosition=Vector2.new(0,0)
         scroll.Parent=panel
         ListLayout(scroll,0,2,"HLeft","VTop","SLayout","FillV")
+
+        local cache,cacheOrder={},{}
+        local mediaRowsReady=false
+        releaseMedia=function()
+            table.clear(cache)
+            table.clear(cacheOrder)
+            table.clear(rows)
+            table.clear(entries)
+            table.clear(shown)
+        end
+        local function cachePut(path,asset)
+            local previous=table.find(cacheOrder,path)
+            if previous then table.remove(cacheOrder,previous) end
+            cacheOrder[#cacheOrder+1]=path
+            cache[path]={asset=asset,expires=os.clock()+(asset and 30 or 10)}
+            if #cacheOrder>24 then cache[table.remove(cacheOrder,1)]=nil end
+        end
+        local function visible(view)
+            if not mediaRowsReady or not current() or not viewport.Visible or (loc.IsArcsenChatOpen and not loc.IsArcsenChatOpen())
+                or view.row.Parent==nil then return false end
+            local rowTop=view.row.AbsolutePosition.Y
+            local rowSize=view.row.AbsoluteSize
+            if rowSize.X<=0 or rowSize.Y<=0 then return false end
+            for _,clipper in ipairs({scroll,viewport}) do
+                local top=clipper.AbsolutePosition.Y
+                local window=clipper.AbsoluteWindowSize
+                if window.X<=0 or rowTop>=top+window.Y or rowTop+rowSize.Y<=top then return false end
+            end
+            return true
+        end
+        local function mountPicture(parent,name,position,size)
+            local picture=Instance.new("ImageLabel")
+            picture.Name=name
+            picture.Position=position
+            picture.Size=size
+            picture.ScaleType=Enum.ScaleType.Fit
+            picture.BackgroundTransparency=1
+            picture.BorderSizePixel=0
+            picture.ZIndex=parent.ZIndex+1
+            picture.Parent=parent
+            return picture
+        end
+        local function stopPreviewTimer(request)
+            if request.timeout then task.cancel(request.timeout); request.timeout=nil end
+        end
+        closePreview=function(restore)
+            local request=preview
+            if not request then return end
+            preview=nil
+            stopPreviewTimer(request)
+            request.overlay:Destroy()
+            if restore and current() then
+                viewport.Visible=true
+                if viewport.CanvasPosition~=request.outerScroll then viewport.CanvasPosition=request.outerScroll end
+                if scroll.CanvasPosition~=request.scroll then scroll.CanvasPosition=request.scroll end
+                queueMedia()
+            end
+        end
+        local function openPreview(entry)
+            if preview then return end
+            if search:IsFocused() then search:ReleaseFocus(false) end
+            local overlay=Instance.new("Frame")
+            overlay.Name="AttachmentImagePreview"
+            overlay.Size=viewport.Size
+            overlay.Position=viewport.Position
+            overlay.ZIndex=viewport.ZIndex+6
+            overlay.BackgroundColor3=panel.BackgroundColor3
+            overlay.BorderSizePixel=0
+            overlay.ClipsDescendants=true
+            overlay.Active=true
+            Corner(0,8,overlay)
+            local heading=label(overlay,"Filename",entry.name,UDim2.fromOffset(12,3),UDim2.new(1,-58,0,34),18)
+            heading.Font=Enum.Font.SourceSansSemibold
+            iconButton(overlay,"ClosePreview",nil,"×",UDim2.new(1,-39,0,3),function() closePreview(true) end,true)
+            local picture=mountPicture(overlay,"LocalImage",UDim2.fromOffset(10,42),UDim2.new(1,-20,1,-96))
+            local fallback=imageFallback(overlay,UDim2.new(0.5,-17,0.5,-17),34,"image")
+            local hint=label(overlay,"PreviewStatus","Loading image…",UDim2.new(0,12,1,-48),UDim2.new(1,-24,0,42),15)
+            hint.TextXAlignment=Enum.TextXAlignment.Center
+            hint.TextWrapped=true
+            local request={overlay=overlay,scroll=scroll.CanvasPosition,outerScroll=viewport.CanvasPosition}
+            preview=request
+            local function owned() return current() and preview==request and not request.finished and overlay.Parent==chat end
+            local function finish(reason)
+                if not owned() then return end
+                request.finished=true
+                stopPreviewTimer(request)
+                fallback.Visible=reason~=nil
+                hint.Text=reason and ("Preview unavailable\n"..reason) or ""
+                if reason then picture.Image="" end
+            end
+            request.run=function()
+                local asset,why=files.localImage(entry.path,owned)
+                if not owned() then return end
+                if asset and showLocalImage(picture,asset,owned) then
+                    cachePut(entry.path,asset)
+                    finish()
+                else finish(why or "The image did not finish loading.") end
+            end
+            overlay.Parent=chat
+            viewport.Visible=false
+            request.timeout=task.delay(5,function()
+                request.timeout=nil
+                finish("The image did not finish loading.")
+            end)
+            queueMedia()
+        end
+        local function loadThumbnail(view)
+            local path=view.entry.path
+            local function owned()
+                return thumbnailsEnabled and not preview and not session.attaching and visible(view)
+            end
+            local saved=cache[path]
+            if saved and saved.expires<=os.clock() then saved=nil end
+            local asset=saved and saved.asset
+            if not saved then asset=files.localImage(path,owned) end
+            if not owned() then return end
+            if asset then
+                if not saved then cachePut(path,asset) end
+                if not view.picture then
+                    view.picture=mountPicture(view.row,"Thumbnail",UDim2.new(0,5,0.5,-14),UDim2.fromOffset(28,28))
+                end
+                if showLocalImage(view.picture,asset,owned) then
+                    view.fallback.Visible=false
+                    view.settled=true
+                    return
+                end
+                if view.picture.Parent==view.row and view.row.Parent then view.picture.Image="" end
+                if not owned() then return end
+            end
+            if asset or not saved then cachePut(path,nil) end
+            view.settled=true
+        end
+        session.nextMedia=function()
+            if not current() then return end
+            if preview and preview.run and not preview.finished then
+                local run=preview.run
+                preview.run=nil
+                return run
+            end
+            if not thumbnailsEnabled or preview or session.attaching then return end
+            for _,view in ipairs(rows) do
+                if view.fallback and not view.settled and visible(view) then
+                    return function() loadThumbnail(view) end
+                end
+            end
+        end
+        activate(thumbnails,function()
+            thumbnailsEnabled=not thumbnailsEnabled
+            thumbnails.Text="Image Thumbnails: "..(thumbnailsEnabled and "ON" or "OFF")
+            if thumbnailsEnabled then queueMedia()
+            else
+                for _,view in ipairs(rows) do
+                    if view.fallback then
+                        view.fallback.Visible=true
+                        view.settled=false
+                        if view.picture then view.picture.Image="" end
+                    end
+                end
+            end
+        end)
+        for _,clipper in ipairs({scroll,viewport}) do
+            for _,property in ipairs({"CanvasPosition","AbsoluteWindowSize","AbsolutePosition"}) do
+                clipper:GetPropertyChangedSignal(property):Connect(function()
+                    if thumbnailsEnabled then queueMedia() end
+                end)
+            end
+        end
 
         local bottom=Instance.new("Frame")
         bottom.Name="SelectedFiles"
@@ -27362,6 +27605,7 @@ do
             enabled(root,session.path~="" and not locked)
             enabled(refresh,not locked)
             enabled(filter,not locked)
+            enabled(thumbnails,not locked)
             enabled(prev,page>1 and not locked)
             enabled(nextPage,page<pageCount and not locked)
             enabled(manual,not locked)
@@ -27390,28 +27634,67 @@ do
             status.Text=locked and "Checking selected files…" or attachmentStatus or listingText
             if attachmentStatus and directoryStatus~="" and not locked then status.Text=attachmentStatus.." · "..directoryStatus end
             resize()
+            if thumbnailsEnabled then queueMedia() end
         end
         local function showPage()
+            mediaRowsReady=false
             pageCount=math.max(1,math.ceil(#shown/pageSize))
             page=math.clamp(page,1,pageCount)
-            for _,view in ipairs(rows) do view.row:Destroy() end
+            for _,view in ipairs(rows) do view.container:Destroy() end
             table.clear(rows)
             for i=(page-1)*pageSize+1,math.min(#shown,page*pageSize) do
                 local entry=shown[i]
-                local row=element(scroll,"TextButton","FileRow","",UDim2.fromOffset(0,0),UDim2.new(1,-6,0,38))
+                local isImage=entry.kind=="image"
+                local container=scroll
+                if isImage then
+                    container=Instance.new("Frame")
+                    container.Name="ImageFileRow"
+                    container.BackgroundTransparency=1
+                    container.Size=UDim2.new(1,-6,0,38)
+                    container.LayoutOrder=i
+                    container.ZIndex=scroll.ZIndex
+                    container.Parent=scroll
+                end
+                local row=element(container,"TextButton","FileRow","",UDim2.fromOffset(0,0),UDim2.new(1,isImage and -38 or -6,0,38))
                 row.LayoutOrder=i
                 Corner(0,4,row)
-                icon(row,"RowIcon",presentation[entry.kind][1],UDim2.new(0,9,0.5,-10),20)
+                local fallback
+                if isImage then
+                    fallback=imageFallback(row,UDim2.new(0,9,0.5,-10),20,"image")
+                    fallback.Name="RowIcon"
+                    -- A sibling button owns the trailing region. Its input never bubbles through the selection target.
+                    local action=Instance.new("ImageButton")
+                    action.Name="PreviewImage"
+                    action.Image=""
+                    action.Position=UDim2.new(1,-36,0,0)
+                    action.Size=UDim2.fromOffset(36,38)
+                    action.BackgroundColor3=control
+                    action.BackgroundTransparency=0.63
+                    action.BorderSizePixel=0
+                    action.ZIndex=row.ZIndex
+                    action.Parent=container
+                    Corner(0,4,action)
+                    imageFallback(action,UDim2.new(0.5,-9,0.5,-9),18,"image")
+                    activate(action,function() openPreview(entry) end)
+                    for _,property in ipairs({"AbsolutePosition","AbsoluteSize"}) do
+                        row:GetPropertyChangedSignal(property):Connect(function()
+                            if thumbnailsEnabled then queueMedia() end
+                        end)
+                    end
+                else
+                    icon(row,"RowIcon",presentation[entry.kind][1],UDim2.new(0,9,0.5,-10),20)
+                end
                 local caption=label(row,"Title",entry.name,UDim2.fromOffset(39,1),UDim2.new(1,-75,0,21),16)
                 caption.Font=Enum.Font.SourceSansSemibold
                 local metadata=label(row,"Type","",UDim2.fromOffset(39,21),UDim2.new(1,-75,0,15),13)
                 metadata.TextTransparency=0.14
                 local state=label(row,"State","",UDim2.new(1,-29,0,0),UDim2.fromOffset(24,38),20)
                 state.TextXAlignment=Enum.TextXAlignment.Center
-                rows[#rows+1]={row=row,entry=entry,state=state,metadata=metadata}
+                rows[#rows+1]={row=row,container=isImage and container or row,entry=entry,state=state,metadata=metadata,fallback=fallback}
                 activate(row,function() selectEntry(entry) end)
             end
             scroll.CanvasPosition=Vector2.new(0,0)
+            mediaRowsReady=true
             updateState()
         end
         filterRows=function()
@@ -27431,6 +27714,7 @@ do
             session.generation+=1
             local turn=session.generation
             local path=session.path
+            if not resetSearch then table.clear(cache); table.clear(cacheOrder) end
             if resetSearch then search.Text="" end
             breadcrumb.Text=path=="" and "" or (" / "..path)
             entries={}; page=1
@@ -27450,6 +27734,7 @@ do
         end
         local queued=false
         search:GetPropertyChangedSignal("Text"):Connect(function()
+            mediaRowsReady=false
             if queued then return end
             queued=true
             task.defer(function()

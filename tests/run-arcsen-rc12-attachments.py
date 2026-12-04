@@ -22,6 +22,14 @@ def clip(first, last):
     return source[start:source.index(last, start)]
 
 
+picker_source = clip("do\n    local api=loc.API\n    local files=api.AttachmentFiles\n    local picker={}",
+                     "loc.API.ChatOptionRows = loc.API.ChatOptionRows or {}")
+media_source = (clip("local function loadLocalAttachmentAsset", "local function addattach")
+                + clip("    function files.localImage", "    function api.AddSingleInputFile") + picker_source)
+assert not re.search(r"\b(?:HttpService\b|(?:Request|request|HttpGet|writefile|RecordAttachmentUsage|RecordDailyTokenUsage|loadstring)\s*\()",
+                     media_source)
+print("PASS\tPicker media code adds no network, write, execution or quota call", flush=True)
+
 mock = (root / "tests/arcsen-pre43-sim-gui.luau").read_text()
 script = r'''
 local chat=Instance.new("Frame")
@@ -29,6 +37,8 @@ local c_options=Instance.new("Frame")
 local c_b_more=Instance.new("TextButton")
 local c_box=Instance.new("TextBox")
 local vers=Instance.new("TextLabel")
+local getcustomasset
+function methods:ReleaseFocus() self._focused=false end
 local listing,reads={},0
 local folders={
     [""]={"root.txt","another.txt","docs","empty","large","formats","bad.png","huge.pdf","../escape.txt","/outside.txt","ExperienceSettings/Arcsen"},
@@ -76,12 +86,14 @@ loc.API.RefreshPendingAttachmentUI=function() end
 sections = [
     mock,
     script,
+    clip("local function loadLocalAttachmentAsset", "local function addattach"),
     clip("loc.API.LayoutUnits={}", "loc.API.NativeResponseFullPrompt ="),
     clip("loc.API.NormaliseWorkspacePath =", "loc.API.IsProtectedWorkspaceFile ="),
     clip("loc.API.TextAttachmentExtensions =", "loc.API.EncodeAttachmentBase64 ="),
     clip("-- Local, user-driven attachments.", "loc.API.CancelMessageEdit ="),
-    clip("do\n    local api=loc.API\n    local files=api.AttachmentFiles\n    local picker={}", "loc.API.ChatOptionRows = loc.API.ChatOptionRows or {}"),
+    picker_source,
     (root / "tests/arcsen-rc12-attachments.luau").read_text(),
+    (root / "tests/arcsen-rc122-image-preview.luau").read_text(),
 ]
 with tempfile.TemporaryDirectory() as tmp:
     path = Path(tmp) / "attachments.luau"

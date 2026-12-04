@@ -73,7 +73,7 @@ do
     verify("picker mounts at Workspace without reading files or charging quota",
         listing[listBefore+1]=="" and panel:FindFirstChild("Workspace") and reads==before and #api.AttachmentUsageTimes==0)
     viewport.AbsoluteSize=Vector2.new(290,240)
-    assert(viewport.ScrollingEnabled and panel.Size.Y.Offset==274 and viewport.CanvasSize.Y.Offset==274)
+    assert(viewport.ScrollingEnabled and panel.Size.Y.Offset==303 and viewport.CanvasSize.Y.Offset==303)
     viewport.AbsoluteSize=Vector2.new(640,480)
     verify("short viewports can scroll to the confirmation actions and tall viewports fill the chat",
         not viewport.ScrollingEnabled and panel.Size.Y.Scale==1 and viewport.CanvasSize.Y.Offset==0)
@@ -271,7 +271,7 @@ do
         footer.Size.Y.Offset==collapsed+81 and control("RemoveSelection3").Visible and control("Attach").Text=="Attach (3)")
     viewport.AbsoluteSize=Vector2.new(230,195)
     verify("short viewport includes header, scrolling file region, and dynamic confirmation footer",
-        viewport.ScrollingEnabled and viewport.CanvasSize.Y.Offset==355 and control("Manual Path").Interactable)
+        viewport.ScrollingEnabled and viewport.CanvasSize.Y.Offset==384 and control("Manual Path").Interactable)
     viewport.AbsoluteSize=Vector2.new(600,480)
     verify("wide viewport fills available space and presents separate controls",
         not viewport.ScrollingEnabled and control("AttachmentSearch") and control("FileFilter") and control("Refresh"))
