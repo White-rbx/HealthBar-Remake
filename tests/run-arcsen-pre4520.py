@@ -27,7 +27,9 @@ simulation = simulation.replace(
 fixture = (tests / "arcsen-pre4520-settings.luau").read_text()
 native_start = source.index("loc.API.NativeRenderingFrame=addset")
 native_end = source.index("\ndo\n    local policy=loc.API.RenderPolicy", native_start)
-fixture = fixture.replace("-- NATIVE SETTINGS", source[native_start:native_end])
+preview_start = source.index("-- Shared offline lexer.")
+preview_end = source.index("loc.API.NativeComponentIssue =", preview_start)
+fixture = fixture.replace("-- NATIVE SETTINGS", source[preview_start:preview_end] + "\n" + source[native_start:native_end])
 preamble = '''local inf2=Instance.new("Frame")
 local oset=true
 local function Stroke() end

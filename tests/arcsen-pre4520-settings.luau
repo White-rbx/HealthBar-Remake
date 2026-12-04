@@ -221,9 +221,9 @@ local function ding() end
 -- NATIVE SETTINGS
 local real=loc.API.NativeRenderingFrame
 local rows=findAll(real,function(node) return node.Name=="OptionIcon" end)
-check("the real rendering category builds all 29 icon rows under seven compact subsections",
-    #rows==29 and real:FindFirstChild("Rendering").LayoutOrder==1
-    and real:FindFirstChild("Benchmark").LayoutOrder==7)
+check("the real rendering category builds all 41 icon rows under eight compact subsections",
+    #rows==41 and real:FindFirstChild("Rendering").LayoutOrder==1
+    and real:FindFirstChild("Benchmark").LayoutOrder==8)
 filter("rendering quality")
 local performance=real:FindFirstChild("Performance")
 local custom=real:FindFirstChild("Customize")
@@ -246,5 +246,19 @@ quality:FindFirstChild("Select"):FindFirstChild("High").MouseButton1Click:Fire()
 filter("curve resolution")
 check("switching quality keeps the Custom value while disabling the input",
     loc.API.ChatPreferences.Rendering.CurveResolution==23 and not resolution:FindFirstChild("Input").TextEditable)
+filter("syntax theme")
+local preview=real:FindFirstChild("Code & Content Preview")
+local reliability=real:FindFirstChild("Reliability")
+check("preview controls are searchable without exposing unrelated settings",preview.Visible and not reliability.Visible)
+local theme=option(preview,"Syntax Theme"):FindFirstChild("SelectButton")
+theme.MouseButton1Click:Fire()
+theme:FindFirstChild("Select"):FindFirstChild("Dracula").MouseButton1Click:Fire()
+check("selecting a syntax theme updates the canonical preview preference",loc.API.ChatPreferences.Preview.Theme=="Dracula")
+filter("error detail level")
+check("error detail level is searchable in Reliability",reliability.Visible and not preview.Visible)
+local detail=option(reliability,"Error Detail Level"):FindFirstChild("SelectButton")
+detail.MouseButton1Click:Fire()
+detail:FindFirstChild("Select"):FindFirstChild("Developer").MouseButton1Click:Fire()
+check("selecting developer diagnostics persists a local preference",loc.API.ChatPreferences.ErrorDetail=="Developer")
 page:Destroy()
 check("destroying Settings disconnects search listener",search:GetPropertyChangedSignal("Text"):Count()==0)

@@ -72,10 +72,12 @@ generative = clip("    GenerativeUIPrompt = [=[", "]=],").split("[=[",1)[1]
 fixture += "\nlocal core443=" + luau(core) + "\nlocal generative443=" + luau(generative)
 fixture += "\ndo local mathRenderer=loc.API.NativeMath\n" + (tests / "arcsen-pre443-uat.luau").read_text()
 fixture += "\nloc.API.NativeMath=mathRenderer\nend"
+fixture += "\n" + clip("loc.API.SyntaxGlobals =", "-- Remove supported Roblox RichText formatting")
 fixture += "\n" + (tests / "arcsen-pre45-composition.luau").read_text()
 fixture += "\n" + (tests / "arcsen-pre4521-math.luau").read_text()
 fixture += "\n" + (tests / "arcsen-pre4522-markdown.luau").read_text()
 fixture += "\n" + (tests / "arcsen-pre4526-preview.luau").read_text()
+fixture += "\n" + (tests / "arcsen-pre4527-syntax.luau").read_text()
 native_examples = dict((raw, json.loads(raw)) for raw in re.findall(
     r"\[\[ARCSEN_NATIVE\]\](\{.*?\})\[\[/ARCSEN_NATIVE\]\]",
     clip("loc.API.NativeCapabilityExamples =", "loc.API.BuildSystemPrompt ="), re.S))
@@ -130,6 +132,7 @@ parser.add_argument("luau")
 parser.add_argument("--descriptor", type=Path, help="locally inspect a sanitized JSON descriptor from disk")
 parser.add_argument("--descriptor-kind", choices=["scene", "native"], help="envelope for a detached descriptor")
 args = parser.parse_args()
+fixture += "\n" + (tests / "arcsen-pre4527-prompt.luau").read_text()
 if args.descriptor:
     raw = args.descriptor.read_text()
     try:
