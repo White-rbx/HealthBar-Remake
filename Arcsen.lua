@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.45.25 ",
+	sion = " UIs 7.3.52-pre.45.26 ",
 	logs = [[
 (QA: 04/12/2026) Pre.45.20: Add Settings icons, local search and usage-based category ordering. Development only.
 (QA: 03/12/2026) Pre.45.19: Opt in to bounded JSON recovery while preserving manual Retry. Development only.
@@ -4916,6 +4916,7 @@ loc.API.NativeResponsePrompt = [=[
 NATIVE RESPONSE (New AI Response ON):
 Keep the required state marker first. Wrap one valid JSON object in [[ARCSEN_NATIVE]] and [[/ARCSEN_NATIVE]]. Close each block before prose or another block. No fences, comments, trailing commas, nested markers, RichText or executable fields. Label sample data. Unsupported requests can use prose.
 Before writing a panel, silently plan its registry of state IDs, derived IDs and bounds. Declare every ID once; then use those exact case-sensitive IDs for all bind/ref fields. Choose the simplest supported layout, check leaf/chart budgets and exact field types, then verify all JSON objects/arrays close in reverse order and both markers are present. You may indent JSON with whitespace and newlines; no code fences. For large dashboards use fewer entries or genuinely independent panels. Do not imply panels share state. For corrections use the requested format and any prior validation diagnostic as a clue, not as permission; emit a fresh complete block rather than a partial patch.
+For a titled literal preview, use type code-block with title (1–100 UTF-8 bytes), content (0–12,000 UTF-8 bytes, JSON-escaped), optional language (a short identifier), and optional boolean highlight. For ordinary samples or literal Arcsen marker examples, use a Markdown fence.
 Use table for static data, interactive-table for local search/filter/sort, and interactive-panel for state, layouts and reactive charts. Static chartType: bar, horizontal-bar, line, pie (labels and values), scatter (points [[x,y],...]), candlestick (labels and ohlc [[open,high,low,close],...]). Render a requested chart even with custom UI/Lua permissions off. For “That's a table”, use the original chart type and data.
 In prose use [[ICON:activity:#65B8FF]]. Within a panel use type icon. Unknown icons show info.
 [[ARCSEN_NATIVE]]{"type":"table","headers":["Item","Count"],"rows":[["Cable",2]]}[[/ARCSEN_NATIVE]]
@@ -5194,7 +5195,7 @@ end
 do
     local types={
         ["interactive-panel"]="Interactive Panel",["interactive-table"]="Interactive Table",["numeric-demo"]="Numeric Demo",
-        chart="Chart",table="Table",stat="Statistic",heading="Heading",divider="Divider",progress="Progress",image="Image"
+        chart="Chart",table="Table",stat="Statistic",heading="Heading",divider="Divider",progress="Progress",image="Image",["code-block"]="Content Preview"
     }
     local wireReasons={
         ["object-required"]="Expected a JSON object after the opening marker.",
@@ -5433,6 +5434,7 @@ end
 loc.API.ParseNativeResponse = function(raw,stripProse)
     local source, parts, cursor, found = tostring(raw or ""), {}, 1, false
     local open, close = "[[ARCSEN_NATIVE]]", "[[/ARCSEN_NATIVE]]"
+    local iconWire=loc.API.ResponseView and loc.API.ResponseView.mask(source) or source
     local fenced, blocks, icons, geometry = false, 0, 0, 0
     local firstIssue
     local function pushText(value)
@@ -5452,7 +5454,7 @@ loc.API.ParseNativeResponse = function(raw,stripProse)
             if loc.API.UnknownResponseProtocol then
                 _,a=loc.API.UnknownResponseProtocol(source,false,"NATIVE",cursor)
             else a=source:find(open,cursor,true) end
-            local b = source:find("[[ICON:",cursor,true)
+            local b = iconWire:find("[[ICON:",cursor,true)
             local nextAt = math.min(a or math.huge,b or math.huge,fence or math.huge)
             if nextAt == math.huge then pushText(source:sub(cursor)); break end
             pushText(source:sub(cursor,nextAt-1))
@@ -7369,12 +7371,222 @@ loc.API.ValidateNativeInteractivePanel = function(d)
     return defs or nil,order,report.issue,geometry
 end
 
+-- Fences and Native JSON mount the same display-only component.
+loc.API.ContentPreview={}
+do
+    local preview=loc.API.ContentPreview
+    preview.limits={content=12000,title=100,language=32,fence=65536,lines=48,pageBytes=2400}
+    local defaults={Highlight=true,LineNumbers=false,Wrap=false,Copy=true,ShowLanguage=true,Collapse=true}
+    preview.heights={"150 px","200 px","300 px","400 px","Unlimited"}
+    function preview.normalize(value)
+        local settings=type(value)=="table" and value or {}
+        local result={}
+        for key,default in pairs(defaults) do
+            local choice=settings[key]
+            result[key]=type(choice)=="boolean" and choice or (choice==nil and default or false)
+        end
+        result.Height=table.find(preview.heights,settings.Height) and settings.Height or "300 px"
+        return result
+    end
+    function preview.validate(data)
+        for key in pairs(data) do
+            if key~="type" and key~="title" and key~="language" and key~="content" and key~="highlight" then
+                return {path="$",code="PREVIEW_FIELDS",reason="Use only type, title, language, content and highlight."}
+            end
+        end
+        local limits=preview.limits
+        if type(data.title)~="string" or #data.title>limits.title or not data.title:find("%S") or data.title:find("%c") or not utf8.len(data.title) then
+            return {path="title",code="PREVIEW_TITLE",reason="Provide a nonempty UTF-8 title, up to "..limits.title.." bytes."}
+        end
+        if type(data.content)~="string" or #data.content>limits.content or not utf8.len(data.content)
+            or data.content:find("[%z\1-\8\11\12\14-\31\127]") then
+            return {path="content",code="PREVIEW_CONTENT",reason="Provide UTF-8 text up to "..limits.content.." bytes, with only tabs and newlines as controls."}
+        end
+        if data.language~=nil and (type(data.language)~="string" or #data.language>limits.language or not data.language:match("^[%w_+#%.%-]+$")) then
+            return {path="language",code="PREVIEW_LANGUAGE",reason="Use a short language identifier such as luau, html, or text."}
+        end
+        if data.highlight~=nil and type(data.highlight)~="boolean" then
+            return {path="highlight",code="PREVIEW_HIGHLIGHT",reason="Use a boolean."}
+        end
+    end
+    function preview.fromFence(data)
+        local info=data.info or ""
+        local lang=info:match("^([%w_+#%.%-]+)")
+        if lang and #lang>preview.limits.language then lang=nil end
+        local title=info:match('{title="([^"\r\n]+)"}%s*$')
+        if title and (#title>preview.limits.title or not utf8.len(title) or title:find("%c")) then title=nil end
+        return {type="code-block",title=title or "Content Preview",language=lang,content=data.content or data.text}
+    end
+    function preview.pages(source)
+        local pages,first,lineAt,lineCount={},1,1,0
+        local limit=preview.limits
+        while first<=#source do
+            local last=math.min(#source,first+limit.pageBytes-1)
+            local boundary
+            for newline in source:sub(first,last):gmatch("\n()") do
+                boundary=first+newline-2
+                lineCount+=1
+                if lineCount>=limit.lines then break end
+            end
+            if boundary then last=boundary
+            else
+                -- A long logical line may occupy several pages. Never split UTF-8.
+                while last>=first and (source:byte(last+1) or 0)>=128 and (source:byte(last+1) or 0)<192 do last-=1 end
+            end
+            if last<first then return {{text=source,at=1,first=1,last=#source}} end
+            pages[#pages+1]={text=source:sub(first,last),at=lineAt,first=first,last=last}
+            lineAt+=lineCount
+            lineCount=0
+            first=last+1
+        end
+        if #pages==0 then pages[1]={text="",at=1,first=1,last=0} end
+        return pages
+    end
+    function preview.mount(host,descriptor,tint,textSize,createLabel)
+        local source=descriptor.content
+        if #source>preview.limits.fence or not utf8.len(source) then
+            createLabel(host,"Content preview exceeds the renderer budget.")
+            return
+        end
+        local settings=preview.normalize((loc.API.ChatPreferences or {}).Preview)
+        local pages=preview.pages(source)
+        local pageIndex=1
+        local ordered=host:FindFirstChildOfClass("UIListLayout")
+        if ordered then ordered.Padding=UDim.new(0,4) end
+        host.Name="ContentPreview"
+        host.BackgroundTransparency=0.87
+        host.BackgroundColor3=tint
+        Corner(0,5,host)
+        local pad=Instance.new("UIPadding")
+        pad.PaddingLeft=UDim.new(0,7); pad.PaddingRight=UDim.new(0,7)
+        pad.PaddingTop=UDim.new(0,4); pad.PaddingBottom=UDim.new(0,5)
+        pad.Parent=host
+        local function frame(name,order,height)
+            local row=Instance.new("Frame")
+            row.Name=name; row.LayoutOrder=order; row.BackgroundTransparency=1
+            row.Size=UDim2.new(1,0,0,height); row.Parent=host
+            return row
+        end
+        local function button(parent,caption,size,pos)
+            local control=Instance.new("TextButton")
+            control.Text=caption
+            control.Size=size; control.Position=pos
+            control.BackgroundTransparency=0.9
+            control.BackgroundColor3=tint; control.TextColor3=tint
+            control.TextSize=13; control.Font=Enum.Font.Gotham
+            control.Parent=parent; Corner(0,4,control)
+            return control
+        end
+        local header=frame("Header",1,28)
+        local title=createLabel(header,descriptor.title,math.clamp(textSize,13,17))
+        title.Size=UDim2.new(1,settings.Copy and -34 or 0,1,0)
+        title.AutomaticSize=Enum.AutomaticSize.None
+        title.TextTruncate=Enum.TextTruncate.AtEnd
+        title.TextYAlignment=Enum.TextYAlignment.Center
+        local divider=frame("Divider",2,1)
+        divider.BackgroundTransparency=0.6; divider.BackgroundColor3=tint
+        local bar=frame("PreviewControls",3,26)
+        local viewport=Instance.new("ScrollingFrame")
+        viewport.Name="PreviewBody"; viewport.LayoutOrder=4
+        viewport.Size=UDim2.new(1,0,0,100); viewport.BackgroundTransparency=1
+        viewport.BorderSizePixel=0; viewport.ScrollBarThickness=4
+        viewport.ScrollingDirection=settings.Wrap and Enum.ScrollingDirection.Y or Enum.ScrollingDirection.XY
+        viewport.Parent=host
+        local code=Instance.new("TextLabel")
+        code.Name="Content"; code.BackgroundTransparency=1; code.TextWrapped=settings.Wrap
+        code.TextColor3=tint; code.TextSize=math.clamp(textSize,12,18); code.Font=Enum.Font.Code
+        code.TextXAlignment=Enum.TextXAlignment.Left; code.TextYAlignment=Enum.TextYAlignment.Top
+        code.Parent=viewport
+        local selector
+        local maximum=tonumber(settings.Height:match("%d+")) or 768
+        local expanded=not settings.Collapse or (#pages==1 and select(2,source:gsub("\n",""))<14)
+        local manual
+        local measuredText=""
+        local function layout()
+            local inner=math.max(20,viewport.AbsoluteSize.X-8)
+            local bounds=s.TextService:GetTextSize(measuredText,code.TextSize,code.Font,Vector2.new(settings.Wrap and inner or 100000,100000))
+            local baseWidth=settings.Wrap and inner or math.max(inner,bounds.X+8)
+            local contentHeight=math.max(code.TextSize+4,bounds.Y+5)
+            local size=UDim2.fromOffset(baseWidth,contentHeight)
+            if code.Size~=size then code.Size=size end
+            viewport.CanvasSize=size
+            viewport.Size=UDim2.new(1,0,0,math.min(maximum,contentHeight))
+        end
+        local function paint()
+            local page=pages[pageIndex]
+            local text=page.text
+            if text:sub(-1)=="\n" then text=text:sub(1,-2) end
+            if settings.LineNumbers then
+                local n=page.at
+                text=tostring(n).."  "..text:gsub("\n",function()
+                    n+=1
+                    return "\n"..n.."  "
+                end)
+            end
+            measuredText=text
+            code.Text=text
+            viewport.CanvasPosition=Vector2.new(0,0)
+            viewport.Visible=expanded
+            if selector then selector.Text=expanded and ("Hide · "..pageIndex.."/"..#pages) or ("Open · "..#pages.." page(s)") end
+            layout()
+        end
+        selector=button(bar,"",UDim2.new(1,-62,1,0),UDim2.fromOffset(30,0))
+        local previous=button(bar,"‹",UDim2.fromOffset(27,26),UDim2.fromOffset(0,0))
+        local next=button(bar,"›",UDim2.fromOffset(27,26),UDim2.new(1,-27,0,0))
+        previous.Visible=#pages>1; next.Visible=#pages>1
+        previous.Activated:Connect(function() pageIndex=math.max(1,pageIndex-1); expanded=true; paint() end)
+        next.Activated:Connect(function() pageIndex=math.min(#pages,pageIndex+1); expanded=true; paint() end)
+        selector.Activated:Connect(function() expanded=not expanded; paint() end)
+        if settings.ShowLanguage and descriptor.language then
+            local language=createLabel(host,descriptor.language,11)
+            language.LayoutOrder=6
+        end
+        if settings.Copy then
+            local icon=loc.ResolveArcsenIcon("copy")
+            local copy=button(header,icon and icon~="" and "" or "Copy",UDim2.fromOffset(32,26),UDim2.new(1,-32,0,0))
+            if icon and icon~="" then
+                local image=Instance.new("ImageLabel")
+                image.Size=UDim2.fromOffset(17,17); image.Position=UDim2.fromScale(0.5,0.5)
+                image.AnchorPoint=Vector2.new(0.5,0.5); image.BackgroundTransparency=1
+                image.Image=icon; image.ImageColor3=tint; image.Parent=copy
+            end
+            copy.Name="CopyContent"
+            copy.Activated:Connect(function()
+                local clipboard=setclipboard or toclipboard or set_clipboard
+                if type(clipboard)=="function" and pcall(clipboard,source) then
+                    ding("Content copied.",2,135,215,185)
+                    return
+                end
+                if manual then manual:Destroy(); manual=nil; return end
+                manual=Instance.new("TextBox")
+                manual.Name="SelectContentToCopy"; manual.LayoutOrder=7
+                manual.Size=UDim2.new(1,0,0,120); manual.TextXAlignment=Enum.TextXAlignment.Left
+                manual.TextYAlignment=Enum.TextYAlignment.Top; manual.BackgroundTransparency=0.2
+                manual.BackgroundColor3=Color3.fromRGB(20,23,31); manual.TextColor3=Color3.fromRGB(235,238,245)
+                manual.TextWrapped=true; manual.MultiLine=true; manual.ClearTextOnFocus=false
+                manual.Font=Enum.Font.Code; manual.TextSize=14; manual.Text=source
+                manual:GetPropertyChangedSignal("Text"):Connect(function()
+                    if manual and manual.Text~=source then manual.Text=source end
+                end)
+                manual.Parent=host
+                manual:CaptureFocus()
+                manual.CursorPosition=1; manual.SelectionStart=#source+1
+                ding("Use your device’s Copy command to copy the selected content.",4,200,215,238)
+            end)
+        end
+        viewport:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
+        paint()
+    end
+end
+
 loc.API.NativeComponentIssue = function(d)
     local issue
     if not loc.API.NativeKnownType(d.type) then
         return {path="type",code="COMPONENT_TYPE",reason="Unsupported Native component type."}
     end
-    if d.type=="interactive-panel" then
+    if d.type=="code-block" then
+        return loc.API.ContentPreview.validate(d)
+    elseif d.type=="interactive-panel" then
         local defs,order,failure,geometry=loc.API.ValidateNativeInteractivePanel(d)
         if defs then return nil,{defs=defs,order=order,geometry=geometry} end
         issue=failure
@@ -7406,7 +7618,8 @@ loc.API.NativeResponsePlain = function(parts)
             local d=part.data
             local lines={}
             if scalar(d.title)~="" then lines[#lines+1]=scalar(d.title) end
-            if d.type=="table" then
+            if d.type=="code-block" then lines[#lines+1]=d.content
+            elseif d.type=="table" then
                 lines[#lines+1]=row(d.headers)
                 if type(d.rows)=="table" then for i=1,math.min(#d.rows,20) do lines[#lines+1]=row(d.rows[i]) end end
             elseif d.type=="interactive-table" then
@@ -7580,7 +7793,7 @@ do
                     last-=1
                     if source:sub(last,last)=="\r" then last-=1 end
                 end
-                result[#result+1]={kind="fence",text=source:sub(start,last),info=info,source=source:sub(first,after-1)}
+                result[#result+1]={kind="fence",text=source:sub(start,last),content=source:sub(start,close-1),info=info,source=source:sub(first,after-1)}
                 first=after
             else
                 local marks,heading=line:match("^ ? ? ?(#+)%s+(.+)$")
@@ -10412,8 +10625,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             if data.kind=="rule" then
                 frame(host,1,1,color)
             elseif data.kind=="fence" then
-                local code=label(host,data.text)
-                code.Font=Enum.Font.Code
+                loc.API.ContentPreview.mount(host,loc.API.ContentPreview.fromFence(data),color,textSize,label)
             else
                 local value=(data.kind=="quote" and "│  " or data.kind=="list" and string.rep(" ",data.level)..data.prefix or "")..data.text
                 local size=textSize+(data.kind=="heading" and math.max(1,8-data.level) or 0)
@@ -10461,8 +10673,9 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             flushParagraph()
             proseGroup=nil
             local d=part.data; local p=block(); local success=true
-            if scalar(d.title)~="" then label(p,scalar(d.title),textSize+2) end
-            if d.type=="divider" then frame(p,1,1,color)
+            if d.type~="code-block" and scalar(d.title)~="" then label(p,scalar(d.title),textSize+2) end
+            if d.type=="code-block" then loc.API.ContentPreview.mount(p,d,color,textSize,label)
+            elseif d.type=="divider" then frame(p,1,1,color)
             elseif d.type=="heading" then label(p,scalar(d.text),textSize+4)
             elseif d.type=="stat" then label(p,scalar(d.label)); label(p,scalar(d.value),textSize+8)
             elseif d.type=="progress" and finite(d.value) and d.value>=0 and d.value<=100 then
@@ -10599,6 +10812,8 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
 end
 
 loc.API.NativeCapabilityExamples = {
+    preview=[=[[[ARCSEN_NATIVE]]{"type":"code-block","title":"Example","language":"luau","content":"print(\"Hello, World!\")","highlight":true}[[/ARCSEN_NATIVE]]
+[[ARCSEN_NATIVE]]{"type":"code-block","title":"Development Plan","language":"text","content":"1. Inspect\n2. Implement\n3. Test","highlight":false}[[/ARCSEN_NATIVE]]]=],
     science = [=[
 [[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Endothermic energy profile (illustrative)","states":[{"id":"product","kind":"number","value":70,"min":30,"max":90,"step":10}],"layout":{"type":"group","children":[{"type":"slider","bind":"product","label":"Product energy"},{"type":"graph","label":"Conceptual pathway","x":{"min":0,"max":1,"label":"Reaction progress"},"y":{"min":0,"max":160,"label":"Illustrative energy","unit":"units"},"energy":{"reactant":20,"product":{"ref":"product"},"barrierAboveHigher":50,"catalystReduction":30}}]}}[[/ARCSEN_NATIVE]]
 ]=],
@@ -24466,6 +24681,7 @@ loc.API.NormalizeChatPreferences = function(value)
     return {Style=style, StyleType=effect, UserRichText=v.UserRichText == true,
         Rendering=render and render.normalize(v.Rendering), RenderPresets=render and render.presets(v.RenderPresets),
         JSONRecovery=render and render.recoveryLimit(v.JSONRecovery) or 0,
+        Preview=loc.API.ContentPreview.normalize(v.Preview),
         ErrorDetail=(v.ErrorDetail=="Simple" or v.ErrorDetail=="Developer") and v.ErrorDetail or "Standard",
         CopyRichText=v.CopyRichText == true, NewAIResponse=v.NewAIResponse == true, MathRendering=v.MathRendering~=false, MarkdownRendering=v.MarkdownRendering~=false,
         AutoResizeInput=v.AutoResizeInput~=false, InputTextSize=loc.API.NormalizeInputTextSize(v.InputTextSize), AssistantColor=rgb(v.AssistantColor), UserColor=rgb(v.UserColor)}
@@ -27827,6 +28043,44 @@ loc.API.NativeRenderingFrame=addset("NativeRendering","Intelligent and Native UI
         detailRow.Button.Text=preferences().ErrorDetail or "Standard"
         local count=policy.recoveryLimit(preferences().JSONRecovery)
         recoveryRow.Button.Text=count>0 and "Loop: "..count or "Disabled"
+    end)
+    section("Code & Content Preview")
+    local preview=loc.API.ContentPreview
+    local previewRows={}
+    local function refreshPreview()
+        local p=preferences()
+        p.Preview=preview.normalize(p.Preview)
+        for key,row in pairs(previewRows) do row.SetToggle(p.Preview[key]) end
+    end
+    for _,entry in ipairs({{"Highlight","Syntax Highlighting"},{"LineNumbers","Line Numbers"},{"Wrap","Word Wrap"},
+        {"Copy","Copy Button"},{"ShowLanguage","Show Language"},{"Collapse","Collapse Long Content"}}) do
+        local key,caption=entry[1],entry[2]
+        previewRows[key]=o(frame,nil,caption,false,true,"On",false,false,nil,nil,function(_,source,ui)
+            if source~="button" then return end
+            local p=preferences()
+            p.Preview=preview.normalize(p.Preview)
+            p.Preview[key]=not p.Preview[key]
+            ui.MarkUsed(); refreshPreview(); save(true)
+        end)
+    end
+    local heightRow
+    heightRow=o(frame,nil,"Maximum Preview Height",false,false,"300 px",true,false,nil,function(ui)
+        for _,height in ipairs(preview.heights) do ui.AddSelect(height) end
+    end,function(height,source,ui)
+        if source~="select" or not table.find(preview.heights,height) then return end
+        local p=preferences()
+        p.Preview=preview.normalize(p.Preview)
+        p.Preview.Height=height
+        heightRow.Button.Text=height; ui.MarkUsed(); save(true)
+    end)
+    o(frame,nil,"Restore Preview Defaults",false,true,"Restore",false,false,nil,nil,function(_,source,ui)
+        if source~="button" then return end
+        preferences().Preview=preview.normalize()
+        refreshPreview(); heightRow.Button.Text="300 px"; ui.MarkUsed(); save(true)
+    end)
+    refreshPreview()
+    page:GetPropertyChangedSignal("Visible"):Connect(function()
+        if page.Visible then refreshPreview(); heightRow.Button.Text=preferences().Preview.Height end
     end)
     section("Preset Management")
     o(frame,nil,"Restore Rendering Defaults",false,true,"Restore",false,false,nil,nil,function(_,source,ui)
