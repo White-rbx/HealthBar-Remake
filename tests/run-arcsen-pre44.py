@@ -39,7 +39,7 @@ for marker in re.finditer(r"\[\[ARCSEN_UI:(?=\{)", production):
     assert tail[stop:stop+2]=="]]", document.get("title")
     examples.append((tail[:stop], document))
 assert examples, "Viewport prompt must include complete examples"
-fixture += "\n" + clip("loc.API.RepairChatUIJSONSyntax =", "-- Some models return valid UI JSON")
+fixture += "\n" + clip("loc.API.RepairChatUIJSONSyntax =", "-- Explicit, permitted UI turns")
 fixture += "\n" + clip("loc.API.ValidateChatUIComponent =", "loc.API.ChatUIApplyBinding =")
 fixture += "\n" + clip("loc.API.IsChatUICreationRequest =", "-- Scan only a single JSON object.")
 fixture += "\n" + clip("loc.API.ExtractChatUIMarker =", "-- Repair only unambiguous JSON")

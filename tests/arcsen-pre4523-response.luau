@@ -20,3 +20,17 @@ do
     assert(not plain.markdown and plain.parts[1].text=="### Header")
     print("PASS one response projection preserves order, math and literal user prose")
 end
+
+do
+    local api=loc.API
+    local raw='{"title":"Test","root":{"class":"Frame","children":[]}}'
+    local decoder=s.HttpService.JSONDecode
+    s.HttpService.JSONDecode=function(_,source)
+        assert(source==raw)
+        return {title="Test",root={class="Frame",children={}}}
+    end
+    assert(api.ExtractChatUIPlainJSON("```json\n"..raw.."\n```")==nil)
+    assert(api.ExtractChatUIPlainJSON(raw)==raw)
+    s.HttpService.JSONDecode=decoder
+    print("PASS fenced JSON stays a preview while permitted whole bare objects retain compatibility")
+end

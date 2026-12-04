@@ -51,7 +51,7 @@ production = "\n".join([
     "do local w=loc.API.Workspace\n" + clip("    w.redact=function", "    w.personalPath=") + "\nend",
     clip("loc.API.NormalizeChatUIHeight =", "-- Sandbox setting"),
     clip("loc.API.GetProviderTruncationDiagnostic =", "loc.API.PerformRequest ="),
-    clip("loc.API.ExtractChatUIMarker =", "-- Some models return valid UI JSON"),
+    clip("loc.API.ExtractChatUIMarker =", "-- Explicit, permitted UI turns"),
     clip("loc.API.ChatUIAllowedClasses =", "loc.API.RestoreChatUIComponent ="),
     clip("loc.API.CreateChatUIComponent =", "loc.API.BuildChatUIExplorerSnapshot ="),
 ])

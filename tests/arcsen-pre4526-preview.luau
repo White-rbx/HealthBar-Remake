@@ -29,3 +29,32 @@ do
     assert(not found)
     print("PASS content fences and inline literals never create native icons")
 end
+
+do
+    local api=loc.API
+    local originalPrefs=api.ChatPreferences
+    api.ChatPreferences={Preview={LineNumbers=true,Wrap=false,Collapse=true}}
+    local complete=string.rep("  value\t = '<tag>'\n",100).."ไทย 😀\n"
+    local host=Instance.new("Frame")
+    local oldClipboard,oldDing=setclipboard,ding
+    local copied
+    setclipboard=function(source) copied=source end
+    ding=function() end
+    local root=api.RenderNativeResponse(host,{{kind="block",validated=true,data={
+        type="code-block",title="Log",language="text",content=complete,
+    }}},Color3.fromRGB(245,245,245),14,Enum.Font.SourceSans)
+    local function node(name)
+        return assert(findAll(root,function(item) return item.Name==name end)[1],name)
+    end
+    assert(not node("PreviewBody").Visible)
+    local controls=node("PreviewControls")
+    local nextPage=assert(findAll(controls,function(item) return item:IsA("TextButton") and item.Text=="›" end)[1])
+    nextPage.Activated:Fire()
+    assert(node("PreviewBody").Visible and node("Content").Text:match("^49  "))
+    node("CopyContent").Activated:Fire()
+    assert(copied==complete)
+    root:Destroy()
+    setclipboard,ding=oldClipboard,oldDing
+    api.ChatPreferences=originalPrefs
+    print("PASS Roblox mock preview opens paginated content and copies the exact full source")
+end

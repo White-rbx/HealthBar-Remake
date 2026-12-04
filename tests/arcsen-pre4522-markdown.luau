@@ -25,3 +25,11 @@ do
     assert(items[1].data.level==3 and items[2].kind=="math" and items[#items]==native and mathFound)
     print("PASS Markdown projection preserves Native blocks and inline math")
 end
+
+do
+    local api=loc.API
+    assert(api.Markdown.inline([=[Literal \(a_b^2\)]=],false)==[=[Literal \(a_b^2\)]=])
+    local blocks=api.Markdown.blocks("$$\n### Literal math source\n$$\n### Rendered heading")
+    assert(blocks[1].kind=="line" and blocks[1].text:find("### Literal",1,true) and blocks[2].kind=="heading")
+    print("PASS Markdown preserves inline and multiline LaTeX source even when literal fallback is needed")
+end

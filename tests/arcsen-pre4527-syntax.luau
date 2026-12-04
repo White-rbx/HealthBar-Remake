@@ -63,3 +63,32 @@ do
     assert(#syntax.tokenize(string.rep("long",20000),"lua")==0)
     print("PASS themes escape markup, preserve Unicode and respect tokenizer limits")
 end
+
+do
+    local syntax=loc.API.Syntax
+    local declared={
+        csharp='using System; Console.WriteLine("hi");',
+        java='public class Demo { static void main() {} }',
+        go='package main\nfunc main() { println(`hi`) }',
+        kotlin='val count = 1\nfun count(): Int = 1',
+        swift='import Foundation\nlet count: Int = 1',
+        php='<?php echo "hi";',
+        ruby='def greet\n puts "hi"\nend',
+        xml='<?xml version="1.0"?><sample count="1"/>',
+        yaml='---\nname: Arcsen\nitems:\n  - sample',
+        toml='[section]\ntitle = "Test"',
+        ini='[section]\ncount = 1',
+        shell='#!/bin/sh\necho "Hello"',
+        powershell='param($name)\nWrite-Host $name',
+        markdown='### Heading\n`sample`',
+        latex=[=[\begin{matrix}1 & 2\end{matrix}]=],
+    }
+    for language,source in pairs(declared) do
+        assert(syntax.detect(source,language,"AI Specified")==language and #syntax.tokenize(source,language)>0,language)
+    end
+    assert(syntax.detect(declared.yaml)=="yaml")
+    assert(syntax.detect(declared.shell)=="shell")
+    assert(syntax.detect(declared.powershell)=="powershell")
+    assert(#syntax.tokenize('{"invalid": true,}',"json")>0)
+    print("PASS remaining declared grammar families, YAML and shell signals, and invalid JSON literal fallback")
+end

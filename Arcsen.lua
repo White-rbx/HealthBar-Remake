@@ -1,6 +1,7 @@
 local ver = {
 	sion = " UIs 7.3.52-pre.45.27 ",
 	logs = [[
+(QA: 04/12/2026) Pre.45.21–Pre.45.27: Extend math, compose Markdown and content previews, improve diagnostics and add offline syntax highlighting. Development only.
 (QA: 04/12/2026) Pre.45.20: Add Settings icons, local search and usage-based category ordering. Development only.
 (QA: 03/12/2026) Pre.45.19: Opt in to bounded JSON recovery while preserving manual Retry. Development only.
 (QA: 03/12/2026) Pre.45.18: Consolidate rendering controls, adaptive quality, presets and local benchmarking. Development only.
@@ -7836,7 +7837,12 @@ do
             languageButton=button(picker,"",UDim2.fromScale(1,1),UDim2.fromOffset(0,0))
             local field
             languageButton.Activated:Connect(function()
-                if field then field:Destroy(); field=nil; return end
+                if field then
+                    local old=field
+                    field=nil
+                    old:Destroy()
+                    return
+                end
                 field=Instance.new("TextBox")
                 field.Name="ChoosePreviewLanguage"; field.LayoutOrder=6
                 field.Size=UDim2.new(1,0,0,30)
@@ -7852,7 +7858,9 @@ do
                         field.Text=""; field.PlaceholderText="Unknown language · try lua, python, html, or auto"
                         return
                     end
-                    field:Destroy(); field=nil
+                    local old=field
+                    field=nil
+                    old:Destroy()
                     if submit then
                         language,confidence=syntax.detect(source,descriptor.language,settings.Detection,id,descriptor.title)
                         tokens=nil; paint()
@@ -9024,26 +9032,7 @@ do
             else
                 items[1]=at(base,0,0)
                 local x=base.w+1
-                local accents={hat=true,widehat=true,bar=true,overline=true,underline=true,vec=true,overrightarrow=true,
-        tilde=true,widetilde=true,dot=true,ddot=true,underbrace=true,overbrace=true,boxed=true,cancel=true}
-    local alphabets={
-        double={upper=0x1D538,lower=0x1D552,digits=0x1D7D8,exceptions={C="ℂ",H="ℍ",N="ℕ",P="ℙ",Q="ℚ",R="ℝ",Z="ℤ"}},
-        script={upper=0x1D49C,lower=0x1D4B6,exceptions={B="ℬ",E="ℰ",F="ℱ",H="ℋ",I="ℐ",L="ℒ",M="ℳ",R="ℛ",e="ℯ",g="ℊ",o="ℴ"}},
-        fraktur={upper=0x1D504,lower=0x1D51E,exceptions={C="ℭ",H="ℌ",I="ℑ",R="ℜ",Z="ℨ"}},
-    }
-    local function styledText(text,style)
-        local alphabet=alphabets[style]
-        if not alphabet then return text end
-        return (text:gsub("[A-Za-z0-9]",function(ch)
-            local code=ch:byte()
-            if alphabet.exceptions[ch] then return alphabet.exceptions[ch] end
-            if code>=97 then return utf8.char(alphabet.lower+code-97) end
-            if code>=65 then return utf8.char(alphabet.upper+code-65) end
-            if alphabet.digits then return utf8.char(alphabet.digits+code-48) end
-            return ch
-        end))
-    end
-    local gap=1
+                local gap=1
                 local sy=sup and -math.max(math.floor(base.a*0.46),sup.d+gap)
                 local by=sub and math.max(math.floor(base.d*0.48),math.floor(sub.a*0.65))
                 if sup and sub then by=math.max(by,sy+sup.d+sub.a+gap) end
@@ -15870,17 +15859,11 @@ loc.API.DecodeChatUIJSON = function(raw, allowRepair)
     return nil, nil, 0
 end
 
--- Some models return valid UI JSON in a ```json fence instead of the ARCSEN_UI marker.
--- Only accept it for an explicit UI request with the permission enabled; never run Lua.
+-- Explicit, permitted UI turns can still accept an entire bare JSON object.
+-- JSON in a Markdown fence belongs to the literal preview renderer.
 loc.API.ExtractChatUIPlainJSON = function(textValue)
-    textValue = tostring(textValue or "")
-    if #textValue > 500000 then return nil end
-    local from, to, candidate = textValue:find("```[Jj][Ss][Oo][Nn]%s*(.-)%s*```")
-    if not candidate and textValue:match("^%s*{") then
-        candidate = textValue
-        from, to = 1, #textValue
-    end
-    if not candidate or not candidate:match("^%s*{") then return nil end
+    local candidate=tostring(textValue or "")
+    if #candidate>500000 or not candidate:match("^%s*{") then return nil end
     local decoded, cleanJSON = loc.API.DecodeChatUIJSON(candidate, true)
     if not decoded then return nil end
     local root = decoded.root or decoded.Root or decoded
@@ -15889,7 +15872,7 @@ loc.API.ExtractChatUIPlainJSON = function(textValue)
         or type(root.children or root.Children) ~= "table" then
         return nil
     end
-    return cleanJSON, textValue:sub(1, from - 1) .. textValue:sub(to + 1)
+    return cleanJSON, ""
 end
 
 loc.API.ChatUIAllowedClasses = {
