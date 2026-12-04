@@ -38,6 +38,7 @@ local c_b_more=Instance.new("TextButton")
 local c_box=Instance.new("TextBox")
 local vers=Instance.new("TextLabel")
 local getcustomasset
+local game
 function methods:ReleaseFocus() self._focused=false end
 local listing,reads={},0
 local folders={

@@ -57,6 +57,10 @@ do
 
     local baseNew=Instance.new
     local timed={}
+    game={GetService=function(_,name)
+        assert(name=="EncodingService")
+        return {ComputeStringHash=function(_,bytes) return "digest:"..bytes end}
+    end}
     Instance.new=function(class)
         local item=baseNew(class)
         if class=="ImageLabel" then
@@ -144,20 +148,23 @@ do
     open()
     click(row("photos"))
     search=named(panel,"AttachmentSearch")
-    geometry(1,2)
-    verify("thumbnail preference opens OFF and never reads the visible or hidden images",
-        named(panel,"ImageThumbnails").Text=="Image Thumbnails: OFF" and reads==startingReads and #calls==0
+    verify("picker has no thumbnail toggle and does not read any images before visible layout",
+        not named(panel,"ImageThumbnails") and list.Position.Y.Offset==130 and reads==startingReads and #calls==0
         and row("photo01.png"):FindFirstChild("RowIcon") and not row("photo01.png"):FindFirstChild("Thumbnail"))
     verify("preview action is a sibling with a disjoint hit area",
         row("photo01.png").Parent:FindFirstChild("PreviewImage").Position.X.Offset
             >row("photo01.png").Size.X.Offset)
-    click(named(panel,"ImageThumbnails"))
+    geometry(1,2)
+    local loading=row("photo01.png"):FindFirstChild("Thumbnail")
+    verify("initial image icon remains visible until the automatic thumbnail finishes loading",
+        loading and loading.ImageTransparency==1 and row("photo01.png"):FindFirstChild("RowIcon").Visible)
     pump(0.5)
     local thumb=row("photo01.png"):FindFirstChild("Thumbnail")
     verify("thumbnail worker loads only rows in the visible clipped region",
         #calls==2 and calls[1]=="photos/photo01.png" and calls[2]=="photos/photo02.png" and reads==startingReads+2)
     verify("loaded thumbnail fits its bounds and keeps the filename region unobstructed",
-        thumb.IsLoaded and thumb.ScaleType==Enum.ScaleType.Fit and thumb.Position.X.Offset+thumb.Size.X.Offset<39)
+        thumb.IsLoaded and thumb.ImageTransparency==0 and not row("photo01.png"):FindFirstChild("RowIcon").Visible
+        and thumb.ScaleType==Enum.ScaleType.Fit and thumb.Position.X.Offset+thumb.Size.X.Offset<39)
     list.CanvasPosition=Vector2.new(0,24)
     click(row("photo01.png"))
     verify("selection leaves the existing thumbnail, scroll and local asset call count intact",
@@ -167,8 +174,8 @@ do
     geometry(1,2)
     pump(0.2)
     verify("scrolling back to a settled row avoids duplicate conversion",#calls==3 and calls[3]=="photos/photo03.png")
-    click(named(panel,"ImageThumbnails"))
-    verify("disabling thumbnails restores icon-only display",thumb.Image=="" and row("photo01.png"):FindFirstChild("RowIcon").Visible)
+    verify("non-image rows retain their type icon and ordinary selection",
+        row("g.gif"):FindFirstChild("RowIcon") and not row("g.gif"):FindFirstChild("Thumbnail") and #calls==3)
 
     click(named(panel,"FileFilter")); click(named(panel,"FileFilter"))
     query("photo")
@@ -177,15 +184,17 @@ do
     local countText=named(panel,"SelectedCount").Text
     local pageText=named(panel,"PageNumber").Text
     search._focused=true
+    local previousCalls,previousReads=#calls,reads
     local preview=choice("photo01.png")
-    verify("explicit preview is available with thumbnails OFF, dismisses the keyboard and shows loading",
+    verify("explicit preview dismisses the keyboard and shows loading",
         not viewport.Visible and not search:IsFocused() and status(preview)=="Loading image…"
         and preview:FindFirstChild("Filename").Text=="photo01.png")
     pump(0.2)
     verify("preview displays a fit image with the existing panel theme",
         preview:FindFirstChild("LocalImage").IsLoaded and preview:FindFirstChild("LocalImage").ScaleType==Enum.ScaleType.Fit
         and preview.BackgroundColor3==panel.BackgroundColor3 and status(preview)=="")
-    assert(not viewport.Visible)
+    verify("enlargement revalidates current bytes and reuses an unchanged thumbnail asset",
+        #calls==previousCalls and reads==previousReads+1 and not viewport.Visible)
     list.CanvasPosition=Vector2.new(0,0)
     viewport.CanvasPosition=Vector2.new(0,0)
     closePreview(preview)
@@ -196,12 +205,19 @@ do
     verify("preview never adds a pending attachment or charges the attachment quota",
         api.PendingInputFiles==pending and #pending==2 and #api.AttachmentUsageTimes==quota)
 
+    data["photos/photo01.png"]=png.."modified"
+    local changedBefore=#calls
+    preview=choice("photo01.png")
+    pump(0.2)
+    verify("a valid image with changed contents is reconverted before enlargement",#calls==changedBefore+1)
+    closePreview(preview)
     getcustomasset=nil
     preview=choice("photo01.png")
     verify("missing local asset loader gives an explicit fallback",status(preview):find("cannot load local images",1,true))
     closePreview(preview)
     getcustomasset=loader
     for _,failure in ipairs({"error","remote","assetid","invalid"}) do
+        data["photos/photo01.png"]=png..failure
         mode=failure
         preview=choice("photo01.png")
         verify("local preview rejects asset loader result: "..failure,
@@ -268,7 +284,6 @@ do
     click(named(panel,"Refresh"))
     query("photo")
     geometry(1,2)
-    click(named(panel,"ImageThumbnails"))
     assert(activeCalls==1)
     local oldPage=row("photo01.png")
     click(named(panel,"Next"))
@@ -299,7 +314,6 @@ do
         not oldViewport.Parent and oldViewport:GetPropertyChangedSignal("AbsoluteWindowSize"):Count()==0
         and activeCalls==0 and #notices==startingNotices and api.PendingInputFiles==pending and #api.AttachmentUsageTimes==quota)
     open()
-    verify("thumbnail preference persists locally across picker sessions",named(panel,"ImageThumbnails").Text=="Image Thumbnails: ON")
     click(row("photos"))
     query("photo02")
     geometry(2,2)
@@ -316,7 +330,38 @@ do
     pump(0.2)
     verify("a changed image falls back to its icon without a notification or conversion",
         row("photo02.png"):FindFirstChild("RowIcon").Visible and #calls==beforeFallback and #notices==startingNotices)
-    click(named(panel,"ImageThumbnails"))
+    picker.close()
+    for i=21,26 do
+        local name=string.format("photo%02d.png",i)
+        table.insert(folders.photos,name)
+        data["photos/"..name]=png
+    end
+    data["photos/photo02.png"]=png
+    hostDelay["photos/photo01.png"]=nil
+    open()
+    click(row("photos"))
+    search=named(panel,"AttachmentSearch")
+    local function showOnly(index)
+        query(string.format("photo%02d",index))
+        geometry(index,index)
+        pump(0.15)
+    end
+    local beforeCache=#calls
+    for index=1,26 do showOnly(index) end
+    assert(#calls==beforeCache+26)
+    showOnly(26)
+    showOnly(25)
+    verify("remounting recent images reuses cached thumbnails without a duplicate conversion",
+        #calls==beforeCache+26 and row("photo25.png"):FindFirstChild("Thumbnail").IsLoaded)
+    showOnly(1)
+    pump(1.2)
+    verify("thumbnail cache evicts old handles at its 24-entry limit",#calls==beforeCache+27)
+    game=nil
+    local beforeNoHash=#calls
+    preview=choice("photo01.png")
+    pump(1.2)
+    verify("Preview safely reconverts if content fingerprinting is unavailable",
+        #calls==beforeNoHash+1 and status(preview)=="")
     picker.close()
     data["sample.JPEG"]="\255\216fixture"
     data["sample.webp"]="RIFF\0\0\0\0WEBPfixture"

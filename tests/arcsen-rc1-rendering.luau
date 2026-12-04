@@ -1,7 +1,7 @@
 do
     local api=loc.API
     local version=ver.sion:match("^%s*(.-)%s*$")
-    assert(version=="UIs 7.3.52-rc.1.2.2")
+    assert(version=="UIs 7.3.52-rc.1.2.3")
     local issue={code="UNSUPPORTED_FIELD",path="$.layout.children[1].extra",reason="Unknown field"}
     local saved=api.ChatPreferences
     api.ChatPreferences={ErrorDetail="Developer"}

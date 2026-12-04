@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.2.2 ",
+	sion = " UIs 7.3.52-rc.1.2.3 ",
 	channel = "Release Candidate",
 	logs = [[
+(QA: 05/12/2026) RC.1.2.3: show automatic local image thumbnails and anchor My Input during UIScale changes. Development only.
 (QA: 05/12/2026) RC.1.2.2: add optional local image thumbnails and image preview to Attachment File List. Development only.
 (QA: 05/12/2026) RC.1.2.1: improve Attachment File List layout, directory discovery, and content-based compatibility. Development only.
 (QA: 04/12/2026) RC.1.2: improve Native UI response handling, move Clear Input to My Input, and add a local Attachment File List. Development only.
@@ -21150,13 +21151,11 @@ do
         edit.refresh()
         restore()
     end
-    function edit.position(otherWidth)
+    function edit.position(size,composerTop,top,otherWidth)
         if not menu then return end
-        local size=chat.AbsoluteSize
-        local bottom=math.floor(size.Y+c_input.Position.Y.Offset)-4
-        local top=math.max(5,c_scr.Position.Y.Offset)
+        local bottom=math.clamp(composerTop-4,0,size.Y)
         local height=math.clamp(bottom-top,0,336)
-        local right=math.floor(size.X)-5-(otherWidth and otherWidth+5 or 0)
+        local right=size.X-5-(otherWidth and otherWidth+5 or 0)
         local width=math.clamp(right-5,0,232)
         menu.Visible=c_input.Visible and not loc.API.PolicyReadOnly and width>36 and height>32
         menu.Size=UDim2.fromOffset(width,height)
@@ -21483,22 +21482,38 @@ do
         local surface=UDim2.new(1,0,0,layout.frame)
         local scrollOffset=UDim2.fromOffset(0,layout.offset)
         local scrollSize=UDim2.new(1,0,1,-layout.offset)
+        local composerOffset=-layout.input-keyboard
+        local composerTop=size.Y+composerOffset
         local changed=c_fr.Size~=surface or c_scr.Position~=scrollOffset or c_scr.Size~=scrollSize
         if changed and loc.API.ChatScroll and loc.API.ChatScroll.viewportChanging then loc.API.ChatScroll.viewportChanging() end
         set(c_input,"Size",UDim2.new(1,0,0,layout.input))
-        set(c_input,"Position",UDim2.new(0,0,1,-layout.input-keyboard))
+        set(c_input,"Position",UDim2.new(0,0,1,composerOffset))
         set(c_fr,"Size",surface)
         set(c_attach,"Visible",layout.attachment>0)
         set(c_attach,"Size",UDim2.new(1,0,0,layout.attachment))
         set(c_scr,"Position",scrollOffset)
         set(c_scr,"Size",scrollSize)
         local editor=loc.API.ComposerEditor
-        local sideBySide=c_state and editor and editor.isOpen and editor.isOpen()
-        local menuWidth=math.min(300,math.max(0,math.floor(sideBySide and size.X*0.52 or size.X-10)))
+        local editorOpen=editor and editor.isOpen and editor.isOpen()
         local menuY=math.max(5,layout.offset)
         local showMore=c_state and layout.frame>menuY+5
+        local sideBySide=showMore and editorOpen and size.X>=270
+        local menuWidth=math.min(300,math.max(0,math.floor(sideBySide and size.X*0.52 or size.X-10)))
+        local menuHeight=showMore and layout.frame-menuY-5 or 0
+        local editorTop=menuY
+        if showMore and editorOpen and not sideBySide then
+            -- Put Options above My Input in a narrow chat. If the keyboard
+            -- leaves too little room for two panels, restore Options on close.
+            if menuHeight>=112 then
+                menuHeight=math.floor(menuHeight*0.45)
+                editorTop=menuY+menuHeight+5
+            else
+                showMore=false
+                menuHeight=0
+            end
+        end
         set(c_options,"Position",UDim2.new(1,-menuWidth-5,0,menuY))
-        set(c_options,"Size",UDim2.fromOffset(menuWidth,showMore and layout.frame-menuY-5 or 0))
+        set(c_options,"Size",UDim2.fromOffset(menuWidth,menuHeight))
         set(c_options,"Visible",showMore)
         local top=multi and vertical or 0
         local boxHeight=multi and lineHeight+1+fitSlack or math.max(layout.input,oneLine+1)
@@ -21519,7 +21534,7 @@ do
         local scroll=viewport.CanvasPosition
         local clamped=math.clamp(scroll.Y,0,canvas-layout.input)
         if scroll.X~=0 or scroll.Y~=clamped then viewport.CanvasPosition=Vector2.new(0,clamped) end
-        if editor then editor.position(showMore and menuWidth or nil) end
+        if editor then editor.position(size,composerTop,editorTop,sideBySide and menuWidth or nil) end
         if changed then
             caret=true
             if loc.API.GhostTrace then loc.API.GhostTrace.record("composer-viewport") end
@@ -26805,7 +26820,7 @@ do
         return "text","text/plain",content
     end
 
-    function files.localImage(value,current)
+    function files.localImage(value,current,cached)
         local path=files.path(value,false)
         if not path or not current() then return nil,"The image is unavailable in Workspace." end
         if type(getcustomasset)~="function" or type(readfile)~="function" then
@@ -26823,7 +26838,16 @@ do
         local kind,mime=binaryFormat(data)
         local _,expected=api.GetAttachmentInfo(path)
         if kind~="image" or (expected and expected~=mime) then return nil,"Expected a valid PNG, JPEG or WebP image." end
-        return loadLocalAttachmentAsset(path,true)
+        local fingerprintOK,fingerprint=pcall(function()
+            return game:GetService("EncodingService"):ComputeStringHash(data,Enum.HashAlgorithm.Sha256)
+        end)
+        if not current() then return end
+        if not fingerprintOK or type(fingerprint)~="string" or fingerprint=="" then fingerprint=nil end
+        if fingerprint and cached and cached.fingerprint==fingerprint then
+            return cached.asset,nil,fingerprint
+        end
+        local asset,reason=loadLocalAttachmentAsset(path,true)
+        return asset,reason,fingerprint
     end
 
     function api.AddSingleInputFile(value,quietSuccess,exact,guard)
@@ -27092,7 +27116,6 @@ do
     local active
     local queuedListing
     local listing=false
-    local thumbnailsEnabled=false
     local mediaQueued=false
     local mediaRunning=false
     -- One worker across picker sessions. A host call that is already running
@@ -27300,11 +27323,7 @@ do
         end)
         local status=label(panel,"ListingStatus","Loading files…",UDim2.fromOffset(10,105),UDim2.new(1,-20,0,22),14)
         status.TextTransparency=0.17
-        local thumbnails=element(panel,"TextButton","ImageThumbnails",
-            "Image Thumbnails: "..(thumbnailsEnabled and "ON" or "OFF"),UDim2.fromOffset(8,130),UDim2.fromOffset(170,26))
-        thumbnails.BackgroundTransparency=0.63
-        Corner(0,5,thumbnails)
-        local listTop=159
+        local listTop=130
         local scroll=Instance.new("ScrollingFrame")
         scroll.Name="FileRows"
         scroll.Position=UDim2.fromOffset(8,listTop)
@@ -27328,11 +27347,15 @@ do
             table.clear(entries)
             table.clear(shown)
         end
-        local function cachePut(path,asset)
+        local function cacheGet(path)
+            local result=cache[path]
+            if result and result.expires>os.clock() then return result end
+        end
+        local function cachePut(path,asset,fingerprint)
             local previous=table.find(cacheOrder,path)
             if previous then table.remove(cacheOrder,previous) end
             cacheOrder[#cacheOrder+1]=path
-            cache[path]={asset=asset,expires=os.clock()+(asset and 30 or 10)}
+            cache[path]={asset=asset,fingerprint=fingerprint,expires=os.clock()+(asset and 30 or 10)}
             if #cacheOrder>24 then cache[table.remove(cacheOrder,1)]=nil end
         end
         local function visible(view)
@@ -27409,12 +27432,15 @@ do
                 if reason then picture.Image="" end
             end
             request.run=function()
-                local asset,why=files.localImage(entry.path,owned)
+                local asset,why,fingerprint=files.localImage(entry.path,owned,cacheGet(entry.path))
                 if not owned() then return end
                 if asset and showLocalImage(picture,asset,owned) then
-                    cachePut(entry.path,asset)
+                    cachePut(entry.path,asset,fingerprint)
                     finish()
-                else finish(why or "The image did not finish loading.") end
+                elseif owned() then
+                    cachePut(entry.path,nil)
+                    finish(why or "The image did not finish loading.")
+                end
             end
             overlay.Parent=chat
             viewport.Visible=false
@@ -27427,19 +27453,24 @@ do
         local function loadThumbnail(view)
             local path=view.entry.path
             local function owned()
-                return thumbnailsEnabled and not preview and not session.attaching and visible(view)
+                return not preview and not session.attaching and visible(view)
             end
-            local saved=cache[path]
-            if saved and saved.expires<=os.clock() then saved=nil end
+            local saved=cacheGet(path)
             local asset=saved and saved.asset
-            if not saved then asset=files.localImage(path,owned) end
+            local fingerprint
+            if not saved then
+                local loaded,_,digest=files.localImage(path,owned)
+                asset,fingerprint=loaded,digest
+            end
             if not owned() then return end
             if asset then
-                if not saved then cachePut(path,asset) end
                 if not view.picture then
                     view.picture=mountPicture(view.row,"Thumbnail",UDim2.new(0,5,0.5,-14),UDim2.fromOffset(28,28))
                 end
+                view.picture.ImageTransparency=1
                 if showLocalImage(view.picture,asset,owned) then
+                    if not saved then cachePut(path,asset,fingerprint) end
+                    view.picture.ImageTransparency=0
                     view.fallback.Visible=false
                     view.settled=true
                     return
@@ -27457,32 +27488,16 @@ do
                 preview.run=nil
                 return run
             end
-            if not thumbnailsEnabled or preview or session.attaching then return end
+            if preview or session.attaching then return end
             for _,view in ipairs(rows) do
                 if view.fallback and not view.settled and visible(view) then
                     return function() loadThumbnail(view) end
                 end
             end
         end
-        activate(thumbnails,function()
-            thumbnailsEnabled=not thumbnailsEnabled
-            thumbnails.Text="Image Thumbnails: "..(thumbnailsEnabled and "ON" or "OFF")
-            if thumbnailsEnabled then queueMedia()
-            else
-                for _,view in ipairs(rows) do
-                    if view.fallback then
-                        view.fallback.Visible=true
-                        view.settled=false
-                        if view.picture then view.picture.Image="" end
-                    end
-                end
-            end
-        end)
         for _,clipper in ipairs({scroll,viewport}) do
             for _,property in ipairs({"CanvasPosition","AbsoluteWindowSize","AbsolutePosition"}) do
-                clipper:GetPropertyChangedSignal(property):Connect(function()
-                    if thumbnailsEnabled then queueMedia() end
-                end)
+                clipper:GetPropertyChangedSignal(property):Connect(queueMedia)
             end
         end
 
@@ -27605,7 +27620,6 @@ do
             enabled(root,session.path~="" and not locked)
             enabled(refresh,not locked)
             enabled(filter,not locked)
-            enabled(thumbnails,not locked)
             enabled(prev,page>1 and not locked)
             enabled(nextPage,page<pageCount and not locked)
             enabled(manual,not locked)
@@ -27634,7 +27648,7 @@ do
             status.Text=locked and "Checking selected files…" or attachmentStatus or listingText
             if attachmentStatus and directoryStatus~="" and not locked then status.Text=attachmentStatus.." · "..directoryStatus end
             resize()
-            if thumbnailsEnabled then queueMedia() end
+            queueMedia()
         end
         local function showPage()
             mediaRowsReady=false
@@ -27674,12 +27688,11 @@ do
                     action.ZIndex=row.ZIndex
                     action.Parent=container
                     Corner(0,4,action)
-                    imageFallback(action,UDim2.new(0.5,-9,0.5,-9),18,"image")
+                    local expand=loc.ResolveArcsenIcon("maximize") and "maximize" or "image"
+                    imageFallback(action,UDim2.new(0.5,-9,0.5,-9),18,expand)
                     activate(action,function() openPreview(entry) end)
                     for _,property in ipairs({"AbsolutePosition","AbsoluteSize"}) do
-                        row:GetPropertyChangedSignal(property):Connect(function()
-                            if thumbnailsEnabled then queueMedia() end
-                        end)
+                        row:GetPropertyChangedSignal(property):Connect(queueMedia)
                     end
                 else
                     icon(row,"RowIcon",presentation[entry.kind][1],UDim2.new(0,9,0.5,-10),20)

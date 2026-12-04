@@ -133,6 +133,7 @@ loc.ChatWasOpen=true
         clip("    gpt:GetPropertyChangedSignal(\"Position\"):Connect", "\n\n    loc.ResetMessageCounter()"),
         clip("loc.API.EscapeRichText =", "loc.API.FormatSyntax ="),
         clip("-- Composer formatting is stored", "loc.API.GetTaskSummary ="),
+        clip("-- Absolute GUI measurements", "loc.API.NativeResponseFullPrompt ="),
         clip("local function meg(txt", '  b_body:SetAttribute("ArcsenIsSyn"') + "\nend",
         clip("-- The native TextBox remains", "-- Welcome is a local sibling"),
         clip("loc.API.ComposeUserContent =", "loc.API.PruneAttachmentQuota ="),

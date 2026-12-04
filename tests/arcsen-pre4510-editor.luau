@@ -143,8 +143,8 @@ local oldWidth=openPanel.Size.X.Offset
 chat.AbsoluteSize=Vector2.new(260,420)
 loc.ComposerLayout.more(true)
 check("More coexists with the panel without covering it on a narrow chat",
-    openPanel.Parent==chat and openPanel.Size.X.Offset<oldWidth and c_options.Visible
-    and openPanel.Position.X.Offset+openPanel.Size.X.Offset<c_options.Position.X.Offset+260)
+    openPanel.Parent==chat and openPanel.Size.X.Offset<=oldWidth and c_options.Visible
+    and openPanel.Position.Y.Offset-openPanel.Size.Y.Offset>=c_options.Position.Y.Offset+c_options.Size.Y.Offset+5)
 loc.ComposerLayout.more(false)
 local previousY=openPanel.Position.Y.Offset
 api.PendingInputFiles={{name="fixture"}}
@@ -213,6 +213,95 @@ gpt.Position=UDim2.fromOffset(-10,0)
 check("closing the Arcsen window disposes of the editor through the real position handler",not editor.isOpen())
 gpt.Position=UDim2.fromOffset(0,0)
 check("opening Arcsen does not automatically reopen the editor",not editor.isOpen())
+do
+    local layout=loc.ComposerLayout
+    local pendingAttachments=api.PendingInputFiles
+    api.PendingInputFiles={}
+    local parent=Instance.new("Frame")
+    local outer=Instance.new("UIScale")
+    local inner=Instance.new("UIScale")
+    chat.Parent=parent
+    outer.Parent=parent
+    inner.Parent=chat
+    inner.Scale=1
+    local function viewport(w,h,scale)
+        outer.Scale=scale
+        chat.AbsoluteSize=Vector2.new(w*scale*inner.Scale,h*scale*inner.Scale)
+        runTasks()
+    end
+    editor.reset("formatted draft",{{1,10,1}},nil,5,2)
+    local draft=editor.snapshot()
+    viewport(360,600,1)
+    toggle.Activated:Fire()
+    local menu=assert(chat:FindFirstChild("ComposerEditMenu"))
+    local function anchored()
+        local scale=api.LayoutUnits.scale(chat)
+        local top=chat.AbsoluteSize.Y/scale+c_input.Position.Y.Offset
+        return menu.AnchorPoint.X==0 and menu.AnchorPoint.Y==1
+            and math.abs(top-menu.Position.Y.Offset-4)<0.001
+            and menu.Position.Y.Offset-menu.Size.Y.Offset>=math.max(5,c_scr.Position.Y.Offset)
+            and menu.Position.X.Offset>=5 and menu.Position.X.Offset+menu.Size.X.Offset<=chat.AbsoluteSize.X/scale-5.0
+    end
+    check("My Input stays four layout units above composer at scale 1",anchored() and menu.Visible)
+    for _,scale in ipairs({0.5,0.75,1.25,1}) do
+        viewport(360,600,scale)
+        check("open My Input anchors after live scale change to "..scale,
+            anchored() and menu==chat:FindFirstChild("ComposerEditMenu"))
+    end
+    inner.Scale=0.8
+    viewport(400,620,0.75)
+    check("nested scale uses both ancestor and local factors",
+        math.abs(api.LayoutUnits.scale(chat)-0.6)<0.001 and anchored() and math.abs(menu.Position.X.Offset-163)<0.001)
+    chat.AbsolutePosition=Vector2.new(20,30)
+    viewport(620,340,0.75)
+    check("window movement and landscape resize remain contained",anchored())
+    layout.more(true)
+    local optionsLeft=chat.AbsoluteSize.X/api.LayoutUnits.scale(chat)+c_options.Position.X.Offset
+    check("wide Options and My Input have a five-unit horizontal gap",
+        c_options.Visible and math.abs(optionsLeft-menu.Position.X.Offset-menu.Size.X.Offset-5)<0.001 and anchored())
+    viewport(220,450,0.75)
+    local optionsBottom=c_options.Position.Y.Offset+c_options.Size.Y.Offset
+    check("narrow windows stack both visible menus without overlap",
+        c_options.Visible and menu.Visible and menu.Position.Y.Offset-menu.Size.Y.Offset>=optionsBottom+5 and anchored())
+    viewport(220,145,0.75)
+    check("short compact view keeps My Input usable when there is no room for two menus",
+        menu.Visible and not c_options.Visible and anchored())
+    editor.close()
+    check("closing My Input restores Options in the short compact view",c_options.Visible)
+    layout.more(false)
+    viewport(360,600,1)
+    toggle.Activated:Fire()
+    menu=assert(chat:FindFirstChild("ComposerEditMenu"))
+    api.PendingInputFiles={{path="fixture.png"}}
+    layout.apply()
+    check("pending attachment strip changes the available menu height but keeps its anchor",
+        anchored() and c_scr.Position.Y.Offset==105)
+    local input=s.UserInputService
+    input.GetFocusedTextBox=function() return c_box end
+    input.OnScreenKeyboardVisible=true
+    input.OnScreenKeyboardPosition=Vector2.new(0,330)
+    input.OnScreenKeyboardSize=Vector2.new(360,270)
+    input:GetPropertyChangedSignal("OnScreenKeyboardVisible"):Fire()
+    runTasks()
+    check("keyboard invalidation moves My Input with the composer",
+        anchored() and c_input.Position.Y.Offset < -c_input.Size.Y.Offset)
+    input.OnScreenKeyboardVisible=false
+    input:GetPropertyChangedSignal("OnScreenKeyboardVisible"):Fire()
+    runTasks()
+    local after=editor.snapshot()
+    check("repositioning preserves the draft, formatting, cursor and selection",
+        c_box.Text=="formatted draft" and after.runs[1][3]==draft.runs[1][3]
+        and after.cursor==draft.cursor and after.anchor==draft.anchor and anchored())
+    editor.reset("one\ntwo\nthree\nfour")
+    runTasks()
+    check("composer auto-resize also moves My Input without rebuilding it",
+        c_input.Size.Y.Offset>50 and anchored() and menu==chat:FindFirstChild("ComposerEditMenu"))
+    api.PendingInputFiles=pendingAttachments
+    editor.close()
+    chat.Parent=nil
+    inner:Destroy()
+    parent:Destroy()
+end
 toggle.Activated:Fire()
 local focusSubscriptions=c_box.Focused
 c_box:Destroy()
