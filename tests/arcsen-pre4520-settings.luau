@@ -207,6 +207,7 @@ function renderingPolicy.normalize(value)
     for key,rule in pairs(renderingPolicy.numbers) do result[key]=rule[3] end
     return value and table.clone(value) or result
 end
+renderingPolicy.presets=function(value) return value or {} end
 loc.API.RenderPolicy=renderingPolicy
 loc.API.ChatPreferences={NewAIResponse=false,MathRendering=true}
 loc.API.Workspace.settingsText=function(parent,class,size,color)
@@ -217,12 +218,22 @@ loc.API.Workspace.settingsText=function(parent,class,size,color)
     return label
 end
 loc.API.ChatData={}
-local function ding() end
+local toast
+local function ding(message) toast=message end
+local copied
+local function setclipboard(value) copied=value end
+local function writefile() end
+local function readfile() return "fixture" end
+local function addchat() return {} end
+local c_scr=Instance.new("ScrollingFrame")
+c_scr.CanvasPosition=Vector2.new(0,0)
+c_scr.AbsoluteCanvasSize=Vector2.new(320,500)
+c_scr.AbsoluteWindowSize=Vector2.new(320,400)
 -- NATIVE SETTINGS
 local real=loc.API.NativeRenderingFrame
 local rows=findAll(real,function(node) return node.Name=="OptionIcon" end)
-check("the real rendering category builds all 41 icon rows under eight compact subsections",
-    #rows==41 and real:FindFirstChild("Rendering").LayoutOrder==1
+check("the real rendering category builds all 46 icon rows under eight compact subsections",
+    #rows==46 and real:FindFirstChild("Rendering").LayoutOrder==1
     and real:FindFirstChild("Benchmark").LayoutOrder==8)
 filter("rendering quality")
 local performance=real:FindFirstChild("Performance")
@@ -260,5 +271,6 @@ local detail=option(reliability,"Error Detail Level"):FindFirstChild("SelectButt
 detail.MouseButton1Click:Fire()
 detail:FindFirstChild("Select"):FindFirstChild("Developer").MouseButton1Click:Fire()
 check("selecting developer diagnostics persists a local preference",loc.API.ChatPreferences.ErrorDetail=="Developer")
+-- RC SETTINGS
 page:Destroy()
 check("destroying Settings disconnects search listener",search:GetPropertyChangedSignal("Text"):Count()==0)

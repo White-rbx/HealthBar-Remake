@@ -8,6 +8,12 @@ root = Path(__file__).resolve().parent.parent
 tests = root / "tests"
 source = (root / "Arcsen.lua").read_text()
 
+
+def clip(first, last):
+    start = source.index(first)
+    return source[start:source.index(last, start)]
+
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("luau", type=Path)
 args = parser.parse_args()
@@ -27,9 +33,27 @@ simulation = simulation.replace(
 fixture = (tests / "arcsen-pre4520-settings.luau").read_text()
 native_start = source.index("loc.API.NativeRenderingFrame=addset")
 native_end = source.index("\ndo\n    local policy=loc.API.RenderPolicy", native_start)
-preview_start = source.index("-- Shared offline lexer.")
-preview_end = source.index("loc.API.NativeComponentIssue =", preview_start)
-fixture = fixture.replace("-- NATIVE SETTINGS", source[preview_start:preview_end] + "\n" + source[native_start:native_end])
+sections = [
+    clip("-- Shared offline lexer.", "loc.API.NativeComponentIssue ="),
+    clip("-- Generation diagnostics and outbound JSON validation.", "-- ===== API backend"),
+    clip("-- A session-only diagnostic buffer.", "loc.API.DrawMessageCore ="),
+    clip("loc.API.ChatPreferences = {", "-- Accept either HEX or RGB"),
+    clip('do\n    local flags={"graph"', "loc.API.Wants3DScene="),
+    clip("loc.API.SaveChats = function()", "new.MouseButton1Click:Connect(function()"),
+    "local SaveHistoryFixture=loc.API.SaveChats\nloc.API.SaveChats=nil",
+    source[native_start:native_end],
+]
+fixture = fixture.replace("-- NATIVE SETTINGS", "\n".join(sections))
+fixture = fixture.replace("-- RC SETTINGS", (tests / "arcsen-rc1-settings.luau").read_text())
+assert "BetaFeatures" not in source and 'addset("Beta Features"' not in source
+print("PASS retired category has no production registration, icon or discovery entry")
+assert 'sion = " UIs 7.3.52-rc.1 "' in source and 'channel = "Release Candidate"' in source
+assert "ver.sion" in clip('vers.Name = "Version"', "local set =")
+assert "ver.channel" in clip("loc.API.RefreshChangeLogs = function()", "-- Command catalog:")
+assert 'UIs 7.3.52-rc.1 | Release Candidate.' in source
+print("PASS shared Welcome window version and About changelog identify the release candidate")
+version = clip("local ver = {", "\n\n------------------------------------------------------------------------------------------")
+
 preamble = '''local inf2=Instance.new("Frame")
 local oset=true
 local function Stroke() end
@@ -39,5 +63,5 @@ function methods:ReleaseFocus() self.focused=false end
 '''
 with tempfile.TemporaryDirectory(prefix="arcsen-settings-") as temp:
     script = Path(temp) / "settings.luau"
-    script.write_text(simulation + "\n" + preamble + source[first:last] + "\n" + fixture)
+    script.write_text(version + "\n" + simulation + "\n" + preamble + source[first:last] + "\n" + fixture)
     subprocess.run([str(args.luau.resolve()), str(script)], check=True)

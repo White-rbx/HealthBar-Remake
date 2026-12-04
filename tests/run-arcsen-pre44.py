@@ -136,6 +136,7 @@ fixture += "\n" + (tests / "arcsen-pre4527-prompt.luau").read_text()
 fixture += "\n" + (tests / "arcsen-pre4528-stabilization.luau").read_text()
 fixture += "\n" + clip("loc.API.ChatPreferences = {", "-- Accept either HEX or RGB")
 fixture += "\n" + (tests / "arcsen-pre4529-compatibility.luau").read_text()
+fixture += "\n" + (tests / "arcsen-rc1-rendering.luau").read_text()
 if args.descriptor:
     raw = args.descriptor.read_text()
     try:

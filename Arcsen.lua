@@ -1,6 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.45.29 ",
+	sion = " UIs 7.3.52-rc.1 ",
+	channel = "Release Candidate",
 	logs = [[
+(:04/12/2026: U) UIs 7.3.52-rc.1 | Release Candidate. Generation and Ghosting diagnostics now live in Intelligent and Native UI → Reliability.
 (QA: 04/12/2026) Pre.45.29: Verify compatibility combinations and preserve the owner validation gate. Development only.
 (QA: 04/12/2026) Pre.45.28: Stabilize mixed responses, Recovery diagnostics, preview formatting and scaled chat layout. Development only.
 (QA: 04/12/2026) Pre.45.21–Pre.45.27: Extend math, compose Markdown and content previews, improve diagnostics and add offline syntax highlighting. Development only.
@@ -2400,7 +2402,7 @@ loc.SettingsIndex = {}
 do
     local index=loc.SettingsIndex
     local defaultOrder={"API","ChatSettings","NativeRendering","Personalization","Memory","WorkspaceHistory",
-        "SavedResponses","WorkspaceUsage","AllowAI","ArcsenSandbox","AllowAIFileDownloads","Commands","Updates","BetaFeatures","ArcScriptCenter"}
+        "SavedResponses","WorkspaceUsage","AllowAI","ArcsenSandbox","AllowAIFileDownloads","Commands","Updates","ArcScriptCenter"}
     local known={}
     for order,id in ipairs(defaultOrder) do known[id]=order end
     local aliases={
@@ -2408,7 +2410,6 @@ do
         Personalization="profile welcome nickname",Memory="memory summary",WorkspaceHistory="history management",
         SavedResponses="bookmarks",WorkspaceUsage="context tokens",ArcsenSandbox="sandbox permissions",
         ArcScriptCenter="feedback appeal account",Commands="command slash",Updates="updates release notes",
-        BetaFeatures="debug diagnostics",
     }
     local rowAliases={
         ["Put API here"]="api key provider credential",["Token limit"]="output tokens",
@@ -2416,6 +2417,9 @@ do
         ["Auto Resize Input"]="composer height",["Check JSON Structure After Failed Response"]="json recovery retry",
         ["Intelligent UI (New AI Response)"]="native response",["Image by Layout"]="illustration",
         ["Native 3D Rendering"]="viewport",["Rendering Quality"]="resolution graphics quality",
+        ["Generation Debug Mode"]="debug diagnostics",
+        ["Ghosting Debug Mode"]="debug diagnostics scroll position canvas",
+        ["Ghosting Diagnostics"]="scroll trace canvas",
     }
     local optionIcons={
         ["Select Model"]="file-sliders",
@@ -3002,7 +3006,7 @@ local function addset(name, gname, r, g, b, uiandfunction)
   tp.Parent = Body_s
   local iconNames = {API="file-sliders", AllowAI="bot", ArcsenSandbox="lock",
       AllowAIFileDownloads="folder", Memory="brain", Updates="history",
-      Commands="command", ChatSettings="messages-square", NativeRendering="layout-grid", ArcScriptCenter="shield-check", BetaFeatures="bug",
+      Commands="command", ChatSettings="messages-square", NativeRendering="layout-grid", ArcScriptCenter="shield-check",
       Personalization="user", WorkspaceHistory="history", SavedResponses="save", WorkspaceUsage="line-chart"}
   local iconAsset = loc.ResolveArcsenIcon(iconNames[name])
   if iconAsset then
@@ -5187,7 +5191,9 @@ do
     }
     loc.API.NativeKnownType=function(kind) return type(kind)=="string" and types[kind]~=nil end
     loc.API.NativeDiagnosticText=function(stage,index,kind,issue)
-        if not ver.sion:find("-pre.",1,true) then return "[Native component unavailable]" end
+        if not (ver.sion:find("-pre.",1,true) or ver.sion:find("-rc.",1,true)) then
+            return "[Native component unavailable]"
+        end
         local name=type(kind)=="string" and types[kind] or "Unknown"
         if (loc.API.ChatPreferences or {}).ErrorDetail=="Simple" then
             return "Native UI unavailable · "..name.."\nCheck the component fields or retry the response."
@@ -15706,6 +15712,20 @@ loc.API.GetSceneIntent=function(value,chatID,userIndex)
         cameraBinding=cameraBinding or previous.cameraBinding==true,playback=(native and playback) or previous.playback==true}
 end
 
+do
+    local flags={"graph","native","motion","unsupported","cameraBinding","playback","move","projected","labels","hud",
+        "beside","vertical","boost","zoom","combinedSpatial","orbitCamera","syntheticTerrain","stationary","resetView"}
+    function loc.API.CopySceneIntent(saved,inferred)
+        if type(saved)~="table" then return inferred end
+        local result={}
+        for _,flag in ipairs(flags) do
+            if type(saved[flag])=="boolean" then result[flag]=saved[flag]
+            elseif inferred and type(inferred[flag])=="boolean" then result[flag]=inferred[flag] end
+        end
+        return result
+    end
+end
+
 loc.API.Wants3DScene=function(value,chatID,userIndex)
     return loc.API.GetSceneIntent(value,chatID,userIndex)~=nil
 end
@@ -20251,7 +20271,8 @@ do
         if enabled then trace.audit() end
     end
     function trace.export()
-        local lines={"Arcsen Pre."..(ver.sion:match("pre%.([%d.]+)") or "QA").." · local rendering diagnostics"}
+        local version=ver.sion:match("^%s*(.-)%s*$")
+        local lines={"Arcsen "..version.." · local rendering diagnostics"}
         for i=1,count do
             local index=(offset-count+i-2)%100+1
             lines[#lines+1]=entries[index]
@@ -24469,7 +24490,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
                 expectsGenerativeUI=saved=="Generative"
                 includeGenerativeGuide=expectsGenerativeUI
             end
-            if type(routeMessage.uiSceneIntent)=="table" then sceneIntent=routeMessage.uiSceneIntent end
+            sceneIntent=loc.API.CopySceneIntent(routeMessage.uiSceneIntent,sceneIntent)
             local savedNative=routeMessage.uiNativeIntent
             if savedNative and (loc.API.NativeCapabilityExamples[savedNative] or savedNative=="script-disabled") then nativeIntent=savedNative end
             if sceneIntent then responseRoute,expectsGenerativeUI,includeGenerativeGuide="Generative",true,true end
@@ -26048,14 +26069,7 @@ loc.API.SaveChats = function()
                 WorkspaceReplay = savedMessage.WorkspaceReplay == true,
                 chatSafetyKind = (savedMessage.role == "chat-safety") and savedMessage.chatSafetyKind or nil,
                 uiRequestOptions = savedMessage.role=="user" and loc.API.SafeRetryOptions(savedMessage.uiRequestOptions) or nil,
-                uiSceneIntent = savedMessage.role=="user" and type(savedMessage.uiSceneIntent)=="table"
-                    and {graph=savedMessage.uiSceneIntent.graph==true,native=savedMessage.uiSceneIntent.native==true,motion=savedMessage.uiSceneIntent.motion==true,unsupported=savedMessage.uiSceneIntent.unsupported==true,
-                        cameraBinding=savedMessage.uiSceneIntent.cameraBinding==true,playback=savedMessage.uiSceneIntent.playback==true,
-                        move=savedMessage.uiSceneIntent.move==true,projected=savedMessage.uiSceneIntent.projected==true,
-                        labels=savedMessage.uiSceneIntent.labels==true,hud=savedMessage.uiSceneIntent.hud==true,
-                        beside=savedMessage.uiSceneIntent.beside==true,vertical=savedMessage.uiSceneIntent.vertical==true,
-                        boost=savedMessage.uiSceneIntent.boost==true,zoom=savedMessage.uiSceneIntent.zoom==true,
-                        combinedSpatial=savedMessage.uiSceneIntent.combinedSpatial==true} or nil,
+                uiSceneIntent = savedMessage.role=="user" and loc.API.CopySceneIntent(savedMessage.uiSceneIntent) or nil,
                 uiNativeIntent = savedMessage.role=="user" and (savedMessage.uiNativeIntent=="script-disabled"
                     or (type(savedMessage.uiNativeIntent)=="string" and loc.API.NativeCapabilityExamples[savedMessage.uiNativeIntent]~=nil))
                     and savedMessage.uiNativeIntent or nil,
@@ -27749,7 +27763,7 @@ loc.API.ChangeLogsFrame = addset("Updates", "Change Logs / Update", 255, 170, 90
     loc.API.ChangeLogsLabel = s_logs
     loc.API.RefreshChangeLogs = function()
         if not loc.API.ChangeLogsLabel or not loc.API.ChangeLogsLabel.Parent then return false end
-        loc.API.ChangeLogsLabel.Text = loc.API.ConvertCustomLogRichText(ver.logs)
+        loc.API.ChangeLogsLabel.Text = loc.API.ConvertCustomLogRichText("# Arcsen "..ver.sion:match("^%s*(.-)%s*$").." · "..ver.channel.."\n"..ver.logs)
         return true
     end
     loc.API.RefreshChangeLogs()
@@ -28630,6 +28644,44 @@ loc.API.NativeRenderingFrame=addset("NativeRendering","Intelligent and Native UI
         local count=policy.recoveryLimit(preferences().JSONRecovery)
         recoveryRow.Button.Text=count>0 and "Loop: "..count or "Disabled"
     end)
+    do
+        local generation=loc.API.GenerationTrace
+        local generationRow=o(frame,nil,"Generation Debug Mode",false,true,"Off",false,false,nil,nil,function(_,source,ui)
+            if source~="button" then return end
+            generation.set(not generation.enabled)
+            ui.SetToggle(generation.enabled)
+            ui.MarkUsed()
+        end)
+        generationRow.SetToggle(generation.enabled)
+        o(frame,nil,"Capture Next Failed Descriptor Structure",false,true,"Arm",false,false,nil,nil,function(_,source)
+            if source~="button" then return end
+            if not generation.enabled then ding("Turn on Generation Debug Mode first.",3,230,180,100); return end
+            generation.inspectNext=true
+            generation.lastStructure=nil
+            ding("The next failed descriptor can be inspected through Copy Generation Diagnostics.",3,135,215,185)
+        end)
+        o(frame,nil,"Copy Generation Diagnostics",false,true,"Copy",false,false,nil,nil,function(_,source)
+            if source~="button" then return end
+            local ok=type(setclipboard)=="function" and pcall(setclipboard,generation.export())
+            if ok then ding("Local generation diagnostics copied.",3,135,215,185)
+            else ding("Clipboard is unavailable in this client.",3,230,180,100) end
+        end)
+        local trace=loc.API.GhostTrace
+        local traceRow=o(frame,nil,"Ghosting Debug Mode",false,true,"Off",false,false,nil,nil,function(_,source,ui)
+            if source~="button" then return end
+            trace.set(not trace.enabled)
+            ui.SetToggle(trace.enabled)
+            ui.MarkUsed()
+        end)
+        traceRow.SetToggle(trace.enabled)
+        o(frame,nil,"Ghosting Diagnostics",false,true,"Copy",false,false,nil,nil,function(_,source)
+            if source~="button" then return end
+            trace.audit()
+            local ok=type(setclipboard)=="function" and pcall(setclipboard,trace.export())
+            if ok then ding("Local ghosting diagnostics copied.",3,135,215,185)
+            else ding("Clipboard is unavailable in this client.",3,230,180,100) end
+        end)
+    end
     section("Code & Content Preview")
     local preview=loc.API.ContentPreview
     local previewRows={}
@@ -28883,45 +28935,6 @@ do
     policy.monitor(loc.IsArcsenChatOpen())
 end
 
-loc.API.BetaFeaturesFrame = addset("BetaFeatures", "Beta Features", 196, 160, 245, function(frame)
-    ListLayout(frame, 0, 5, "HLeft", "VTop", "SLayout", "FillV")
-    local generation=loc.API.GenerationTrace
-    local generationRow=o(frame,nil,"Generation Debug Mode",false,true,"Off",false,false,nil,nil,function(_,source,ui)
-        if source~="button" then return end
-        generation.set(not generation.enabled)
-        ui.SetToggle(generation.enabled)
-        ui.MarkUsed()
-    end)
-    generationRow.SetToggle(generation.enabled)
-    o(frame,nil,"Capture Next Failed Descriptor Structure",false,true,"Arm",false,false,nil,nil,function(_,source)
-        if source~="button" then return end
-        if not generation.enabled then ding("Turn on Generation Debug Mode first.",3,230,180,100); return end
-        generation.inspectNext=true
-        generation.lastStructure=nil
-        ding("The next failed descriptor can be inspected through Copy Generation Diagnostics.",3,135,215,185)
-    end)
-    o(frame,nil,"Copy Generation Diagnostics",false,true,"Copy",false,false,nil,nil,function(_,source)
-        if source~="button" then return end
-        local ok=type(setclipboard)=="function" and pcall(setclipboard,generation.export())
-        if ok then ding("Local generation diagnostics copied.",3,135,215,185)
-        else ding("Clipboard is unavailable in this client.",3,230,180,100) end
-    end)
-    local trace=loc.API.GhostTrace
-    local traceRow=o(frame,nil,"Ghosting Debug Mode",false,true,"Off",false,false,nil,nil,function(_,source,ui)
-        if source~="button" then return end
-        trace.set(not trace.enabled)
-        ui.SetToggle(trace.enabled)
-        ui.MarkUsed()
-    end)
-    traceRow.SetToggle(trace.enabled)
-    o(frame,nil,"Ghosting Diagnostics",false,true,"Copy",false,false,nil,nil,function(_,source)
-        if source~="button" then return end
-        trace.audit()
-        local ok=type(setclipboard)=="function" and pcall(setclipboard,trace.export())
-        if ok then ding("Local ghosting diagnostics copied.",3,135,215,185)
-        else ding("Clipboard is unavailable in this client.",3,230,180,100) end
-    end)
-end)
 loc.API.EnsureArcsenStorage()
 loc.API.LoadAttachmentQuota()
 loc.API.LoadGlobalMemory()
