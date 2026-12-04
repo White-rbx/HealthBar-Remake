@@ -109,7 +109,8 @@ local function readfile(path)
     error("Unknown attachment")
 end
 """
-fixture += "\n" + clip("loc.API.EncodeAttachmentBase64 =", "-- Attachment file discovery")
+fixture += "\n" + clip("loc.API.NormaliseWorkspacePath =", "loc.API.IsProtectedWorkspaceFile =")
+fixture += "\n" + clip("loc.API.TextAttachmentExtensions =", "loc.API.AddInputFile =")
 fixture += "\n" + clip("loc.API.ResponseGuard =", "loc.API.ParseAssistantResponse =")
 fixture += "\n" + clip("loc.API.ParseAssistantResponse =", "-- Maintain the legacy parsed-response fields used by image search and state UI.") + "\nreturn loc.API.ParsedMessages\nend"
 fixture += "\n" + (tests / "arcsen-pre4523-response.luau").read_text()
@@ -137,6 +138,7 @@ fixture += "\n" + (tests / "arcsen-pre4528-stabilization.luau").read_text()
 fixture += "\n" + clip("loc.API.ChatPreferences = {", "-- Accept either HEX or RGB")
 fixture += "\n" + (tests / "arcsen-pre4529-compatibility.luau").read_text()
 fixture += "\n" + (tests / "arcsen-rc1-rendering.luau").read_text()
+fixture += "\n" + (tests / "arcsen-rc12-reliability.luau").read_text()
 if args.descriptor:
     raw = args.descriptor.read_text()
     try:

@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.1 ",
+	sion = " UIs 7.3.52-rc.1.2 ",
 	channel = "Release Candidate",
 	logs = [[
+(QA: 04/12/2026) RC.1.2: improve Native UI response handling, move Clear Input to My Input, and add a local Attachment File List. Development only.
 (QA: 04/12/2026) RC.1.1: keep active chats when toggling the window and clarify when Native UI is appropriate. Development only.
 (:04/12/2026: U) UIs 7.3.52-rc.1 | Release Candidate. Generation and Ghosting diagnostics now live in Intelligent and Native UI → Reliability.
 (QA: 04/12/2026) Pre.45.29: Verify compatibility combinations and preserve the owner validation gate. Development only.
@@ -614,6 +615,7 @@ do
         if not isOpen and wasOpen then
             if loc.API.UIRecovery and loc.API.UIRecovery.cancelActive then loc.API.UIRecovery.cancelActive() end
             if loc.API.ComposerEditor then loc.API.ComposerEditor.close() end
+            if loc.API.AttachmentPicker then loc.API.AttachmentPicker.close() end
             if loc.API.ChatScroll then loc.API.ChatScroll.cancel() end
             if loc.API.Scene3D then loc.API.Scene3D.close() end
             -- Hiding the window is not New Chat. Keep the selected conversation,
@@ -3448,7 +3450,7 @@ loc.API = {
     -- CorePrompt is not rendered in Settings. Client-side source can still be inspected by users.
     CorePrompt = [=[
 ARCSEN RESPONSE CAPABILITIES
-- Use prose for ordinary answers. Respond naturally and briefly to standalone greetings, emoji and casual reactions. Do not invent a visualization, panel, scene, or action merely because a message contains an emoji or a metaphor. Native Markdown supports headings, lists, quotes, dividers and emphasis. Use fenced blocks for literal code or examples, including examples of Arcsen markers. Native Math uses supported LaTeX, including fractions, matrices, accents, indexed expressions, and \aleph, when Math Rendering is on. Use documented LaTeX commands only. No custom macros or packages.
+- Answer greetings, reactions, facts and simple calculations naturally. Use optional visual formats only when requested or needed for the current task. An older visual does not determine the format of a new topic. Native Markdown supports headings, lists, quotes, dividers and emphasis. Use fenced blocks for literal code or examples, including examples of Arcsen markers. Native Math uses supported LaTeX, including fractions, matrices, accents, indexed expressions, and \aleph, when Math Rendering is on. Use documented LaTeX commands only. No custom macros or packages.
 - New AI Response enables Native UI (tables, charts and controls), Intelligent UI (responsive local layouts), and Image by Layout (drawings made from shapes). Use one complete JSON object between [[ARCSEN_NATIVE]] and [[/ARCSEN_NATIVE]] per component. Local state, derived values and declarative animation can connect controls, layouts and graphics. No script or Chat UI Generator permission is needed.
 - Chat UI Generator allows Generative UI using [[ARCSEN_UI:{"title":"…","root":{…}}]]. Use it for requested GUI behavior that needs its own tree, including games. When the reviewed Hybrid guide is present, its restricted behavior applies only inside that Generative root. Layout With Script for Native layouts, illustrations and scenes is unavailable.
 - Native 3D uses [[ARCSEN_UI:{"title":"…","scene3d":{…}}]] with Chat UI Generator allowed. The viewport loads on Open. Use camera.mode "orbit" for user-driven inspection of a stationary model. Use scene3d.motions only for requested automatic movement of supported local objects. Camera controls default to Auto/Mobile/PC and built-in keybinds. With New AI Response enabled, scene3d.native supports one panel and one placement, including a projected anchor or a fixed HUD; projected labels can accompany either. True SurfaceGui rendering, scene scripts, arbitrary imports and Workspace physics are unavailable.
@@ -4436,18 +4438,19 @@ do
     end
     w.schemaProfile=function(request)
         local text=tostring(request or ""):lower()
-        if contains(text,{"dashboard","mega test","combined","another","follow-up","as before","same as","retry","change it"}) then return "Combined" end
+        if contains(text,{"dashboard","mega test","combined","another","follow-up","as before","same as","retry","change it",
+        "with chart","with a chart","with a graph","with a table","with tabs","with animation","พร้อมกราฟ","พร้อมตาราง"}) then return "Combined" end
         local dynamic=contains(text,{"reactive ","interactive chart","live chart"})
-        local interactive=contains(text,{"interactive table","searchable table","sortable table","filterable table","paginated table"})
+        local interactive=contains(text,{"interactive table","searchable table","sortable table","filterable table","paginated table","ตารางโต้ตอบ","ตารางค้นหาได้"})
         local profiles={
             {"Interactive Tables",interactive},
-            {"Calculated Panels",contains(text,{"calculated ui","advanced mathematics","price calculator","derived state","unit converter"})},
+            {"Calculated Panels",contains(text,{"calculated ui","advanced mathematics","calculator","เครื่องคิดเลข","derived state","unit converter","แปลงหน่วย"})},
             {"Conditional Panels",contains(text,{"conditional ui","conditional panel","interactive quiz"})},
             {"Advanced Layout",contains(text,{"advanced layout","native layout","collapsible section"})},
             {"Reactive Charts",dynamic},
             {"Tables",not interactive and contains(text,{"static table","native table","plain table"})},
             {"Static Displays",not dynamic and contains(text,{"static chart","static pie","static bar","static line","static scatter",
-                "native chart","pie chart","line chart","bar chart","scatter plot","static candlestick"})},
+                "native chart","pie chart","line chart","bar chart","scatter plot","static candlestick","แผนภูมิวงกลม","กราฟวงกลม"})},
         }
         local found
         for _,profile in ipairs(profiles) do
@@ -4484,8 +4487,8 @@ do
         end
         local selection={
             ["Static Displays"]={1},Tables={1},["Interactive Tables"]={1,2},
-            ["Calculated Panels"]={1,3,4},["Conditional Panels"]={1,3,4,5},
-            ["Advanced Layout"]={1,3,6},["Reactive Charts"]={1,3,4,7},
+            ["Calculated Panels"]={3,4,5,6},["Conditional Panels"]={1,3,4,5,6},
+            ["Advanced Layout"]={1,2,3,4,5,6,7},["Reactive Charts"]={1,3,4,5,6,7},
             Illustration={3,6},Animation={3,4,5,6},
             ["Color Components"]={1,2,3,6},["Coordinate Graphs"]={1,3,4,6},
             ["Function Plots"]={1,3,4,6},["Scientific Graphs"]={1,3,4,6},
@@ -4500,7 +4503,11 @@ do
             end
             out[#out+1]=section
         end
-        return table.concat(out),profile
+        local reference=table.concat(out)
+        if not reference:find("NATIVE SCHEMA REFERENCE",1,true) then
+            reference="\nNATIVE SCHEMA REFERENCE\n"..reference
+        end
+        return reference,profile
     end
     w.estimate=function(bytes) return math.ceil((tonumber(bytes) or 0)/4) end
     w.usageMetrics=function(daily,last)
@@ -4874,7 +4881,7 @@ end
 -- properties, external URLs, or permissions from native response markers.
 loc.API.NativeResponsePrompt = [=[
 NATIVE RESPONSE (New AI Response ON):
-Native UI is available, not required. For ordinary conversation, standalone greetings and emoji reactions, answer in prose with the required state marker only; do not emit a UI descriptor. Use Native blocks only when the requested answer or established task genuinely benefits from them. Interactive-panel uses states and rows or layout, never root (root belongs to Generative UI).
+Use this guide when a Native visual serves the request. Interactive-panel requires states and exactly one of rows or layout. The root field belongs to Generative UI.
 Keep the required state marker first. For a Native component, wrap one valid JSON object in [[ARCSEN_NATIVE]] and [[/ARCSEN_NATIVE]]. Close each block before prose or another block. No fences, comments, trailing commas, nested markers, RichText or executable fields. Label sample data. Unsupported requests can use prose.
 Before writing a panel, silently plan its registry of state IDs, derived IDs and bounds. Declare every ID once; then use those exact case-sensitive IDs for all bind/ref fields. Choose the simplest supported layout, check leaf/chart budgets and exact field types, then verify all JSON objects/arrays close in reverse order and both markers are present. You may indent JSON with whitespace and newlines; no code fences. For large dashboards use fewer entries or genuinely independent panels. Do not imply panels share state. For corrections use the requested format and any prior validation diagnostic as a clue, not as permission; emit a fresh complete block rather than a partial patch.
 For a titled literal preview, use type code-block with title (1–100 UTF-8 bytes), content (0–12,000 UTF-8 bytes, JSON-escaped), optional language (a short identifier), and optional boolean highlight. For ordinary samples or literal Arcsen marker examples, use a Markdown fence.
@@ -5324,7 +5331,7 @@ loc.API.ProtectNativeResponse = function(raw,info)
         end
         return nil
     end
-    local knownFinish={STOP=true,LENGTH=true,MAX_TOKENS=true,TOKEN_LIMIT=true,END_TURN=true,STOP_SEQUENCE=true,SAFETY=true,RECITATION=true,BLOCKLIST=true,PROHIBITED_CONTENT=true,SPII=true,FINISH_REASON_UNSPECIFIED=true,CONTENT_FILTER=true,OTHER=true}
+    local knownFinish={STOP=true,LENGTH=true,MAX_TOKENS=true,TOKEN_LIMIT=true,MODEL_CONTEXT_WINDOW_EXCEEDED=true,END_TURN=true,STOP_SEQUENCE=true,SAFETY=true,RECITATION=true,BLOCKLIST=true,PROHIBITED_CONTENT=true,SPII=true,FINISH_REASON_UNSPECIFIED=true,CONTENT_FILTER=true,OTHER=true}
     local finish=type(info)=="table" and string.upper(tostring(info.finishReason or "")) or ""
     if not knownFinish[finish] then finish="UNKNOWN" end
     local truncated=type(info)=="table" and info.truncated==true
@@ -5339,16 +5346,16 @@ loc.API.ProtectNativeResponse = function(raw,info)
             or trace.native(stage,issue))
         return "\n"..loc.API.NativeDiagnosticText(stage,count,kind,issue).."\n",detail,bytes
     end
-    local function stash(value,issue,bytes)
+    local function stash(value,issue,bytes,displayProse)
         local token=prefix..tostring(#replacements+1).."_END"
-        replacements[#replacements+1]={token=token,text=value,issue=issue,bytes=bytes}
+        replacements[#replacements+1]={token=token,text=value,issue=issue,bytes=bytes,displayProse=displayProse}
         chunks[#chunks+1]=token
     end
     local function prose(value)
         if value=="" then return end
         -- After an invalid block, keep the remaining prose outside all legacy
         -- action parsers. It is restored as display text only.
-        if recoveredTail then stash(value) else chunks[#chunks+1]=value end
+        if recoveredTail then stash(value,nil,nil,true) else chunks[#chunks+1]=value end
     end
     while cursor<=#raw do
         local a
@@ -11083,6 +11090,18 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
         host.Destroying:Connect(function() conn:Disconnect() end)
         arrangeStats()
     end
+    local function safeMount(parent,index,kind,build,...)
+        local ok,result=pcall(build,parent,...)
+        if ok then return result end
+        for _,child in ipairs(parent:GetChildren()) do
+            if not child:IsA("UIListLayout") then child:Destroy() end
+        end
+        local failure={path="$",code="RENDER_ERROR",reason="This component could not be displayed. The rest of the response was kept."}
+        local trace=loc.API.GenerationTrace
+        if trace then trace.record(nil,"Rendering",trace.issue("Rendering",failure.code,failure.path,"A Native component that can mount in this client",nil)) end
+        label(parent,loc.API.NativeDiagnosticText("Rendering",index,kind,failure),detailSize)
+        return false
+    end
     local warnedMath=false
     local function mathWarning(host,code)
         if warnedMath then return end
@@ -11111,7 +11130,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             if data.kind=="rule" then
                 frame(host,1,1,color)
             elseif data.kind=="fence" then
-                loc.API.ContentPreview.mount(host,loc.API.ContentPreview.fromFence(data),color,textSize,label)
+                safeMount(host,nil,"code-block",loc.API.ContentPreview.mount,loc.API.ContentPreview.fromFence(data),color,textSize,label)
             else
                 local value=(data.kind=="quote" and "│  " or data.kind=="list" and string.rep(" ",data.level)..data.prefix or "")..data.text
                 local size=textSize+(data.kind=="heading" and math.max(1,8-data.level) or 0)
@@ -11161,7 +11180,8 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             proseGroup=nil
             local d=part.data; local p=block(); local success=true
             if d.type~="code-block" and scalar(d.title)~="" then label(p,scalar(d.title),textSize+2) end
-            if d.type=="code-block" then loc.API.ContentPreview.mount(p,d,color,textSize,label)
+            if d.type=="code-block" then
+                safeMount(p,part.index,d.type,loc.API.ContentPreview.mount,d,color,textSize,label)
             elseif d.type=="divider" then frame(p,1,1,color)
             elseif d.type=="heading" then label(p,scalar(d.text),textSize+4)
             elseif d.type=="stat" then label(p,scalar(d.label)); label(p,scalar(d.value),textSize+8)
@@ -11243,7 +11263,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                     tableRow(headers,true)
                     for _,row in ipairs(rows) do tableRow(row,false) end
                 end
-            elseif d.type=="chart" then success=(not policy or policy.enabled("Charts")) and chart(p,d)
+            elseif d.type=="chart" then success=(not policy or policy.enabled("Charts")) and safeMount(p,part.index,d.type,chart,d)
             elseif d.type=="interactive-table" then
                 if not part.validated and not loc.API.NativeSchema.validateTable(d,false) then success=false
                 else
@@ -11350,7 +11370,7 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
         .. ". Markdown Rendering: " .. (((loc.API.ChatPreferences or {}).MarkdownRendering~=false) and "ON" or "OFF")
         .. ". The hint is not permission and does not override the user's actual request."
     if route=="Standard" and not includeGenerative and not sceneIntent and not nativeIntent then
-        loc.API.SystemPromptBase ..= "\nPrefer ordinary prose. Do not create unsolicited UI for greetings or casual reactions; use a visual only when it materially serves the actual request."
+        loc.API.SystemPromptBase ..= "\nUse the format requested in this turn. For ordinary replies use prose, without a UI descriptor."
     end
     if nativeOn and policy then
         if not policy.enabled("Charts") then loc.API.SystemPromptBase..="\nNative chart display is off. Offer readable text data." end
@@ -11445,7 +11465,7 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
         end
     elseif route == "Generative" or useGenerativeGuide then
         loc.API.SystemPromptBase ..= uiAllowed and "\n\nFor this request use the Generative wire only; no Native blocks. If creation is impossible, explain without a substitute UI." or "\n\nChat UI Generator is disabled. Do not emit Generative or Native blocks as a replacement for the requested custom UI."
-    elseif nativeOn and nativeIntent~="script-disabled" then
+    elseif nativeOn and route=="Native" and nativeIntent~="script-disabled" then
         sections.Native=#loc.API.NativeResponsePrompt
         loc.API.SystemPromptBase ..= loc.API.NativeResponsePrompt
         if nativeIntent=="preview" then
@@ -11454,7 +11474,25 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
             loc.API.SystemPromptBase ..= "\n"..examples
         elseif route == "Native" then
             local reference
-            reference,selectedProfile=loc.API.Workspace.nativeReference(loc.API.NativeResponseFullPrompt,userText,nativeIntent)
+            local workspace=loc.API.Workspace
+            local schemaRequest=userText
+            local currentText=tostring(userText or ""):lower()
+            if nativeIntent=="composition" and chat and workspace.schemaProfile and workspace.schemaProfile(currentText)=="Combined"
+                and not currentText:find("chart",1,true) and not currentText:find("graph",1,true)
+                and not currentText:find("table",1,true)
+                and (currentText:match("^%s*add%s") or currentText:match("^%s*change%s") or currentText:find("เมื่อกี้",1,true)) then
+                local messages=chat.Messages or {}
+                for i=#messages,math.max(1,#messages-12),-1 do
+                    local message=messages[i]
+                    if message.role=="user" and message.text~=userText then
+                        if message.uiNativeIntent==nativeIntent and workspace.schemaProfile(message.text)=="Calculated Panels" then
+                            schemaRequest=message.text
+                        end
+                        break
+                    end
+                end
+            end
+            reference,selectedProfile=workspace.nativeReference(loc.API.NativeResponseFullPrompt,schemaRequest,nativeIntent)
             loc.API.SystemPromptBase ..= reference
             sections.Native+=#reference
             if nativeIntent or selectedProfile=="Combined" or selectedProfile=="Advanced Layout" or selectedProfile=="Conditional Panels" then
@@ -15098,21 +15136,31 @@ loc.API.GetProviderFinishReason = function(provider, data)
         return tostring(data.stop_reason or "")
     end
     loc.API.FinishChoice = type(data.choices) == "table" and data.choices[1] or nil
-    return type(loc.API.FinishChoice) == "table" and tostring(loc.API.FinishChoice.finish_reason or "") or ""
+    if type(loc.API.FinishChoice)~="table" then return "" end
+    local message=loc.API.FinishChoice.message
+    if type(message)=="table" and type(message.refusal)=="string" and message.refusal~="" then return "REFUSAL" end
+    return tostring(loc.API.FinishChoice.finish_reason or "")
+end
+
+loc.API.IsProviderRefusal = function(reason)
+    local finish=string.upper(tostring(reason or ""))
+    return finish=="SAFETY" or finish=="BLOCKLIST" or finish=="CONTENT_FILTER" or finish=="PROHIBITED_CONTENT"
+        or finish=="SPII" or finish=="REFUSAL" or finish=="RECITATION" or finish=="IMAGE_SAFETY"
 end
 
 loc.API.IsProviderOutputTruncated = function(provider, finishReason)
     finishReason = string.upper(tostring(finishReason or ""))
     if provider == "Gemini" then return finishReason == "MAX_TOKENS" end
-    if provider == "Claude" then return finishReason == "MAX_TOKENS" end
+    if provider == "Claude" then return finishReason == "MAX_TOKENS" or finishReason == "MODEL_CONTEXT_WINDOW_EXCEEDED" end
     return finishReason == "LENGTH" or finishReason == "MAX_TOKENS" or finishReason == "TOKEN_LIMIT"
 end
 
 loc.API.GetProviderTruncationDiagnostic = function(info)
     if type(info) ~= "table" or not info.truncated then return "" end
-    return " Provider output stopped at its output-token limit (provider="
-        .. tostring(info.provider or "unknown")
-        .. ", finish_reason=" .. tostring(info.finishReason or "unknown") .. ")."
+    if tostring(info.finishReason):upper()=="MODEL_CONTEXT_WINDOW_EXCEEDED" then
+        return " The provider reached the model's context window before completing the output."
+    end
+    return " The provider reached its output-token limit before completing the output."
 end
 
 loc.API.PerformRequest = function(messages, systemPrompt, config, requestMeta, usagePurpose)
@@ -15288,8 +15336,12 @@ loc.API.PerformRequest = function(messages, systemPrompt, config, requestMeta, u
         loc.API.RequestUsagePurpose,requestMeta,systemPrompt
     )
     if not tostring(loc.API.ResponseText or ""):match("%S") then
-        error(tostring(loc.API.EmptyResponseReason
-            or "The provider returned an empty text response. Check the selected model and the provider response."), 0)
+        local refused=loc.API.IsProviderRefusal(loc.API.ResponseFinishReason)
+        local code=refused and "PROVIDER_REFUSED" or (loc.API.ResponseOutputTruncated and "PROVIDER_TRUNCATED" or "EMPTY_PROVIDER_RESPONSE")
+        loc.API.RequestStage(requestMeta,"Provider response",code,"$","Nonempty provider text",nil)
+        error(refused and "The provider stopped or refused this response."
+            or (loc.API.ResponseOutputTruncated and "The provider reached its output limit before returning text.")
+            or "The provider returned an empty text response. Retry manually.",0)
     end
     return loc.API.ResponseText, {
         provider = loc.API.ResponseProvider,
@@ -15778,7 +15830,12 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
     local reactive=any({"reactive chart","reactive graph","reactive charts","reactive graphs","native interactive chart","native interactive graph","กราฟโต้ตอบ","กราฟปรับค่าได้","reactive pie","reactive scatter","reactive candlestick","reactive bar","reactive line"})
     local preview=any({"content preview","code preview","code block","code fence","code fences","fenced block","กล่องโค้ด","พรีวิวโค้ด"})
     local titled=any({"titled","with the title","named preview","ตั้งชื่อ","ชื่อกล่อง"})
-    if not tutorial then
+    local plain=any({"plain text only","text only","prose only","without ui","no ui","do not use ui","ข้อความอย่างเดียว","ตอบเป็นข้อความ","ไม่ใช้ ui"})
+    if plain then return "Standard",false,false end
+    local title=t:match("^%s*(.-)[%.!%s]*$")
+    local calculator=title=="calculator" or title=="เครื่องคิดเลข"
+        or (action and not explanatory and any({"calculator","เครื่องคิดเลข"}))
+    if not tutorial and not avoidGenerative then
         local sceneIntent=loc.API.GetSceneIntent(t,chatID,userIndex)
         if sceneIntent then return "Generative",true,true,sceneIntent end
         if nativeOn and reactive and action then
@@ -15790,7 +15847,8 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
         if nativeOn and titled and not avoidGenerative then return "Native",false,false,nil,"preview" end
         return "Standard",false,false
     end
-    if not explicitNative and (plainFormat or avoidGenerative) then return "Standard",false,false end
+    if not explicitNative and not calculator and (plainFormat or avoidGenerative) then return "Standard",false,false end
+    if avoidGenerative then explicitGenerative=false end
     if explanatory and not compare and (tutorial or not (nativeOn and asksForNative and action)) then
         return "Standard", false, false
     end
@@ -15801,6 +15859,7 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
     if any({"layout with script","scripted native layout","สคริปต์ใน native","สคริปต์ในเลย์เอาต์"}) and not explicitGenerative then
         return "Native",false,false,nil,"script-disabled"
     end
+    if calculator and not explicitGenerative then return "Native",false,false,nil,"composition" end
     if action and not explicitGenerative and not explanatory then
         local art=any({"using shapes","with shapes","image by layout","illustration","landscape","sunset","geometric art","shape editor",
             "pixel art","flowchart","วาดภาพ","ภาพพระอาทิตย์ตก","วาดรูป","รูปทรง","ผังงาน"})
@@ -15832,7 +15891,8 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
     local ackWords={["ok"]=true,["okay"]=true,["yes"]=true,["sure"]=true,["ได้เลย"]=true,["โอเค"]=true,["ตกลง"]=true,["ใช่"]=true}
     local revision = any({"retry","again","continue","change","update","fix","add","switch","make it","use that","sort it","filter it","try that","same data","try again","next","ปรับ","แก้","ต่อ","เพิ่ม","อีกครั้ง","ลองใหม่"})
     local short=normalizeShort(t)
-    if (retryWords[short] or revision) and #t<=300 and not gameCreation and not explicitGenerative and not explicitNative and not namedChart and not data then
+    local contextual=revision and any({"it","that","the panel","the layout","previous","same","again","เมื่อกี้","เดิม","อันนี้","ให้มัน"})
+    if (retryWords[short] or contextual) and #t<=300 and not gameCreation and not explicitGenerative and not explicitNative and not namedChart and not data then
         local chat = loc.API.ChatData and loc.API.ChatData[tostring(chatID or "")]
         local messages = chat and chat.Messages or {}
         local last=tonumber(userIndex) and math.min(#messages,math.floor(userIndex)-1) or #messages
@@ -21212,6 +21272,12 @@ do
         close.Activated:Connect(edit.close)
         item("Copy","copy",nil,copy)
         item("Paste","file-text",nil,paste)
+        item("Clear Input","trash-2",nil,function()
+            if loc.API.PolicyReadOnly or not c_box.TextEditable then return end
+            if edit.reset("",nil,nil,1,-1) then
+                ding("Input text cleared.",2,150,210,255)
+            end
+        end)
         divider()
         category("Formatting")
         for _,style in ipairs({{"Bold","<b>B</b>"},{"Italic","<i>I</i>"},{"Underline","<u>U</u>"}}) do
@@ -21720,6 +21786,7 @@ do
         for _,connection in ipairs(connections) do connection:Disconnect() end
     end)
     function w.startWelcome()
+        if loc.API.AttachmentPicker then loc.API.AttachmentPicker.close() end
         selected=nil
         stop()
         if loc.API.EditingMessage then loc.API.CancelMessageEdit(nil,nil,nil,true) end
@@ -21751,6 +21818,9 @@ do
 end
 
 loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
+    if loc.API.AttachmentPicker and tostring(chatID or "")~=tostring(loc.API.ActiveChatID or "") then
+        loc.API.AttachmentPicker.close()
+    end
     if tostring(chatID or "")~=tostring(loc.API.ActiveChatID or "") and loc.API.UIRecovery and loc.API.UIRecovery.cancelActive then
         loc.API.UIRecovery.cancelActive()
     end
@@ -23990,34 +24060,46 @@ function loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeP
         end
     end
     local standaloneNative=false
+    local validNative=false
+    local nativeProblem
     local nativeRaw
+    local hasProtectedProse=false
     local ordinaryProse=prose
     for _,replacement in ipairs(nativeProtected or {}) do
         local text=replacement.text
+        nativeProblem=nativeProblem or replacement.issue
+        if replacement.displayProse and type(text)=="string"
+            and text:gsub("%[%[ARCSEN_[^%]]+%]%]",""):find("%S") then hasProtectedProse=true end
         if replacement.token then
             local token=replacement.token:gsub("([^%w])","%%%1")
             ordinaryProse=ordinaryProse:gsub(token,"")
         end
         if type(text)=="string" and text:sub(1,17)=="[[ARCSEN_NATIVE]]" then
             standaloneNative=true
+            if not requestMeta.ExpectsChatUI then
+                local parts,_,problem=loc.API.ParseNativeResponse(text)
+                replacement.parts=parts
+                replacement.parseIssue=problem
+                nativeProblem=nativeProblem or problem
+                for _,part in ipairs(parts) do if part.kind=="block" then validNative=true; break end end
+            end
             if trace.inspectNext and not nativeRaw then nativeRaw=text:sub(18,-19) end
             requestMeta.diagnosticBytes=math.min(500000,(requestMeta.diagnosticBytes or 0)+#text-35)
         elseif replacement.bytes then
             requestMeta.diagnosticBytes=math.min(500000,(requestMeta.diagnosticBytes or 0)+replacement.bytes)
         end
     end
-    local hasSurrounding=ordinaryProse:gsub("%[%[ARCSEN_[^%]]+%]%]",""):find("%S")~=nil
-    local partial=requestMeta.AllowPartialNative==true and hasSurrounding
+    local hasSurrounding=hasProtectedProse or ordinaryProse:gsub("%[%[ARCSEN_[^%]]+%]%]",""):find("%S")~=nil
+    local canPreserve=not requestMeta.ExpectsChatUI and not knownAt and requestMeta.NativeResponseEnabled~=false
+        and (hasSurrounding or validNative) and (nativeProblem~=nil or standaloneNative)
+    local partial=canPreserve and requestMeta.AllowPartialNative==true
     local unknown=loc.API.UnknownResponseProtocol(prose,requestMeta.ExpectsChatUI)
     local failure=loc.API.ValidateRequestedUI(spec,requestMeta,responseInfo,markerError or unknown,descriptorError,standaloneNative)
     local kind=requestMeta.NativeIntent
     if not kind and nativeProtected and not requestMeta.ExpectsChatUI then
-        for _,replacement in ipairs(nativeProtected) do
-            if replacement.issue then
-                structured=replacement.issue
-                if not hasSurrounding then failure=failure or trace.format(structured) end
-                break
-            end
+        if nativeProblem then
+            structured=nativeProblem
+            if not canPreserve then failure=failure or trace.format(structured) end
         end
     end
     local policy=loc.API.RenderPolicy
@@ -24037,7 +24119,7 @@ function loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeP
             local found=false
             local geometry=0
             for _,replacement in ipairs(nativeProtected or {}) do
-                local parts,_,parseIssue=loc.API.ParseNativeResponse(replacement.text)
+                local parts,parseIssue=replacement.parts or {},replacement.parseIssue
                 if replacement.issue or parseIssue then
                     structured=replacement.issue or parseIssue
                     if trace.inspectNext then
@@ -24091,8 +24173,12 @@ function loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeP
             if code then structured=trace.issue("Output contract",code,"$","The capability required by the current route",nil,"Follow the existing guide and return a complete descriptor.") end
         end
     end
-    if failure then trace.capture(raw or nativeRaw) end
-    return spec,prose,failure,structured
+    if failure or structured then trace.capture(raw or nativeRaw) end
+    local preservable=canPreserve and not unknown and not markerError and not descriptorError
+        and (not failure or not failure:find("^Permission"))
+        and not (structured and (structured.code=="NATIVE_EXEC_DISABLED" or structured.code=="UNKNOWN_PROTOCOL"))
+        and not (failure and failure:find("^Resource budget"))
+    return spec,prose,failure,structured,preservable
 end
 
 -- Store only sampling options; credentials and live permission flags come from the
@@ -24449,6 +24535,10 @@ loc.API.FailGeneration = function(chatID, runID, userIndex, reason, issue)
     pcall(function() loc.API.SetChatState(chatID, "Abnormal") end)
     if tostring(loc.API.ActiveChatID or "") == tostring(chatID) then
         pcall(function()
+            local code=issue and issue.code
+            ding(code and ("Request failed · "..code..". See the chat for details.") or "Request failed. See the chat for details.",5,255,175,110)
+        end)
+        pcall(function()
             loc.API.RenderChat(chatID, true)
             loc.API.SetThinkingStatus(chatID,meta and meta.RecoveryAttempt and "Recovery Failed" or "Request failed")
             if not msg or not msg.canRetry or #chat.Messages~=userIndex then
@@ -24653,7 +24743,6 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         ResponseRoute = responseRoute,
         SceneIntent = sceneIntent,
         NativeIntent = nativeIntent,
-        AllowPartialNative = nativeIntent=="plot" and routeText:lower():find("markdown",1,true)~=nil,
         RecoveryLimit=loc.API.RenderPolicy and loc.API.RenderPolicy.recoveryLimit(loc.API.ChatPreferences.JSONRecovery) or 0,
         NativeResponseEnabled = loc.API.ChatPreferences and loc.API.ChatPreferences.NewAIResponse == true,
         ExpectsChatUI = expectsGenerativeUI == true,
@@ -24844,12 +24933,10 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         end
         if not current() then return end
         if rejectUnknown() then return end
-        local recovered
+        local recovered,partialFailure,partialIssue
         if requestMeta.RecoveryLimit>0 and (uiTurn() or nativeProtected) and loc.API.ActiveChatID==chatID then
-            local _,_,errorText,diagnostic=loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeProtected)
-            local finish=type(responseInfo)=="table" and tostring(responseInfo.finishReason):upper() or ""
-            local blocked=finish=="SAFETY" or finish=="BLOCKLIST" or finish=="CONTENT_FILTER"
-                or finish=="PROHIBITED_CONTENT" or finish=="SPII" or finish=="RECITATION"
+            local _,_,errorText,diagnostic,preservable=loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeProtected)
+            local blocked=type(responseInfo)=="table" and loc.API.IsProviderRefusal(responseInfo.finishReason)
             if errorText and not blocked then
                 local validate,native=loc.API.UIRecovery.prepare(responseText,nativeProtected,requestMeta)
                 if validate then
@@ -24874,18 +24961,19 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
                     requestMeta.Recovering=false
                     if not current() then return end
                     if not stillRecovering() then
-                        loc.API.FailGeneration(chatID,runID,userIndex,errorText,diagnostic)
+                        loc.API.FailGeneration(chatID,runID,userIndex,errorText or "Recovery cancelled.",diagnostic)
                         return
                     end
                     if not recovered then
-                        loc.API.FailGeneration(chatID,runID,userIndex,errorText,diagnostic)
-                        return
+                        if not preservable then loc.API.FailGeneration(chatID,runID,userIndex,errorText,diagnostic); return end
+                        partialFailure,partialIssue=errorText,diagnostic
                     end
                 end
             end
         end
-        if not recovered and (uiTurn() or requestMeta.WorkspaceRetry) and type(responseInfo)=="table" and responseInfo.truncated then
-            loc.API.FailGeneration(chatID,runID,userIndex,"Provider output · TRUNCATED · The UI did not finish.")
+        if not recovered and requestMeta.WorkspaceRetry and not uiTurn()
+            and type(responseInfo)=="table" and responseInfo.truncated then
+            loc.API.FailGeneration(chatID,runID,userIndex,"Provider output · TRUNCATED · The replacement did not finish.")
             return
         end
         -- Once a response is accepted, keep the tab busy through response handling.
@@ -24998,15 +25086,25 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
             loc.API.ClearThinkingStatus(2)
             return
         end
-        local spec,prose,failure,issue
+        local spec,prose,failure,issue,preservable
         if recovered then
             spec,prose,nativeProtected=recovered.spec,recovered.prose,recovered.protected
         else
-            spec,prose,failure,issue=loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeProtected)
+            spec,prose,failure,issue,preservable=loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeProtected)
         end
-        if failure then
+        if failure and not preservable then
             loc.API.FailGeneration(chatID,runID,userIndex,failure,issue)
             return
+        end
+        if (failure or issue) and preservable then
+            partialFailure,partialIssue=partialFailure or failure or "A Native component could not be rendered.",partialIssue or issue
+            loc.API.GenerationTrace.record(requestMeta,"Partial response",partialIssue)
+            local code=partialIssue and partialIssue.code or "NATIVE_PARTIAL"
+            if type(responseInfo)=="table" and responseInfo.truncated then code="TRUNCATED" end
+            local status="Partial response · "..code..". Some requested content may be missing. Use Retry to try again."
+            if partialIssue and partialIssue.recovery then status..=" Recovery: "..partialIssue.recovery.code.."." end
+            prose..="\n\n"..status
+            if loc.API.ActiveChatID==chatID then ding(status,5,255,185,110) end
         end
         responseText=prose
         local parsedMessages = loc.API.ParseAssistantMessages(responseText)
@@ -25189,12 +25287,12 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
             end)
         end
         if not current() then return end
-        loc.API.SetChatState(chatID, parsedState or "Good", parsedStateBG, parsedStateText)
+        loc.API.SetChatState(chatID, partialFailure and "Abnormal" or parsedState or "Good", parsedStateBG, parsedStateText)
         if not current() then return end
         if loc.API.ActiveChatID == chatID then
             loc.API.RenderChat(chatID, true)
             if not current() then return end
-            loc.API.SetThinkingStatus(chatID, "Completed · " .. string.format("%.1f", loc.API.ChatData[chatID].ThinkingDuration or 0) .. "s")
+            loc.API.SetThinkingStatus(chatID, (partialFailure and "Partial response" or "Completed") .. " · " .. string.format("%.1f", loc.API.ChatData[chatID].ThinkingDuration or 0) .. "s")
             loc.API.ClearThinkingStatus(3)
         end
         if not startingChat.IsDraft and not requestMeta.LimitKind and not loc.API.ChatData[chatID].TitleGenerated then
@@ -25986,6 +26084,7 @@ loc.API.SendMessage = function(rawText)
     end
     local sentChatID = loc.API.NewChatID
     local sentIndex = #draft.Messages
+    if loc.API.AttachmentPicker then loc.API.AttachmentPicker.close() end
     loc.API.ActiveChatID = sentChatID
     loc.API.Workspace.refreshWelcome()
     loc.API.RestoringDraft=true
@@ -26361,7 +26460,8 @@ loc.API.LoadMultimodalAttachments = function(message, provider,requestMeta)
             end
 
             if loc.API.AttachmentKindNow == "image" or loc.API.AttachmentKindNow == "document" then
-                loc.API.AttachmentPathNow = tostring(attachment.path or "")
+                local safePath,pathProblem=loc.API.AttachmentFiles.path(attachment.path,false)
+                loc.API.AttachmentPathNow = safePath or ""
                 loc.API.AttachmentNameNow = tostring(attachment.name or loc.API.AttachmentPathNow or "unknown")
                 loc.API.AttachmentMissingReason = nil
                 loc.API.AttachmentBinaryReady = false
@@ -26371,7 +26471,7 @@ loc.API.LoadMultimodalAttachments = function(message, provider,requestMeta)
                 -- files are recorded as unavailable and skipped instead of aborting
                 -- the entire conversation request.
                 if loc.API.AttachmentPathNow == "" then
-                    loc.API.AttachmentMissingReason = "missing path"
+                    loc.API.AttachmentMissingReason = pathProblem or "missing path"
                 elseif type(isfile) == "function" then
                     loc.API.AttachmentExistsCheckOK, loc.API.AttachmentExistsNow = pcall(isfile, loc.API.AttachmentPathNow)
                     if loc.API.AttachmentExistsCheckOK and not loc.API.AttachmentExistsNow then
@@ -26387,7 +26487,11 @@ loc.API.LoadMultimodalAttachments = function(message, provider,requestMeta)
                         if not loc.API.FileReadOK or type(loc.API.FileBinary) ~= "string" or #loc.API.FileBinary == 0 then
                             loc.API.AttachmentMissingReason = "file is missing or unreadable"
                         else
-                            loc.API.AttachmentBinaryReady = true
+                            local kind,mime=loc.API.GetAttachmentInfo(loc.API.AttachmentPathNow)
+                            local valid,why=loc.API.AttachmentFiles.checkData(kind,mime,loc.API.FileBinary)
+                            if not valid or kind~=loc.API.AttachmentKindNow then
+                                loc.API.AttachmentMissingReason=why or "attachment type changed"
+                            else loc.API.AttachmentBinaryReady = true end
                         end
                     end
                 end
@@ -26500,258 +26604,211 @@ loc.API.BuildProviderMessageContent = function(message, provider,requestMeta)
     return loc.API.ProviderContentParts
 end
 
--- Attachment file discovery starts at the executor's root path (""), not Editor/Tabs.
--- Direct paths and unique filenames support multiple text/code/image formats.
-loc.API.ScanAttachFiles = function()
-    if type(listfiles) ~= "function" then
-        return {}, "The executor does not provide listfiles(), so Arcsen cannot scan the file root."
+-- Local, user-driven attachments. All discovery and ingestion share this scope.
+loc.API.AttachmentFiles={}
+do
+    local api=loc.API
+    local files=api.AttachmentFiles
+    local private={account=true,accounts=true,auth=true,credentials=true,secrets=true,sessions=true,
+        ["draft.json"]=true,["arcsenchats.json"]=true,["savelogin.json"]=true}
+    function files.path(value,allowRoot)
+        local path,why=api.NormaliseWorkspacePath(value,allowRoot)
+        if not path then return nil,why end
+        if not utf8.len(path) or path:find("[:<>?|*%[%]]") then return nil,"Invalid Workspace path." end
+        local lower=path:lower()
+        if lower:sub(1,19)=="experiencesettings/" and lower~="experiencesettings/editor"
+            and lower:sub(1,26)~="experiencesettings/editor/" then
+            return nil,"Protected application data cannot be attached."
+        end
+        for part in lower:gmatch("[^/]+") do
+            local base=part:match("^(.-)%.") or part
+            if part:sub(1,1)=="." or part:match("[. ]$") or private[part] or private[base]
+                or part:find("token",1,true) or part:find("credential",1,true)
+                or part:find("password",1,true) or part:find("apikey",1,true)
+                or part:find("api_key",1,true) or part:find("session",1,true)
+                or part:find("secret",1,true) or part:find("authorization",1,true) then
+                return nil,"Protected application data cannot be attached."
+            end
+        end
+        return path
     end
-    loc.API.AttachScanFiles = {}
-    loc.API.AttachScanVisited = {}
-    loc.API.AttachScanSeenFiles = {}
-    loc.API.AttachScanFileCount = 0
-    loc.API.AttachScanMaxFiles = 1500
-    loc.API.AttachScanMaxDepth = 8
 
-    loc.API.AttachScanWalk = function(folderPath, depth)
-        if depth > loc.API.AttachScanMaxDepth or loc.API.AttachScanFileCount >= loc.API.AttachScanMaxFiles then return end
-        loc.API.AttachScanFolderKey = tostring(folderPath or "")
-        if loc.API.AttachScanVisited[loc.API.AttachScanFolderKey] then return end
-        loc.API.AttachScanVisited[loc.API.AttachScanFolderKey] = true
-        loc.API.AttachScanOK, loc.API.AttachScanResult = pcall(function()
-            return listfiles(loc.API.AttachScanFolderKey)
+    function files.owner()
+        return api.ActiveChatID,api.EditSession,api.PendingInputFiles
+    end
+    function files.current(owner)
+        local id,edit,pending=files.owner()
+        return not api.PolicyReadOnly and id==owner.id and edit==owner.edit and pending==owner.pending
+    end
+    function files.pending(path)
+        for _,entry in ipairs(api.PendingInputFiles) do
+            local existing=files.path(entry.path,false)
+            if existing and existing:lower()==path:lower() then return true end
+        end
+        return false
+    end
+
+    function files.list(folder,current,maxEntries,batch)
+        local path,why=files.path(folder,true)
+        if not path then return nil,why end
+        if type(listfiles)~="function" or type(isfolder)~="function" then
+            return nil,"File List unavailable in this client. Use Manual Path."
+        end
+        if current and not current() then return end
+        local ok,result=pcall(listfiles,path)
+        if current and not current() then return end
+        if not ok or type(result)~="table" then return nil,"Folder unavailable or access denied. Use Manual Path." end
+        local entries,seen={},{}
+        local prefix=path=="" and "" or path.."/"
+        maxEntries=math.min(maxEntries or 1500,1500)
+        for index=1,math.min(#result,maxEntries) do
+            if batch and index>1 and index%64==1 then task.wait() end
+            if current and not current() then return end
+            local value=result[index]
+            local full=type(value)=="string" and files.path(value,false)
+            if full and prefix~="" and not full:find("/",1,true) then full=files.path(prefix..full,false) end
+            if full and full:sub(1,#prefix)==prefix then
+                local name=full:sub(#prefix+1)
+                if name~="" and not name:find("/",1,true) and not seen[full:lower()] then
+                    local readable,isDir=pcall(isfolder,full)
+                    if current and not current() then return end
+                    if readable then
+                        local kind=isDir and "folder" or api.GetAttachmentInfo(full)
+                        seen[full:lower()]=true
+                        entries[#entries+1]={name=name,path=full,kind=kind}
+                    end
+                end
+            end
+        end
+        table.sort(entries,function(a,b)
+            if (a.kind=="folder")~=(b.kind=="folder") then return a.kind=="folder" end
+            return a.name:lower()<b.name:lower()
         end)
-        if not loc.API.AttachScanOK or type(loc.API.AttachScanResult) ~= "table" then return end
+        return entries,nil,#result>maxEntries
+    end
 
-        for _, attachPathValue in ipairs(loc.API.AttachScanResult) do
-            if loc.API.AttachScanFileCount >= loc.API.AttachScanMaxFiles then break end
-            if type(attachPathValue) == "string" then
-                loc.API.AttachScanPath = attachPathValue:gsub("\\", "/")
-                if type(isfolder) == "function" then
-                    loc.API.AttachScanIsFolderOK, loc.API.AttachScanIsFolder = pcall(isfolder, attachPathValue)
-                    if not loc.API.AttachScanIsFolderOK then loc.API.AttachScanIsFolder = false end
-                else
-                    loc.API.AttachScanIsFolder = false
-                end
-                if loc.API.AttachScanIsFolder == true then
-                    loc.API.AttachScanWalk(attachPathValue, depth + 1)
-                elseif loc.API.GetAttachmentInfo(loc.API.AttachScanPath) then
-                    loc.API.AttachScanKey = loc.API.AttachScanPath:lower()
-                    if not loc.API.AttachScanSeenFiles[loc.API.AttachScanKey] then
-                        loc.API.AttachScanSeenFiles[loc.API.AttachScanKey] = true
-                        loc.API.AttachScanFileCount += 1
-                        loc.API.AttachScanName = loc.API.AttachScanPath:match("([^/]+)$") or loc.API.AttachScanPath
-                        loc.API.AttachScanKind, loc.API.AttachScanMime = loc.API.GetAttachmentInfo(loc.API.AttachScanPath)
-                        loc.API.AttachScanFiles[#loc.API.AttachScanFiles + 1] = {
-                            name = loc.API.AttachScanName,
-                            path = attachPathValue,
-                            kind = loc.API.AttachScanKind,
-                            mimeType = loc.API.AttachScanMime,
-                            readOnly = loc.API.AttachScanName:lower() == "draft.json"
-                        }
+    -- Kept only for explicit, legacy filename lookup. The browser never calls it.
+    function api.ScanAttachFiles(current)
+        local entries,why=files.list("",current)
+        if not entries then return {},why end
+        local output,remaining={},1500
+        local function walk(items,depth)
+            for _,entry in ipairs(items or {}) do
+                if remaining<=0 or (current and not current()) then return end
+                remaining-=1
+                if entry.kind=="folder" then
+                    if depth<8 and remaining>0 then walk(files.list(entry.path,current,remaining),depth+1) end
+                elseif entry.kind then output[#output+1]=entry end
+            end
+        end
+        walk(entries,0)
+        return output
+    end
+
+    function files.checkData(kind,mime,data)
+        if type(data)~="string" then return false,"File removed or could not be read." end
+        if kind=="text" then
+            local redact=api.Workspace and api.Workspace.redact
+            if (redact and redact(data)~=data) or data:find("-----BEGIN [A-Z ]*PRIVATE KEY-----")
+                or data:lower():find('["\']?api[_%-]?key["\']?%s*[:=]%s*["\']?[%w_%-]+')
+                or data:lower():find('["\']?password["\']?%s*[:=]%s*["\']?[%w_%-]+') then
+                return false,"File appears to contain credentials and was not attached."
+            end
+            if not utf8.len(data) or data:find("%z") then return false,"Expected a UTF-8 text or code file." end
+        else
+            if #data>4*1024*1024 then return false,"Images and PDFs must be 4 MB or smaller." end
+            local valid=(mime=="image/png" and data:sub(1,8)=="\137PNG\r\n\26\n")
+                or (mime=="image/jpeg" and data:byte(1)==255 and data:byte(2)==216)
+                or (mime=="image/webp" and data:sub(1,4)=="RIFF" and data:sub(9,12)=="WEBP")
+                or (mime=="application/pdf" and data:sub(1,5)=="%PDF-")
+            if not valid then return false,"File content does not match its image or PDF type." end
+        end
+        return true
+    end
+
+    function api.AddSingleInputFile(value,quietSuccess,exact,guard)
+        local owner={id=api.ActiveChatID,edit=api.EditSession,pending=api.PendingInputFiles}
+        local function current() return files.current(owner) and (not guard or guard()) end
+        local function fail(message)
+            if current() then ding(message,4,255,175,110) end
+            return false,message
+        end
+        local path,why=files.path(value,false)
+        if not path then return fail(why) end
+        if not current() then return false end
+        if not api.GetAttachmentInfo(path) then return fail("Unsupported attachment type.") end
+        if #owner.pending>=api.MaxAttachmentsPerRequest then return fail("You can attach up to 3 files to one message.") end
+        if type(readfile)~="function" then return fail("This client cannot read attachments.") end
+        if type(isfile)=="function" then
+            local ok,exists=pcall(isfile,path)
+            if not current() then return false end
+            if not ok then return fail("Attachment path is unavailable.") end
+            if not exists and not exact and not path:find("/",1,true) then
+                local entries,note=api.ScanAttachFiles(current)
+                local match
+                for _,entry in ipairs(entries) do
+                    if entry.name:lower()==path:lower() then
+                        if match then return fail("More than one file has that name. Enter its relative Workspace path.") end
+                        match=entry.path
                     end
                 end
-            end
+                if not match then return fail(note or "File not found. Enter its relative Workspace path.") end
+                path=match
+            elseif not exists then return fail("Selected file was removed or is no longer accessible.") end
         end
-    end
-
-    loc.API.AttachRootOK, loc.API.AttachRootResult = pcall(function()
-        return listfiles("")
-    end)
-    if loc.API.AttachRootOK and type(loc.API.AttachRootResult) == "table" then
-        -- Walk each root entry so both folders and root-level files can be found.
-        for _, rootEntry in ipairs(loc.API.AttachRootResult) do
-            if loc.API.AttachScanFileCount >= loc.API.AttachScanMaxFiles then break end
-            if type(rootEntry) == "string" then
-                loc.API.AttachRootEntry = rootEntry:gsub("\\", "/")
-                if type(isfolder) == "function" then
-                    loc.API.AttachRootFolderOK, loc.API.AttachRootIsFolder = pcall(isfolder, rootEntry)
-                    if not loc.API.AttachRootFolderOK then loc.API.AttachRootIsFolder = false end
-                else
-                    loc.API.AttachRootIsFolder = false
-                end
-                if loc.API.AttachRootIsFolder == true then
-                    loc.API.AttachScanWalk(rootEntry, 1)
-                elseif loc.API.GetAttachmentInfo(loc.API.AttachRootEntry) then
-                    loc.API.AttachRootKey = loc.API.AttachRootEntry:lower()
-                    if not loc.API.AttachScanSeenFiles[loc.API.AttachRootKey] then
-                        loc.API.AttachScanSeenFiles[loc.API.AttachRootKey] = true
-                        loc.API.AttachScanFileCount += 1
-                        loc.API.AttachRootName = loc.API.AttachRootEntry:match("([^/]+)$") or loc.API.AttachRootEntry
-                        loc.API.AttachRootKind, loc.API.AttachRootMime = loc.API.GetAttachmentInfo(loc.API.AttachRootEntry)
-                        loc.API.AttachScanFiles[#loc.API.AttachScanFiles + 1] = {
-                            name = loc.API.AttachRootName,
-                            path = rootEntry,
-                            kind = loc.API.AttachRootKind,
-                            mimeType = loc.API.AttachRootMime,
-                            readOnly = loc.API.AttachRootName:lower() == "draft.json"
-                        }
-                    end
-                end
-            end
+        if not current() then return false end
+        if files.pending(path) then return fail("That file is already attached to this input.") end
+        local kind,mime=api.GetAttachmentInfo(path)
+        local ok,data=pcall(readfile,path)
+        if not current() then return false end
+        if not ok then return fail("File removed or could not be read. Check Workspace permissions.") end
+        local truncated=kind=="text" and type(data)=="string" and #data>api.Editor.MaxReadChars
+        if truncated then data=api.Workspace.prefix(data,api.Editor.MaxReadChars) end
+        local valid,problem=files.checkData(kind,mime,data)
+        if not valid then return fail(problem) end
+        if files.pending(path) then return fail("That file is already attached to this input.") end
+        if #owner.pending>=api.MaxAttachmentsPerRequest then return fail("You can attach up to 3 files to one message.") end
+        local content=""
+        if kind=="text" then
+            content=truncated and (data.."\n\n[FILE CONTENT TRUNCATED BY ARCSEN CONTEXT LIMIT]") or data
         end
-    else
-        -- Some executors don't accept an empty root path; exact full paths still work in AddInputFile.
-        return {}, "The executor could not list the root path with listfiles(\"\"). Enter a full file path instead."
+        local name=path:match("([^/]+)$")
+        owner.pending[#owner.pending+1]={name=name,path=path,kind=kind,mimeType=mime,content=content}
+        api.RefreshPendingAttachmentUI()
+        if not quietSuccess then ding("Attached "..name..".",3,120,210,160) end
+        return true
     end
-
-    table.sort(loc.API.AttachScanFiles, function(a, b)
-        if a.name:lower() == b.name:lower() then return a.path:lower() < b.path:lower() end
-        return a.name:lower() < b.name:lower()
-    end)
-    return loc.API.AttachScanFiles
 end
 
-loc.API.AddSingleInputFile = function(filePathOrName, quietSuccess)
-    loc.API.AddFileQuery = tostring(filePathOrName or ""):gsub("^%s+", ""):gsub("%s+$", "")
-    loc.API.AddFileNormalizedQuery = loc.API.AddFileQuery:gsub("\\", "/")
-    if loc.API.AddFileQuery == "" then
-        meg("Enter a filename or full path first.", nil, "Center", true, 255, 180, 80)
-        return false
-    end
-    loc.API.AddFileKind, loc.API.AddFileMime = loc.API.GetAttachmentInfo(loc.API.AddFileNormalizedQuery)
-    if not loc.API.AddFileKind then
-        meg("Unsupported file type. Use supported text/code files, PNG/JPG/WebP images, or PDF documents.", nil, "Center", true, 255, 180, 80)
-        return false
-    end
-
-    loc.API.AddFileMatch = nil
-    -- Prefer an exact user-provided path, without requiring a root scan.
-    if type(isfile) == "function" then
-        loc.API.AddFileDirectCheckOK, loc.API.AddFileDirectExists = pcall(isfile, loc.API.AddFileQuery)
-        if loc.API.AddFileDirectCheckOK and loc.API.AddFileDirectExists then
-            loc.API.AddFileDirectName = loc.API.AddFileNormalizedQuery:match("([^/]+)$") or loc.API.AddFileNormalizedQuery
-            loc.API.AddFileMatch = {
-                name = loc.API.AddFileDirectName,
-                path = loc.API.AddFileQuery,
-                kind = loc.API.AddFileKind,
-                mimeType = loc.API.AddFileMime,
-                readOnly = loc.API.AddFileDirectName:lower() == "draft.json"
-            }
-        end
-    end
-
-    if not loc.API.AddFileMatch then
-        loc.API.AddFileList, loc.API.AddFileScanNote = loc.API.ScanAttachFiles()
-        loc.API.AddFileCandidates = {}
-        for _, attachCandidate in ipairs(loc.API.AddFileList or {}) do
-            loc.API.AddFileCandidatePath = tostring(attachCandidate.path or ""):gsub("\\", "/")
-            if loc.API.AddFileCandidatePath:lower() == loc.API.AddFileNormalizedQuery:lower() then
-                loc.API.AddFileMatch = attachCandidate
-                break
-            elseif not loc.API.AddFileNormalizedQuery:find("/", 1, true)
-                and tostring(attachCandidate.name or ""):lower() == loc.API.AddFileNormalizedQuery:lower() then
-                loc.API.AddFileCandidates[#loc.API.AddFileCandidates + 1] = attachCandidate
+loc.API.AddInputFile = function(value)
+    local files=loc.API.AttachmentFiles
+    local id,edit,pending=files.owner()
+    local owner={id=id,edit=edit,pending=pending}
+    local function current() return files.current(owner) end
+    local inputs,seen={},{}
+    for raw in tostring(value or ""):gsub("\r",""):gmatch("[^;\n]+") do
+        local path=raw:match("^%s*(.-)%s*$")
+        if path~="" then
+            local normalized=files.path(path,false)
+            local key=(normalized or path):lower()
+            if not seen[key] and not (normalized and files.pending(normalized)) then
+                seen[key]=true; inputs[#inputs+1]=path
             end
         end
-        if not loc.API.AddFileMatch then
-            if #loc.API.AddFileCandidates == 1 then
-                loc.API.AddFileMatch = loc.API.AddFileCandidates[1]
-            elseif #loc.API.AddFileCandidates > 1 then
-                loc.API.AddFileCandidatePaths = {}
-                for _, ambiguousFile in ipairs(loc.API.AddFileCandidates) do
-                    loc.API.AddFileCandidatePaths[#loc.API.AddFileCandidatePaths + 1] = tostring(ambiguousFile.path)
-                end
-                meg("More than one file has that name. Enter its full path:\n" .. table.concat(loc.API.AddFileCandidatePaths, "\n"), nil, "Center", true, 255, 180, 80)
-                return false
-            end
-        end
+        if #inputs>loc.API.MaxAttachmentsPerRequest then break end
     end
-
-    if not loc.API.AddFileMatch then
-        meg("File not found. Enter a full path or a unique filename. " .. tostring(loc.API.AddFileScanNote or ""), nil, "Center", true, 255, 150, 100)
+    if #inputs==0 or #inputs+#pending>loc.API.MaxAttachmentsPerRequest then
+        ding(#inputs==0 and "Enter a filename or relative path. Separate paths with semicolons or new lines."
+            or "You can attach up to 3 files to one message.",4,255,175,110)
         return false
     end
-    for _, attachedFile in ipairs(loc.API.PendingInputFiles) do
-        if tostring(attachedFile.path or ""):gsub("\\", "/"):lower() == tostring(loc.API.AddFileMatch.path or ""):gsub("\\", "/"):lower() then
-            meg("That file is already attached to this input.", nil, "Center", true, 255, 180, 80)
-            return false
-        end
+    local attached=0
+    for _,path in ipairs(inputs) do
+        if not current() then return false end
+        if loc.API.AddSingleInputFile(path,true,false,current) then attached+=1 end
     end
-    if #loc.API.PendingInputFiles >= 3 then
-        meg("You can attach up to 3 files to one message.", nil, "Center", true, 255, 180, 80)
-        return false
-    end
-    loc.API.AddFileMatchKind, loc.API.AddFileMatchMime = loc.API.GetAttachmentInfo(loc.API.AddFileMatch.path or loc.API.AddFileMatch.name)
-    if not loc.API.AddFileMatchKind then
-        meg("Unsupported file type. Use supported text/code files, PNG/JPG/WebP images, or PDF documents.", nil, "Center", true, 255, 180, 80)
-        return false
-    end
-    loc.API.AddFileContent = ""
-    if loc.API.AddFileMatchKind == "image" or loc.API.AddFileMatchKind == "document" then
-        if type(readfile) ~= "function" then
-            meg("The executor cannot read binary attachments because readfile() is unavailable.", nil, "Center", true, 255, 100, 100)
-            return false
-        end
-        loc.API.AddFileBinaryReadOK, loc.API.AddFileBinaryData = pcall(readfile, loc.API.AddFileMatch.path)
-        if not loc.API.AddFileBinaryReadOK or type(loc.API.AddFileBinaryData) ~= "string" or #loc.API.AddFileBinaryData == 0 then
-            meg("Could not read the attachment. Check its path and executor permissions.", nil, "Center", true, 255, 100, 100)
-            return false
-        end
-        if #loc.API.AddFileBinaryData > 4 * 1024 * 1024 then
-            meg("Images and PDF files must be 4 MB or smaller per file.", nil, "Center", true, 255, 180, 80)
-            return false
-        end
-        if loc.API.AddFileMatchKind == "image" then
-            loc.API.AddFileImageSignature = (loc.API.AddFileMatchMime == "image/png" and loc.API.AddFileBinaryData:sub(1,8) == "\137PNG\r\n\26\n")
-                or (loc.API.AddFileMatchMime == "image/jpeg" and loc.API.AddFileBinaryData:byte(1) == 255 and loc.API.AddFileBinaryData:byte(2) == 216)
-                or (loc.API.AddFileMatchMime == "image/webp" and loc.API.AddFileBinaryData:sub(1,4) == "RIFF" and loc.API.AddFileBinaryData:sub(9,12) == "WEBP")
-            if not loc.API.AddFileImageSignature then
-                meg("The file signature does not match PNG, JPEG, or WebP image data.", nil, "Center", true, 255, 100, 100)
-                return false
-            end
-        elseif loc.API.AddFileMatchMime ~= "application/pdf" or loc.API.AddFileBinaryData:sub(1,5) ~= "%PDF-" then
-            meg("The file does not contain valid PDF data.", nil, "Center", true, 255, 100, 100)
-            return false
-        end
-    else
-        loc.API.AddFileContent, loc.API.AddFileReadError = loc.API.EditorReadFile(loc.API.AddFileMatch)
-        if type(loc.API.AddFileContent) ~= "string" then
-            meg(tostring(loc.API.AddFileReadError or "Could not read that text/code file."), nil, "Center", true, 255, 100, 100)
-            return false
-        end
-    end
-    loc.API.PendingInputFiles[#loc.API.PendingInputFiles + 1] = {
-        name = loc.API.AddFileMatch.name,
-        path = loc.API.AddFileMatch.path,
-        kind = loc.API.AddFileMatchKind,
-        mimeType = loc.API.AddFileMatchMime,
-        readOnly = loc.API.AddFileMatch.readOnly == true,
-        content = loc.API.AddFileContent
-    }
-    loc.API.RefreshPendingAttachmentUI()
-    if not quietSuccess then
-        meg("Attached " .. loc.API.AddFileMatch.name .. (loc.API.AddFileMatch.readOnly and " (read-only; analysis only)." or "."), nil, "Center", true, 120, 210, 160)
-    end
-    return true
-end
-
-loc.API.AddInputFile = function(filePathOrNames)
-    loc.API.AddFileInputText = tostring(filePathOrNames or ""):gsub("\r", "")
-    loc.API.AddFileInputs = {}
-    for inputPart in (loc.API.AddFileInputText .. "\n"):gmatch("(.-)[;\n]+") do
-        loc.API.AddFileInputPart = tostring(inputPart or ""):gsub("^%s+", ""):gsub("%s+$", "")
-        if loc.API.AddFileInputPart ~= "" then table.insert(loc.API.AddFileInputs, loc.API.AddFileInputPart) end
-    end
-    if #loc.API.AddFileInputs == 0 then
-        meg("Enter a filename/path. You can attach multiple files by separating paths with semicolons (;) or new lines.", nil, "Center", true, 255, 180, 80)
-        return false
-    end
-    if #loc.API.PendingInputFiles + #loc.API.AddFileInputs > loc.API.MaxAttachmentsPerRequest then
-        meg("Only 3 attachments are allowed per request. You currently have " .. tostring(#loc.API.PendingInputFiles) .. " attached.", nil, "Center", true, 255, 180, 80)
-        return false
-    end
-    loc.API.AddFileSuccessCount = 0
-    loc.API.AddFileSucceededNames = {}
-    for _, onePath in ipairs(loc.API.AddFileInputs) do
-        loc.API.AddFileOnePath = onePath
-        if loc.API.AddSingleInputFile(loc.API.AddFileOnePath, true) then
-            loc.API.AddFileSuccessCount += 1
-            table.insert(loc.API.AddFileSucceededNames, loc.API.AddFileOnePath:match("([^/\\]+)$") or loc.API.AddFileOnePath)
-        end
-    end
-    if loc.API.AddFileSuccessCount > 0 then
-        meg("Attached " .. tostring(loc.API.AddFileSuccessCount) .. " file(s): " .. table.concat(loc.API.AddFileSucceededNames, ", ") .. ".", nil, "Center", true, 120, 210, 160)
+    if attached>0 and current() then
+        ding("Attached "..attached.." of "..#inputs.." file(s).",3,120,210,160)
         return true
     end
     return false
@@ -26772,6 +26829,7 @@ loc.API.CopyAttachmentList = function(source)
 end
 
 loc.API.CancelMessageEdit = function(chatID, messageIndex, editButton, quiet)
+    if loc.API.AttachmentPicker then loc.API.AttachmentPicker.close() end
     local editing = loc.API.EditingMessage
     if type(editing) ~= "table" then return false end
     if chatID ~= nil and tostring(editing.ChatID) ~= tostring(chatID) then return false end
@@ -26795,6 +26853,7 @@ loc.API.CancelMessageEdit = function(chatID, messageIndex, editButton, quiet)
 end
 
 loc.API.BeginMessageEdit = function(chatID, messageIndex, editButton)
+    if loc.API.AttachmentPicker then loc.API.AttachmentPicker.close() end
     chatID = tostring(chatID or "")
     messageIndex = tonumber(messageIndex)
     loc.API.EditStartChat = loc.API.ChatData[chatID]
@@ -26931,22 +26990,313 @@ loc.API.SubmitMessageEdit = function(rawText)
     return true
 end
 
-loc.API.ChatOptionRows = loc.API.ChatOptionRows or {}
-loc.API.ChatOptionRows.ClearInput = addoptions(
-    true, "Clear Input", true, "Clear", false, nil,
-    function()
-        loc.API.ComposerEditor.reset()
-        loc.API.PendingInputFiles = {}
-        loc.API.RefreshPendingAttachmentUI()
-        meg("Input cleared. Existing chat messages were not changed.", nil, "Center", true, 150, 210, 255)
+do
+    local api=loc.API
+    local files=api.AttachmentFiles
+    local picker={}
+    api.AttachmentPicker=picker
+    local active
+    local queuedListing
+    local listing=false
+    local function requestListing(job)
+        queuedListing=job
+        if listing then return end
+        listing=true
+        task.spawn(function()
+            while queuedListing do
+                local nextJob=queuedListing
+                queuedListing=nil
+                nextJob.run()
+            end
+            listing=false
+        end)
     end
-)
+    function picker.close()
+        local session=active
+        active=nil
+        if queuedListing and queuedListing.session==session then queuedListing=nil end
+        if session then session.viewport:Destroy() end
+    end
+    function picker.open()
+        if api.PolicyReadOnly or (api.ActiveChatID and api.ChatData[api.ActiveChatID]
+            and api.ChatData[api.ActiveChatID].IsHereChat) then return end
+        picker.close()
+        if api.ComposerEditor then api.ComposerEditor.close() end
+        if loc.ComposerLayout then loc.ComposerLayout.more(false) end
+        local viewport=Instance.new("ScrollingFrame")
+        viewport.Name="AttachmentPickerViewport"
+        viewport.Size=UDim2.new(1,-16,1,-16)
+        viewport.Position=UDim2.fromOffset(8,8)
+        viewport.BackgroundTransparency=1
+        viewport.BorderSizePixel=0
+        viewport.ZIndex=4
+        viewport.ScrollingDirection=Enum.ScrollingDirection.Y
+        viewport.ScrollBarThickness=4
+        viewport.CanvasSize=UDim2.fromOffset(0,0)
+        viewport.ScrollingEnabled=false
+        local panel=Instance.new("Frame")
+        panel.Name="AttachmentFileList"
+        panel.Size=UDim2.fromScale(1,1)
+        panel.BackgroundColor3=c_options.BackgroundColor3
+        panel.BorderSizePixel=0
+        panel.ClipsDescendants=true
+        panel.ZIndex=4
+        Corner(0,6,panel)
+        local id,edit,pending=files.owner()
+        local session={viewport=viewport,id=id,edit=edit,pending=pending,path="",selected={},generation=0}
+        active=session
+        panel.Parent=viewport
+        viewport.Parent=chat
+        local function current() return active==session and viewport.Parent==chat and files.current(session) end
+        viewport.Destroying:Connect(function()
+            if active==session then active=nil end
+        end)
+        local function resize()
+            local height=viewport.AbsoluteSize.Y
+            local compact=height>0 and height<350
+            viewport.CanvasSize=UDim2.fromOffset(0,compact and 350 or 0)
+            viewport.ScrollingEnabled=compact
+            panel.Size=compact and UDim2.new(1,-5,0,350) or UDim2.fromScale(1,1)
+            if not compact then viewport.CanvasPosition=Vector2.new(0,0) end
+        end
+        viewport:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
+        resize()
+        local function text(parent,class,caption,x,w)
+            local item=Instance.new(class)
+            item.Name=caption
+            item.Text=caption
+            item.TextColor3=c_box.TextColor3
+            item.TextSize=14
+            item.Font=Enum.Font.SourceSans
+            item.TextTruncate=Enum.TextTruncate.AtEnd
+            item.Position=x
+            item.Size=w
+            item.BackgroundColor3=c_b_more.BackgroundColor3
+            item.BackgroundTransparency=class=="TextLabel" and 1 or 0
+            item.ZIndex=parent.ZIndex+1
+            item.BorderSizePixel=0
+            item.Parent=parent
+            if class~="TextLabel" then Corner(0,4,item) end
+            return item
+        end
+        local function fixed(class,caption,x,y,w,h)
+            return text(panel,class,caption,UDim2.new(x,4,0,y),UDim2.new(w,-8,0,h))
+        end
+        local function button(caption,x,y,w,callback)
+            local control=fixed("TextButton",caption,x,y,w,27)
+            control.Activated:Connect(function() if current() and not session.attaching then callback() end end)
+            return control
+        end
+        local title=fixed("TextLabel","Attachments · File List",0,3,0.7,26)
+        title.TextXAlignment=Enum.TextXAlignment.Left
+        button("Cancel",0.72,3,0.28,picker.close)
+        local pathLabel=fixed("TextLabel","Workspace",0,33,1,24)
+        pathLabel.Name="CurrentFolder"
+        pathLabel.TextXAlignment=Enum.TextXAlignment.Left
+        local search=fixed("TextBox","",0,88,0.73,27)
+        search.Name="AttachmentSearch"
+        search.PlaceholderText="Search files and folders..."
+        search.ClearTextOnFocus=false
+        local status=fixed("TextLabel","Loading files…",0,115,1,20)
+        local scroll=Instance.new("ScrollingFrame")
+        scroll.Name="FileRows"
+        scroll.Position=UDim2.fromOffset(4,137)
+        scroll.Size=UDim2.new(1,-8,1,-258)
+        scroll.BackgroundTransparency=1
+        scroll.ZIndex=5
+        scroll.BorderSizePixel=0
+        scroll.ScrollBarThickness=4
+        scroll.AutomaticCanvasSize=Enum.AutomaticSize.Y
+        scroll.CanvasSize=UDim2.fromOffset(0,0)
+        scroll.Parent=panel
+        ListLayout(scroll,0,3,"HLeft","VTop","SLayout","FillV")
+        local bottom=Instance.new("Frame")
+        bottom.Name="SelectedFiles"
+        bottom.Size=UDim2.new(1,0,0,116)
+        bottom.Position=UDim2.new(0,0,1,-116)
+        bottom.BackgroundTransparency=1
+        bottom.ZIndex=5
+        bottom.Parent=panel
+        local selectedLabel=text(bottom,"TextLabel","Selected Files",UDim2.fromOffset(4,0),UDim2.new(1,-8,0,20))
+        local function action(caption,x,w,fn)
+            local control=text(bottom,"TextButton",caption,UDim2.new(x,4,0,84),UDim2.new(w,-8,0,28))
+            control.Activated:Connect(function() if current() and not session.attaching then fn() end end)
+            return control
+        end
+        local rows={}
+        local page,category,entries=1,1,{}
+        local filters={{label="All",kind=nil},{label="Text",kind="text"},{label="Images",kind="image"},{label="PDF",kind="document"}}
+        local manifestStatus=""
+        local render
+        local load
+        local function change(path)
+            session.path=path
+            search.Text=""
+            load()
+        end
+        button("Back",0,59,0.3,function()
+            if session.path~="" then change(session.path:match("^(.*)/") or "") end
+        end)
+        button("Workspace",0.3,59,0.4,function() change("") end)
+        button("Refresh",0.7,59,0.3,function() load() end)
+        local filter
+        filter=button("All",0.73,88,0.27,function()
+            category=category%#filters+1
+            filter.Text=filters[category].label
+            page=1; render()
+        end)
+        local function icon(row,kind)
+            local name=({folder="folder",image="image",document="file-text",text="code"})[kind] or "alert-circle"
+            local glyph=Instance.new("ImageLabel")
+            glyph.Image=loc.ResolveArcsenIcon(name) or ""
+            glyph.ImageColor3=c_box.TextColor3
+            glyph.BackgroundTransparency=1
+            glyph.Size=UDim2.fromOffset(16,16)
+            glyph.Position=UDim2.fromOffset(6,7)
+            glyph.ZIndex=row.ZIndex+1
+            glyph.Parent=row
+            local spacing=Instance.new("UIPadding")
+            spacing.PaddingLeft=UDim.new(0,28)
+            spacing.Parent=row
+        end
+        local picks={}
+        for i=1,api.MaxAttachmentsPerRequest do
+            local row=text(bottom,"TextButton","",UDim2.fromOffset(4,19+(i-1)*21),UDim2.new(1,-8,0,20))
+            row.TextXAlignment=Enum.TextXAlignment.Left
+            row.Activated:Connect(function()
+                if current() and not session.attaching and session.selected[i] then table.remove(session.selected,i); render() end
+            end)
+            picks[i]=row
+        end
+        action("Previous",0,0.25,function() page=math.max(1,page-1); render() end)
+        action("Next",0.25,0.2,function() page+=1; render() end)
+        action("Attach",0.45,0.22,function()
+            if #session.selected==0 then return end
+            session.attaching=true
+            status.Text="Checking selected files…"
+            local selected=table.clone(session.selected)
+            task.spawn(function()
+                local added,failed=0,0
+                for _,entry in ipairs(selected) do
+                    if not current() then return end
+                    if api.AddSingleInputFile(entry.path,true,true,current) then
+                        added+=1
+                        local index=table.find(session.selected,entry)
+                        if index then table.remove(session.selected,index) end
+                    else failed+=1 end
+                end
+                if not current() then return end
+                session.attaching=false
+                if failed==0 then
+                    picker.close()
+                    ding("Attached "..added.." file(s).",3,120,210,160)
+                else
+                    manifestStatus="Attached "..added.." · "..failed.." failed. Check notifications."
+                    render()
+                end
+            end)
+        end)
+        action("Manual Path",0.67,0.33,function()
+            picker.close()
+            if loc.ComposerLayout then loc.ComposerLayout.more(true) end
+            local row=api.ChatOptionRows and api.ChatOptionRows.AddFile
+            if row and row.Box then row.Box:CaptureFocus() end
+        end)
+        local n=16
+        render=function()
+            if not current() then return end
+            local query=search.Text:lower():sub(1,160)
+            local shown={}
+            local kind=filters[category].kind
+            for _,entry in ipairs(entries) do
+                if (entry.kind=="folder" or not kind or entry.kind==kind)
+                    and entry.name:lower():find(query,1,true) then shown[#shown+1]=entry end
+            end
+            local pages=math.max(1,math.ceil(#shown/n))
+            page=math.clamp(page,1,pages)
+            for _,row in ipairs(rows) do row:Destroy() end
+            table.clear(rows)
+            for i=(page-1)*n+1,math.min(#shown,page*n) do
+                local entry=shown[i]
+                local selected
+                for index,file in ipairs(session.selected) do
+                    if file.path:lower()==entry.path:lower() then selected=index; break end
+                end
+                local caption=entry.name
+                if selected then caption="✓ "..caption
+                elseif not entry.kind then caption..=" · Unsupported"
+                elseif entry.kind~="folder" and files.pending(entry.path) then caption..=" · Attached" end
+                local row=text(scroll,"TextButton",caption,UDim2.fromOffset(0,0),UDim2.new(1,-6,0,29))
+                row.TextXAlignment=Enum.TextXAlignment.Left
+                row.LayoutOrder=i
+                icon(row,entry.kind)
+                rows[#rows+1]=row
+                row.Activated:Connect(function()
+                    if not current() or session.attaching then return end
+                    if entry.kind=="folder" then change(entry.path); return end
+                    if selected then table.remove(session.selected,selected)
+                    elseif not entry.kind then ding("This file type cannot be attached.",3,255,175,110)
+                    elseif files.pending(entry.path) then ding("Already attached.",3,255,175,110)
+                    elseif #session.selected+#session.pending>=api.MaxAttachmentsPerRequest then
+                        ding("Three-file limit reached. Remove an attachment or selection first.",4,255,175,110)
+                    else session.selected[#session.selected+1]=entry end
+                    render()
+                end)
+            end
+            scroll.CanvasPosition=Vector2.new(0,0)
+            local capacity=math.max(0,api.MaxAttachmentsPerRequest-#session.pending)
+            selectedLabel.Text="Selected Files "..#session.selected.."/"..capacity
+            for i,row in ipairs(picks) do
+                local entry=session.selected[i]
+                row.Visible=entry~=nil
+                row.Text=entry and ("×  "..entry.path) or ""
+            end
+            status.Text=manifestStatus~="" and manifestStatus
+                or (#shown==0 and (#entries==0 and "Empty folder" or "No search results")
+                or ("Page "..page.."/"..pages))
+        end
+        load=function()
+            if not current() then return end
+            session.generation+=1
+            local turn=session.generation
+            local path=session.path
+            pathLabel.Text=path=="" and "Workspace" or "Workspace / "..path
+            entries={}; page=1; manifestStatus="Loading files…"
+            render()
+            requestListing({session=session,run=function()
+                local function owned() return current() and session.generation==turn end
+                if not owned() then return end
+                local ok,result,why,limited=pcall(files.list,path,owned,nil,true)
+                if not owned() then return end
+                entries=ok and result or {}
+                manifestStatus=(not ok and "File List could not be read. Use Manual Path.")
+                    or why or (limited and "First 1,500 directory entries · use Manual Path for others" or "")
+                render()
+            end})
+        end
+        local queued=false
+        search:GetPropertyChangedSignal("Text"):Connect(function()
+            page=1
+            if queued then return end
+            queued=true
+            task.defer(function() queued=false; render() end)
+        end)
+        load()
+    end
+end
+
+loc.API.ChatOptionRows = loc.API.ChatOptionRows or {}
 loc.API.ChatOptionRows.AddFile = addoptions(
     true, "Add File (max 3; text/code/images/PDF)", true, "Attach", true, "Path(s), separate with ;",
     function(box)
         loc.API.AddInputFile(box and box.Text or "")
         if box then box.Text = "" end
     end
+)
+loc.API.ChatOptionRows.AddFile.Box.PlaceholderText="Manual Path(s), separate with ;"
+loc.API.ChatOptionRows.FileList = addoptions(
+    true, "Attachments", true, "File List", false, nil,
+    function() loc.API.AttachmentPicker.open() end
 )
 loc.API.ChatOptionRows.ThinkHarder = addoptions(
     true, "Think harder (3 uses / 5 min)", true, "Enable", true, "Optional focus (Enter to enable)",

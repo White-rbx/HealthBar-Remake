@@ -218,3 +218,26 @@ local focusSubscriptions=c_box.Focused
 c_box:Destroy()
 check("destroying the TextBox disposes of the editor and cancels its focus subscription",
     not editor.isOpen() and focusSubscriptions:Count()==0)
+
+do
+    local api=loc.API
+    local previousPending,previousChats,previousID=api.PendingInputFiles,api.ChatData,api.ActiveChatID
+    local pending={{path="note.txt"}}
+    local messages={{role="user",text="saved conversation"}}
+    local draft={DraftSaved=true,DraftText="saved draft",Messages=messages,ResponseVariants={fixture=true}}
+    api.PendingInputFiles=pending
+    api.ActiveChatID="clear-fixture"
+    api.ChatData={["clear-fixture"]=draft}
+    api.ChatPreferences.UserRichText=true
+    c_box.TextEditable=true
+    editor.reset("styled unsent input",{{1,7,1}},nil,4,2)
+    if not editor.isOpen() then toggle.Activated:Fire() end
+    local clear=assert(button("Clear Input"))
+    clear.Activated:Fire()
+    local snapshot=editor.snapshot()
+    check("Clear Input in My Input clears unsent text and marks while retaining attachments, draft and history",
+        c_box.Text=="" and (not snapshot.runs or #snapshot.runs==0)
+        and api.PendingInputFiles==pending and #pending==1 and api.ActiveChatID=="clear-fixture"
+        and draft.DraftSaved and draft.DraftText=="saved draft" and draft.Messages==messages and draft.ResponseVariants.fixture)
+    api.PendingInputFiles,api.ChatData,api.ActiveChatID=previousPending,previousChats,previousID
+end
