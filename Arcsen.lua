@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-pre.45.20 ",
+	sion = " UIs 7.3.52-pre.45.21 ",
 	logs = [[
 (QA: 04/12/2026) Pre.45.20: Add Settings icons, local search and usage-based category ordering. Development only.
 (QA: 03/12/2026) Pre.45.19: Opt in to bounded JSON recovery while preserving manual Retry. Development only.
@@ -7539,7 +7539,9 @@ do
         Phi="Φ",Psi="Ψ",Omega="Ω",
         times="×",cdot="·",div="÷",pm="±",mp="∓",ast="∗",star="⋆",
         le="≤",leq="≤",ge="≥",geq="≥",ne="≠",neq="≠",approx="≈",sim="∼",equiv="≡",
-        infty="∞",partial="∂",nabla="∇",forall="∀",exists="∃",neg="¬",["in"]="∈",
+        aleph="ℵ",beth="ℶ",hbar="ℏ",ell="ℓ",emptyset="∅",varnothing="∅",nexists="∄",
+        propto="∝",perp="⊥",parallel="∥",cong="≅",simeq="≃",prec="≺",succ="≻",preceq="⪯",succeq="⪰",
+        supset="⊃",supseteq="⊇",infty="∞",partial="∂",nabla="∇",forall="∀",exists="∃",neg="¬",["in"]="∈",
         notin="∉",subset="⊂",subseteq="⊆",cup="∪",cap="∩",setminus="∖",
         to="→",rightarrow="→",leftarrow="←",leftrightarrow="↔",Rightarrow="⇒",Leftrightarrow="⇔",
         ldots="…",dots="…",cdots="⋯",vdots="⋮",ddots="⋱",circ="∘",degree="°",
@@ -7548,7 +7550,8 @@ do
         ["%"]="%",["#"]="#",["$"]="$",["&"]="&",["_"]="_",["{"]="{",["}"]="}",["|"]="‖",
     }
     local binary={
-        times=true,cdot=true,div=true,pm=true,mp=true,ast=true,star=true,le=true,leq=true,
+        propto=true,perp=true,parallel=true,cong=true,simeq=true,prec=true,succ=true,preceq=true,succeq=true,
+        supset=true,supseteq=true,times=true,cdot=true,div=true,pm=true,mp=true,ast=true,star=true,le=true,leq=true,
         ge=true,geq=true,ne=true,neq=true,approx=true,sim=true,equiv=true,["in"]=true,
         notin=true,subset=true,subseteq=true,cup=true,cap=true,setminus=true,to=true,
         rightarrow=true,leftarrow=true,leftrightarrow=true,Rightarrow=true,Leftrightarrow=true,mid=true
@@ -7561,10 +7564,30 @@ do
     local large={sum=true,prod=true,int=true,iint=true,iiint=true,oint=true}
     local stacked={sum=true,prod=true,lim=true,limsup=true,liminf=true,min=true,max=true}
     local styles={mathrm="roman",mathbf="bold",mathit="italic",mathsf="sans",mathtt="mono",
-        textbf="bold",textit="italic",textrm="roman"}
+        textbf="bold",textit="italic",textrm="roman",boldsymbol="bold",
+        mathbb="double",mathcal="script",mathscr="script",mathfrak="fraktur"}
+    local accents={hat=true,widehat=true,bar=true,overline=true,underline=true,vec=true,overrightarrow=true,
+        tilde=true,widetilde=true,dot=true,ddot=true,underbrace=true,overbrace=true,boxed=true,cancel=true}
+    local alphabets={
+        double={upper=0x1D538,lower=0x1D552,digits=0x1D7D8,exceptions={C="ℂ",H="ℍ",N="ℕ",P="ℙ",Q="ℚ",R="ℝ",Z="ℤ"}},
+        script={upper=0x1D49C,lower=0x1D4B6,exceptions={B="ℬ",E="ℰ",F="ℱ",H="ℋ",I="ℐ",L="ℒ",M="ℳ",R="ℛ",e="ℯ",g="ℊ",o="ℴ"}},
+        fraktur={upper=0x1D504,lower=0x1D51E,exceptions={C="ℭ",H="ℌ",I="ℑ",R="ℜ",Z="ℨ"}},
+    }
+    local function styledText(text,style)
+        local alphabet=alphabets[style]
+        if not alphabet then return text end
+        return (text:gsub("[A-Za-z0-9]",function(ch)
+            local code=ch:byte()
+            if alphabet.exceptions[ch] then return alphabet.exceptions[ch] end
+            if code>=97 then return utf8.char(alphabet.lower+code-97) end
+            if code>=65 then return utf8.char(alphabet.upper+code-65) end
+            if alphabet.digits then return utf8.char(alphabet.digits+code-48) end
+            return ch
+        end))
+    end
     local gap={ [","]=0.17,[":"]=0.22,[";"]=0.28,["!"]=-0.12,[" "]=0.33,
         quad=1,qquad=2,enspace=0.5,thinspace=0.17 }
-    local environments={matrix=true,pmatrix=true,bmatrix=true,cases=true,aligned=true,align=true,["align*"]=true}
+    local environments={matrix=true,pmatrix=true,bmatrix=true,Bmatrix=true,vmatrix=true,Vmatrix=true,cases=true,aligned=true,align=true,["align*"]=true}
     local fences={["("]=true,[")"]=true,["["]=true,["]"]=true,["{"]=true,["}"]=true,
         ["|"]=true,["‖"]=true,["⟨"]=true,["⟩"]=true,["."]=true}
     local function tokenize(source)
@@ -7600,7 +7623,9 @@ do
 
     local function parse(source)
         local tokens=tokenize(source)
-        if not tokens or #tokens==0 then return false end
+        if not tokens or #tokens==0 then
+            return {issue={code=#source>0 and "MATH_TOKEN_BUDGET" or "MATH_EMPTY"}}
+        end
         local pos,depth,cells=1,0,0
         local row,atom
         local function peek(kind,value)
@@ -7704,6 +7729,18 @@ do
                 local name=cmd.value
                 if name=="frac" or name=="dfrac" or name=="tfrac" then
                     out={kind="fraction",mode=name,top=argument(),bottom=argument()}
+                elseif name=="binom" then
+                    out={kind="grid",env="pmatrix",rows={{argument()},{argument()}}}
+                elseif name=="overset" or name=="underset" then
+                    local annotation=argument()
+                    out={kind="scripts",base=argument(),mode="stack",sup=name=="overset" and annotation or nil,
+                        sub=name=="underset" and annotation or nil}
+                elseif accents[name] then
+                    out={kind="accent",name=name,body=argument()}
+                    if name=="underbrace" or name=="overbrace" then out.stack=true end
+                elseif name=="not" then
+                    need("command","equiv")
+                    out={kind="text",text="≢",spaced=true}
                 elseif name=="sqrt" then
                     local index=take("[") and grouped("]") or nil
                     out={kind="radical",body=argument(),index=index}
@@ -7728,7 +7765,7 @@ do
                     out={kind="text",text=glyph[name],spaced=binary[name]}
                 elseif gap[name]~=nil then
                     out={kind="gap",width=gap[name]}
-                else error("math-command",0) end
+                else error({code="MATH_UNSUPPORTED_COMMAND",command=name:sub(1,32),byte=cmd.first},0) end
             elseif peek("{") then out=group()
             elseif take("~") then out={kind="gap",width=0.33}
             else
@@ -7766,12 +7803,21 @@ do
             return {kind="row",items=items}
         end
         local ok,result=pcall(row)
-        return ok and pos>#tokens and #result.items>0 and result or false
+        if ok and pos>#tokens and #result.items>0 then return result end
+        local codes={["math-depth"]="MATH_DEPTH_BUDGET",["math-grid-budget"]="MATH_MATRIX_BUDGET",
+            ["math-grid-columns"]="MATH_MATRIX_DIMENSIONS",["math-environment"]="MATH_ENVIRONMENT",
+            ["math-delimiter"]="MATH_DELIMITER",["math-syntax"]="MATH_DELIMITER_OR_ARGUMENT"}
+        local issue=type(result)=="table" and result.code and result or {
+            code=type(result)=="string" and codes[result] or "MATH_ARGUMENT",
+            byte=tokens[pos] and tokens[pos].first or #source+1}
+        return {issue=issue}
     end
     api.parse=function(source)
-        if type(source)~="string" or #source>maxBytes then return nil end
+        if type(source)~="string" or not utf8.len(source) then return nil,{code="MATH_SOURCE"} end
+        if #source>maxBytes then return nil,{code="MATH_SOURCE_BUDGET"} end
         local value=parsed(source,function() return parse(source) end)
-        return value or nil
+        if value.issue then return nil,table.clone(value.issue) end
+        return value
     end
 
     local tags={b=true,i=true,u=true,s=true,font=true,stroke=true,br=true,mark=true,
@@ -7972,7 +8018,12 @@ do
                 if budget>=0 then scan(source,function(a,b,formula,display,protected)
                     text(source:sub(first,a-1))
                     local raw=source:sub(a,b)
-                    local ast=formula and count<maxExpressions and api.parse(formula)
+                    local ast,issue
+                    if formula and count<maxExpressions then ast,issue=api.parse(formula) end
+                    if issue and loc.API.GenerationTrace and loc.API.GenerationTrace.enabled then
+                        local trace=loc.API.GenerationTrace
+                        trace.record(nil,"Native Math",trace.issue("Native Math",issue.code,"math","Supported, balanced LaTeX",nil))
+                    end
                     if ast then
                         count+=1
                         result[#result+1]={kind="math",raw=raw,source=formula,display=display,ast=ast}
@@ -8061,17 +8112,64 @@ do
         if kind=="text" then
             local fontSize=node.large and math.ceil(size*(display and 1.48 or 1.15)) or size
             local useFont=(style=="mono" and Enum.Font.Code) or (style=="sans" and Enum.Font.SourceSans) or font
-            local dim=sizeOf(node.text,fontSize,useFont)
+            local content=styledText(node.text,style)
+            local dim=sizeOf(content,fontSize,useFont)
             local a=math.ceil(dim.h*0.76)
             local pad=node.spaced and math.max(2,math.floor(size*0.14)) or 0
             local extra=(style=="bold" or style=="italic") and math.ceil(fontSize*0.12) or 0
             local leaf=box(dim.w+extra+1,a,dim.h-a+1,nil,
-                {kind="glyph",text=node.text,size=fontSize,font=useFont,style=style})
+                {kind="glyph",text=content,size=fontSize,font=useFont,style=style})
             local trailing=node.operator and math.max(1,math.floor(size*0.12)) or 0
             if pad>0 or trailing>0 then
                 return box(leaf.w+pad*2+trailing,leaf.a,leaf.d,{at(leaf,pad,0)})
             end
             return leaf
+        elseif kind=="accent" then
+            local body=measure(node.body,size,font,display,style)
+            local name=node.name
+            local t=math.max(1,math.floor(size/15))
+            local pad=name=="boxed" and 3 or 0
+            local w=body.w+2*pad
+            local a,d=body.a+pad,body.d+pad
+            local items={at(body,pad,0)}
+            local function add(x,y,u,v)
+                items[#items+1]=stroke(x,y,u,v,t)
+            end
+            if name=="boxed" then
+                add(t,-a,w-t,-a); add(t,d,w-t,d); add(t,-a,t,d); add(w-t,-a,w-t,d)
+            elseif name=="cancel" then add(0,d,w,-a)
+            elseif name=="underline" then
+                d+=3; add(0,d,w,d)
+            else
+                local under=name=="underbrace"
+                local y=under and d+3 or -a-3
+                if name=="underbrace" or name=="overbrace" then
+                    local rise=under and 3 or -3
+                    add(0,y,w*.1,y+rise); add(w*.1,y+rise,w*.43,y+rise)
+                    add(w*.43,y+rise,w*.5,y+2*rise); add(w*.5,y+2*rise,w*.57,y+rise)
+                    add(w*.57,y+rise,w*.9,y+rise); add(w*.9,y+rise,w,y)
+                    if under then d+=10 else a+=10 end
+                elseif name=="hat" or name=="widehat" then
+                    local extent=name=="hat" and math.min(w,size*.56) or w
+                    add((w-extent)/2,y,w/2,y-4); add(w/2,y-4,(w+extent)/2,y); a+=8
+                elseif name=="tilde" or name=="widetilde" then
+                    local extent=name=="tilde" and math.min(w,size*.56) or w
+                    add((w-extent)/2,y,w/2-extent/6,y-2)
+                    add(w/2-extent/6,y-2,w/2+extent/6,y+1)
+                    add(w/2+extent/6,y+1,(w+extent)/2,y-1); a+=6
+                elseif name=="dot" or name=="ddot" then
+                    local offset=name=="dot" and 0 or 2
+                    add(w/2-offset-t,y,w/2-offset+t,y)
+                    if offset>0 then add(w/2+offset-t,y,w/2+offset+t,y) end
+                    a+=5
+                elseif name=="vec" or name=="overrightarrow" then
+                    add(0,y,w,y); add(w-4,y-3,w,y); add(w-4,y+3,w,y); a+=7
+                else
+                    local extent=name=="bar" and math.min(w,size*.72) or w
+                    add((w-extent)/2,y,(w+extent)/2,y); a+=5
+                end
+            end
+            return box(w,a,d,items)
         elseif kind=="gap" then
             return box(size*node.width,0,0)
         elseif kind=="style" then
@@ -8123,7 +8221,7 @@ do
             local sub=node.sub and measure(node.sub,small,font,false,style)
             local width,a,d=base.w,base.a,base.d
             local items={}
-            local stack=node.mode=="stack" or (node.mode~="side" and display and node.base.stack)
+            local stack=node.mode=="stack" or (node.mode~="side" and node.base.stack and (display or node.base.kind=="accent"))
             if stack then
                 width=math.max(width,sup and sup.w or 0,sub and sub.w or 0)
                 items[1]=at(base,(width-base.w)/2,0)
@@ -8140,7 +8238,26 @@ do
             else
                 items[1]=at(base,0,0)
                 local x=base.w+1
-                local gap=1
+                local accents={hat=true,widehat=true,bar=true,overline=true,underline=true,vec=true,overrightarrow=true,
+        tilde=true,widetilde=true,dot=true,ddot=true,underbrace=true,overbrace=true,boxed=true,cancel=true}
+    local alphabets={
+        double={upper=0x1D538,lower=0x1D552,digits=0x1D7D8,exceptions={C="ℂ",H="ℍ",N="ℕ",P="ℙ",Q="ℚ",R="ℝ",Z="ℤ"}},
+        script={upper=0x1D49C,lower=0x1D4B6,exceptions={B="ℬ",E="ℰ",F="ℱ",H="ℋ",I="ℐ",L="ℒ",M="ℳ",R="ℛ",e="ℯ",g="ℊ",o="ℴ"}},
+        fraktur={upper=0x1D504,lower=0x1D51E,exceptions={C="ℭ",H="ℌ",I="ℑ",R="ℜ",Z="ℨ"}},
+    }
+    local function styledText(text,style)
+        local alphabet=alphabets[style]
+        if not alphabet then return text end
+        return (text:gsub("[A-Za-z0-9]",function(ch)
+            local code=ch:byte()
+            if alphabet.exceptions[ch] then return alphabet.exceptions[ch] end
+            if code>=97 then return utf8.char(alphabet.lower+code-97) end
+            if code>=65 then return utf8.char(alphabet.upper+code-65) end
+            if alphabet.digits then return utf8.char(alphabet.digits+code-48) end
+            return ch
+        end))
+    end
+    local gap=1
                 local sy=sup and -math.max(math.floor(base.a*0.46),sup.d+gap)
                 local by=sub and math.max(math.floor(base.d*0.48),math.floor(sub.a*0.65))
                 if sup and sub then by=math.max(by,sy+sup.d+sub.a+gap) end
@@ -8190,6 +8307,9 @@ do
             local b=box(width,a,height-a,items)
             if node.env=="pmatrix" then return fenced(b,"(",")",size)
             elseif node.env=="bmatrix" then return fenced(b,"[","]",size)
+            elseif node.env=="Bmatrix" then return fenced(b,"{","}",size)
+            elseif node.env=="vmatrix" then return fenced(b,"|","|",size)
+            elseif node.env=="Vmatrix" then return fenced(b,"‖","‖",size)
             elseif node.env=="cases" then return fenced(b,"{",".",size) end
             return b
         end
