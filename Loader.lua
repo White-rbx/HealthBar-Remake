@@ -536,10 +536,13 @@ loc.loadData = function()
 
     -- Preserve the old single transparency value when migrating to per-theme values.
     loc.LegacyThemeForTransparency = type(data.UI) == "table" and tostring(data.UI.Theme or "Default") or "Default"
+    if loc.LegacyThemeForTransparency == "Happy New Year 2027" then
+        loc.LegacyThemeForTransparency = "Happy New Year 2026"
+    end
     if loc.LegacyThemeForTransparency ~= "Default" and loc.LegacyThemeForTransparency ~= "Anniversary"
         and loc.LegacyThemeForTransparency ~= "Halloween" and loc.LegacyThemeForTransparency ~= "Custom"
         and loc.LegacyThemeForTransparency ~= "Thanksgiving" and loc.LegacyThemeForTransparency ~= "Christmas"
-        and loc.LegacyThemeForTransparency ~= "Happy New Year 2027" then
+        and loc.LegacyThemeForTransparency ~= "Happy New Year 2026" then
         loc.LegacyThemeForTransparency = "Default"
     end
     loc.LegacyTransparencyValue = type(data.UI) == "table"
@@ -1364,7 +1367,10 @@ end
 
 loc.applyTheme = function()
     loc.refreshThemeTargets()
-    Data.UI.Theme = (Data.UI.Theme == "Default" or Data.UI.Theme == "Anniversary" or Data.UI.Theme == "Halloween" or Data.UI.Theme == "Custom" or Data.UI.Theme == "Thanksgiving" or Data.UI.Theme == "Christmas" or Data.UI.Theme == "Happy New Year 2027") and Data.UI.Theme or "Default"
+    if Data.UI.Theme == "Happy New Year 2027" then
+        Data.UI.Theme = "Happy New Year 2026"
+    end
+    Data.UI.Theme = (Data.UI.Theme == "Default" or Data.UI.Theme == "Anniversary" or Data.UI.Theme == "Halloween" or Data.UI.Theme == "Custom" or Data.UI.Theme == "Thanksgiving" or Data.UI.Theme == "Christmas" or Data.UI.Theme == "Happy New Year 2026") and Data.UI.Theme or "Default"
 
     loc.ThemeGradientColors = {}
     loc.ThemeGradientTransparency = {}
@@ -1389,7 +1395,7 @@ loc.applyTheme = function()
             first, second = Color3.fromRGB(255, 213, 79), Color3.fromRGB(198, 93, 33)
         elseif Data.UI.Theme == "Christmas" then
             first, second = Color3.fromRGB(255, 69, 69), Color3.fromRGB(53, 199, 89)
-        elseif Data.UI.Theme == "Happy New Year 2027" then
+        elseif Data.UI.Theme == "Happy New Year 2026" then
             first, second = Color3.fromRGB(255, 227, 77), Color3.fromRGB(141, 120, 255)
         else
             first, second = Color3.new(1, 1, 1), Color3.new(1, 1, 1)
@@ -1428,11 +1434,11 @@ loc.applyTheme = function()
     elseif Data.UI.Theme == "Halloween" then
         loc.ThemeImageID = "rbxassetid://135302639900234"
     elseif Data.UI.Theme == "Thanksgiving" then
-        loc.ThemeImageID = "rbxassetid://76563729467451"
+        loc.ThemeImageID = "rbxassetid://125287704962189"
     elseif Data.UI.Theme == "Christmas" then
-        loc.ThemeImageID = "rbxassetid://121283305411012"
-    elseif Data.UI.Theme == "Happy New Year 2027" then
-        loc.ThemeImageID = "rbxassetid://139265311658597"
+        loc.ThemeImageID = "rbxassetid://133681321565699"
+    elseif Data.UI.Theme == "Happy New Year 2026" then
+        loc.ThemeImageID = "rbxassetid://96053859064860"
     elseif Data.UI.Theme == "Custom" then
         loc.ThemeImageID = loc.normalizeImageId(Data.UI.ThemeImage) or ""
     else
@@ -1532,7 +1538,7 @@ loc.ThemeSelectUI = loc.o(
         ui.AddSelect("Halloween")
         ui.AddSelect("Thanksgiving")
         ui.AddSelect("Christmas")
-        ui.AddSelect("Happy New Year 2027")
+        ui.AddSelect("Happy New Year 2026")
         ui.AddSelect("Custom")
         ui.SelectedValue = Data.UI.Theme
         ui.SelectButton.Text = Data.UI.Theme
@@ -1540,7 +1546,7 @@ loc.ThemeSelectUI = loc.o(
     function(value, action, ui)
         if action ~= "select" then return end
         if value ~= "Default" and value ~= "Anniversary" and value ~= "Halloween" and value ~= "Custom"
-            and value ~= "Thanksgiving" and value ~= "Christmas" and value ~= "Happy New Year 2027" then return end
+            and value ~= "Thanksgiving" and value ~= "Christmas" and value ~= "Happy New Year 2026" then return end
         Data.UI.Theme = value
         loc.updateThemeCustomRows()
         loc.applyTheme()
