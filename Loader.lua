@@ -1416,6 +1416,9 @@ loc.applyTheme = function()
     if Data.UI.Theme == "Custom" then
         loc.CURRENT_TILE_SIZE_SCALE = loc.parseThemeTileComponent(Data.UI.ThemeTileSizeScale) or 0
         loc.CURRENT_TILE_SIZE_OFFSET = loc.parseThemeTileComponent(Data.UI.ThemeTileSizeOffset) or 64
+    elseif Data.UI.Theme == "Thanksgiving" or Data.UI.Theme == "Christmas"
+        or Data.UI.Theme == "Happy New Year 2026" then
+        loc.CURRENT_TILE_SIZE_OFFSET = 100
     end
 
     for _, inst in ipairs(loc.CACHED_BGS) do
