@@ -1,7 +1,12 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1 ",
+	sion = " UIs 7.3.52-rc.1.2.3 ",
 	channel = "Release Candidate",
 	logs = [[
+(QA: 05/12/2026) RC.1.2.3: show automatic local image thumbnails and anchor My Input during UIScale changes. Development only.
+(QA: 05/12/2026) RC.1.2.2: add optional local image thumbnails and image preview to Attachment File List. Development only.
+(QA: 05/12/2026) RC.1.2.1: improve Attachment File List layout, directory discovery, and content-based compatibility. Development only.
+(QA: 04/12/2026) RC.1.2: improve Native UI response handling, move Clear Input to My Input, and add a local Attachment File List. Development only.
+(QA: 04/12/2026) RC.1.1: keep active chats when toggling the window and clarify when Native UI is appropriate. Development only.
 (:04/12/2026: U) UIs 7.3.52-rc.1 | Release Candidate. Generation and Ghosting diagnostics now live in Intelligent and Native UI → Reliability.
 (QA: 04/12/2026) Pre.45.29: Verify compatibility combinations and preserve the owner validation gate. Development only.
 (QA: 04/12/2026) Pre.45.28: Stabilize mixed responses, Recovery diagnostics, preview formatting and scaled chat layout. Development only.
@@ -613,15 +618,21 @@ do
         if not isOpen and wasOpen then
             if loc.API.UIRecovery and loc.API.UIRecovery.cancelActive then loc.API.UIRecovery.cancelActive() end
             if loc.API.ComposerEditor then loc.API.ComposerEditor.close() end
+            if loc.API.AttachmentPicker then loc.API.AttachmentPicker.close() end
             if loc.API.ChatScroll then loc.API.ChatScroll.cancel() end
             if loc.API.Scene3D then loc.API.Scene3D.close() end
+            -- Hiding the window is not New Chat. Keep the selected conversation,
+            -- composer, attachments and message tree. Existing cleanup stays active.
             local workspace=loc.API.Workspace
-            if workspace and workspace.startWelcome then workspace.startWelcome() end
+            if workspace and workspace.refreshWelcome then workspace.refreshWelcome() end
         end
         if isOpen then
             loc.ResetMessageCounter()
-            if not wasOpen and loc.API.Workspace and loc.API.Workspace.startWelcome then
-                loc.API.Workspace.startWelcome()
+            if not wasOpen then
+                local workspace=loc.API.Workspace
+                if workspace and workspace.refreshWelcome then workspace.refreshWelcome() end
+                local scroll=loc.API.ChatScroll
+                if loc.API.ActiveChatID and scroll and scroll.following then scroll.seek("bottom") end
             end
             if loc.API and type(loc.API.AcknowledgeChatNotifications) == "function" then
                 loc.API.AcknowledgeChatNotifications(tostring(loc.API.ActiveChatID or ""))
@@ -1006,6 +1017,17 @@ c_attach.Parent = c_fr
 ListLayout(c_attach,0,3,"HLeft", "VTop", "SLayout", "FillH")
 Corner(0,8,c_attach)
 
+-- Application-owned attachment rendering. This is separate from the generated Lua sandbox.
+local function loadLocalAttachmentAsset(path, onlyLocal)
+  if path == "" or type(getcustomasset) ~= "function" then return nil, "Local image loading is unavailable." end
+  local ok, asset = pcall(getcustomasset, path)
+  if not ok or type(asset) ~= "string" or asset == "" or (onlyLocal
+      and (#asset > 2048 or not asset:match("^rbxasset://[^%c]+$") or asset:find("://",12,true))) then
+    return nil, "The local asset could not be opened."
+  end
+  return asset
+end
+
 local function addattach(attachedFile, removeCallback)
   attachedFile = type(attachedFile) == "table" and attachedFile or {}
   local a_file = Instance.new("Frame")
@@ -1029,17 +1051,15 @@ local function addattach(attachedFile, removeCallback)
     -- The configured image icon is a fallback, not the normal preview.
     m_icon.Image = "rbxassetid://73784066517360"
     local imagePath = tostring(attachedFile.path or "")
-    if imagePath ~= "" and type(getcustomasset) == "function" then
-      local imageAssetOK, imageAssetResult = pcall(getcustomasset, imagePath)
-      if imageAssetOK and type(imageAssetResult) == "string" and imageAssetResult ~= "" then
-        m_icon.Image = imageAssetResult
-        task.spawn(function()
-          task.wait(3)
-          if m_icon.Parent and not m_icon.IsLoaded then
-            m_icon.Image = "rbxassetid://73784066517360"
-          end
-        end)
-      end
+    local imageAsset = loadLocalAttachmentAsset(imagePath)
+    if imageAsset then
+      m_icon.Image = imageAsset
+      task.spawn(function()
+        task.wait(3)
+        if m_icon.Parent and not m_icon.IsLoaded then
+          m_icon.Image = "rbxassetid://73784066517360"
+        end
+      end)
     end
   elseif tostring(attachedFile.name or ""):lower():match("%.lua$") or tostring(attachedFile.name or ""):lower():match("%.luau$") then
     m_icon.Image = "rbxassetid://138746261931224"
@@ -1767,18 +1787,14 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
           local visualKey = "file:" .. attachmentKey
           if not renderedImageKeys[visualKey] then
             renderedImageKeys[visualKey] = true
-            local imageAsset = nil
-            local imageAssetOK = false
-            if attachmentPath ~= "" and type(getcustomasset) == "function" then
-              imageAssetOK, imageAsset = pcall(getcustomasset, attachmentPath)
-            end
+            local imageAsset = loadLocalAttachmentAsset(attachmentPath)
             if not viewAlive() then
               if b_body.Parent then b_body:Destroy() end
               return nil
             end
             -- Render only a valid local asset. Do not insert a fallback ImageLabel;
             -- the actual image may load lazily when the user scrolls to this message.
-            if imageAssetOK and type(imageAsset) == "string" and imageAsset ~= "" then
+            if imageAsset then
               local attachedImage = Instance.new("ImageLabel")
               attachedImage.Name = "AttachedImage"
               attachedImage.BackgroundTransparency = 0.8
@@ -3442,7 +3458,7 @@ loc.API = {
     -- CorePrompt is not rendered in Settings. Client-side source can still be inspected by users.
     CorePrompt = [=[
 ARCSEN RESPONSE CAPABILITIES
-- Use prose for ordinary answers. Native Markdown supports headings, lists, quotes, dividers and emphasis. Use fenced blocks for literal code or examples, including examples of Arcsen markers. Native Math uses supported LaTeX, including fractions, matrices, accents, indexed expressions, and \aleph, when Math Rendering is on. Use documented LaTeX commands only. No custom macros or packages.
+- Answer greetings, reactions, facts and simple calculations naturally. Use optional visual formats only when requested or needed for the current task. An older visual does not determine the format of a new topic. Native Markdown supports headings, lists, quotes, dividers and emphasis. Use fenced blocks for literal code or examples, including examples of Arcsen markers. Native Math uses supported LaTeX, including fractions, matrices, accents, indexed expressions, and \aleph, when Math Rendering is on. Use documented LaTeX commands only. No custom macros or packages.
 - New AI Response enables Native UI (tables, charts and controls), Intelligent UI (responsive local layouts), and Image by Layout (drawings made from shapes). Use one complete JSON object between [[ARCSEN_NATIVE]] and [[/ARCSEN_NATIVE]] per component. Local state, derived values and declarative animation can connect controls, layouts and graphics. No script or Chat UI Generator permission is needed.
 - Chat UI Generator allows Generative UI using [[ARCSEN_UI:{"title":"…","root":{…}}]]. Use it for requested GUI behavior that needs its own tree, including games. When the reviewed Hybrid guide is present, its restricted behavior applies only inside that Generative root. Layout With Script for Native layouts, illustrations and scenes is unavailable.
 - Native 3D uses [[ARCSEN_UI:{"title":"…","scene3d":{…}}]] with Chat UI Generator allowed. The viewport loads on Open. Use camera.mode "orbit" for user-driven inspection of a stationary model. Use scene3d.motions only for requested automatic movement of supported local objects. Camera controls default to Auto/Mobile/PC and built-in keybinds. With New AI Response enabled, scene3d.native supports one panel and one placement, including a projected anchor or a fixed HUD; projected labels can accompany either. True SurfaceGui rendering, scene scripts, arbitrary imports and Workspace physics are unavailable.
@@ -4430,18 +4446,19 @@ do
     end
     w.schemaProfile=function(request)
         local text=tostring(request or ""):lower()
-        if contains(text,{"dashboard","mega test","combined","another","follow-up","as before","same as","retry","change it"}) then return "Combined" end
+        if contains(text,{"dashboard","mega test","combined","another","follow-up","as before","same as","retry","change it",
+        "with chart","with a chart","with a graph","with a table","with tabs","with animation","พร้อมกราฟ","พร้อมตาราง"}) then return "Combined" end
         local dynamic=contains(text,{"reactive ","interactive chart","live chart"})
-        local interactive=contains(text,{"interactive table","searchable table","sortable table","filterable table","paginated table"})
+        local interactive=contains(text,{"interactive table","searchable table","sortable table","filterable table","paginated table","ตารางโต้ตอบ","ตารางค้นหาได้"})
         local profiles={
             {"Interactive Tables",interactive},
-            {"Calculated Panels",contains(text,{"calculated ui","advanced mathematics","price calculator","derived state","unit converter"})},
+            {"Calculated Panels",contains(text,{"calculated ui","advanced mathematics","calculator","เครื่องคิดเลข","derived state","unit converter","แปลงหน่วย"})},
             {"Conditional Panels",contains(text,{"conditional ui","conditional panel","interactive quiz"})},
             {"Advanced Layout",contains(text,{"advanced layout","native layout","collapsible section"})},
             {"Reactive Charts",dynamic},
             {"Tables",not interactive and contains(text,{"static table","native table","plain table"})},
             {"Static Displays",not dynamic and contains(text,{"static chart","static pie","static bar","static line","static scatter",
-                "native chart","pie chart","line chart","bar chart","scatter plot","static candlestick"})},
+                "native chart","pie chart","line chart","bar chart","scatter plot","static candlestick","แผนภูมิวงกลม","กราฟวงกลม"})},
         }
         local found
         for _,profile in ipairs(profiles) do
@@ -4478,8 +4495,8 @@ do
         end
         local selection={
             ["Static Displays"]={1},Tables={1},["Interactive Tables"]={1,2},
-            ["Calculated Panels"]={1,3,4},["Conditional Panels"]={1,3,4,5},
-            ["Advanced Layout"]={1,3,6},["Reactive Charts"]={1,3,4,7},
+            ["Calculated Panels"]={3,4,5,6},["Conditional Panels"]={1,3,4,5,6},
+            ["Advanced Layout"]={1,2,3,4,5,6,7},["Reactive Charts"]={1,3,4,5,6,7},
             Illustration={3,6},Animation={3,4,5,6},
             ["Color Components"]={1,2,3,6},["Coordinate Graphs"]={1,3,4,6},
             ["Function Plots"]={1,3,4,6},["Scientific Graphs"]={1,3,4,6},
@@ -4494,7 +4511,11 @@ do
             end
             out[#out+1]=section
         end
-        return table.concat(out),profile
+        local reference=table.concat(out)
+        if not reference:find("NATIVE SCHEMA REFERENCE",1,true) then
+            reference="\nNATIVE SCHEMA REFERENCE\n"..reference
+        end
+        return reference,profile
     end
     w.estimate=function(bytes) return math.ceil((tonumber(bytes) or 0)/4) end
     w.usageMetrics=function(daily,last)
@@ -4868,7 +4889,8 @@ end
 -- properties, external URLs, or permissions from native response markers.
 loc.API.NativeResponsePrompt = [=[
 NATIVE RESPONSE (New AI Response ON):
-Keep the required state marker first. Wrap one valid JSON object in [[ARCSEN_NATIVE]] and [[/ARCSEN_NATIVE]]. Close each block before prose or another block. No fences, comments, trailing commas, nested markers, RichText or executable fields. Label sample data. Unsupported requests can use prose.
+Use this guide when a Native visual serves the request. Interactive-panel requires states and exactly one of rows or layout. The root field belongs to Generative UI.
+Keep the required state marker first. For a Native component, wrap one valid JSON object in [[ARCSEN_NATIVE]] and [[/ARCSEN_NATIVE]]. Close each block before prose or another block. No fences, comments, trailing commas, nested markers, RichText or executable fields. Label sample data. Unsupported requests can use prose.
 Before writing a panel, silently plan its registry of state IDs, derived IDs and bounds. Declare every ID once; then use those exact case-sensitive IDs for all bind/ref fields. Choose the simplest supported layout, check leaf/chart budgets and exact field types, then verify all JSON objects/arrays close in reverse order and both markers are present. You may indent JSON with whitespace and newlines; no code fences. For large dashboards use fewer entries or genuinely independent panels. Do not imply panels share state. For corrections use the requested format and any prior validation diagnostic as a clue, not as permission; emit a fresh complete block rather than a partial patch.
 For a titled literal preview, use type code-block with title (1–100 UTF-8 bytes), content (0–12,000 UTF-8 bytes, JSON-escaped), optional language (a short identifier), and optional boolean highlight. For ordinary samples or literal Arcsen marker examples, use a Markdown fence.
 Use table for static data, interactive-table for local search/filter/sort, and interactive-panel for state, layouts and reactive charts. Static chartType: bar, horizontal-bar, line, pie (labels and values), scatter (points [[x,y],...]), candlestick (labels and ohlc [[open,high,low,close],...]). Render a requested chart even with custom UI/Lua permissions off. For “That's a table”, use the original chart type and data.
@@ -5317,7 +5339,7 @@ loc.API.ProtectNativeResponse = function(raw,info)
         end
         return nil
     end
-    local knownFinish={STOP=true,LENGTH=true,MAX_TOKENS=true,TOKEN_LIMIT=true,END_TURN=true,STOP_SEQUENCE=true,SAFETY=true,RECITATION=true,BLOCKLIST=true,PROHIBITED_CONTENT=true,SPII=true,FINISH_REASON_UNSPECIFIED=true,CONTENT_FILTER=true,OTHER=true}
+    local knownFinish={STOP=true,LENGTH=true,MAX_TOKENS=true,TOKEN_LIMIT=true,MODEL_CONTEXT_WINDOW_EXCEEDED=true,END_TURN=true,STOP_SEQUENCE=true,SAFETY=true,RECITATION=true,BLOCKLIST=true,PROHIBITED_CONTENT=true,SPII=true,FINISH_REASON_UNSPECIFIED=true,CONTENT_FILTER=true,OTHER=true}
     local finish=type(info)=="table" and string.upper(tostring(info.finishReason or "")) or ""
     if not knownFinish[finish] then finish="UNKNOWN" end
     local truncated=type(info)=="table" and info.truncated==true
@@ -5332,16 +5354,16 @@ loc.API.ProtectNativeResponse = function(raw,info)
             or trace.native(stage,issue))
         return "\n"..loc.API.NativeDiagnosticText(stage,count,kind,issue).."\n",detail,bytes
     end
-    local function stash(value,issue,bytes)
+    local function stash(value,issue,bytes,displayProse)
         local token=prefix..tostring(#replacements+1).."_END"
-        replacements[#replacements+1]={token=token,text=value,issue=issue,bytes=bytes}
+        replacements[#replacements+1]={token=token,text=value,issue=issue,bytes=bytes,displayProse=displayProse}
         chunks[#chunks+1]=token
     end
     local function prose(value)
         if value=="" then return end
         -- After an invalid block, keep the remaining prose outside all legacy
         -- action parsers. It is restored as display text only.
-        if recoveredTail then stash(value) else chunks[#chunks+1]=value end
+        if recoveredTail then stash(value,nil,nil,true) else chunks[#chunks+1]=value end
     end
     while cursor<=#raw do
         local a
@@ -11076,6 +11098,18 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
         host.Destroying:Connect(function() conn:Disconnect() end)
         arrangeStats()
     end
+    local function safeMount(parent,index,kind,build,...)
+        local ok,result=pcall(build,parent,...)
+        if ok then return result end
+        for _,child in ipairs(parent:GetChildren()) do
+            if not child:IsA("UIListLayout") then child:Destroy() end
+        end
+        local failure={path="$",code="RENDER_ERROR",reason="This component could not be displayed. The rest of the response was kept."}
+        local trace=loc.API.GenerationTrace
+        if trace then trace.record(nil,"Rendering",trace.issue("Rendering",failure.code,failure.path,"A Native component that can mount in this client",nil)) end
+        label(parent,loc.API.NativeDiagnosticText("Rendering",index,kind,failure),detailSize)
+        return false
+    end
     local warnedMath=false
     local function mathWarning(host,code)
         if warnedMath then return end
@@ -11104,7 +11138,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             if data.kind=="rule" then
                 frame(host,1,1,color)
             elseif data.kind=="fence" then
-                loc.API.ContentPreview.mount(host,loc.API.ContentPreview.fromFence(data),color,textSize,label)
+                safeMount(host,nil,"code-block",loc.API.ContentPreview.mount,loc.API.ContentPreview.fromFence(data),color,textSize,label)
             else
                 local value=(data.kind=="quote" and "│  " or data.kind=="list" and string.rep(" ",data.level)..data.prefix or "")..data.text
                 local size=textSize+(data.kind=="heading" and math.max(1,8-data.level) or 0)
@@ -11154,7 +11188,8 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             proseGroup=nil
             local d=part.data; local p=block(); local success=true
             if d.type~="code-block" and scalar(d.title)~="" then label(p,scalar(d.title),textSize+2) end
-            if d.type=="code-block" then loc.API.ContentPreview.mount(p,d,color,textSize,label)
+            if d.type=="code-block" then
+                safeMount(p,part.index,d.type,loc.API.ContentPreview.mount,d,color,textSize,label)
             elseif d.type=="divider" then frame(p,1,1,color)
             elseif d.type=="heading" then label(p,scalar(d.text),textSize+4)
             elseif d.type=="stat" then label(p,scalar(d.label)); label(p,scalar(d.value),textSize+8)
@@ -11236,7 +11271,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                     tableRow(headers,true)
                     for _,row in ipairs(rows) do tableRow(row,false) end
                 end
-            elseif d.type=="chart" then success=(not policy or policy.enabled("Charts")) and chart(p,d)
+            elseif d.type=="chart" then success=(not policy or policy.enabled("Charts")) and safeMount(p,part.index,d.type,chart,d)
             elseif d.type=="interactive-table" then
                 if not part.validated and not loc.API.NativeSchema.validateTable(d,false) then success=false
                 else
@@ -11342,6 +11377,9 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
         .. ". Math Rendering: " .. (mathOn and "ON" or "OFF")
         .. ". Markdown Rendering: " .. (((loc.API.ChatPreferences or {}).MarkdownRendering~=false) and "ON" or "OFF")
         .. ". The hint is not permission and does not override the user's actual request."
+    if route=="Standard" and not includeGenerative and not sceneIntent and not nativeIntent then
+        loc.API.SystemPromptBase ..= "\nUse the format requested in this turn. For ordinary replies use prose, without a UI descriptor."
+    end
     if nativeOn and policy then
         if not policy.enabled("Charts") then loc.API.SystemPromptBase..="\nNative chart display is off. Offer readable text data." end
         if not policy.enabled("Illustrations") then loc.API.SystemPromptBase..="\nImage by Layout is off. Describe the illustration if requested." end
@@ -11435,7 +11473,7 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
         end
     elseif route == "Generative" or useGenerativeGuide then
         loc.API.SystemPromptBase ..= uiAllowed and "\n\nFor this request use the Generative wire only; no Native blocks. If creation is impossible, explain without a substitute UI." or "\n\nChat UI Generator is disabled. Do not emit Generative or Native blocks as a replacement for the requested custom UI."
-    elseif nativeOn and nativeIntent~="script-disabled" then
+    elseif nativeOn and route=="Native" and nativeIntent~="script-disabled" then
         sections.Native=#loc.API.NativeResponsePrompt
         loc.API.SystemPromptBase ..= loc.API.NativeResponsePrompt
         if nativeIntent=="preview" then
@@ -11444,7 +11482,25 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
             loc.API.SystemPromptBase ..= "\n"..examples
         elseif route == "Native" then
             local reference
-            reference,selectedProfile=loc.API.Workspace.nativeReference(loc.API.NativeResponseFullPrompt,userText,nativeIntent)
+            local workspace=loc.API.Workspace
+            local schemaRequest=userText
+            local currentText=tostring(userText or ""):lower()
+            if nativeIntent=="composition" and chat and workspace.schemaProfile and workspace.schemaProfile(currentText)=="Combined"
+                and not currentText:find("chart",1,true) and not currentText:find("graph",1,true)
+                and not currentText:find("table",1,true)
+                and (currentText:match("^%s*add%s") or currentText:match("^%s*change%s") or currentText:find("เมื่อกี้",1,true)) then
+                local messages=chat.Messages or {}
+                for i=#messages,math.max(1,#messages-12),-1 do
+                    local message=messages[i]
+                    if message.role=="user" and message.text~=userText then
+                        if message.uiNativeIntent==nativeIntent and workspace.schemaProfile(message.text)=="Calculated Panels" then
+                            schemaRequest=message.text
+                        end
+                        break
+                    end
+                end
+            end
+            reference,selectedProfile=workspace.nativeReference(loc.API.NativeResponseFullPrompt,schemaRequest,nativeIntent)
             loc.API.SystemPromptBase ..= reference
             sections.Native+=#reference
             if nativeIntent or selectedProfile=="Combined" or selectedProfile=="Advanced Layout" or selectedProfile=="Conditional Panels" then
@@ -11501,8 +11557,9 @@ loc.API.GetFilePermissionSnapshot = function()
     }
 end
 
-loc.API.NormaliseWorkspacePath = function(path, allowRoot)
-    local value = tostring(path or ""):gsub("\\", "/"):gsub("^%s+", ""):gsub("%s+$", "")
+loc.API.NormaliseWorkspacePath = function(path, allowRoot, preserveSpaces)
+    local value = tostring(path or ""):gsub("\\", "/")
+    if not preserveSpaces then value=value:match("^%s*(.-)%s*$") end
     if #value > 512 then return nil, "Path exceeds the 512-character safety limit." end
     if value == "" then
         if allowRoot == true then return "" end
@@ -15088,21 +15145,31 @@ loc.API.GetProviderFinishReason = function(provider, data)
         return tostring(data.stop_reason or "")
     end
     loc.API.FinishChoice = type(data.choices) == "table" and data.choices[1] or nil
-    return type(loc.API.FinishChoice) == "table" and tostring(loc.API.FinishChoice.finish_reason or "") or ""
+    if type(loc.API.FinishChoice)~="table" then return "" end
+    local message=loc.API.FinishChoice.message
+    if type(message)=="table" and type(message.refusal)=="string" and message.refusal~="" then return "REFUSAL" end
+    return tostring(loc.API.FinishChoice.finish_reason or "")
+end
+
+loc.API.IsProviderRefusal = function(reason)
+    local finish=string.upper(tostring(reason or ""))
+    return finish=="SAFETY" or finish=="BLOCKLIST" or finish=="CONTENT_FILTER" or finish=="PROHIBITED_CONTENT"
+        or finish=="SPII" or finish=="REFUSAL" or finish=="RECITATION" or finish=="IMAGE_SAFETY"
 end
 
 loc.API.IsProviderOutputTruncated = function(provider, finishReason)
     finishReason = string.upper(tostring(finishReason or ""))
     if provider == "Gemini" then return finishReason == "MAX_TOKENS" end
-    if provider == "Claude" then return finishReason == "MAX_TOKENS" end
+    if provider == "Claude" then return finishReason == "MAX_TOKENS" or finishReason == "MODEL_CONTEXT_WINDOW_EXCEEDED" end
     return finishReason == "LENGTH" or finishReason == "MAX_TOKENS" or finishReason == "TOKEN_LIMIT"
 end
 
 loc.API.GetProviderTruncationDiagnostic = function(info)
     if type(info) ~= "table" or not info.truncated then return "" end
-    return " Provider output stopped at its output-token limit (provider="
-        .. tostring(info.provider or "unknown")
-        .. ", finish_reason=" .. tostring(info.finishReason or "unknown") .. ")."
+    if tostring(info.finishReason):upper()=="MODEL_CONTEXT_WINDOW_EXCEEDED" then
+        return " The provider reached the model's context window before completing the output."
+    end
+    return " The provider reached its output-token limit before completing the output."
 end
 
 loc.API.PerformRequest = function(messages, systemPrompt, config, requestMeta, usagePurpose)
@@ -15278,8 +15345,12 @@ loc.API.PerformRequest = function(messages, systemPrompt, config, requestMeta, u
         loc.API.RequestUsagePurpose,requestMeta,systemPrompt
     )
     if not tostring(loc.API.ResponseText or ""):match("%S") then
-        error(tostring(loc.API.EmptyResponseReason
-            or "The provider returned an empty text response. Check the selected model and the provider response."), 0)
+        local refused=loc.API.IsProviderRefusal(loc.API.ResponseFinishReason)
+        local code=refused and "PROVIDER_REFUSED" or (loc.API.ResponseOutputTruncated and "PROVIDER_TRUNCATED" or "EMPTY_PROVIDER_RESPONSE")
+        loc.API.RequestStage(requestMeta,"Provider response",code,"$","Nonempty provider text",nil)
+        error(refused and "The provider stopped or refused this response."
+            or (loc.API.ResponseOutputTruncated and "The provider reached its output limit before returning text.")
+            or "The provider returned an empty text response. Retry manually.",0)
     end
     return loc.API.ResponseText, {
         provider = loc.API.ResponseProvider,
@@ -15768,7 +15839,12 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
     local reactive=any({"reactive chart","reactive graph","reactive charts","reactive graphs","native interactive chart","native interactive graph","กราฟโต้ตอบ","กราฟปรับค่าได้","reactive pie","reactive scatter","reactive candlestick","reactive bar","reactive line"})
     local preview=any({"content preview","code preview","code block","code fence","code fences","fenced block","กล่องโค้ด","พรีวิวโค้ด"})
     local titled=any({"titled","with the title","named preview","ตั้งชื่อ","ชื่อกล่อง"})
-    if not tutorial then
+    local plain=any({"plain text only","text only","prose only","without ui","no ui","do not use ui","ข้อความอย่างเดียว","ตอบเป็นข้อความ","ไม่ใช้ ui"})
+    if plain then return "Standard",false,false end
+    local title=t:match("^%s*(.-)[%.!%s]*$")
+    local calculator=title=="calculator" or title=="เครื่องคิดเลข"
+        or (action and not explanatory and any({"calculator","เครื่องคิดเลข"}))
+    if not tutorial and not avoidGenerative then
         local sceneIntent=loc.API.GetSceneIntent(t,chatID,userIndex)
         if sceneIntent then return "Generative",true,true,sceneIntent end
         if nativeOn and reactive and action then
@@ -15780,7 +15856,8 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
         if nativeOn and titled and not avoidGenerative then return "Native",false,false,nil,"preview" end
         return "Standard",false,false
     end
-    if not explicitNative and (plainFormat or avoidGenerative) then return "Standard",false,false end
+    if not explicitNative and not calculator and (plainFormat or avoidGenerative) then return "Standard",false,false end
+    if avoidGenerative then explicitGenerative=false end
     if explanatory and not compare and (tutorial or not (nativeOn and asksForNative and action)) then
         return "Standard", false, false
     end
@@ -15791,6 +15868,7 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
     if any({"layout with script","scripted native layout","สคริปต์ใน native","สคริปต์ในเลย์เอาต์"}) and not explicitGenerative then
         return "Native",false,false,nil,"script-disabled"
     end
+    if calculator and not explicitGenerative then return "Native",false,false,nil,"composition" end
     if action and not explicitGenerative and not explanatory then
         local art=any({"using shapes","with shapes","image by layout","illustration","landscape","sunset","geometric art","shape editor",
             "pixel art","flowchart","วาดภาพ","ภาพพระอาทิตย์ตก","วาดรูป","รูปทรง","ผังงาน"})
@@ -15822,7 +15900,8 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
     local ackWords={["ok"]=true,["okay"]=true,["yes"]=true,["sure"]=true,["ได้เลย"]=true,["โอเค"]=true,["ตกลง"]=true,["ใช่"]=true}
     local revision = any({"retry","again","continue","change","update","fix","add","switch","make it","use that","sort it","filter it","try that","same data","try again","next","ปรับ","แก้","ต่อ","เพิ่ม","อีกครั้ง","ลองใหม่"})
     local short=normalizeShort(t)
-    if (retryWords[short] or revision) and #t<=300 and not gameCreation and not explicitGenerative and not explicitNative and not namedChart and not data then
+    local contextual=revision and any({"it","that","the panel","the layout","previous","same","again","เมื่อกี้","เดิม","อันนี้","ให้มัน"})
+    if (retryWords[short] or contextual) and #t<=300 and not gameCreation and not explicitGenerative and not explicitNative and not namedChart and not data then
         local chat = loc.API.ChatData and loc.API.ChatData[tostring(chatID or "")]
         local messages = chat and chat.Messages or {}
         local last=tonumber(userIndex) and math.min(#messages,math.floor(userIndex)-1) or #messages
@@ -21072,13 +21151,11 @@ do
         edit.refresh()
         restore()
     end
-    function edit.position(otherWidth)
+    function edit.position(size,composerTop,top,otherWidth)
         if not menu then return end
-        local size=chat.AbsoluteSize
-        local bottom=math.floor(size.Y+c_input.Position.Y.Offset)-4
-        local top=math.max(5,c_scr.Position.Y.Offset)
+        local bottom=math.clamp(composerTop-4,0,size.Y)
         local height=math.clamp(bottom-top,0,336)
-        local right=math.floor(size.X)-5-(otherWidth and otherWidth+5 or 0)
+        local right=size.X-5-(otherWidth and otherWidth+5 or 0)
         local width=math.clamp(right-5,0,232)
         menu.Visible=c_input.Visible and not loc.API.PolicyReadOnly and width>36 and height>32
         menu.Size=UDim2.fromOffset(width,height)
@@ -21202,6 +21279,12 @@ do
         close.Activated:Connect(edit.close)
         item("Copy","copy",nil,copy)
         item("Paste","file-text",nil,paste)
+        item("Clear Input","trash-2",nil,function()
+            if loc.API.PolicyReadOnly or not c_box.TextEditable then return end
+            if edit.reset("",nil,nil,1,-1) then
+                ding("Input text cleared.",2,150,210,255)
+            end
+        end)
         divider()
         category("Formatting")
         for _,style in ipairs({{"Bold","<b>B</b>"},{"Italic","<i>I</i>"},{"Underline","<u>U</u>"}}) do
@@ -21399,22 +21482,38 @@ do
         local surface=UDim2.new(1,0,0,layout.frame)
         local scrollOffset=UDim2.fromOffset(0,layout.offset)
         local scrollSize=UDim2.new(1,0,1,-layout.offset)
+        local composerOffset=-layout.input-keyboard
+        local composerTop=size.Y+composerOffset
         local changed=c_fr.Size~=surface or c_scr.Position~=scrollOffset or c_scr.Size~=scrollSize
         if changed and loc.API.ChatScroll and loc.API.ChatScroll.viewportChanging then loc.API.ChatScroll.viewportChanging() end
         set(c_input,"Size",UDim2.new(1,0,0,layout.input))
-        set(c_input,"Position",UDim2.new(0,0,1,-layout.input-keyboard))
+        set(c_input,"Position",UDim2.new(0,0,1,composerOffset))
         set(c_fr,"Size",surface)
         set(c_attach,"Visible",layout.attachment>0)
         set(c_attach,"Size",UDim2.new(1,0,0,layout.attachment))
         set(c_scr,"Position",scrollOffset)
         set(c_scr,"Size",scrollSize)
         local editor=loc.API.ComposerEditor
-        local sideBySide=c_state and editor and editor.isOpen and editor.isOpen()
-        local menuWidth=math.min(300,math.max(0,math.floor(sideBySide and size.X*0.52 or size.X-10)))
+        local editorOpen=editor and editor.isOpen and editor.isOpen()
         local menuY=math.max(5,layout.offset)
         local showMore=c_state and layout.frame>menuY+5
+        local sideBySide=showMore and editorOpen and size.X>=270
+        local menuWidth=math.min(300,math.max(0,math.floor(sideBySide and size.X*0.52 or size.X-10)))
+        local menuHeight=showMore and layout.frame-menuY-5 or 0
+        local editorTop=menuY
+        if showMore and editorOpen and not sideBySide then
+            -- Put Options above My Input in a narrow chat. If the keyboard
+            -- leaves too little room for two panels, restore Options on close.
+            if menuHeight>=112 then
+                menuHeight=math.floor(menuHeight*0.45)
+                editorTop=menuY+menuHeight+5
+            else
+                showMore=false
+                menuHeight=0
+            end
+        end
         set(c_options,"Position",UDim2.new(1,-menuWidth-5,0,menuY))
-        set(c_options,"Size",UDim2.fromOffset(menuWidth,showMore and layout.frame-menuY-5 or 0))
+        set(c_options,"Size",UDim2.fromOffset(menuWidth,menuHeight))
         set(c_options,"Visible",showMore)
         local top=multi and vertical or 0
         local boxHeight=multi and lineHeight+1+fitSlack or math.max(layout.input,oneLine+1)
@@ -21435,7 +21534,7 @@ do
         local scroll=viewport.CanvasPosition
         local clamped=math.clamp(scroll.Y,0,canvas-layout.input)
         if scroll.X~=0 or scroll.Y~=clamped then viewport.CanvasPosition=Vector2.new(0,clamped) end
-        if editor then editor.position(showMore and menuWidth or nil) end
+        if editor then editor.position(size,composerTop,editorTop,sideBySide and menuWidth or nil) end
         if changed then
             caret=true
             if loc.API.GhostTrace then loc.API.GhostTrace.record("composer-viewport") end
@@ -21710,6 +21809,7 @@ do
         for _,connection in ipairs(connections) do connection:Disconnect() end
     end)
     function w.startWelcome()
+        if loc.API.AttachmentPicker then loc.API.AttachmentPicker.close() end
         selected=nil
         stop()
         if loc.API.EditingMessage then loc.API.CancelMessageEdit(nil,nil,nil,true) end
@@ -21741,6 +21841,9 @@ do
 end
 
 loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
+    if loc.API.AttachmentPicker and tostring(chatID or "")~=tostring(loc.API.ActiveChatID or "") then
+        loc.API.AttachmentPicker.close()
+    end
     if tostring(chatID or "")~=tostring(loc.API.ActiveChatID or "") and loc.API.UIRecovery and loc.API.UIRecovery.cancelActive then
         loc.API.UIRecovery.cancelActive()
     end
@@ -23980,34 +24083,46 @@ function loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeP
         end
     end
     local standaloneNative=false
+    local validNative=false
+    local nativeProblem
     local nativeRaw
+    local hasProtectedProse=false
     local ordinaryProse=prose
     for _,replacement in ipairs(nativeProtected or {}) do
         local text=replacement.text
+        nativeProblem=nativeProblem or replacement.issue
+        if replacement.displayProse and type(text)=="string"
+            and text:gsub("%[%[ARCSEN_[^%]]+%]%]",""):find("%S") then hasProtectedProse=true end
         if replacement.token then
             local token=replacement.token:gsub("([^%w])","%%%1")
             ordinaryProse=ordinaryProse:gsub(token,"")
         end
         if type(text)=="string" and text:sub(1,17)=="[[ARCSEN_NATIVE]]" then
             standaloneNative=true
+            if not requestMeta.ExpectsChatUI then
+                local parts,_,problem=loc.API.ParseNativeResponse(text)
+                replacement.parts=parts
+                replacement.parseIssue=problem
+                nativeProblem=nativeProblem or problem
+                for _,part in ipairs(parts) do if part.kind=="block" then validNative=true; break end end
+            end
             if trace.inspectNext and not nativeRaw then nativeRaw=text:sub(18,-19) end
             requestMeta.diagnosticBytes=math.min(500000,(requestMeta.diagnosticBytes or 0)+#text-35)
         elseif replacement.bytes then
             requestMeta.diagnosticBytes=math.min(500000,(requestMeta.diagnosticBytes or 0)+replacement.bytes)
         end
     end
-    local hasSurrounding=ordinaryProse:gsub("%[%[ARCSEN_[^%]]+%]%]",""):find("%S")~=nil
-    local partial=requestMeta.AllowPartialNative==true and hasSurrounding
+    local hasSurrounding=hasProtectedProse or ordinaryProse:gsub("%[%[ARCSEN_[^%]]+%]%]",""):find("%S")~=nil
+    local canPreserve=not requestMeta.ExpectsChatUI and not knownAt and requestMeta.NativeResponseEnabled~=false
+        and (hasSurrounding or validNative) and (nativeProblem~=nil or standaloneNative)
+    local partial=canPreserve and requestMeta.AllowPartialNative==true
     local unknown=loc.API.UnknownResponseProtocol(prose,requestMeta.ExpectsChatUI)
     local failure=loc.API.ValidateRequestedUI(spec,requestMeta,responseInfo,markerError or unknown,descriptorError,standaloneNative)
     local kind=requestMeta.NativeIntent
     if not kind and nativeProtected and not requestMeta.ExpectsChatUI then
-        for _,replacement in ipairs(nativeProtected) do
-            if replacement.issue then
-                structured=replacement.issue
-                if not hasSurrounding then failure=failure or trace.format(structured) end
-                break
-            end
+        if nativeProblem then
+            structured=nativeProblem
+            if not canPreserve then failure=failure or trace.format(structured) end
         end
     end
     local policy=loc.API.RenderPolicy
@@ -24027,7 +24142,7 @@ function loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeP
             local found=false
             local geometry=0
             for _,replacement in ipairs(nativeProtected or {}) do
-                local parts,_,parseIssue=loc.API.ParseNativeResponse(replacement.text)
+                local parts,parseIssue=replacement.parts or {},replacement.parseIssue
                 if replacement.issue or parseIssue then
                     structured=replacement.issue or parseIssue
                     if trace.inspectNext then
@@ -24081,8 +24196,12 @@ function loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeP
             if code then structured=trace.issue("Output contract",code,"$","The capability required by the current route",nil,"Follow the existing guide and return a complete descriptor.") end
         end
     end
-    if failure then trace.capture(raw or nativeRaw) end
-    return spec,prose,failure,structured
+    if failure or structured then trace.capture(raw or nativeRaw) end
+    local preservable=canPreserve and not unknown and not markerError and not descriptorError
+        and (not failure or not failure:find("^Permission"))
+        and not (structured and (structured.code=="NATIVE_EXEC_DISABLED" or structured.code=="UNKNOWN_PROTOCOL"))
+        and not (failure and failure:find("^Resource budget"))
+    return spec,prose,failure,structured,preservable
 end
 
 -- Store only sampling options; credentials and live permission flags come from the
@@ -24439,6 +24558,10 @@ loc.API.FailGeneration = function(chatID, runID, userIndex, reason, issue)
     pcall(function() loc.API.SetChatState(chatID, "Abnormal") end)
     if tostring(loc.API.ActiveChatID or "") == tostring(chatID) then
         pcall(function()
+            local code=issue and issue.code
+            ding(code and ("Request failed · "..code..". See the chat for details.") or "Request failed. See the chat for details.",5,255,175,110)
+        end)
+        pcall(function()
             loc.API.RenderChat(chatID, true)
             loc.API.SetThinkingStatus(chatID,meta and meta.RecoveryAttempt and "Recovery Failed" or "Request failed")
             if not msg or not msg.canRetry or #chat.Messages~=userIndex then
@@ -24643,7 +24766,6 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         ResponseRoute = responseRoute,
         SceneIntent = sceneIntent,
         NativeIntent = nativeIntent,
-        AllowPartialNative = nativeIntent=="plot" and routeText:lower():find("markdown",1,true)~=nil,
         RecoveryLimit=loc.API.RenderPolicy and loc.API.RenderPolicy.recoveryLimit(loc.API.ChatPreferences.JSONRecovery) or 0,
         NativeResponseEnabled = loc.API.ChatPreferences and loc.API.ChatPreferences.NewAIResponse == true,
         ExpectsChatUI = expectsGenerativeUI == true,
@@ -24834,12 +24956,10 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         end
         if not current() then return end
         if rejectUnknown() then return end
-        local recovered
+        local recovered,partialFailure,partialIssue
         if requestMeta.RecoveryLimit>0 and (uiTurn() or nativeProtected) and loc.API.ActiveChatID==chatID then
-            local _,_,errorText,diagnostic=loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeProtected)
-            local finish=type(responseInfo)=="table" and tostring(responseInfo.finishReason):upper() or ""
-            local blocked=finish=="SAFETY" or finish=="BLOCKLIST" or finish=="CONTENT_FILTER"
-                or finish=="PROHIBITED_CONTENT" or finish=="SPII" or finish=="RECITATION"
+            local _,_,errorText,diagnostic,preservable=loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeProtected)
+            local blocked=type(responseInfo)=="table" and loc.API.IsProviderRefusal(responseInfo.finishReason)
             if errorText and not blocked then
                 local validate,native=loc.API.UIRecovery.prepare(responseText,nativeProtected,requestMeta)
                 if validate then
@@ -24864,18 +24984,19 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
                     requestMeta.Recovering=false
                     if not current() then return end
                     if not stillRecovering() then
-                        loc.API.FailGeneration(chatID,runID,userIndex,errorText,diagnostic)
+                        loc.API.FailGeneration(chatID,runID,userIndex,errorText or "Recovery cancelled.",diagnostic)
                         return
                     end
                     if not recovered then
-                        loc.API.FailGeneration(chatID,runID,userIndex,errorText,diagnostic)
-                        return
+                        if not preservable then loc.API.FailGeneration(chatID,runID,userIndex,errorText,diagnostic); return end
+                        partialFailure,partialIssue=errorText,diagnostic
                     end
                 end
             end
         end
-        if not recovered and (uiTurn() or requestMeta.WorkspaceRetry) and type(responseInfo)=="table" and responseInfo.truncated then
-            loc.API.FailGeneration(chatID,runID,userIndex,"Provider output · TRUNCATED · The UI did not finish.")
+        if not recovered and requestMeta.WorkspaceRetry and not uiTurn()
+            and type(responseInfo)=="table" and responseInfo.truncated then
+            loc.API.FailGeneration(chatID,runID,userIndex,"Provider output · TRUNCATED · The replacement did not finish.")
             return
         end
         -- Once a response is accepted, keep the tab busy through response handling.
@@ -24988,15 +25109,25 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
             loc.API.ClearThinkingStatus(2)
             return
         end
-        local spec,prose,failure,issue
+        local spec,prose,failure,issue,preservable
         if recovered then
             spec,prose,nativeProtected=recovered.spec,recovered.prose,recovered.protected
         else
-            spec,prose,failure,issue=loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeProtected)
+            spec,prose,failure,issue,preservable=loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeProtected)
         end
-        if failure then
+        if failure and not preservable then
             loc.API.FailGeneration(chatID,runID,userIndex,failure,issue)
             return
+        end
+        if (failure or issue) and preservable then
+            partialFailure,partialIssue=partialFailure or failure or "A Native component could not be rendered.",partialIssue or issue
+            loc.API.GenerationTrace.record(requestMeta,"Partial response",partialIssue)
+            local code=partialIssue and partialIssue.code or "NATIVE_PARTIAL"
+            if type(responseInfo)=="table" and responseInfo.truncated then code="TRUNCATED" end
+            local status="Partial response · "..code..". Some requested content may be missing. Use Retry to try again."
+            if partialIssue and partialIssue.recovery then status..=" Recovery: "..partialIssue.recovery.code.."." end
+            prose..="\n\n"..status
+            if loc.API.ActiveChatID==chatID then ding(status,5,255,185,110) end
         end
         responseText=prose
         local parsedMessages = loc.API.ParseAssistantMessages(responseText)
@@ -25179,12 +25310,12 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
             end)
         end
         if not current() then return end
-        loc.API.SetChatState(chatID, parsedState or "Good", parsedStateBG, parsedStateText)
+        loc.API.SetChatState(chatID, partialFailure and "Abnormal" or parsedState or "Good", parsedStateBG, parsedStateText)
         if not current() then return end
         if loc.API.ActiveChatID == chatID then
             loc.API.RenderChat(chatID, true)
             if not current() then return end
-            loc.API.SetThinkingStatus(chatID, "Completed · " .. string.format("%.1f", loc.API.ChatData[chatID].ThinkingDuration or 0) .. "s")
+            loc.API.SetThinkingStatus(chatID, (partialFailure and "Partial response" or "Completed") .. " · " .. string.format("%.1f", loc.API.ChatData[chatID].ThinkingDuration or 0) .. "s")
             loc.API.ClearThinkingStatus(3)
         end
         if not startingChat.IsDraft and not requestMeta.LimitKind and not loc.API.ChatData[chatID].TitleGenerated then
@@ -25976,6 +26107,7 @@ loc.API.SendMessage = function(rawText)
     end
     local sentChatID = loc.API.NewChatID
     local sentIndex = #draft.Messages
+    if loc.API.AttachmentPicker then loc.API.AttachmentPicker.close() end
     loc.API.ActiveChatID = sentChatID
     loc.API.Workspace.refreshWelcome()
     loc.API.RestoringDraft=true
@@ -26313,11 +26445,10 @@ loc.API.TextAttachmentExtensions = {
 }
 loc.API.ImageAttachmentMimes = {png="image/png", jpg="image/jpeg", jpeg="image/jpeg", webp="image/webp"}
 loc.API.GetAttachmentInfo = function(path)
-    loc.API.AttachmentPathLower = tostring(path or ""):lower():gsub("\\", "/")
-    loc.API.AttachmentExt = loc.API.AttachmentPathLower:match("%.([%w]+)$") or ""
-    if loc.API.TextAttachmentExtensions[loc.API.AttachmentExt] then return "text", "text/plain" end
-    if loc.API.ImageAttachmentMimes[loc.API.AttachmentExt] then return "image", loc.API.ImageAttachmentMimes[loc.API.AttachmentExt] end
-    if loc.API.AttachmentExt == "pdf" then return "document", "application/pdf" end
+    local extension=tostring(path or ""):lower():match("%.([%w]+)$")
+    if loc.API.TextAttachmentExtensions[extension] then return "text", "text/plain" end
+    if loc.API.ImageAttachmentMimes[extension] then return "image", loc.API.ImageAttachmentMimes[extension] end
+    if extension=="pdf" then return "document", "application/pdf" end
     return nil, nil
 end
 
@@ -26351,7 +26482,8 @@ loc.API.LoadMultimodalAttachments = function(message, provider,requestMeta)
             end
 
             if loc.API.AttachmentKindNow == "image" or loc.API.AttachmentKindNow == "document" then
-                loc.API.AttachmentPathNow = tostring(attachment.path or "")
+                local safePath,pathProblem=loc.API.AttachmentFiles.path(attachment.path,false)
+                loc.API.AttachmentPathNow = safePath or ""
                 loc.API.AttachmentNameNow = tostring(attachment.name or loc.API.AttachmentPathNow or "unknown")
                 loc.API.AttachmentMissingReason = nil
                 loc.API.AttachmentBinaryReady = false
@@ -26361,7 +26493,7 @@ loc.API.LoadMultimodalAttachments = function(message, provider,requestMeta)
                 -- files are recorded as unavailable and skipped instead of aborting
                 -- the entire conversation request.
                 if loc.API.AttachmentPathNow == "" then
-                    loc.API.AttachmentMissingReason = "missing path"
+                    loc.API.AttachmentMissingReason = pathProblem or "missing path"
                 elseif type(isfile) == "function" then
                     loc.API.AttachmentExistsCheckOK, loc.API.AttachmentExistsNow = pcall(isfile, loc.API.AttachmentPathNow)
                     if loc.API.AttachmentExistsCheckOK and not loc.API.AttachmentExistsNow then
@@ -26377,7 +26509,13 @@ loc.API.LoadMultimodalAttachments = function(message, provider,requestMeta)
                         if not loc.API.FileReadOK or type(loc.API.FileBinary) ~= "string" or #loc.API.FileBinary == 0 then
                             loc.API.AttachmentMissingReason = "file is missing or unreadable"
                         else
-                            loc.API.AttachmentBinaryReady = true
+                            local _,extensionMime=loc.API.GetAttachmentInfo(loc.API.AttachmentPathNow)
+                            local mime=attachment.mimeType or extensionMime
+                            local kind=loc.API.AttachmentKindNow
+                            local valid,why=loc.API.AttachmentFiles.checkData(kind,mime,loc.API.FileBinary)
+                            if not valid then
+                                loc.API.AttachmentMissingReason=why or "attachment type changed"
+                            else loc.API.AttachmentBinaryReady = true end
                         end
                     end
                 end
@@ -26408,17 +26546,7 @@ loc.API.LoadMultimodalAttachments = function(message, provider,requestMeta)
                             error(loc.API.GenerationTrace.format(issue),0)
                         end
                     end
-                    loc.API.FileMimeNow = tostring(attachment.mimeType or select(2, loc.API.GetAttachmentInfo(loc.API.AttachmentPathNow)) or "")
-                    if loc.API.AttachmentKindNow == "image" then
-                        loc.API.FileSignatureOK = (loc.API.FileMimeNow == "image/png" and loc.API.FileBinary:sub(1,8) == "\137PNG\r\n\26\n")
-                            or (loc.API.FileMimeNow == "image/jpeg" and loc.API.FileBinary:byte(1) == 255 and loc.API.FileBinary:byte(2) == 216)
-                            or (loc.API.FileMimeNow == "image/webp" and loc.API.FileBinary:sub(1,4) == "RIFF" and loc.API.FileBinary:sub(9,12) == "WEBP")
-                        if not loc.API.FileSignatureOK then error("Attached file is not a valid PNG, JPEG, or WebP image: " .. loc.API.AttachmentNameNow) end
-                    else
-                        if loc.API.FileMimeNow ~= "application/pdf" or loc.API.FileBinary:sub(1,5) ~= "%PDF-" then
-                            error("Attached document is not a valid PDF file: " .. loc.API.AttachmentNameNow)
-                        end
-                    end
+                    loc.API.FileMimeNow = attachment.mimeType or select(2, loc.API.GetAttachmentInfo(loc.API.AttachmentPathNow))
                     loc.API.ProviderAttachments[#loc.API.ProviderAttachments + 1] = {
                         kind = loc.API.AttachmentKindNow,
                         mimeType = loc.API.FileMimeNow,
@@ -26490,258 +26618,315 @@ loc.API.BuildProviderMessageContent = function(message, provider,requestMeta)
     return loc.API.ProviderContentParts
 end
 
--- Attachment file discovery starts at the executor's root path (""), not Editor/Tabs.
--- Direct paths and unique filenames support multiple text/code/image formats.
-loc.API.ScanAttachFiles = function()
-    if type(listfiles) ~= "function" then
-        return {}, "The executor does not provide listfiles(), so Arcsen cannot scan the file root."
-    end
-    loc.API.AttachScanFiles = {}
-    loc.API.AttachScanVisited = {}
-    loc.API.AttachScanSeenFiles = {}
-    loc.API.AttachScanFileCount = 0
-    loc.API.AttachScanMaxFiles = 1500
-    loc.API.AttachScanMaxDepth = 8
-
-    loc.API.AttachScanWalk = function(folderPath, depth)
-        if depth > loc.API.AttachScanMaxDepth or loc.API.AttachScanFileCount >= loc.API.AttachScanMaxFiles then return end
-        loc.API.AttachScanFolderKey = tostring(folderPath or "")
-        if loc.API.AttachScanVisited[loc.API.AttachScanFolderKey] then return end
-        loc.API.AttachScanVisited[loc.API.AttachScanFolderKey] = true
-        loc.API.AttachScanOK, loc.API.AttachScanResult = pcall(function()
-            return listfiles(loc.API.AttachScanFolderKey)
-        end)
-        if not loc.API.AttachScanOK or type(loc.API.AttachScanResult) ~= "table" then return end
-
-        for _, attachPathValue in ipairs(loc.API.AttachScanResult) do
-            if loc.API.AttachScanFileCount >= loc.API.AttachScanMaxFiles then break end
-            if type(attachPathValue) == "string" then
-                loc.API.AttachScanPath = attachPathValue:gsub("\\", "/")
-                if type(isfolder) == "function" then
-                    loc.API.AttachScanIsFolderOK, loc.API.AttachScanIsFolder = pcall(isfolder, attachPathValue)
-                    if not loc.API.AttachScanIsFolderOK then loc.API.AttachScanIsFolder = false end
-                else
-                    loc.API.AttachScanIsFolder = false
-                end
-                if loc.API.AttachScanIsFolder == true then
-                    loc.API.AttachScanWalk(attachPathValue, depth + 1)
-                elseif loc.API.GetAttachmentInfo(loc.API.AttachScanPath) then
-                    loc.API.AttachScanKey = loc.API.AttachScanPath:lower()
-                    if not loc.API.AttachScanSeenFiles[loc.API.AttachScanKey] then
-                        loc.API.AttachScanSeenFiles[loc.API.AttachScanKey] = true
-                        loc.API.AttachScanFileCount += 1
-                        loc.API.AttachScanName = loc.API.AttachScanPath:match("([^/]+)$") or loc.API.AttachScanPath
-                        loc.API.AttachScanKind, loc.API.AttachScanMime = loc.API.GetAttachmentInfo(loc.API.AttachScanPath)
-                        loc.API.AttachScanFiles[#loc.API.AttachScanFiles + 1] = {
-                            name = loc.API.AttachScanName,
-                            path = attachPathValue,
-                            kind = loc.API.AttachScanKind,
-                            mimeType = loc.API.AttachScanMime,
-                            readOnly = loc.API.AttachScanName:lower() == "draft.json"
-                        }
-                    end
-                end
+-- Local, user-driven attachments. All discovery and ingestion share this scope.
+loc.API.AttachmentFiles={}
+do
+    local api=loc.API
+    local files=api.AttachmentFiles
+    local private={account=true,accounts=true,auth=true,credentials=true,secrets=true,sessions=true,
+        token=true,tokens=true,credential=true,password=true,passwords=true,apikey=true,apikeys=true,
+        session=true,secret=true,authorization=true,authentication=true,passphrase=true,passphrases=true,
+        [".pem"]=true,[".key"]=true,[".p12"]=true,[".pfx"]=true,[".keystore"]=true,
+        ["draft.json"]=true,["arcsenchats.json"]=true,["savelogin.json"]=true}
+    function files.path(value,allowRoot)
+        local path,why=api.NormaliseWorkspacePath(value,allowRoot,true)
+        if not path then return nil,why end
+        if not utf8.len(path) or path:find("[:<>?|*%[%]]") then return nil,"Invalid Workspace path." end
+        local lower=path:lower()
+        if lower:sub(1,19)=="experiencesettings/" and lower~="experiencesettings/editor"
+            and lower:sub(1,26)~="experiencesettings/editor/" then
+            return nil,"Protected application data cannot be attached."
+        end
+        for part in path:gmatch("[^/]+") do
+            local name=part:lower()
+            if part:match("^%s*%.") or part:match("[. ]$") or private[name] or private[name:match("(%.[%w]+)$")] then
+                return nil,"Protected application data cannot be attached."
+            end
+            local words=part:gsub("(%l)(%u)","%1 %2"):lower():gsub("api[ ._%-]+key","apikey")
+            for word in words:gmatch("[%a]+") do
+                if private[word] then return nil,"Protected application data cannot be attached." end
             end
         end
+        return path
     end
 
-    loc.API.AttachRootOK, loc.API.AttachRootResult = pcall(function()
-        return listfiles("")
-    end)
-    if loc.API.AttachRootOK and type(loc.API.AttachRootResult) == "table" then
-        -- Walk each root entry so both folders and root-level files can be found.
-        for _, rootEntry in ipairs(loc.API.AttachRootResult) do
-            if loc.API.AttachScanFileCount >= loc.API.AttachScanMaxFiles then break end
-            if type(rootEntry) == "string" then
-                loc.API.AttachRootEntry = rootEntry:gsub("\\", "/")
-                if type(isfolder) == "function" then
-                    loc.API.AttachRootFolderOK, loc.API.AttachRootIsFolder = pcall(isfolder, rootEntry)
-                    if not loc.API.AttachRootFolderOK then loc.API.AttachRootIsFolder = false end
-                else
-                    loc.API.AttachRootIsFolder = false
+    function files.owner()
+        return api.ActiveChatID,api.EditSession,api.PendingInputFiles
+    end
+    function files.current(owner)
+        local id,edit,pending=files.owner()
+        return not api.PolicyReadOnly and id==owner.id and edit==owner.edit and pending==owner.pending
+    end
+    function files.pending(path,verifyAliases,current)
+        local name=path:lower()
+        for _,entry in ipairs(api.PendingInputFiles) do
+            local existing=files.path(entry.path,false)
+            if existing==path then return true end
+            if existing and existing:lower()==name and verifyAliases then
+                -- Treat differently cased paths as distinct only when the host listed both spellings.
+                local folder=path:match("^(.*)/") or ""
+                local a,b=false,false
+                for _,candidate in ipairs(files.list(folder,current,nil,true) or {}) do
+                    a=a or candidate.path==path
+                    b=b or candidate.path==existing
                 end
-                if loc.API.AttachRootIsFolder == true then
-                    loc.API.AttachScanWalk(rootEntry, 1)
-                elseif loc.API.GetAttachmentInfo(loc.API.AttachRootEntry) then
-                    loc.API.AttachRootKey = loc.API.AttachRootEntry:lower()
-                    if not loc.API.AttachScanSeenFiles[loc.API.AttachRootKey] then
-                        loc.API.AttachScanSeenFiles[loc.API.AttachRootKey] = true
-                        loc.API.AttachScanFileCount += 1
-                        loc.API.AttachRootName = loc.API.AttachRootEntry:match("([^/]+)$") or loc.API.AttachRootEntry
-                        loc.API.AttachRootKind, loc.API.AttachRootMime = loc.API.GetAttachmentInfo(loc.API.AttachRootEntry)
-                        loc.API.AttachScanFiles[#loc.API.AttachScanFiles + 1] = {
-                            name = loc.API.AttachRootName,
-                            path = rootEntry,
-                            kind = loc.API.AttachRootKind,
-                            mimeType = loc.API.AttachRootMime,
-                            readOnly = loc.API.AttachRootName:lower() == "draft.json"
-                        }
-                    end
-                end
+                if not (a and b) then return true end
             end
         end
-    else
-        -- Some executors don't accept an empty root path; exact full paths still work in AddInputFile.
-        return {}, "The executor could not list the root path with listfiles(\"\"). Enter a full file path instead."
-    end
-
-    table.sort(loc.API.AttachScanFiles, function(a, b)
-        if a.name:lower() == b.name:lower() then return a.path:lower() < b.path:lower() end
-        return a.name:lower() < b.name:lower()
-    end)
-    return loc.API.AttachScanFiles
-end
-
-loc.API.AddSingleInputFile = function(filePathOrName, quietSuccess)
-    loc.API.AddFileQuery = tostring(filePathOrName or ""):gsub("^%s+", ""):gsub("%s+$", "")
-    loc.API.AddFileNormalizedQuery = loc.API.AddFileQuery:gsub("\\", "/")
-    if loc.API.AddFileQuery == "" then
-        meg("Enter a filename or full path first.", nil, "Center", true, 255, 180, 80)
-        return false
-    end
-    loc.API.AddFileKind, loc.API.AddFileMime = loc.API.GetAttachmentInfo(loc.API.AddFileNormalizedQuery)
-    if not loc.API.AddFileKind then
-        meg("Unsupported file type. Use supported text/code files, PNG/JPG/WebP images, or PDF documents.", nil, "Center", true, 255, 180, 80)
         return false
     end
 
-    loc.API.AddFileMatch = nil
-    -- Prefer an exact user-provided path, without requiring a root scan.
-    if type(isfile) == "function" then
-        loc.API.AddFileDirectCheckOK, loc.API.AddFileDirectExists = pcall(isfile, loc.API.AddFileQuery)
-        if loc.API.AddFileDirectCheckOK and loc.API.AddFileDirectExists then
-            loc.API.AddFileDirectName = loc.API.AddFileNormalizedQuery:match("([^/]+)$") or loc.API.AddFileNormalizedQuery
-            loc.API.AddFileMatch = {
-                name = loc.API.AddFileDirectName,
-                path = loc.API.AddFileQuery,
-                kind = loc.API.AddFileKind,
-                mimeType = loc.API.AddFileMime,
-                readOnly = loc.API.AddFileDirectName:lower() == "draft.json"
-            }
-        end
-    end
-
-    if not loc.API.AddFileMatch then
-        loc.API.AddFileList, loc.API.AddFileScanNote = loc.API.ScanAttachFiles()
-        loc.API.AddFileCandidates = {}
-        for _, attachCandidate in ipairs(loc.API.AddFileList or {}) do
-            loc.API.AddFileCandidatePath = tostring(attachCandidate.path or ""):gsub("\\", "/")
-            if loc.API.AddFileCandidatePath:lower() == loc.API.AddFileNormalizedQuery:lower() then
-                loc.API.AddFileMatch = attachCandidate
-                break
-            elseif not loc.API.AddFileNormalizedQuery:find("/", 1, true)
-                and tostring(attachCandidate.name or ""):lower() == loc.API.AddFileNormalizedQuery:lower() then
-                loc.API.AddFileCandidates[#loc.API.AddFileCandidates + 1] = attachCandidate
-            end
-        end
-        if not loc.API.AddFileMatch then
-            if #loc.API.AddFileCandidates == 1 then
-                loc.API.AddFileMatch = loc.API.AddFileCandidates[1]
-            elseif #loc.API.AddFileCandidates > 1 then
-                loc.API.AddFileCandidatePaths = {}
-                for _, ambiguousFile in ipairs(loc.API.AddFileCandidates) do
-                    loc.API.AddFileCandidatePaths[#loc.API.AddFileCandidatePaths + 1] = tostring(ambiguousFile.path)
-                end
-                meg("More than one file has that name. Enter its full path:\n" .. table.concat(loc.API.AddFileCandidatePaths, "\n"), nil, "Center", true, 255, 180, 80)
-                return false
-            end
-        end
-    end
-
-    if not loc.API.AddFileMatch then
-        meg("File not found. Enter a full path or a unique filename. " .. tostring(loc.API.AddFileScanNote or ""), nil, "Center", true, 255, 150, 100)
-        return false
-    end
-    for _, attachedFile in ipairs(loc.API.PendingInputFiles) do
-        if tostring(attachedFile.path or ""):gsub("\\", "/"):lower() == tostring(loc.API.AddFileMatch.path or ""):gsub("\\", "/"):lower() then
-            meg("That file is already attached to this input.", nil, "Center", true, 255, 180, 80)
-            return false
-        end
-    end
-    if #loc.API.PendingInputFiles >= 3 then
-        meg("You can attach up to 3 files to one message.", nil, "Center", true, 255, 180, 80)
-        return false
-    end
-    loc.API.AddFileMatchKind, loc.API.AddFileMatchMime = loc.API.GetAttachmentInfo(loc.API.AddFileMatch.path or loc.API.AddFileMatch.name)
-    if not loc.API.AddFileMatchKind then
-        meg("Unsupported file type. Use supported text/code files, PNG/JPG/WebP images, or PDF documents.", nil, "Center", true, 255, 180, 80)
-        return false
-    end
-    loc.API.AddFileContent = ""
-    if loc.API.AddFileMatchKind == "image" or loc.API.AddFileMatchKind == "document" then
-        if type(readfile) ~= "function" then
-            meg("The executor cannot read binary attachments because readfile() is unavailable.", nil, "Center", true, 255, 100, 100)
-            return false
-        end
-        loc.API.AddFileBinaryReadOK, loc.API.AddFileBinaryData = pcall(readfile, loc.API.AddFileMatch.path)
-        if not loc.API.AddFileBinaryReadOK or type(loc.API.AddFileBinaryData) ~= "string" or #loc.API.AddFileBinaryData == 0 then
-            meg("Could not read the attachment. Check its path and executor permissions.", nil, "Center", true, 255, 100, 100)
-            return false
-        end
-        if #loc.API.AddFileBinaryData > 4 * 1024 * 1024 then
-            meg("Images and PDF files must be 4 MB or smaller per file.", nil, "Center", true, 255, 180, 80)
-            return false
-        end
-        if loc.API.AddFileMatchKind == "image" then
-            loc.API.AddFileImageSignature = (loc.API.AddFileMatchMime == "image/png" and loc.API.AddFileBinaryData:sub(1,8) == "\137PNG\r\n\26\n")
-                or (loc.API.AddFileMatchMime == "image/jpeg" and loc.API.AddFileBinaryData:byte(1) == 255 and loc.API.AddFileBinaryData:byte(2) == 216)
-                or (loc.API.AddFileMatchMime == "image/webp" and loc.API.AddFileBinaryData:sub(1,4) == "RIFF" and loc.API.AddFileBinaryData:sub(9,12) == "WEBP")
-            if not loc.API.AddFileImageSignature then
-                meg("The file signature does not match PNG, JPEG, or WebP image data.", nil, "Center", true, 255, 100, 100)
-                return false
-            end
-        elseif loc.API.AddFileMatchMime ~= "application/pdf" or loc.API.AddFileBinaryData:sub(1,5) ~= "%PDF-" then
-            meg("The file does not contain valid PDF data.", nil, "Center", true, 255, 100, 100)
-            return false
-        end
-    else
-        loc.API.AddFileContent, loc.API.AddFileReadError = loc.API.EditorReadFile(loc.API.AddFileMatch)
-        if type(loc.API.AddFileContent) ~= "string" then
-            meg(tostring(loc.API.AddFileReadError or "Could not read that text/code file."), nil, "Center", true, 255, 100, 100)
-            return false
-        end
-    end
-    loc.API.PendingInputFiles[#loc.API.PendingInputFiles + 1] = {
-        name = loc.API.AddFileMatch.name,
-        path = loc.API.AddFileMatch.path,
-        kind = loc.API.AddFileMatchKind,
-        mimeType = loc.API.AddFileMatchMime,
-        readOnly = loc.API.AddFileMatch.readOnly == true,
-        content = loc.API.AddFileContent
+    local extensions={
+        lua="code",luau="code",js="code",ts="code",py="code",html="code",css="code",
+        json="data",jsonc="data",xml="data",csv="data",yaml="data",yml="data",toml="data",
+        mp3="audio",wav="audio",ogg="audio",flac="audio",m4a="audio",aac="audio",
+        mp4="video",mov="video",webm="video",mkv="video",avi="video",
+        zip="archive",rar="archive",gz="archive",tar="archive",["7z"]="archive",
     }
-    loc.API.RefreshPendingAttachmentUI()
-    if not quietSuccess then
-        meg("Attached " .. loc.API.AddFileMatch.name .. (loc.API.AddFileMatch.readOnly and " (read-only; analysis only)." or "."), nil, "Center", true, 120, 210, 160)
+    function files.presentation(path)
+        local extension=path:lower():match("%.([%w]+)$")
+        return extensions[extension] or api.GetAttachmentInfo(path) or "other"
     end
-    return true
+
+    -- Bound retained metadata even when the host supplies an unusually large single-page result.
+    -- The legacy recursive lookup supplies its own smaller budget.
+    function files.list(folder,current,maxEntries,batch)
+        local path,why=files.path(folder,true)
+        if not path then return nil,why end
+        if type(listfiles)~="function" then return nil,"File List unavailable in this client. Use Manual Path." end
+        if current and not current() then return end
+        local ok,result=pcall(listfiles,path)
+        if current and not current() then return end
+        if not ok or type(result)~="table" then return nil,"Folder unavailable or access denied. Use Manual Path." end
+        local entries,seen={},{}
+        local prefix=path=="" and "" or path.."/"
+        maxEntries=math.min(maxEntries or 12000,12000)
+        local inspected=0
+        local incomplete=false
+        -- Some hosts return sparse tables. Ignore their keys and inspect the actual entries.
+        for _,value in pairs(result) do
+            if inspected>=maxEntries then incomplete=true; break end
+            if batch and inspected>0 and inspected%128==0 then task.wait() end
+            if current and not current() then return end
+            inspected+=1
+            local full
+            if type(value)=="string" then
+                local normalised=api.NormaliseWorkspacePath(value,false,true)
+                if normalised then
+                    full=normalised
+                    if prefix~="" and not full:find("/",1,true) then full=prefix..full end
+                    full=files.path(full,false)
+                else
+                    incomplete=true
+                end
+            else
+                incomplete=true
+            end
+            if full and full:sub(1,#prefix)==prefix then
+                local name=full:sub(#prefix+1)
+                if name~="" and not name:find("/",1,true) and not seen[full] then
+                    local resolve,directory=false,false
+                    if type(isfolder)=="function" then resolve,directory=pcall(isfolder,full) end
+                    if not resolve or type(directory)~="boolean" then
+                        local checked,regular=false,false
+                        if type(isfile)=="function" then checked,regular=pcall(isfile,full) end
+                        incomplete=incomplete or not (checked and regular==true)
+                        directory=false
+                    end
+                    if current and not current() then return end
+                    seen[full]=true
+                    entries[#entries+1]={name=name,sortKey=name:lower(),path=full,
+                        kind=directory and "folder" or files.presentation(full)}
+                end
+            elseif full then
+                incomplete=true
+            end
+        end
+        table.sort(entries,function(a,b)
+            if (a.kind=="folder")~=(b.kind=="folder") then return a.kind=="folder" end
+            if a.sortKey==b.sortKey then return a.name<b.name end
+            return a.sortKey<b.sortKey
+        end)
+        return entries,nil,incomplete
+    end
+
+    -- Kept only for explicit, legacy filename lookup. The browser never calls it.
+    function api.ScanAttachFiles(current)
+        local output,remaining={},1500
+        local function walk(path,depth)
+            if remaining<=0 or depth>8 then return false end
+            local entries,_,incomplete=files.list(path,current,remaining,true)
+            if not entries then return false end
+            local complete=not incomplete
+            for _,entry in ipairs(entries) do
+                if remaining<=0 or (current and not current()) then return false end
+                remaining-=1
+                if entry.kind=="folder" then
+                    if not walk(entry.path,depth+1) then complete=false end
+                else output[#output+1]=entry end
+            end
+            return complete
+        end
+        local complete=walk("",0)
+        return output,not complete and "Filename search was incomplete. Enter its relative Workspace path." or nil
+    end
+
+    local function binaryFormat(data)
+        if data:sub(1,8)=="\137PNG\r\n\26\n" then return "image","image/png" end
+        if data:byte(1)==255 and data:byte(2)==216 then return "image","image/jpeg" end
+        if data:sub(1,4)=="RIFF" and data:sub(9,12)=="WEBP" then return "image","image/webp" end
+        if data:sub(1,5)=="%PDF-" then return "document","application/pdf" end
+    end
+
+    function files.checkData(kind,mime,data)
+        if type(data)~="string" then return false,"File removed or could not be read." end
+        if kind=="text" then
+            local redact=api.Workspace and api.Workspace.redact
+            local lower=data:lower()
+            if (redact and redact(data)~=data) or data:find("-----BEGIN [A-Z ]*PRIVATE KEY-----")
+                or lower:find('["\']?api[_%-]?key["\']?%s*[:=]%s*["\']?[%w_%-]+')
+                or lower:find('["\']?password["\']?%s*[:=]%s*["\']?[%w_%-]+') then
+                return false,"File appears to contain credentials and was not attached."
+            end
+        else
+            if #data>4*1024*1024 then return false,"Images and PDFs must be 4 MB or smaller." end
+            local actualKind,actualMime=binaryFormat(data)
+            if actualKind~=kind or actualMime~=mime then return false,"File content does not match its image or PDF type." end
+        end
+        return true
+    end
+
+    function files.classify(path,data)
+        if type(data)~="string" then return nil,"File removed or could not be read." end
+        local kind,mime=binaryFormat(data)
+        if kind then
+            local valid,why=files.checkData(kind,mime,data)
+            if valid then return kind,mime,"" end
+            return nil,why
+        end
+        local hinted=api.GetAttachmentInfo(path)
+        if hinted=="image" or hinted=="document" then
+            return nil,"File content does not match a supported PNG, JPEG, WebP or PDF signature."
+        end
+        -- Confirm that the file is text before truncating, including binary bytes beyond the text prefix.
+        if not utf8.len(data) or data:find("[%z\1-\8\11\12\14-\31\127]") then
+            return nil,"Unsupported binary content. Attach UTF-8 text, PNG, JPEG, WebP or PDF."
+        end
+        local truncated=#data>api.Editor.MaxReadChars
+        local content=truncated and api.Workspace.prefix(data,api.Editor.MaxReadChars) or data
+        local valid,why=files.checkData("text","text/plain",content)
+        if not valid then return nil,why end
+        if truncated then content..="\n\n[FILE CONTENT TRUNCATED BY ARCSEN CONTEXT LIMIT]" end
+        return "text","text/plain",content
+    end
+
+    function files.localImage(value,current,cached)
+        local path=files.path(value,false)
+        if not path or not current() then return nil,"The image is unavailable in Workspace." end
+        if type(getcustomasset)~="function" or type(readfile)~="function" then
+            return nil,"This client cannot load local images."
+        end
+        if type(isfile)=="function" then
+            local ok,exists=pcall(isfile,path)
+            if not current() then return end
+            if not ok or exists~=true then return nil,"The image was removed or cannot be read." end
+        end
+        local ok,data=pcall(readfile,path)
+        if not current() then return end
+        if not ok or type(data)~="string" then return nil,"The image was removed or cannot be read." end
+        if #data>4*1024*1024 then return nil,"Local image preview is limited to 4 MB." end
+        local kind,mime=binaryFormat(data)
+        local _,expected=api.GetAttachmentInfo(path)
+        if kind~="image" or (expected and expected~=mime) then return nil,"Expected a valid PNG, JPEG or WebP image." end
+        local fingerprintOK,fingerprint=pcall(function()
+            return game:GetService("EncodingService"):ComputeStringHash(data,Enum.HashAlgorithm.Sha256)
+        end)
+        if not current() then return end
+        if not fingerprintOK or type(fingerprint)~="string" or fingerprint=="" then fingerprint=nil end
+        if fingerprint and cached and cached.fingerprint==fingerprint then
+            return cached.asset,nil,fingerprint
+        end
+        local asset,reason=loadLocalAttachmentAsset(path,true)
+        return asset,reason,fingerprint
+    end
+
+    function api.AddSingleInputFile(value,quietSuccess,exact,guard)
+        local owner={id=api.ActiveChatID,edit=api.EditSession,pending=api.PendingInputFiles}
+        local function current() return files.current(owner) and (not guard or guard()) end
+        local function fail(message)
+            if current() then ding(message,4,255,175,110) end
+            return false,message
+        end
+        local path,why=files.path(value,false)
+        if not path then return fail(why) end
+        if not current() then return false end
+        if #owner.pending>=api.MaxAttachmentsPerRequest then return fail("You can attach up to 3 files to one message.") end
+        if type(readfile)~="function" then return fail("This client cannot read attachments.") end
+        if type(isfile)=="function" then
+            local ok,exists=pcall(isfile,path)
+            if not current() then return false end
+            if not ok then return fail("Attachment path is unavailable.") end
+            if not exists and not exact and not path:find("/",1,true) then
+                local entries,note=api.ScanAttachFiles(current)
+                local match
+                for _,entry in ipairs(entries) do
+                    if entry.name:lower()==path:lower() then
+                        if match then return fail("More than one file has that name. Enter its relative Workspace path.") end
+                        match=entry.path
+                    end
+                end
+                if note or not match then return fail(note or "File not found. Enter its relative Workspace path.") end
+                path=match
+            elseif not exists then return fail("Selected file was removed or is no longer accessible.") end
+        end
+        if not current() then return false end
+        if files.pending(path,true,current) then return fail("That file is already attached to this input.") end
+        if not current() then return false end
+        local ok,data=pcall(readfile,path)
+        if not current() then return false end
+        if not ok then return fail("File removed or could not be read. Check Workspace permissions.") end
+        local kind,mime,content=files.classify(path,data)
+        if not kind then return fail(mime) end
+        if files.pending(path,true,current) then return fail("That file is already attached to this input.") end
+        if not current() then return false end
+        if #owner.pending>=api.MaxAttachmentsPerRequest then return fail("You can attach up to 3 files to one message.") end
+        local name=path:match("([^/]+)$")
+        owner.pending[#owner.pending+1]={name=name,path=path,kind=kind,mimeType=mime,content=content}
+        api.RefreshPendingAttachmentUI()
+        if not quietSuccess then ding("Attached "..name..".",3,120,210,160) end
+        return true
+    end
 end
 
-loc.API.AddInputFile = function(filePathOrNames)
-    loc.API.AddFileInputText = tostring(filePathOrNames or ""):gsub("\r", "")
-    loc.API.AddFileInputs = {}
-    for inputPart in (loc.API.AddFileInputText .. "\n"):gmatch("(.-)[;\n]+") do
-        loc.API.AddFileInputPart = tostring(inputPart or ""):gsub("^%s+", ""):gsub("%s+$", "")
-        if loc.API.AddFileInputPart ~= "" then table.insert(loc.API.AddFileInputs, loc.API.AddFileInputPart) end
-    end
-    if #loc.API.AddFileInputs == 0 then
-        meg("Enter a filename/path. You can attach multiple files by separating paths with semicolons (;) or new lines.", nil, "Center", true, 255, 180, 80)
-        return false
-    end
-    if #loc.API.PendingInputFiles + #loc.API.AddFileInputs > loc.API.MaxAttachmentsPerRequest then
-        meg("Only 3 attachments are allowed per request. You currently have " .. tostring(#loc.API.PendingInputFiles) .. " attached.", nil, "Center", true, 255, 180, 80)
-        return false
-    end
-    loc.API.AddFileSuccessCount = 0
-    loc.API.AddFileSucceededNames = {}
-    for _, onePath in ipairs(loc.API.AddFileInputs) do
-        loc.API.AddFileOnePath = onePath
-        if loc.API.AddSingleInputFile(loc.API.AddFileOnePath, true) then
-            loc.API.AddFileSuccessCount += 1
-            table.insert(loc.API.AddFileSucceededNames, loc.API.AddFileOnePath:match("([^/\\]+)$") or loc.API.AddFileOnePath)
+loc.API.AddInputFile = function(value)
+    local files=loc.API.AttachmentFiles
+    local id,edit,pending=files.owner()
+    local owner={id=id,edit=edit,pending=pending}
+    local function current() return files.current(owner) end
+    local inputs,seen={},{}
+    for raw in tostring(value or ""):gsub("\r",""):gmatch("[^;\n]+") do
+        local path=raw:match("^%s*(.-)%s*$")
+        if path~="" then
+            local normalized=files.path(path,false)
+            local key=normalized or path
+            if not seen[key] and not (normalized and files.pending(normalized)) then
+                seen[key]=true; inputs[#inputs+1]=path
+            end
         end
+        if #inputs>loc.API.MaxAttachmentsPerRequest then break end
     end
-    if loc.API.AddFileSuccessCount > 0 then
-        meg("Attached " .. tostring(loc.API.AddFileSuccessCount) .. " file(s): " .. table.concat(loc.API.AddFileSucceededNames, ", ") .. ".", nil, "Center", true, 120, 210, 160)
+    if #inputs==0 or #inputs+#pending>loc.API.MaxAttachmentsPerRequest then
+        ding(#inputs==0 and "Enter a filename or relative path. Separate paths with semicolons or new lines."
+            or "You can attach up to 3 files to one message.",4,255,175,110)
+        return false
+    end
+    local attached=0
+    for _,path in ipairs(inputs) do
+        if not current() then return false end
+        if loc.API.AddSingleInputFile(path,true,false,current) then attached+=1 end
+    end
+    if attached>0 and current() then
+        ding("Attached "..attached.." of "..#inputs.." file(s).",3,120,210,160)
         return true
     end
     return false
@@ -26762,6 +26947,7 @@ loc.API.CopyAttachmentList = function(source)
 end
 
 loc.API.CancelMessageEdit = function(chatID, messageIndex, editButton, quiet)
+    if loc.API.AttachmentPicker then loc.API.AttachmentPicker.close() end
     local editing = loc.API.EditingMessage
     if type(editing) ~= "table" then return false end
     if chatID ~= nil and tostring(editing.ChatID) ~= tostring(chatID) then return false end
@@ -26785,6 +26971,7 @@ loc.API.CancelMessageEdit = function(chatID, messageIndex, editButton, quiet)
 end
 
 loc.API.BeginMessageEdit = function(chatID, messageIndex, editButton)
+    if loc.API.AttachmentPicker then loc.API.AttachmentPicker.close() end
     chatID = tostring(chatID or "")
     messageIndex = tonumber(messageIndex)
     loc.API.EditStartChat = loc.API.ChatData[chatID]
@@ -26921,22 +27108,669 @@ loc.API.SubmitMessageEdit = function(rawText)
     return true
 end
 
-loc.API.ChatOptionRows = loc.API.ChatOptionRows or {}
-loc.API.ChatOptionRows.ClearInput = addoptions(
-    true, "Clear Input", true, "Clear", false, nil,
-    function()
-        loc.API.ComposerEditor.reset()
-        loc.API.PendingInputFiles = {}
-        loc.API.RefreshPendingAttachmentUI()
-        meg("Input cleared. Existing chat messages were not changed.", nil, "Center", true, 150, 210, 255)
+do
+    local api=loc.API
+    local files=api.AttachmentFiles
+    local picker={}
+    api.AttachmentPicker=picker
+    local active
+    local queuedListing
+    local listing=false
+    local mediaQueued=false
+    local mediaRunning=false
+    -- One worker across picker sessions. A host call that is already running
+    -- keeps the slot until it returns, even when its UI owner has disappeared.
+    local function queueMedia()
+        if mediaQueued or mediaRunning then return end
+        mediaQueued=true
+        task.defer(function()
+            mediaQueued=false
+            mediaRunning=true
+            while active and active.nextMedia do
+                local job=active.nextMedia()
+                if not job then break end
+                job()
+            end
+            mediaRunning=false
+        end)
     end
-)
+    local function showLocalImage(image,asset,current)
+        if not current() then return end
+        if not pcall(function() image.Image=asset end) then return false end
+        for _=1,30 do
+            if not current() or image.IsLoaded then break end
+            task.wait(0.1)
+        end
+        return current() and image.IsLoaded
+    end
+    local function requestListing(job)
+        queuedListing=job
+        if listing then return end
+        listing=true
+        task.spawn(function()
+            while queuedListing do
+                local nextJob=queuedListing
+                queuedListing=nil
+                nextJob.run()
+            end
+            listing=false
+        end)
+    end
+    function picker.close()
+        local session=active
+        active=nil
+        if queuedListing and queuedListing.session==session then queuedListing=nil end
+        if session then session.viewport:Destroy() end
+    end
+    function picker.open()
+        if api.PolicyReadOnly or (api.ActiveChatID and api.ChatData[api.ActiveChatID]
+            and api.ChatData[api.ActiveChatID].IsHereChat) then return end
+        picker.close()
+        if api.ComposerEditor then api.ComposerEditor.close() end
+        if loc.ComposerLayout then loc.ComposerLayout.more(false) end
+        local viewport=Instance.new("ScrollingFrame")
+        viewport.Name="AttachmentPickerViewport"
+        viewport.Size=UDim2.new(1,-16,1,-16)
+        viewport.Position=UDim2.fromOffset(8,8)
+        viewport.BackgroundTransparency=1
+        viewport.BorderSizePixel=0
+        viewport.ZIndex=4
+        viewport.ScrollingDirection=Enum.ScrollingDirection.Y
+        viewport.ScrollBarThickness=4
+        viewport.CanvasSize=UDim2.fromOffset(0,0)
+        viewport.CanvasPosition=Vector2.new(0,0)
+        viewport.ScrollingEnabled=false
+
+        local panel=Instance.new("Frame")
+        panel.Name="AttachmentFileList"
+        panel.Size=UDim2.fromScale(1,1)
+        panel.BackgroundColor3=c_options.BackgroundColor3
+        panel.BorderSizePixel=0
+        panel.ClipsDescendants=true
+        panel.ZIndex=4
+        Corner(0,8,panel)
+        local id,edit,pending=files.owner()
+        local session={viewport=viewport,id=id,edit=edit,pending=pending,path="",selected={},generation=0}
+        local preview,closePreview,releaseMedia
+        active=session
+        panel.Parent=viewport
+        viewport.Parent=chat
+        local function current() return active==session and viewport.Parent==chat and files.current(session) end
+        viewport.Destroying:Connect(function()
+            if active==session then active=nil end
+            session.nextMedia=nil
+            if closePreview then closePreview(false) end
+            if releaseMedia then releaseMedia() end
+        end)
+
+        local ink,control,accent=c_box.TextColor3,c_b_more.BackgroundColor3,vers.BackgroundColor3
+        local function element(parent,class,name,caption,position,size)
+            local item=Instance.new(class)
+            item.Name=name
+            item.Text=caption
+            item.TextColor3=ink
+            item.TextSize=15
+            item.Font=Enum.Font.SourceSans
+            item.TextTruncate=Enum.TextTruncate.AtEnd
+            item.Position=position
+            item.Size=size
+            item.BackgroundColor3=control
+            item.BackgroundTransparency=1
+            item.ZIndex=parent.ZIndex+1
+            item.BorderSizePixel=0
+            item.Parent=parent
+            return item
+        end
+        local function activate(button,callback,cancels)
+            button.Activated:Connect(function()
+                if current() and button.Interactable and (cancels or (not preview and not session.attaching)) then callback() end
+            end)
+        end
+        local function enabled(button,on)
+            button.Interactable=on
+            button.AutoButtonColor=on
+            button.TextTransparency=on and 0 or 0.48
+            local glyph=button:FindFirstChild("ButtonIcon")
+            if glyph then glyph.ImageTransparency=button.TextTransparency end
+        end
+        local function icon(parent,name,asset,position,size)
+            local glyph=Instance.new("ImageLabel")
+            glyph.Name=name
+            glyph.Image=loc.ResolveArcsenIcon(asset) or ""
+            glyph.ImageColor3=ink
+            glyph.BackgroundTransparency=1
+            glyph.Position=position
+            glyph.Size=UDim2.fromOffset(size,size)
+            glyph.ZIndex=parent.ZIndex+1
+            glyph.Parent=parent
+            return glyph
+        end
+        local function iconButton(parent,name,asset,fallback,position,callback,cancels)
+            local button=element(parent,"TextButton",name,fallback,position,UDim2.fromOffset(34,32))
+            button.TextSize=22
+            if asset and loc.ResolveArcsenIcon(asset) then
+                button.Text=""
+                icon(button,"ButtonIcon",asset,UDim2.new(0.5,-9,0.5,-9),18)
+            end
+            activate(button,callback,cancels)
+            return button
+        end
+        local function label(parent,name,caption,position,size,textSize)
+            local item=element(parent,"TextLabel",name,caption,position,size)
+            item.TextSize=textSize
+            item.TextXAlignment=Enum.TextXAlignment.Left
+            return item
+        end
+        local function imageFallback(parent,position,size,preferred)
+            local glyph=icon(parent,"ImageFallback",preferred,position,size)
+            if glyph.Image=="" then glyph.Image=loc.ResolveArcsenIcon("file-text") or "" end
+            local textPosition=UDim2.new(position.X.Scale,position.X.Offset-8,position.Y.Scale,position.Y.Offset)
+            local words=label(parent,"ImageFallbackText","IMG",textPosition,UDim2.fromOffset(size+16,size),12)
+            words.TextXAlignment=Enum.TextXAlignment.Center
+            local function sync() words.Visible=glyph.Visible and not glyph.IsLoaded end
+            glyph:GetPropertyChangedSignal("IsLoaded"):Connect(sync)
+            glyph:GetPropertyChangedSignal("Visible"):Connect(sync)
+            sync()
+            return glyph
+        end
+        local title=label(panel,"Title","Attachments",UDim2.fromOffset(12,2),UDim2.new(1,-58,0,33),20)
+        title.Font=Enum.Font.SourceSansSemibold
+        iconButton(panel,"Close",nil,"×",UDim2.new(1,-39,0,3),picker.close,true)
+
+        local page,category=1,1
+        local entries,shown,rows={},{},{}
+        local filters={
+            {"All Files"},{"Text & Code","text"},{"Images","image"},{"Documents","document"},
+            {"Audio","audio"},{"Video","video"},{"Archives","archive"},{"Other","other"},
+        }
+        local directoryStatus,attachmentStatus="",nil
+        local load,filterRows,updateState
+        local back=iconButton(panel,"Back",nil,"‹",UDim2.fromOffset(6,36),function()
+            session.path=session.path:match("^(.*)/") or ""
+            load(true)
+        end)
+        local refresh=iconButton(panel,"Refresh","refresh-cw","↻",UDim2.new(1,-39,0,36),function() load() end)
+        local root=element(panel,"TextButton","Workspace","Workspace",UDim2.fromOffset(44,37),UDim2.fromOffset(85,30))
+        root.Font=Enum.Font.SourceSansSemibold
+        activate(root,function() session.path=""; load(true) end)
+        local breadcrumb=label(panel,"CurrentFolder","",UDim2.fromOffset(133,36),UDim2.new(1,-177,0,32),15)
+        breadcrumb.TextTransparency=0.2
+
+        local searchSurface=Instance.new("Frame")
+        searchSurface.Name="SearchField"
+        searchSurface.Position=UDim2.fromOffset(8,71)
+        searchSurface.Size=UDim2.new(1,-121,0,32)
+        searchSurface.BackgroundColor3=control
+        searchSurface.BackgroundTransparency=0.63
+        searchSurface.BorderSizePixel=0
+        searchSurface.ZIndex=5
+        searchSurface.Parent=panel
+        Corner(0,5,searchSurface)
+        icon(searchSurface,"SearchIcon","search",UDim2.new(0,7,0.5,-8),16)
+        local search=element(searchSurface,"TextBox","AttachmentSearch","",UDim2.fromOffset(29,0),UDim2.new(1,-34,1,0))
+        search.TextXAlignment=Enum.TextXAlignment.Left
+        search.PlaceholderText="Search files and folders…"
+        search.PlaceholderColor3=ink
+        search.ClearTextOnFocus=false
+        local filter=element(panel,"TextButton","FileFilter","All Files",UDim2.new(1,-106,0,71),UDim2.fromOffset(98,32))
+        filter.BackgroundTransparency=0.52
+        Corner(0,5,filter)
+        activate(filter,function()
+            category=category%#filters+1
+            filter.Text=filters[category][1]
+            page=1
+            filterRows()
+        end)
+        local status=label(panel,"ListingStatus","Loading files…",UDim2.fromOffset(10,105),UDim2.new(1,-20,0,22),14)
+        status.TextTransparency=0.17
+        local listTop=130
+        local scroll=Instance.new("ScrollingFrame")
+        scroll.Name="FileRows"
+        scroll.Position=UDim2.fromOffset(8,listTop)
+        scroll.BackgroundTransparency=1
+        scroll.ZIndex=5
+        scroll.BorderSizePixel=0
+        scroll.ScrollBarThickness=4
+        scroll.ScrollingDirection=Enum.ScrollingDirection.Y
+        scroll.AutomaticCanvasSize=Enum.AutomaticSize.Y
+        scroll.CanvasSize=UDim2.fromOffset(0,0)
+        scroll.CanvasPosition=Vector2.new(0,0)
+        scroll.Parent=panel
+        ListLayout(scroll,0,2,"HLeft","VTop","SLayout","FillV")
+
+        local cache,cacheOrder={},{}
+        local mediaRowsReady=false
+        releaseMedia=function()
+            table.clear(cache)
+            table.clear(cacheOrder)
+            table.clear(rows)
+            table.clear(entries)
+            table.clear(shown)
+        end
+        local function cacheGet(path)
+            local result=cache[path]
+            if result and result.expires>os.clock() then return result end
+        end
+        local function cachePut(path,asset,fingerprint)
+            local previous=table.find(cacheOrder,path)
+            if previous then table.remove(cacheOrder,previous) end
+            cacheOrder[#cacheOrder+1]=path
+            cache[path]={asset=asset,fingerprint=fingerprint,expires=os.clock()+(asset and 30 or 10)}
+            if #cacheOrder>24 then cache[table.remove(cacheOrder,1)]=nil end
+        end
+        local function visible(view)
+            if not mediaRowsReady or not current() or not viewport.Visible or (loc.IsArcsenChatOpen and not loc.IsArcsenChatOpen())
+                or view.row.Parent==nil then return false end
+            local rowTop=view.row.AbsolutePosition.Y
+            local rowSize=view.row.AbsoluteSize
+            if rowSize.X<=0 or rowSize.Y<=0 then return false end
+            for _,clipper in ipairs({scroll,viewport}) do
+                local top=clipper.AbsolutePosition.Y
+                local window=clipper.AbsoluteWindowSize
+                if window.X<=0 or rowTop>=top+window.Y or rowTop+rowSize.Y<=top then return false end
+            end
+            return true
+        end
+        local function mountPicture(parent,name,position,size)
+            local picture=Instance.new("ImageLabel")
+            picture.Name=name
+            picture.Position=position
+            picture.Size=size
+            picture.ScaleType=Enum.ScaleType.Fit
+            picture.BackgroundTransparency=1
+            picture.BorderSizePixel=0
+            picture.ZIndex=parent.ZIndex+1
+            picture.Parent=parent
+            return picture
+        end
+        local function stopPreviewTimer(request)
+            if request.timeout then task.cancel(request.timeout); request.timeout=nil end
+        end
+        closePreview=function(restore)
+            local request=preview
+            if not request then return end
+            preview=nil
+            stopPreviewTimer(request)
+            request.overlay:Destroy()
+            if restore and current() then
+                viewport.Visible=true
+                if viewport.CanvasPosition~=request.outerScroll then viewport.CanvasPosition=request.outerScroll end
+                if scroll.CanvasPosition~=request.scroll then scroll.CanvasPosition=request.scroll end
+                queueMedia()
+            end
+        end
+        local function openPreview(entry)
+            if preview then return end
+            if search:IsFocused() then search:ReleaseFocus(false) end
+            local overlay=Instance.new("Frame")
+            overlay.Name="AttachmentImagePreview"
+            overlay.Size=viewport.Size
+            overlay.Position=viewport.Position
+            overlay.ZIndex=viewport.ZIndex+6
+            overlay.BackgroundColor3=panel.BackgroundColor3
+            overlay.BorderSizePixel=0
+            overlay.ClipsDescendants=true
+            overlay.Active=true
+            Corner(0,8,overlay)
+            local heading=label(overlay,"Filename",entry.name,UDim2.fromOffset(12,3),UDim2.new(1,-58,0,34),18)
+            heading.Font=Enum.Font.SourceSansSemibold
+            iconButton(overlay,"ClosePreview",nil,"×",UDim2.new(1,-39,0,3),function() closePreview(true) end,true)
+            local picture=mountPicture(overlay,"LocalImage",UDim2.fromOffset(10,42),UDim2.new(1,-20,1,-96))
+            local fallback=imageFallback(overlay,UDim2.new(0.5,-17,0.5,-17),34,"image")
+            local hint=label(overlay,"PreviewStatus","Loading image…",UDim2.new(0,12,1,-48),UDim2.new(1,-24,0,42),15)
+            hint.TextXAlignment=Enum.TextXAlignment.Center
+            hint.TextWrapped=true
+            local request={overlay=overlay,scroll=scroll.CanvasPosition,outerScroll=viewport.CanvasPosition}
+            preview=request
+            local function owned() return current() and preview==request and not request.finished and overlay.Parent==chat end
+            local function finish(reason)
+                if not owned() then return end
+                request.finished=true
+                stopPreviewTimer(request)
+                fallback.Visible=reason~=nil
+                hint.Text=reason and ("Preview unavailable\n"..reason) or ""
+                if reason then picture.Image="" end
+            end
+            request.run=function()
+                local asset,why,fingerprint=files.localImage(entry.path,owned,cacheGet(entry.path))
+                if not owned() then return end
+                if asset and showLocalImage(picture,asset,owned) then
+                    cachePut(entry.path,asset,fingerprint)
+                    finish()
+                elseif owned() then
+                    cachePut(entry.path,nil)
+                    finish(why or "The image did not finish loading.")
+                end
+            end
+            overlay.Parent=chat
+            viewport.Visible=false
+            request.timeout=task.delay(5,function()
+                request.timeout=nil
+                finish("The image did not finish loading.")
+            end)
+            queueMedia()
+        end
+        local function loadThumbnail(view)
+            local path=view.entry.path
+            local function owned()
+                return not preview and not session.attaching and visible(view)
+            end
+            local saved=cacheGet(path)
+            local asset=saved and saved.asset
+            local fingerprint
+            if not saved then
+                local loaded,_,digest=files.localImage(path,owned)
+                asset,fingerprint=loaded,digest
+            end
+            if not owned() then return end
+            if asset then
+                if not view.picture then
+                    view.picture=mountPicture(view.row,"Thumbnail",UDim2.new(0,5,0.5,-14),UDim2.fromOffset(28,28))
+                end
+                view.picture.ImageTransparency=1
+                if showLocalImage(view.picture,asset,owned) then
+                    if not saved then cachePut(path,asset,fingerprint) end
+                    view.picture.ImageTransparency=0
+                    view.fallback.Visible=false
+                    view.settled=true
+                    return
+                end
+                if view.picture.Parent==view.row and view.row.Parent then view.picture.Image="" end
+                if not owned() then return end
+            end
+            if asset or not saved then cachePut(path,nil) end
+            view.settled=true
+        end
+        session.nextMedia=function()
+            if not current() then return end
+            if preview and preview.run and not preview.finished then
+                local run=preview.run
+                preview.run=nil
+                return run
+            end
+            if preview or session.attaching then return end
+            for _,view in ipairs(rows) do
+                if view.fallback and not view.settled and visible(view) then
+                    return function() loadThumbnail(view) end
+                end
+            end
+        end
+        for _,clipper in ipairs({scroll,viewport}) do
+            for _,property in ipairs({"CanvasPosition","AbsoluteWindowSize","AbsolutePosition"}) do
+                clipper:GetPropertyChangedSignal(property):Connect(queueMedia)
+            end
+        end
+
+        local bottom=Instance.new("Frame")
+        bottom.Name="SelectedFiles"
+        bottom.BackgroundTransparency=1
+        bottom.ZIndex=5
+        bottom.Parent=panel
+        local selectedLabel=label(bottom,"SelectedCount","",UDim2.fromOffset(10,0),UDim2.new(1,-158,0,28),14)
+        local paginator=label(bottom,"PageNumber","",UDim2.new(1,-114,0,0),UDim2.fromOffset(74,28),14)
+        paginator.TextXAlignment=Enum.TextXAlignment.Center
+        local prev=iconButton(bottom,"Previous",nil,"‹",UDim2.new(1,-150,0,-2),function()
+            page-=1
+            filterRows()
+        end)
+        local nextPage=iconButton(bottom,"Next",nil,"›",UDim2.new(1,-37,0,-2),function()
+            page+=1
+            filterRows()
+        end)
+        local actionY=30
+        local picks={}
+        for i=1,api.MaxAttachmentsPerRequest do
+            local row=element(bottom,"TextButton","RemoveSelection"..i,"",UDim2.fromOffset(10,actionY+(i-1)*27),UDim2.new(1,-20,0,25))
+            row.BackgroundTransparency=0.65
+            Corner(0,4,row)
+            label(row,"RemoveIcon","×",UDim2.fromOffset(7,0),UDim2.fromOffset(20,25),18)
+            local caption=label(row,"Title","",UDim2.fromOffset(29,0),UDim2.new(1,-39,1,0),14)
+            picks[i]={button=row,caption=caption}
+            activate(row,function()
+                if session.selected[i] then table.remove(session.selected,i); updateState() end
+            end)
+        end
+        local manual=element(bottom,"TextButton","Manual Path","Manual Path",UDim2.fromOffset(8,0),UDim2.new(0.42,-11,0,34))
+        manual.BackgroundTransparency=0.53
+        Corner(0,5,manual)
+        activate(manual,function()
+            picker.close()
+            if loc.ComposerLayout then loc.ComposerLayout.more(true) end
+            local row=api.ChatOptionRows and api.ChatOptionRows.AddFile
+            if row and row.Box then row.Box:CaptureFocus() end
+        end)
+        local attach=element(bottom,"TextButton","Attach","Attach",UDim2.fromOffset(0,0),UDim2.new(0.58,-9,0,34))
+        attach.BackgroundColor3=accent
+        attach.TextColor3=vers.TextColor3
+        attach.Font=Enum.Font.SourceSansSemibold
+        Corner(0,5,attach)
+        activate(attach,function()
+            if #session.selected==0 then return end
+            session.attaching=true
+            updateState()
+            local selected=table.clone(session.selected)
+            task.spawn(function()
+                local added,failed=0,0
+                for _,entry in ipairs(selected) do
+                    if not current() then return end
+                    if api.AddSingleInputFile(entry.path,true,true,current) then
+                        added+=1
+                        local index=table.find(session.selected,entry)
+                        if index then table.remove(session.selected,index) end
+                    else failed+=1 end
+                end
+                if not current() then return end
+                session.attaching=false
+                if failed==0 then
+                    picker.close()
+                    ding("Attached "..added.." file(s).",3,120,210,160)
+                else
+                    attachmentStatus="Attached "..added.." · "..failed.." failed. Check notifications."
+                    updateState()
+                end
+            end)
+        end)
+        local function resize()
+            local scale=api.LayoutUnits and api.LayoutUnits.scale(viewport) or 1
+            local height=viewport.AbsoluteSize.Y/scale
+            local footer=actionY+#session.selected*27+39
+            local minHeight=listTop+footer+75
+            local compact=height>0 and height<minHeight
+            viewport.CanvasSize=UDim2.fromOffset(0,compact and minHeight or 0)
+            viewport.ScrollingEnabled=compact
+            panel.Size=compact and UDim2.new(1,-5,0,minHeight) or UDim2.fromScale(1,1)
+            if not compact and viewport.CanvasPosition.Y~=0 then viewport.CanvasPosition=Vector2.new(0,0) end
+            bottom.Size=UDim2.new(1,0,0,footer)
+            bottom.Position=UDim2.new(0,0,1,-footer)
+            scroll.Size=UDim2.new(1,-16,1,-listTop-footer)
+            manual.Position=UDim2.fromOffset(8,footer-38)
+            attach.Position=UDim2.new(0.42,1,0,footer-38)
+        end
+        viewport:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
+        local presentation={
+            folder={"folder","Folder"},text={"file-text","Text"},code={"code","Code"},data={"database","Data"},
+            image={"image","Image"},document={"file-text","PDF"},audio={"music","Audio"},video={"play","Video"},
+            archive={"database","Archive"},other={"file-text","Unknown type"},
+        }
+        local pageSize=16
+        local pageCount=1
+        local function selectEntry(entry)
+            if entry.kind=="folder" then session.path=entry.path; load(true); return end
+            local selected=table.find(session.selected,entry)
+            -- Refreshing a directory can replace entry tables while leaving the selected paths intact.
+            if not selected then
+                for index,file in ipairs(session.selected) do if file.path==entry.path then selected=index; break end end
+            end
+            if selected then table.remove(session.selected,selected)
+            elseif files.pending(entry.path) then ding("Already attached.",3,255,175,110)
+            elseif #session.selected+#session.pending>=api.MaxAttachmentsPerRequest then
+                ding("Three-file limit reached. Remove an attachment or selection first.",4,255,175,110)
+            else session.selected[#session.selected+1]=entry end
+            attachmentStatus=nil
+            updateState()
+        end
+        updateState=function()
+            if not current() then return end
+            local locked=session.attaching==true
+            local count=#session.selected
+            local capacity=math.max(0,api.MaxAttachmentsPerRequest-#session.pending)
+            selectedLabel.Text="Selected "..count.."/"..capacity
+            paginator.Text=page.." / "..pageCount
+            enabled(back,session.path~="" and not locked)
+            enabled(root,session.path~="" and not locked)
+            enabled(refresh,not locked)
+            enabled(filter,not locked)
+            enabled(prev,page>1 and not locked)
+            enabled(nextPage,page<pageCount and not locked)
+            enabled(manual,not locked)
+            enabled(attach,count>0 and not locked)
+            search.TextEditable=not locked
+            attach.Text=locked and "Checking…" or (count>0 and ("Attach ("..count..")") or "Attach")
+            attach.BackgroundTransparency=attach.Interactable and 0 or 0.78
+            local picked={}
+            for i,view in ipairs(picks) do
+                local entry=session.selected[i]
+                view.button.Visible=entry~=nil
+                if entry then picked[entry.path]=true; view.caption.Text=entry.path end
+            end
+            for _,view in ipairs(rows) do
+                local entry=view.entry
+                local folder=entry.kind=="folder"
+                local selected=picked[entry.path]
+                local attached=not folder and files.pending(entry.path)
+                view.row.BackgroundColor3=selected and accent or control
+                view.row.BackgroundTransparency=selected and 0.52 or 0.89
+                view.state.Text=folder and "›" or (attached and "✓" or selected and "✓" or "○")
+                view.metadata.Text=attached and "Attached" or (selected and "Selected" or presentation[entry.kind][2])
+            end
+            local listingText=directoryStatus~="" and directoryStatus
+                or (#entries==0 and "Empty folder" or (#shown==0 and "No search results" or (#shown.." entries")))
+            status.Text=locked and "Checking selected files…" or attachmentStatus or listingText
+            if attachmentStatus and directoryStatus~="" and not locked then status.Text=attachmentStatus.." · "..directoryStatus end
+            resize()
+            queueMedia()
+        end
+        local function showPage()
+            mediaRowsReady=false
+            pageCount=math.max(1,math.ceil(#shown/pageSize))
+            page=math.clamp(page,1,pageCount)
+            for _,view in ipairs(rows) do view.container:Destroy() end
+            table.clear(rows)
+            for i=(page-1)*pageSize+1,math.min(#shown,page*pageSize) do
+                local entry=shown[i]
+                local isImage=entry.kind=="image"
+                local container=scroll
+                if isImage then
+                    container=Instance.new("Frame")
+                    container.Name="ImageFileRow"
+                    container.BackgroundTransparency=1
+                    container.Size=UDim2.new(1,-6,0,38)
+                    container.LayoutOrder=i
+                    container.ZIndex=scroll.ZIndex
+                    container.Parent=scroll
+                end
+                local row=element(container,"TextButton","FileRow","",UDim2.fromOffset(0,0),UDim2.new(1,isImage and -38 or -6,0,38))
+                row.LayoutOrder=i
+                Corner(0,4,row)
+                local fallback
+                if isImage then
+                    fallback=imageFallback(row,UDim2.new(0,9,0.5,-10),20,"image")
+                    fallback.Name="RowIcon"
+                    -- A sibling button owns the trailing region. Its input never bubbles through the selection target.
+                    local action=Instance.new("ImageButton")
+                    action.Name="PreviewImage"
+                    action.Image=""
+                    action.Position=UDim2.new(1,-36,0,0)
+                    action.Size=UDim2.fromOffset(36,38)
+                    action.BackgroundColor3=control
+                    action.BackgroundTransparency=0.63
+                    action.BorderSizePixel=0
+                    action.ZIndex=row.ZIndex
+                    action.Parent=container
+                    Corner(0,4,action)
+                    local expand=loc.ResolveArcsenIcon("maximize") and "maximize" or "image"
+                    imageFallback(action,UDim2.new(0.5,-9,0.5,-9),18,expand)
+                    activate(action,function() openPreview(entry) end)
+                    for _,property in ipairs({"AbsolutePosition","AbsoluteSize"}) do
+                        row:GetPropertyChangedSignal(property):Connect(queueMedia)
+                    end
+                else
+                    icon(row,"RowIcon",presentation[entry.kind][1],UDim2.new(0,9,0.5,-10),20)
+                end
+                local caption=label(row,"Title",entry.name,UDim2.fromOffset(39,1),UDim2.new(1,-75,0,21),16)
+                caption.Font=Enum.Font.SourceSansSemibold
+                local metadata=label(row,"Type","",UDim2.fromOffset(39,21),UDim2.new(1,-75,0,15),13)
+                metadata.TextTransparency=0.14
+                local state=label(row,"State","",UDim2.new(1,-29,0,0),UDim2.fromOffset(24,38),20)
+                state.TextXAlignment=Enum.TextXAlignment.Center
+                rows[#rows+1]={row=row,container=isImage and container or row,entry=entry,state=state,metadata=metadata,fallback=fallback}
+                activate(row,function() selectEntry(entry) end)
+            end
+            scroll.CanvasPosition=Vector2.new(0,0)
+            mediaRowsReady=true
+            updateState()
+        end
+        filterRows=function()
+            local query=search.Text:lower():sub(1,160)
+            local kind=filters[category][2]
+            table.clear(shown)
+            for _,entry in ipairs(entries) do
+                local matches=entry.kind==kind or (kind=="text" and (entry.kind=="code" or entry.kind=="data"))
+                if (entry.kind=="folder" or not kind or matches) and entry.sortKey:find(query,1,true) then
+                    shown[#shown+1]=entry
+                end
+            end
+            showPage()
+        end
+        load=function(resetSearch)
+            if not current() then return end
+            session.generation+=1
+            local turn=session.generation
+            local path=session.path
+            if not resetSearch then table.clear(cache); table.clear(cacheOrder) end
+            if resetSearch then search.Text="" end
+            breadcrumb.Text=path=="" and "" or (" / "..path)
+            entries={}; page=1
+            attachmentStatus=nil
+            directoryStatus="Loading files…"
+            filterRows()
+            requestListing({session=session,run=function()
+                local function owned() return current() and session.generation==turn end
+                if not owned() then return end
+                local ok,result,why,incomplete=pcall(files.list,path,owned,nil,true)
+                if not owned() then return end
+                entries=ok and result or {}
+                directoryStatus=(not ok and "File List could not be read. Use Manual Path.")
+                    or why or (incomplete and ("Listing incomplete · "..#entries.." entries · Manual Path available") or "")
+                filterRows()
+            end})
+        end
+        local queued=false
+        search:GetPropertyChangedSignal("Text"):Connect(function()
+            mediaRowsReady=false
+            if queued then return end
+            queued=true
+            task.defer(function()
+                queued=false
+                if current() then page=1; filterRows() end
+            end)
+        end)
+        load()
+    end
+end
+
+loc.API.ChatOptionRows = loc.API.ChatOptionRows or {}
 loc.API.ChatOptionRows.AddFile = addoptions(
-    true, "Add File (max 3; text/code/images/PDF)", true, "Attach", true, "Path(s), separate with ;",
+    true, "Add File (max 3)", true, "Attach", true, "Path(s), separate with ;",
     function(box)
         loc.API.AddInputFile(box and box.Text or "")
         if box then box.Text = "" end
     end
+)
+loc.API.ChatOptionRows.AddFile.Box.PlaceholderText="Manual Path(s), separate with ;"
+loc.API.ChatOptionRows.FileList = addoptions(
+    true, "Attachments", true, "File List", false, nil,
+    function() loc.API.AttachmentPicker.open() end
 )
 loc.API.ChatOptionRows.ThinkHarder = addoptions(
     true, "Think harder (3 uses / 5 min)", true, "Enable", true, "Optional focus (Enter to enable)",
