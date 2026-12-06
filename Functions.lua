@@ -1,4 +1,4 @@
--- So uhm just a script lol. 6.979
+-- So uhm just a script lol. 6.980
 
 -- Loadstring (optional colorful labels; never block the main UI)
 task.spawn(function()
@@ -1089,8 +1089,8 @@ local BUTTON_NAMES = {
 -- ICONS (OPEN / CLOSE) — ใช้ id ที่ให้มา
 local ICONS = {
 	z8_ChatGPT = {
-		OPEN  = "rbxassetid://92243936349090",
-		CLOSE = "rbxassetid://108080487163852",
+		OPEN  = "rbxassetid://102724716852923",
+		CLOSE = "rbxassetid://121188910611346",
 	},
 	z7_About = {
 		OPEN  = "rbxassetid://132997296544985",
