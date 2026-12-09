@@ -1,0 +1,7 @@
+{
+  "run":5,
+  "deadline":100,
+  "pageSize":120,
+  "corrupted":[false,{"role":"assistant","WorkspaceID":"dup","text":"reply"},{"role":"user","WorkspaceID":"dup"},{"role":"unauthorized"}],
+  "secret":{"apiKey":"discard","text":"Bearer private-test-key","nested":{"SessionToken":"discard","safe":"$x^2$"}}
+}

@@ -1,0 +1,620 @@
+{
+  "game": {
+    "title": "Paper Glider",
+    "height": 280,
+    "state": {
+      "y": 0.46,
+      "v": 0,
+      "x": 1,
+      "scored": false,
+      "score": 0,
+      "phase": "Tap to Start"
+    },
+    "functions": {
+      "restart": [
+        {
+          "type": "SetState",
+          "key": "y",
+          "value": 0.46
+        },
+        {
+          "type": "SetState",
+          "key": "v",
+          "value": -0.3
+        },
+        {
+          "type": "SetState",
+          "key": "x",
+          "value": 1
+        },
+        {
+          "type": "SetState",
+          "key": "scored",
+          "value": false
+        },
+        {
+          "type": "SetState",
+          "key": "score",
+          "value": 0
+        },
+        {
+          "type": "SetState",
+          "key": "phase",
+          "value": "Flying"
+        },
+        {
+          "type": "SetProperty",
+          "target": "glider",
+          "property": "Position",
+          "value": [
+            0.22,
+            0,
+            0.46,
+            0
+          ]
+        },
+        {
+          "type": "SetProperty",
+          "target": "gateUpper",
+          "property": "Position",
+          "value": [
+            1,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "type": "SetProperty",
+          "target": "gateLower",
+          "property": "Position",
+          "value": [
+            1,
+            0,
+            0.74,
+            0
+          ]
+        }
+      ]
+    },
+    "root": {
+      "class": "Frame",
+      "children": [
+        {
+          "id": "canvas",
+          "class": "Frame",
+          "properties": {
+            "BackgroundColor3": [
+              30,
+              44,
+              63
+            ],
+            "ClipsDescendants": true
+          },
+          "events": {
+            "Heartbeat": [
+              {
+                "type": "If",
+                "condition": {
+                  "state": "phase",
+                  "equals": "Flying"
+                },
+                "then": [
+                  {
+                    "type": "IncrementState",
+                    "key": "v",
+                    "amount": {
+                      "$expr": {
+                        "op": "mul",
+                        "args": [
+                          1.25,
+                          {
+                            "$event": "deltaTime"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "type": "IncrementState",
+                    "key": "y",
+                    "amount": {
+                      "$expr": {
+                        "op": "mul",
+                        "args": [
+                          {
+                            "$state": "v"
+                          },
+                          {
+                            "$event": "deltaTime"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "type": "IncrementState",
+                    "key": "x",
+                    "amount": {
+                      "$expr": {
+                        "op": "mul",
+                        "args": [
+                          -0.42,
+                          {
+                            "$event": "deltaTime"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "type": "If",
+                    "condition": {
+                      "state": "x",
+                      "lessThan": -0.16
+                    },
+                    "then": [
+                      {
+                        "type": "SetState",
+                        "key": "x",
+                        "value": 1
+                      },
+                      {
+                        "type": "SetState",
+                        "key": "scored",
+                        "value": false
+                      }
+                    ]
+                  },
+                  {
+                    "type": "SetProperty",
+                    "target": "glider",
+                    "property": "Position",
+                    "value": [
+                      0.22,
+                      0,
+                      {
+                        "$state": "y"
+                      },
+                      0
+                    ]
+                  },
+                  {
+                    "type": "SetProperty",
+                    "target": "gateUpper",
+                    "property": "Position",
+                    "value": [
+                      {
+                        "$state": "x"
+                      },
+                      0,
+                      0,
+                      0
+                    ]
+                  },
+                  {
+                    "type": "SetProperty",
+                    "target": "gateLower",
+                    "property": "Position",
+                    "value": [
+                      {
+                        "$state": "x"
+                      },
+                      0,
+                      0.74,
+                      0
+                    ]
+                  },
+                  {
+                    "type": "If",
+                    "condition": {
+                      "or": [
+                        {
+                          "state": "y",
+                          "lessThan": 0
+                        },
+                        {
+                          "state": "y",
+                          "greaterThan": 0.9
+                        },
+                        {
+                          "and": [
+                            {
+                              "state": "x",
+                              "lessThan": 0.29
+                            },
+                            {
+                              "state": "x",
+                              "greaterThan": 0.06
+                            },
+                            {
+                              "or": [
+                                {
+                                  "state": "y",
+                                  "lessThan": 0.32
+                                },
+                                {
+                                  "state": "y",
+                                  "greaterThan": 0.64
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    "then": [
+                      {
+                        "type": "SetState",
+                        "key": "phase",
+                        "value": "Game Over"
+                      }
+                    ],
+                    "else": [
+                      {
+                        "type": "If",
+                        "condition": {
+                          "and": [
+                            {
+                              "state": "x",
+                              "lessThan": 0.06
+                            },
+                            {
+                              "state": "scored",
+                              "equals": false
+                            }
+                          ]
+                        },
+                        "then": [
+                          {
+                            "type": "SetState",
+                            "key": "scored",
+                            "value": true
+                          },
+                          {
+                            "type": "IncrementState",
+                            "key": "score",
+                            "amount": 1
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "children": [
+            {
+              "id": "glider",
+              "class": "Frame",
+              "properties": {
+                "Size": [
+                  0.07,
+                  0,
+                  0.1,
+                  0
+                ],
+                "Position": [
+                  0.22,
+                  0,
+                  0.46,
+                  0
+                ],
+                "BackgroundColor3": [
+                  246,
+                  219,
+                  137
+                ],
+                "BorderSizePixel": 0
+              }
+            },
+            {
+              "id": "gateUpper",
+              "class": "Frame",
+              "properties": {
+                "Size": [
+                  0.16,
+                  0,
+                  0.32,
+                  0
+                ],
+                "Position": [
+                  1,
+                  0,
+                  0,
+                  0
+                ],
+                "BackgroundColor3": [
+                  85,
+                  164,
+                  173
+                ],
+                "BorderSizePixel": 0
+              }
+            },
+            {
+              "id": "gateLower",
+              "class": "Frame",
+              "properties": {
+                "Size": [
+                  0.16,
+                  0,
+                  0.26,
+                  0
+                ],
+                "Position": [
+                  1,
+                  0,
+                  0.74,
+                  0
+                ],
+                "BackgroundColor3": [
+                  85,
+                  164,
+                  173
+                ],
+                "BorderSizePixel": 0
+              }
+            },
+            {
+              "id": "score",
+              "class": "TextLabel",
+              "properties": {
+                "Size": [
+                  0,
+                  80,
+                  0,
+                  22
+                ],
+                "Position": [
+                  0,
+                  8,
+                  0,
+                  4
+                ],
+                "BackgroundTransparency": 1,
+                "TextColor3": [
+                  236,
+                  248,
+                  255
+                ],
+                "TextSize": 14,
+                "ZIndex": 2
+              },
+              "bindings": {
+                "Text": {
+                  "state": "score",
+                  "prefix": "Score: "
+                }
+              }
+            },
+            {
+              "id": "status",
+              "class": "TextLabel",
+              "properties": {
+                "Size": [
+                  0.6,
+                  0,
+                  0,
+                  22
+                ],
+                "Position": [
+                  0.35,
+                  0,
+                  0,
+                  4
+                ],
+                "BackgroundTransparency": 1,
+                "TextColor3": [
+                  236,
+                  248,
+                  255
+                ],
+                "TextSize": 14,
+                "ZIndex": 2
+              },
+              "bindings": {
+                "Text": {
+                  "state": "phase"
+                }
+              }
+            },
+            {
+              "id": "touch",
+              "class": "TextButton",
+              "properties": {
+                "Size": [
+                  1,
+                  0,
+                  1,
+                  0
+                ],
+                "Text": "",
+                "BackgroundTransparency": 1,
+                "BorderSizePixel": 0,
+                "ZIndex": 3
+              },
+              "events": {
+                "Activated": [
+                  {
+                    "type": "If",
+                    "condition": {
+                      "state": "phase",
+                      "equals": "Flying"
+                    },
+                    "then": [
+                      {
+                        "type": "SetState",
+                        "key": "v",
+                        "value": -0.49
+                      }
+                    ],
+                    "else": [
+                      {
+                        "type": "Call",
+                        "name": "restart"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "invalid": [
+    {
+      "name": "expression in binding",
+      "descriptor": {
+        "title": "Invalid fixture",
+        "height": 180,
+        "root": {
+          "class": "Frame",
+          "children": [
+            {
+              "id": "topPipe",
+              "class": "Frame",
+              "bindings": {
+                "Position": {
+                  "$expr": {
+                    "op": "add",
+                    "args": [
+                      1,
+                      2
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "code": "BINDING_STATE",
+      "node": "topPipe",
+      "property": "Position"
+    },
+    {
+      "name": "action state ref in binding",
+      "descriptor": {
+        "title": "Invalid fixture",
+        "height": 180,
+        "root": {
+          "class": "Frame",
+          "children": [
+            {
+              "id": "topPipe",
+              "class": "Frame",
+              "bindings": {
+                "Position": {
+                  "$state": "x"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "code": "BINDING_STATE"
+    },
+    {
+      "name": "non-object binding",
+      "descriptor": {
+        "title": "Invalid fixture",
+        "height": 180,
+        "root": {
+          "class": "Frame",
+          "children": [
+            {
+              "id": "topPipe",
+              "class": "Frame",
+              "bindings": {
+                "Position": "x"
+              }
+            }
+          ]
+        }
+      },
+      "code": "BINDING_OBJECT"
+    },
+    {
+      "name": "protected property",
+      "descriptor": {
+        "title": "Invalid fixture",
+        "height": 180,
+        "root": {
+          "class": "Frame",
+          "children": [
+            {
+              "id": "topPipe",
+              "class": "Frame",
+              "bindings": {
+                "Parent": {
+                  "state": "x"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "code": "BINDING_PROPERTY"
+    },
+    {
+      "name": "redacted identifier and value",
+      "descriptor": {
+        "title": "Invalid fixture",
+        "height": 180,
+        "root": {
+          "class": "Frame",
+          "children": [
+            {
+              "id": "private_test_key",
+              "class": "Frame",
+              "bindings": {
+                "Position": {
+                  "state": [
+                    "secret-test-content"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      "code": "BINDING_STATE",
+      "node": "<redacted>"
+    },
+    {
+      "name": "root action rejected",
+      "descriptor": {
+        "title": "No",
+        "root": {
+          "class": "Frame",
+          "children": [
+            {
+              "id": "target",
+              "class": "Frame",
+              "events": {
+                "Heartbeat": [
+                  {
+                    "type": "SetProperty",
+                    "target": "__root",
+                    "property": "Position",
+                    "value": [
+                      0,
+                      0,
+                      0,
+                      0
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "code": "Root Frame is protected"
+    }
+  ]
+}

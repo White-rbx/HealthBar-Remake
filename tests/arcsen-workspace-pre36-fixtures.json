@@ -1,0 +1,8 @@
+{
+  "chats":{
+    "alpha":{"Title":"Algebra","CreatedAt":80,"UpdatedAt":90,"Messages":[{"role":"assistant","text":"Thai sample คณิตศาสตร์ และ LaTeX $x^2$"}]},
+    "beta":{"Title":"Draft","Pinned":true,"CreatedAt":1,"UpdatedAt":2,"Messages":[]},
+    "gamma":{"Title":"Private","CreatedAt":70,"UpdatedAt":95,"Messages":[{"role":"assistant","text":"private-test-key"}]},
+    "here":{"Title":"HereChat","IsHereChat":true,"Messages":[]}
+  }
+}

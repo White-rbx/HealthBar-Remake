@@ -1,0 +1,162 @@
+[
+  {
+    "id": 1,
+    "name": "Inline arithmetic",
+    "valid": "Compute $2+3=5$ now.",
+    "invalid": "$2+_$.",
+    "validMath": 1,
+    "invalidMath": 0
+  },
+  {
+    "id": 2,
+    "name": "Fractions",
+    "valid": "$$\\frac{1}{2}+\\dfrac{2}{3}+\\tfrac{3}{4}$$",
+    "invalid": "$\\frac{1}$",
+    "validMath": 1,
+    "invalidMath": 0
+  },
+  {
+    "id": 3,
+    "name": "Nested fractions",
+    "valid": "$$\\frac{1+\\frac{2}{3}}{\\frac{4}{5}}$$",
+    "invalid": "$\\frac{1+\\frac{2}}{3}$",
+    "validMath": 1,
+    "invalidMath": 0
+  },
+  {
+    "id": 4,
+    "name": "Superscripts and subscripts",
+    "valid": "\\(x_i^2+y^{k+1}_{n-2}\\)",
+    "invalid": "$x^2^3$",
+    "validMath": 1,
+    "invalidMath": 0
+  },
+  {
+    "id": 5,
+    "name": "Square and indexed roots",
+    "valid": "\\[\\sqrt{x}+\\sqrt[3]{\\frac{a}{b}}\\]",
+    "invalid": "$\\sqrt[3{x}$",
+    "validMath": 1,
+    "invalidMath": 0
+  },
+  {
+    "id": 6,
+    "name": "Quadratic formula",
+    "valid": "$$x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{2a}$$",
+    "invalid": "$$x=\\frac{-b\\pm\\sqrt{b^2-4ac}}{}^$$",
+    "validMath": 1,
+    "invalidMath": 0
+  },
+  {
+    "id": 7,
+    "name": "Summation and products",
+    "valid": "$$\\sum_{i=1}^{n}i+\\prod_{j=1}^{m}j$$",
+    "invalid": "$\\sum_{i=1}^{n}_{j=3}$",
+    "validMath": 1,
+    "invalidMath": 0
+  },
+  {
+    "id": 8,
+    "name": "Integrals and limits",
+    "valid": "$$\\int_0^1 x^2\\,dx+\\lim_{x\\to0}\\frac{\\sin x}{x}$$",
+    "invalid": "$\\lim\\nolimits_{x\\to}$ $x\\limits_1$",
+    "validMath": 1,
+    "invalidMath": 1
+  },
+  {
+    "id": 9,
+    "name": "Matrices",
+    "valid": "\\[\\begin{pmatrix}1&2\\\\3&4\\end{pmatrix}\\quad\\begin{bmatrix}5&6\\end{bmatrix}\\quad\\begin{matrix}7\\end{matrix}\\]",
+    "invalid": "\\[\\begin{pmatrix}1&2\\\\3\\end{pmatrix}\\]",
+    "validMath": 1,
+    "invalidMath": 0
+  },
+  {
+    "id": 10,
+    "name": "Piecewise functions",
+    "valid": "\\[f(x)=\\begin{cases}x&\\text{if }x\\ge0\\\\-x&\\text{if }x<0\\end{cases}\\]",
+    "invalid": "\\[\\begin{cases}x&y&z\\end{cases}\\]",
+    "validMath": 1,
+    "invalidMath": 0
+  },
+  {
+    "id": 11,
+    "name": "Aligned equations",
+    "valid": "\\[\\begin{aligned}x&=1+2\\\\y&=x^2\\end{aligned}\\]",
+    "invalid": "\\[\\begin{aligned}x&=1\\end{matrix}\\]",
+    "validMath": 1,
+    "invalidMath": 0
+  },
+  {
+    "id": 12,
+    "name": "Mixed math and prose",
+    "valid": "Given $x=2$, we get \\(x^2=4\\). See $$\\frac{x}{2}=1$$.",
+    "invalid": "Before $\\bogus{x}$ and then \\(2+2=4\\).",
+    "validMath": 3,
+    "invalidMath": 1
+  },
+  {
+    "id": 13,
+    "name": "Currency and escaped delimiters",
+    "valid": "It costs $5.50 or $10. Use \\$3 and \\\\(literal\\\\). Math $x=2$.",
+    "invalid": "Cost $5 to $10. \\$7 and \\$8.",
+    "validMath": 1,
+    "invalidMath": 0
+  },
+  {
+    "id": 14,
+    "name": "Code and RichText isolation",
+    "valid": "Math $x$; `$code$`\n```lua\n$x$\n```\n<b>$styled$</b>",
+    "invalid": "~~~txt\n$hidden$\n~~~\n<font color=\"#000\">$hidden$</font>",
+    "validMath": 1,
+    "invalidMath": 0
+  },
+  {
+    "id": 15,
+    "name": "Unsupported commands",
+    "valid": "Keep $\\unsupported{x}$ but show $\\alpha\\ne\\beta$.",
+    "invalid": "$\\href{https://example.invalid}{x}$ and $\\input{notes}$",
+    "validMath": 1,
+    "invalidMath": 0
+  },
+  {
+    "id": 16,
+    "name": "Malformed expressions",
+    "valid": "Keep $\\frac{1}{ and render \\(y=1\\).",
+    "invalid": "Unterminated $$\\frac{1}{2} and then text.",
+    "validMath": 1,
+    "invalidMath": 0
+  },
+  {
+    "id": 17,
+    "name": "Resource limits",
+    "valid": "$\\sqrt{\\frac{\\sqrt{x}}{2}}$",
+    "invalid": "${{{{{{{{{{{{{{{{{{{{x}}}}}}}}}}}}}}}}}}}}$",
+    "validMath": 1,
+    "invalidMath": 0
+  },
+  {
+    "id": 18,
+    "name": "Theme and text size",
+    "valid": "$\\mathbf{x}_2+\\mathit{y}^3+\\mathtt{z}$",
+    "invalid": "$\\fontfamily{remote}{x}$",
+    "validMath": 1,
+    "invalidMath": 0
+  },
+  {
+    "id": 19,
+    "name": "History and Retry",
+    "valid": "Before \\(x^2\\). After \\[\\frac{1}{x}\\].",
+    "invalid": "Before \\(\\badcomm{x}\\). After.",
+    "validMath": 2,
+    "invalidMath": 0
+  },
+  {
+    "id": 20,
+    "name": "Copy preserves original LaTeX",
+    "valid": "<b>Answer</b> \\(\\text{A &lt; B}+x^2\\).",
+    "invalid": "<b>Answer</b> \\(\\bogus{A &lt; B}\\).",
+    "validMath": 1,
+    "invalidMath": 0
+  }
+]

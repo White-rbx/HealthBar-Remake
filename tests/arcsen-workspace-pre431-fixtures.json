@@ -1,0 +1,80 @@
+{
+  "version": "Pre.43.1",
+  "scope": "Static source assertions only; no Luau/mobile execution claimed",
+  "staticChecks": [
+    {
+      "name": "version",
+      "pass": true
+    },
+    {
+      "name": "category icons",
+      "pass": true
+    },
+    {
+      "name": "overflow in existing bar",
+      "pass": true
+    },
+    {
+      "name": "draft explicit persistence",
+      "pass": true
+    },
+    {
+      "name": "draft options",
+      "pass": true
+    },
+    {
+      "name": "legacy drafts retained",
+      "pass": true
+    },
+    {
+      "name": "promotion clears flag",
+      "pass": true
+    },
+    {
+      "name": "unsaved active id not persisted",
+      "pass": true
+    },
+    {
+      "name": "diagnostic",
+      "pass": true
+    },
+    {
+      "name": "no new API calls",
+      "pass": true
+    }
+  ],
+  "manual": [
+    {
+      "name": "New unsaved draft",
+      "expected": "No draft persisted after unrelated save or restart"
+    },
+    {
+      "name": "Failure or cancellation",
+      "expected": "Text and attachments stay in session, no permanent tab"
+    },
+    {
+      "name": "Save Draft",
+      "expected": "Restart restores draft; subsequent edits autosave"
+    },
+    {
+      "name": "Delete Draft",
+      "expected": "Second confirmation removes only selected draft"
+    },
+    {
+      "name": "Legacy draft",
+      "expected": "Retained as saved"
+    },
+    {
+      "name": "Promotion",
+      "expected": "Successful first reply creates one normal tab"
+    },
+    {
+      "name": "Overflow",
+      "expected": "25x25 in existing action row, variants preserved"
+    },
+    {
+      "name": "Generative malformed delimiters",
+      "expected": "Reject with expected/received closer; no automatic resend"
+    }
+  ]
+}

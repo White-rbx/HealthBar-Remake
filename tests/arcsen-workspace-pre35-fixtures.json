@@ -1,0 +1,5 @@
+{
+  "original": {"role":"assistant","text":"Original $x^2$","uiComponent":{"title":"Sample","root":{"class":"Frame"}},"fileDownloads":[{"url":"https://example.invalid/data"}]},
+  "replacement": {"role":"assistant","text":"Second $y^2$","richText":true,"WorkspaceModel":"sample-model"},
+  "prompt": {"role":"user","text":"Explain the formula."}
+}
