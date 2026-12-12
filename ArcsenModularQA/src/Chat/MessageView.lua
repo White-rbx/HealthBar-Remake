@@ -114,6 +114,14 @@ function M.mount(v,meta)
             meta.viewport.Size=U.new(.9,0,0,math.min(cfg.height,math.max(24,measured+6)))
         end
     end
+    -- Role-accented original bubble edge, retaining native inline math/text.
+    -- Structured descriptors keep their own native presentation and budget.
+    if not m.visuals and m.role~="system" then
+        body.BorderMode=E.BorderMode.Inset;body.BorderSizePixel=3
+        body.BackgroundColor3=accent;body.BackgroundTransparency=m.role=="user" and .85 or .94
+        if not body:FindFirstChild("UICorner") then v:corner(body,5) end
+        v:make("UIStroke","MessageStroke",body,{Color=accent,Thickness=1,ApplyStrokeMode=E.ApplyStrokeMode.Border})
+    end
     if not meta.viewport then body.Size=U.new(.9,0,body.Size.Y.Scale,body.Size.Y.Offset) end
     meta.body=body
     scope:add(function() if meta.actionScope then meta.actionScope:destroy() end end)
@@ -144,6 +152,8 @@ function M.appearance(v,meta)
             if seg.kind=="text" then local piece=body:FindFirstChild("Segment_"..i); if piece then recolorFlow(piece,textColor) end end
         end
     else recolorFlow(body,textColor) end
+    local stroke=body:FindFirstChild("MessageStroke")
+    if stroke then stroke.Color=accent;body.BackgroundColor3=accent end
     if meta.attachmentLabel then meta.attachmentLabel.TextColor3=v.colors.text end
 end
 function M.apply(v,key)

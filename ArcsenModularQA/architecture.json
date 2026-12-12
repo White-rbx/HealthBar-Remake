@@ -388,13 +388,14 @@
     "src:HistoryView": {
       "path": "src/History/HistoryView.lua",
       "previousSHA256": "19d4f9687b3ec0f5a4b7875f72a6eba3761ef139f5b7d28b05967bac90240ced",
-      "sha256": "c9b971852bba2dc4561c7510518616aba4b381e9ed5f140b74919682de826d59",
+      "sha256": "2dcfe3b231bb392e65ccb879ea622c12572a5c7a35c90ee8b47515fc86a81cce",
       "dependencies": [
         "src:Cleanup",
         "src:History"
       ],
       "requireBranches": 2,
-      "previousTag": "PRESERVED"
+      "previousTag": "PRESERVED",
+      "parityPreviousSHA256": "c9b971852bba2dc4561c7510518616aba4b381e9ed5f140b74919682de826d59"
     },
     "src:Icons": {
       "path": "src/UI/Icons.lua",
@@ -546,7 +547,7 @@
     "src:MessageView": {
       "path": "src/Chat/MessageView.lua",
       "previousSHA256": "ade57f01ee3dcdf59ae2c53401b34bde3f8e8c837cafacb85cd1ad3ca7f94a0a",
-      "sha256": "d5dce5720810464fd98ed9def1d5d20ea466ad87219fbef4922c7996c1943c59",
+      "sha256": "770caedb397106c4dcf7e17a28c25629896dd807e12e67776cf773edd9f7c50f",
       "dependencies": [
         "src:Cleanup",
         "src:Formatting",
@@ -554,7 +555,8 @@
         "src:VisualData"
       ],
       "requireBranches": 4,
-      "previousTag": "PRESERVED"
+      "previousTag": "PRESERVED",
+      "parityPreviousSHA256": "d5dce5720810464fd98ed9def1d5d20ea466ad87219fbef4922c7996c1943c59"
     },
     "src:NativeMediaAdapter": {
       "path": "src/HostIntegration/NativeMediaAdapter.lua",
@@ -723,7 +725,7 @@
     "src:SettingsView": {
       "path": "src/UI/SettingsView.lua",
       "previousSHA256": "e83a3a9b65e816a26b9e62b21f640d9c52029b2b0d0a6067bbdb3f8b27c5a7bc",
-      "sha256": "0d7538f314c017935fd844961319f9db0bafd8a5e310622be5e4984acf391fef",
+      "sha256": "9eed95086ef560163045694afffdf014d65613be857271083a46070f770d8aee",
       "dependencies": [
         "src:CharacterSettings",
         "src:Instructor",
@@ -733,7 +735,8 @@
         "src:ToolPanel"
       ],
       "requireBranches": 6,
-      "previousTag": "PRESERVED"
+      "previousTag": "PRESERVED",
+      "parityPreviousSHA256": "0d7538f314c017935fd844961319f9db0bafd8a5e310622be5e4984acf391fef"
     },
     "src:SimulationController": {
       "path": "src/IntelligentUI/SimulationController.lua",
@@ -789,7 +792,7 @@
     "src:View": {
       "path": "src/UI/View.lua",
       "previousSHA256": "f2dfe1741d5ce6026514eedb6b1b1c6d487272819ece59d31f92f72831b4efce",
-      "sha256": "0badf91a5064628ebf17f029f9537de9dcbc08fdbe2fd669c3cf8dfd39c3506f",
+      "sha256": "4101fec6103b006c7f3758945a4bbd83e671bbae6617b60e31b7327b8a50d7d2",
       "dependencies": [
         "src:Branding",
         "src:CharacterSettings",
@@ -810,7 +813,8 @@
         "src:ToolPanel"
       ],
       "requireBranches": 17,
-      "previousTag": "LIVE_INTEGRATION"
+      "previousTag": "LIVE_INTEGRATION",
+      "parityPreviousSHA256": "0badf91a5064628ebf17f029f9537de9dcbc08fdbe2fd669c3cf8dfd39c3506f"
     },
     "src:VisualData": {
       "path": "src/IntelligentUI/VisualData.lua",
@@ -934,5 +938,16 @@
   "applicationCount": 65,
   "bundleCount": 76,
   "edgeCount": 193,
-  "onlyBehaviorChange": "UI/View: header gradient rotation 45 degrees (original loadstring/Arcsen.lua L785\u2013791)."
+  "onlyBehaviorChange": "UI/View: header gradient rotation 45 degrees (original loadstring/Arcsen.lua L785\u2013791).",
+  "parity": {
+    "baseCommit": "e947af6f1f145fc92c14dd843e84d15381833b5c",
+    "baselineBundleSHA256": "e47b798cd3fec1f1d1d48918512316a0e1d5a1a3f7d8fdf67f6fb61f8f1bd241",
+    "baselineHostSHA256": "f5108c1dea58abfa77f7b27d5e00a6518e8037c1b3dbf666a28edf08875bfc4f",
+    "changedModules": [
+      "src:HistoryView",
+      "src:MessageView",
+      "src:SettingsView",
+      "src:View"
+    ]
+  }
 }

@@ -1,0 +1,150 @@
+{
+  "src:HistoryView": [
+    {
+      "offset": 989,
+      "end": 1073,
+      "old": ""
+    },
+    {
+      "offset": 3846,
+      "end": 4127,
+      "old": "function H.updateTweens(v) for _,r in pairs(v.historyRows or {}) do generation(v,r) end end\n"
+    },
+    {
+      "offset": 4499,
+      "end": 4756,
+      "old": ""
+    },
+    {
+      "offset": 5781,
+      "end": 5962,
+      "old": ""
+    },
+    {
+      "offset": 11249,
+      "end": 11287,
+      "old": "        generation(v,r)\n"
+    }
+  ],
+  "src:MessageView": [
+    {
+      "offset": 6500,
+      "end": 7060,
+      "old": ""
+    },
+    {
+      "offset": 8908,
+      "end": 9034,
+      "old": ""
+    }
+  ],
+  "src:SettingsView": [
+    {
+      "offset": 2682,
+      "end": 3133,
+      "old": ""
+    },
+    {
+      "offset": 3535,
+      "end": 4222,
+      "old": ""
+    }
+  ],
+  "src:View": [
+    {
+      "offset": 6017,
+      "end": 6099,
+      "old": ""
+    },
+    {
+      "offset": 6130,
+      "end": 6222,
+      "old": "        self.sidebar=self:frame(\"List\",self.root,U.fromScale(.3,1),nil,white)\n"
+    },
+    {
+      "offset": 8136,
+      "end": 8254,
+      "old": ""
+    },
+    {
+      "offset": 8924,
+      "end": 9130,
+      "old": ""
+    },
+    {
+      "offset": 9250,
+      "end": 9332,
+      "old": ""
+    },
+    {
+      "offset": 10561,
+      "end": 10643,
+      "old": ""
+    },
+    {
+      "offset": 11234,
+      "end": 11318,
+      "old": ""
+    },
+    {
+      "offset": 12441,
+      "end": 12706,
+      "old": "        self.send.BackgroundColor3=C.fromRGB(0,110,0)\n"
+    },
+    {
+      "offset": 13003,
+      "end": 13174,
+      "old": ""
+    },
+    {
+      "offset": 13812,
+      "end": 13996,
+      "old": "        self.inputPanel.ZIndex=3; self.inputPanel.Visible=false; self:corner(self.inputPanel,6)\n"
+    },
+    {
+      "offset": 21497,
+      "end": 21581,
+      "old": ""
+    },
+    {
+      "offset": 22177,
+      "end": 22290,
+      "old": ""
+    },
+    {
+      "offset": 26244,
+      "end": 26346,
+      "old": "    for _,o in ipairs({self.composer,self.header,self.inputPanel,self.settings,self.closeButton,self.historyButton,\n"
+    },
+    {
+      "offset": 26427,
+      "end": 26660,
+      "old": ""
+    },
+    {
+      "offset": 36709,
+      "end": 36760,
+      "old": ""
+    },
+    {
+      "offset": 36828,
+      "end": 37066,
+      "old": "        if self.destroyed or not self.opened or self.state.activeId~=chat or not self.hasVisualMessages then return end\n"
+    },
+    {
+      "offset": 45147,
+      "end": 45453,
+      "old": "    self.send.BackgroundColor3=status.state==\"generating\" and self.env.Color3.fromRGB(150,50,50) or self.env.Color3.fromRGB(0,110,0)\n"
+    },
+    {
+      "offset": 49503,
+      "end": 49644,
+      "old": "    self.root.Size=U.fromScale(g.width,g.height)\n"
+    },
+    {
+      "offset": 52490,
+      "end": 52769,
+      "old": "    self.inputPanel.Size=U.new(1,-10,0,g.panel)\n"
+    }
+  ]
+}

@@ -85,8 +85,9 @@ function View.new(env, parent, app, options)
         self.root.Visible=false
         self.root.BorderMode=E.BorderMode.Inset;self.root.BorderSizePixel=5
         self.root.ClipsDescendants=true
+        self.hostScale=self:make("UIScale","ArcsenHostScale",self.root,{Scale=1})
         self:corner(self.root)
-        self.sidebar=self:frame("List",self.root,U.fromScale(.3,1),nil,white)
+        self.sidebar=self:frame("List",self.root,U.fromScale(.3,1),nil,C.fromRGB(89,89,89))
         self.sidebar.BorderMode=E.BorderMode.Inset;self.sidebar.BorderSizePixel=5;self.sidebar.ClipsDescendants=true
         self:corner(self.sidebar)
         self:gradient(self.sidebar,C.fromRGB(85,85,255),C.fromRGB(0,0,127))
@@ -114,6 +115,7 @@ function View.new(env, parent, app, options)
             local b=self:make("ImageButton",name,self.bar,{Image=asset,Size=U.fromOffset(40,40),Position=pos,
                 BackgroundColor3=white,BackgroundTransparency=.75,BorderSizePixel=0,ScaleType=E.ScaleType.Fit})
             self:corner(b,5)
+            self:make("UIStroke","HeaderStroke",b,{Color=white,Thickness=1,ApplyStrokeMode=E.ApplyStrokeMode.Border})
             self.cleanup:connect(b.Activated,function() if self.opened then self.app:_action(callback) end end)
             return b
         end
@@ -123,7 +125,10 @@ function View.new(env, parent, app, options)
             self.historyOpen=false; self:applyLayout()
         end)
         self.version=self:label("Version",self.sidebar,"Clean QA • M9",U.new(.9,0,0,15),U.new(.05,0,0,52),13)
+        self.version.BackgroundColor3=C.fromRGB(85,85,255);self.version.BackgroundTransparency=0
+        self.version.TextScaled=true;self.version.Font=E.Font.SourceSansSemibold;self:corner(self.version,3)
         self.history,self.historyLayout=self:list("History",self.sidebar,U.new(1,-8,1,-146),U.fromOffset(4,144),bg,1,8)
+        self.history.BorderMode=E.BorderMode.Inset;self.history.BorderSizePixel=5
         HistoryView.mount(self)
 
         self.window=self:frame("Window",self.root,U.new(.7,-5,1,0),U.new(.3,5,0,0),bg,1)
@@ -142,6 +147,7 @@ function View.new(env, parent, app, options)
         self.chatFrame=self:frame("ChatFrame",self.chat,U.new(1,0,1,-50),nil,bg,1)
         self.chatFrame.ClipsDescendants=true
         self.current,self.messageLayout=self:list("CurrentChat",self.chatFrame,U.fromScale(1,1),nil,bg,0,5)
+        self.current.BorderMode=E.BorderMode.Inset;self.current.BorderSizePixel=5
         self:corner(self.current)
         self.welcome=self:frame("ArcsenWelcome",self.chatFrame,U.fromScale(1,1),nil,bg,1)
         self.welcome.ZIndex=1
@@ -151,6 +157,7 @@ function View.new(env, parent, app, options)
         self.subtitle.TextTransparency=.2
 
         self.composer=self:frame("ChatInput",self.chat,U.new(1,0,0,50),U.new(0,0,1,-50),C.fromRGB(64,64,64))
+        self.composer.BorderMode=E.BorderMode.Inset;self.composer.BorderSizePixel=5
         self:corner(self.composer)
         self.editorScroll=self:make("ScrollingFrame","EditorScroll",self.composer,{Size=U.new(1,-90,1,-6),
             Position=U.fromOffset(3,3),CanvasSize=U.fromOffset(0,0),BackgroundTransparency=1,BorderSizePixel=0,
@@ -163,10 +170,14 @@ function View.new(env, parent, app, options)
             if app:getRequestStatus().state=="generating" or app:getRequestStatus().memory=="Retrieving Relevant Chats" then return app:cancelRequest() end
             return app:submit()
         end)
-        self.send.BackgroundColor3=C.fromRGB(0,110,0)
+        self.send.BackgroundColor3=C.fromRGB(0,128,0);self.send.TextColor3=C.fromRGB(0,255,0)
+        self.send.BorderMode=E.BorderMode.Inset;self.send.BorderSizePixel=5;self.send.TextScaled=true
+        self.send:FindFirstChild("UICorner").CornerRadius=D.new(0,8)
         self.more=self:button("ChatMore",self.composer,"•••",U.fromOffset(40,40),U.new(1,-42,1,-45),function()
             self.inputOpen=not self.inputOpen; if not self.inputOpen then self.iconOpen=false; self:refreshIconLibrary() end; self:applyLayout(); self:updatePreview()
         end)
+        self.more.BorderMode=E.BorderMode.Inset;self.more.BorderSizePixel=5;self.more.TextScaled=true
+        self.more:FindFirstChild("UICorner").CornerRadius=D.new(0,8)
         self.notice=self:label("Status",self.inside,"Local-only • AI provider unavailable",U.new(1,-16,0,24),U.fromOffset(8,40),13)
         self.notice.TextColor3=cyan
         self.notice.ZIndex=2
@@ -176,7 +187,8 @@ function View.new(env, parent, app, options)
         self.chat.Position=U.fromOffset(0,68)
         self.chat.Size=U.new(1,0,1,-68)
         self.inputPanel,self.inputList=self:list("MyInput",self.chatFrame,U.new(1,-10,0,180),U.fromOffset(5,5),C.fromRGB(50,50,50),0,5)
-        self.inputPanel.ZIndex=3; self.inputPanel.Visible=false; self:corner(self.inputPanel,6)
+        self.inputPanel.ZIndex=3; self.inputPanel.Visible=false; self:corner(self.inputPanel,8)
+        self.inputPanel.BorderMode=E.BorderMode.Inset;self.inputPanel.BorderSizePixel=5
         local inputTitle=self:label("Title",self.inputPanel,"My Input",U.new(1,-12,0,32),nil,19)
         inputTitle.LayoutOrder=1
         self.inputClose=self:button("Close",self.inputPanel,"Close My Input",U.new(1,-12,0,36),nil,function()
@@ -280,6 +292,7 @@ function View.new(env, parent, app, options)
         self.settingsPage=self:frame("SettingsPage",self.inside,U.new(1,0,1,-68),U.fromOffset(0,68),bg,1)
         self.settingsPage.Visible=false
         self.settings,self.settingsList=self:list("Settings",self.settingsPage,U.fromScale(1,1),nil,C.fromRGB(32,32,32),0,6)
+        self.settings.BorderMode=E.BorderMode.Inset;self.settings.BorderSizePixel=5
         self:corner(self.settings)
         self.characters=CharacterView.new(self)
         self:buildSettings()
@@ -292,6 +305,7 @@ function View.new(env, parent, app, options)
             end
         end)
         self.cleanup:connect(parent:GetPropertyChangedSignal("AbsoluteSize"),function() self:applyLayout() end)
+        self.cleanup:connect(self.hostScale:GetPropertyChangedSignal("Scale"),function() self:applyLayout() end)
         self.cleanup:connect(self.chat:GetPropertyChangedSignal("AbsoluteSize"),function() self:applyComposer(); self:queueVisualResize() end)
         self.cleanup:connect(self.editorScroll:GetPropertyChangedSignal("AbsoluteSize"),function() self:applyComposer() end)
         self.cleanup:connect(self.box:GetPropertyChangedSignal("CursorPosition"),function() self:captureSelection(); self:followCursor() end)
@@ -358,8 +372,11 @@ function View:applyTheme()
     self.root.BackgroundColor3=p.background
     self.current.BackgroundColor3=p.background
     self.current.BackgroundTransparency=settings.ChatBackgroundTransparency
-    for _,o in ipairs({self.composer,self.header,self.inputPanel,self.settings,self.closeButton,self.historyButton,
+    for _,o in ipairs({self.header,self.inputPanel,self.settings,self.closeButton,self.historyButton,
         self.more,self.inputClose,self.clear}) do o.BackgroundColor3=p.panel end
+    local legacyDefault=not light and not custom and palette==nil
+    self.composer.BackgroundColor3=legacyDefault and C.fromRGB(64,64,64) or p.panel
+    self.more.BackgroundColor3=legacyDefault and C.fromRGB(102,102,102) or p.panel
     for _,o in ipairs({self.box,self.title,self.inputClose,self.clear,self.closeButton,self.historyButton,self.more}) do o.TextColor3=p.panelText end
     self.greeting.TextColor3=p.text; self.subtitle.TextColor3=p.text
     self.notice.TextColor3=p.assistant
@@ -510,9 +527,13 @@ function View:queueVisualResize()
         or math.abs(self:visualWidth()-(self.renderWidth or 0))<8 or not self.env.defer then return end
     self.visualResizeQueued=true
     local chat=self.state.activeId
+    local here,page=self.hereOpen,self.messagePage
     self.env.defer(function()
         self.visualResizeQueued=false
-        if self.destroyed or not self.opened or self.state.activeId~=chat or not self.hasVisualMessages then return end
+        if self.destroyed or not self.opened or not self.hasVisualMessages then return end
+        if self.state.activeId~=chat or self.hereOpen~=here or self.messagePage~=page then
+            self:queueVisualResize();return
+        end
         if math.abs(self:visualWidth()-(self.renderWidth or 0))>=8 then
             self.pendingScroll=self.current.CanvasPosition.Y
             self:renderMessages()
@@ -653,7 +674,9 @@ function View:updateRequestControls()
     local chat=self.state:active()
     local status=self.app.engine:status(chat and chat.id)
     self.send.Text=(status.state=="generating" or status.memory=="Retrieving Relevant Chats") and "■" or "✓"
-    self.send.BackgroundColor3=status.state=="generating" and self.env.Color3.fromRGB(150,50,50) or self.env.Color3.fromRGB(0,110,0)
+    local busy=status.state=="generating" or status.memory=="Retrieving Relevant Chats"
+    self.send.BackgroundColor3=busy and self.env.Color3.fromRGB(150,50,50) or self.env.Color3.fromRGB(0,128,0)
+    self.send.TextColor3=busy and self.env.Color3.fromRGB(255,255,255) or self.env.Color3.fromRGB(0,255,0)
     self.retryButton.Visible=status.retryable and not self.state.readOnly
     self.notice.Size=self.env.UDim2.new(1,self.retryButton.Visible and -82 or -16,0,28)
     local level=chat and chat.reasoning or "Off"
@@ -715,7 +738,8 @@ function View:applyLayout()
     local p=self.parent.AbsoluteSize
     local g=Layout.window(p.X/scale,p.Y/scale)
     self.narrow=g.narrow
-    self.root.Size=U.fromScale(g.width,g.height)
+    local multiplier=self.hostScale.Scale
+    self.root.Size=U.fromScale(math.min(g.width,.96/multiplier),math.min(g.height,.90/multiplier))
     local drawer=g.narrow and self.historyOpen
     self.sidebar.Visible=not g.narrow or drawer
     self.drawerBack.Visible=drawer
@@ -761,7 +785,9 @@ function View:applyComposer()
     self.box.TextYAlignment=boxHeight>g.composer and self.env.Enum.TextYAlignment.Top or self.env.Enum.TextYAlignment.Center
     self.box.Size=U.new(1,-5,0,boxHeight)
     self.editorScroll.CanvasSize=U.fromOffset(0,boxHeight)
-    self.inputPanel.Size=U.new(1,-10,0,g.panel)
+    local panelWidth=math.min(300,math.max(1,self.chatFrame.AbsoluteSize.X/scale-10))
+    self.inputPanel.Size=self.narrow and U.new(1,-10,0,g.panel) or U.fromOffset(panelWidth,g.panel)
+    self.inputPanel.Position=self.narrow and U.fromOffset(5,5) or U.new(1,-panelWidth-5,0,5)
     local panelVisible=self.opened and self.inputOpen and not self.settingsOpen and not (self.narrow and self.historyOpen) and g.panel>=36
     self.inputPanel.Visible=panelVisible and not self.memoryReviewActive
     self.memoryReviewHost.Size=U.new(1,-10,0,g.panel)

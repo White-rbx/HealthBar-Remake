@@ -39,12 +39,30 @@ function Settings.build(v)
             HorizontalAlignment=E.HorizontalAlignment.Center})
         return f
     end
+    -- Original category accents/icons; keep expanded tree, labels and tap targets.
+    local categoryStyle={
+        Personalization={{145,185,255},"114567720540659"},
+        ChatSettings={{100,190,255},"112345482432498"},
+        NativeUISettings={{130,197,247},"89644754139307"},
+        SandboxGroup={{130,175,240},"119765975153029"},
+        Memory={{160,140,255},"116902501990569"},
+        ProjectGroup={{130,197,247},"77937190465422"},
+    }
     local function group(id,label,parent,keywords)
         assert(v.settingsTree:addset(id,label,parent,"category",nil,keywords))
         local shell=stack(id.."Group",parent and v.settingsMounted[parent].body or v.settings)
         local header=v:button(id.."Header",shell,label,U.new(1,0,0,40),nil,function()
             v.settingsTree:toggle(id); Settings.plan(v)
         end); header.LayoutOrder=0
+        header.BorderMode=E.BorderMode.Inset;header.BorderSizePixel=3
+        local style=categoryStyle[id]
+        if style then
+            local accent=v.env.Color3.fromRGB(table.unpack(style[1]))
+            v:make("UIStroke","CategoryStroke",header,{Color=accent,Thickness=1,ApplyStrokeMode=E.ApplyStrokeMode.Border})
+            v:make("ImageLabel","CategoryIcon",header,{Image="rbxassetid://"..style[2],ImageColor3=accent,
+                Size=U.fromOffset(16,16),Position=U.new(0,5,.5,-8),BackgroundTransparency=1,ScaleType=E.ScaleType.Fit})
+            v:make("UIPadding","CategoryPadding",header,{PaddingLeft=v.env.UDim.new(0,24),PaddingRight=v.env.UDim.new(0,4)})
+        end
         local body=stack(id,shell); body.LayoutOrder=1
         local mounted={shell=shell,header=header,body=body,root=parent==nil}
         v.settingsMounted[id]=mounted; v.settingsGroups[label]=mounted; v.settingsGroups[id]=mounted

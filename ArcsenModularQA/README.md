@@ -13,8 +13,8 @@ Run from this directory with Python 3, Luau CLI and luau-compile on PATH:
     python3 tools/build.py
     bash tools/verify.sh
 
-Generated artifacts in dist/: single-file Lua, single-file native RBXMX, dependency manifest, exact previous rollback, regression report and SHA-256 manifest. No manually installed ModuleScripts necessary for Android testing. No dynamic runtime GitHub dependency.
+Generated artifacts in dist/: single-file Lua, single-file native RBXMX, dependency manifest, exact e947af6 rollback, regression report and SHA-256 manifest. No manually installed ModuleScripts necessary for Android testing. No dynamic runtime GitHub dependency.
 
-The only behavior adjustment is the UI/View header gradient rotation from 90 to 45 degrees, verified against loadstring/Arcsen.lua at 191d5cf25445318a9adf8cbbbc88de31f8820eaf. The normalized source of the other 75 modules matches the previous bundle exactly. Host glue preserved byte-for-byte. No change to native security, memory consent, provider gateways, assets, or Android host structure.
+Final parity: targeted UI/View, UI/SettingsView, History/HistoryView and Chat/MessageView visual refinements. The other 72 modules remain byte-identical to e947af6. See docs/VISUAL_PARITY_REPORT.md and docs/EXPERIENCE_SETTINGS_HOST.md for the explicit fixture-only host interface. Existing native security, memory consent, provider gateways, assets and Android host structure remain unchanged.
 
 Local Fixture remains default. Live provider mode remains gated and not authorized for testing in this package. No production deployment. See docs/Android_QA_TH.md and docs/CHANGE_MANIFEST.md.

@@ -11,6 +11,7 @@ function H.mount(v)
         TextSize=15,Font=E.Font.SourceSans,TextColor3=v.env.Color3.fromRGB(255,255,255),BackgroundColor3=v.env.Color3.fromRGB(53,61,94),
         ClearTextOnFocus=false,TextWrapped=false,RichText=false,BorderSizePixel=0})
     v:corner(v.historySearch,5)
+    v.historySearch.BorderMode=E.BorderMode.Inset;v.historySearch.BorderSizePixel=2
     v.filterButton=v:button("HistoryFilter",controls,"All",U.fromOffset(62,32),U.new(1,-62,0,0),function()
         local n=table.find(History.FILTERS,v.historyFilter) or 1
         H.criteria(v,v.historyQuery,v.historySort,History.FILTERS[n%#History.FILTERS+1])
@@ -58,13 +59,20 @@ local function generation(v,r)
     r.gradient=gradient
     if v.env.startGradientTween then local ok,release=pcall(v.env.startGradientTween,gradient); if ok and type(release)=="function" then r.tweenRelease=release end end
 end
-function H.updateTweens(v) for _,r in pairs(v.historyRows or {}) do generation(v,r) end end
+local function scaleRow(v,r)
+    local value=(v.narrow or v.state.activeId==r.id and not v.hereOpen) and 1 or .8
+    if r.scale.Scale~=value then r.scale.Scale=value end
+end
+function H.updateTweens(v) for _,r in pairs(v.historyRows or {}) do scaleRow(v,r); generation(v,r) end end
 local function createRow(v,id)
     local U,E=v.env.UDim2,v.env.Enum
     local scope=Cleanup.new()
     local r={id=id,scope=scope,editing=false}
     r.root=v:button(id,v.history,"",U.new(1,-8,0,57),nil,function() if not r.editing then return v.app:selectChat(id) end end,scope)
     r.root.ClipsDescendants=true;r.root.BorderMode=E.BorderMode.Inset;r.root.BorderSizePixel=5
+    r.root.BackgroundColor3=v.env.Color3.fromRGB(255,255,255)
+    r.scale=v:make("UIScale","TabScale",r.root,{Scale=1})
+    v:make("UIStroke","TabStroke",r.root,{Color=v.env.Color3.fromRGB(255,255,255),Thickness=1,ApplyStrokeMode=E.ApplyStrokeMode.Border})
     r.title=v:make("TextBox","Title",r.root,{Size=U.new(1,-46,0,22),Position=U.fromOffset(4,3),Text="",TextEditable=false,
         ClearTextOnFocus=false,TextWrapped=false,TextXAlignment=E.TextXAlignment.Left,TextSize=15,Font=E.Font.SourceSansSemibold,
         TextColor3=v.env.Color3.fromRGB(255,255,255),BackgroundTransparency=1,BorderSizePixel=0,RichText=false})
@@ -77,6 +85,7 @@ local function createRow(v,id)
         r.rename.Visible=r.actionsOpen;r.pin.Visible=r.actionsOpen;r.delete.Visible=r.actionsOpen
         return true
     end,scope)
+    r.more.BackgroundColor3=v.env.Color3.fromRGB(255,255,255);r.more.BackgroundTransparency=.75;r.more.BorderMode=E.BorderMode.Inset;r.more.BorderSizePixel=2;r.more.TextScaled=true
     r.rename=v:button("Rename",r.root,"Rename",U.new(.34,-3,0,30),U.fromOffset(3,56),function()
         if v.state.readOnly then return false,"Chat is read-only." end
         if v.renameRow and v.renameRow~=r then v.renameRow.title:ReleaseFocus() end
@@ -166,7 +175,7 @@ function H.refresh(v)
         if c.id==editingException then r.date.Text="Editing outside filter" end
         r.pin.Text=c.pinned and "Unpin" or "Pin"
         r.badge.Text=History.countText(c.unread,99); r.badge.Visible=c.unread>0
-        generation(v,r)
+        scaleRow(v,r);generation(v,r)
     end
     local more=special(v,"LoadMore","Load More Tab (+10)",10002,function() v.historyLimit+=10; H.refresh(v) end,#normal>v.historyLimit)
     -- Old regression callers detect absence, not merely invisibility.

@@ -34,4 +34,6 @@ s=s.replace(anchor,'''    function methods:FindFirstChildOfClass(kind)
     end
 '''+anchor)
 s=s.replace('local o={_props=p,','local o={_attributes={},_props=p,')
+s=s.replace('Activated=signal(),InputBegan=signal(),','AncestryChanged=signal(),Activated=signal(),InputBegan=signal(),')
+s=s.replace('p[k]=v\n                local differs=', 'p[k]=v\n                if k=="Parent" and old~=v then p.AncestryChanged:Fire(t,v) end\n                local differs=')
 (t/'MockNativeHost.lua').write_text(s)
