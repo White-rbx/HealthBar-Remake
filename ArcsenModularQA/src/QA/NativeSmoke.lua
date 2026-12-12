@@ -1,0 +1,37 @@
+-- OPTIONAL authorized Roblox client test; NOT executed by the CLI suite.
+-- Run only from a trusted LocalScript in a test experience you control.
+-- Pass the loaded Arcsen module and an otherwise empty GuiObject in PlayerGui.
+return function(Arcsen, host)
+    local app, reason = Arcsen.mount(host, {settings={UserNickname="QA"}})
+    assert(app, reason)
+    local ok, result = pcall(function()
+        assert(app:open())
+        assert(host:FindFirstChild("Arcsen"))
+        assert(app.view.root:IsA("Frame"))
+        assert(app.view.welcome.Visible)
+        local made, first = app:newChat()
+        assert(made and first)
+        assert(app:updateDraft("Native QA fixture • ภาษาไทย"))
+        assert(app:commitDraft())
+        assert(app.state.chats[first].messages[1].role=="user")
+        assert(app.state.chats[first].messages[1].text=="Native QA fixture • ภาษาไทย")
+        assert(app:appendLocalMessage(first,"assistant","Synthetic test fixture only."))
+        assert(app:updateDraft("Keep this draft"))
+        local made2, second = app:newChat()
+        assert(made2 and second~=first)
+        assert(app:updateDraft("Another draft"))
+        assert(app:selectChat(first))
+        assert(app.view.box.Text=="Keep this draft")
+        assert(app:close())
+        assert(not app.view.root.Visible)
+        assert(app:open())
+        assert(app.view.box.Text=="Keep this draft")
+        assert(app:setSetting("UserAlignment","Left"))
+        assert(app:getSettings().UserAlignment=="Left")
+        return "Native smoke assertions completed; visual and mobile acceptance remain separate."
+    end)
+    app:destroy()
+    assert(not host:FindFirstChild("Arcsen"))
+    assert(ok,result)
+    return result
+end

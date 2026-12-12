@@ -1,0 +1,67 @@
+APPENDIX A — OFFICIAL OWNER-SUPPLIED ANIMATION ASSET REGISTRY
+======================================================================
+
+Source: Asset IDs and frame order supplied by White in this conversation.
+All IDs are preserved verbatim, including repeated IDs and their positions.
+Treat IDs as strings. Use normal Roblox asset references for permitted images.
+All source PNGs are reported as 640 x 640 px. Artwork, export, upload and
+ordering are complete. Moderation status and runtime loadability are unverified.
+No image or asset permissions have been changed.
+
+Registry summary: 9 Mascot actions, 7 Pet actions, 16 total.
+Mascot: 40 references / 38 unique IDs. Pet: 20 references / 18 unique IDs.
+Combined: 60 references / 56 unique IDs; 4 repeated references.
+
+MASCOT
+----------------------------------------------------------------------
+Idle | 1 frame reference(s) | Static
+  84964528579252
+
+Alt Idle | 3 frame reference(s) | 3 FPS
+  108930815310112, 119225443874200, 84964528579252
+
+Working | 3 frame reference(s) | 3 FPS
+  88351231382864, 91777812161878, 138104961834844
+
+Preview | 3 frame reference(s) | 3 FPS
+  102608777339802, 110889167136376, 139848457956103
+
+Thinking | 3 frame reference(s) | 3 FPS
+  132067659456992, 132726738068777, 122449391315147
+
+Happy | 4 frame reference(s) | 3 FPS
+  105004269259047, 122956715225036, 140363041324609, 122956715225036
+
+Sad | 3 frame reference(s) | 3 FPS
+  115691743499473, 91502220991794, 97821976331358
+
+When Click | 10 frame reference(s) | 10 FPS | Boop | Arcsen-WhenClick_Boop
+  73548893117219, 116396152896757, 110299853572278, 84487617575628, 87989075787832, 115220131022954, 130692768937144, 122731201338157, 132968604182556, 132387525929273
+
+When Hold | 10 frame reference(s) | 10 FPS | Tap on Screen | Arcsen-WhenHold-TapOnScreen
+  139050064532917, 139934644641398, 124244884633938, 81232823079065, 87056506519415, 116481371211853, 94431225074990, 99987480522673, 115111696356845, 106638151192407
+
+PET
+----------------------------------------------------------------------
+Idle | 1 frame reference(s) | Static
+  139885275801258
+
+Alt Idle | 3 frame reference(s) | 3 FPS
+  123644253061043, 132481478627936, 139885275801258
+
+Working | 4 frame reference(s) | 3 FPS
+  108189248375326, 107454653344285, 102969341726870, 107454653344285
+
+Preview | 3 frame reference(s) | 3 FPS
+  124924157554276, 74351685085567, 86502406457234
+
+Thinking | 3 frame reference(s) | 3 FPS
+  76460098389692, 103924262206095, 110936884074593
+
+Happy | 3 frame reference(s) | 3 FPS
+  98593983632087, 133500685055909, 86802429161868
+
+Sad | 3 frame reference(s) | 3 FPS
+  85427103484993, 126401541743746, 139782036750026
+
+Intentional repeated references:

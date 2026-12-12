@@ -1,0 +1,13 @@
+local Arcsen=require("../src/Core/Arcsen")
+local Mock=require("./MockNative")
+local m=Mock.new()
+local a=assert(Arcsen._new(m.env,m.parent,{}))
+assert(a:open())
+local v=a.view
+assert(v.bar:FindFirstChild("UIGradient").Rotation==45)
+assert(v.sidebar:FindFirstChild("UIGradient").Rotation==90)
+assert(v.root.Size.X.Scale==.8 and v.root.Size.Y.Scale==.8)
+assert(v.root.BackgroundTransparency==.2 and v.root.BorderSizePixel==5)
+assert(v.sidebar.Size.X.Scale==.3 and v.bar.Size.Y.Offset==50)
+a:destroy()
+print("PASS | original 45-degree header gradient, retained root/sidebar geometry and cleanup")

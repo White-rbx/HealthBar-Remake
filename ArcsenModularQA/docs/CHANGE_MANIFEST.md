@@ -1,0 +1,11 @@
+# Post-M9 modular transition — change manifest
+- Repository branch base: loadstring commit 191d5cf25445318a9adf8cbbbc88de31f8820eaf. Original Arcsen.lua blob 6d524df9d85a601eb5e77170fa274f50ada1b56f.
+- New project subtree only: ArcsenModularQA/.
+- 76 canonical source files relocated. Exact old and new paths/hashes, historical factory order and dependency list in architecture.json. Existing 193 logical edges and dependency order unchanged. Import syntax alone changes to resolve groups.
+- UI/View.lua: only normalized functional source change; header gradient Rotation=45 per original reference lines 785–791. Retained responsive keyboard, memory review and safe layout, not wholesale legacy UI import.
+- host/: split exact previous bundle wrapper into build fragments; same authorized host interface, local fixture provider, disabled defaults, same five instances. Server/back-end integration remains inactive.
+- tests/: regression bodies preserved; rewired imports, generated native hierarchy double, separate visual assertions. Prior-version blank-memory diagnostic (which depends on old workspace) remains in previous checkpoint, not current runnable suite.
+- tools/: deterministic assembly, static validation, exact prior-byte rollback, local regression and report generation. No deployment.
+- reference/: two exact owner-provided asset registry excerpts; no full private requirement docs uploaded.
+- dist/: generated distribution; rebuild with tools/build.py, run tools/verify.sh for report and hashes. Historical checkpoints not edited.
+- Pending: new device verification in RustStudio and official Roblox Android runtime; live actual provider requests remain zero. Prior owner Android preliminary 10/10 is historical.

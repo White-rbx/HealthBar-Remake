@@ -1,0 +1,19 @@
+Arcsen Modular Private QA — executed regression report
+Feature Freeze active. No production deployment.
+Grouped-source historical regressions: 377/377 PASS, 0 FAIL
+Generated bundle historical regressions: 377/377 PASS, 0 FAIL
+Compilation: 109/109 PASS (source, tests, bundle and host test doubles)
+Backend: 18/18 PASS (synthetic mock upstream / local loopback only)
+Authorized host API-double contract: 13/13 PASS
+Native grouped hierarchy double: 76/76 module resolutions cached; no cycles
+Visual parity targeted: 2/2 PASS (grouped and bundled paths)
+193/193 prior logical dependencies preserved; 65 app + 11 QA modules
+56/56 unique original direct artwork IDs, 60/60 ordered refs, 16 actions
+Normalized prior implementation: 75 modules unchanged; header gradient only in View
+Exact original rollback Lua/RBXMX SHA-256: PASS
+Generated Lua SHA256: e47b798cd3fec1f1d1d48918512316a0e1d5a1a3f7d8fdf67f6fb61f8f1bd241
+Generated RBXMX SHA256: f5108c1dea58abfa77f7b27d5e00a6518e8037c1b3dbf666a28edf08875bfc4f
+RBXMX: prior structure unchanged; LocalScript disabled; explicit host approval
+Current actual provider requests: 0; no credentials; external provider integration not accepted
+Previous RustStudio Android evidence: 10/10 owner-reported, not re-executed
+Current RustStudio Android and official Roblox Android UAT: PENDING
