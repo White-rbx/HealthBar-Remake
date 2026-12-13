@@ -15,7 +15,7 @@ api='\nlocal testHostAPI={sourceCount=65,bundledCount=76,mode="LOCAL TEST FIXTUR
 (t/'BundleHostTest.lua').write_text('local '+names+'\n'+test_body+links+api+'''\nreturn {Bundle=testHostAPI,resolve=function(key)return assert(testFeatures[key],key)end,launch=launchOwnedLocalScript,originalState=function()return loc end,bind=function(api)
         '''+names+''' = api.game, api.typeof, api.Instance, api.Enum, api.UDim, api.UDim2, api.Vector2, api.Vector3, api.CFrame, api.Color3, api.ColorSequence, api.task, api.TweenInfo
 end}\n''')
-(t/'BundleAutoHostTest.lua').write_text('return function(api, script)\nlocal warn = api.warn or function() end\n'+'local '+names+' = api.game, api.typeof, api.Instance, api.Enum, api.UDim, api.UDim2, api.Vector2, api.Vector3, api.CFrame, api.Color3, api.ColorSequence, api.task, api.TweenInfo\n'+ 'local ColorSequenceKeypoint, NumberSequenceKeypoint, NumberSequence = api.ColorSequenceKeypoint, api.NumberSequenceKeypoint, api.NumberSequence\n'+body+'\nend\n')
+(t/'BundleAutoHostTest.lua').write_text('return function(api, script)\nlocal warn = api.warn or function() end\nlocal print = api.print or print\n'+'local '+names+' = api.game, api.typeof, api.Instance, api.Enum, api.UDim, api.UDim2, api.Vector2, api.Vector3, api.CFrame, api.Color3, api.ColorSequence, api.task, api.TweenInfo\n'+ 'local ColorSequenceKeypoint, NumberSequenceKeypoint, NumberSequence = api.ColorSequenceKeypoint, api.NumberSequenceKeypoint, api.NumberSequence\n'+body+'\nend\n')
 lookup={v["path"][:-4]:k for k,v in m["modules"].items()}
 for p in (w/'tests').glob('*.lua'):
  s=p.read_text()

@@ -24,7 +24,7 @@ for dir in tests direct-tests; do
  ) | tee "direct-evidence/$dir-regression.log"
 done
 python3 tests/verify_registry.py | tee direct-evidence/registry.log
-for f in run_modular_visual run_parity_targeted run_original_first host_contract experience_host_contract integrated_qa_contract qa_identity_contract original_first_host native_original_entry direct_local_only; do
+for f in run_modular_visual run_parity_targeted run_original_first host_contract experience_host_contract integrated_qa_contract qa_identity_contract original_first_host native_original_entry direct_local_only direct_startup_diagnostics; do
  "$LUAU" "direct-tests/$f.lua" | tee "direct-evidence/$f.log"
 done
 "$LUAU" direct-tests/export_live_wire.lua > direct-evidence/actual-luau-wires.jsonl

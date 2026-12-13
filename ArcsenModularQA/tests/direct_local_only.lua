@@ -19,6 +19,7 @@ local function bootHost()
         return if name=="OnScreenKeyboardVisible" then env.keyboardChanged else env.keyboardPositionChanged
     end
     local player=env.Instance.new("Player");player.UserId=100;pg.Parent=player
+    player:SetAttribute("ArcsenPrivateQAAuthorized",true)
     local services={
         Players={LocalPlayer=player},
         TextService={GetTextSize=function(_,value,sz,font,bounds)

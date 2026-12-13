@@ -88,6 +88,10 @@ a=original.index('table.freeze(Bundle)')
 pre=original[:a]
 post=original[a+len('table.freeze(Bundle)'):]
 post=post[:post.index('-- ModuleScript mode is passive;')] if '-- ModuleScript mode is passive;' in post else post[:post.index('if script and script:IsA("LocalScript")')]
+# The entry's lifetime connections must be disposed by the outer identity
+# gate too, without relying on a subsequent host property change.
+assert post.count('    return controller\nend')==2
+post=post.replace('    return controller\nend','    return controller,nil,dispose\nend')
 def direct_host(b):
     b=re.sub(r'resolve\("([^"]+)"\)',lambda x:symbols[x.group(1)],b)
     for name in ('mount','mountExperienceSettings','mountIntegratedQA','initializeOriginal'):
@@ -111,7 +115,8 @@ host=host.replace('function adapter:isOpen() return approved() and app.opened or
         return app.opened
     end''')
 out.append('\n-- Direct native initialization and existing authorization checks\n'+host)
-out.append('\n-- DIRECT LOCALSCRIPT ENTRY (no ModuleScript return)\nif script and script:IsA("LocalScript") then\n    launchOwnedLocalScript(script)\nend\n')
+out.append('\n'+read('direct/startup_diagnostics.lua'))
+out.append('\n-- DIRECT LOCALSCRIPT ENTRY (no ModuleScript return)\nif script and script:IsA("LocalScript") then\n    launchVerifiedLocalScript(script)\nend\n')
 artifact=''.join(out).encode()
 # No production module system or exported Bundle.
 assert not re.search(rb'\brequire\s*\(',artifact)

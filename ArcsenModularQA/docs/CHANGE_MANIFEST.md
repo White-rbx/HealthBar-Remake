@@ -128,3 +128,9 @@ New primary source constructor and connected initializer, original category/hist
 - Build and verification tools dedicated to direct native artifact; prior source and rollback checkpoints preserved.
 - Original source provenance: 422/433 code-line matches across 15 selected authorized native spans; scope is not full legacy monolith.
 - Test results kept separate from actual mobile acceptance. No original loadstring/production branch change.
+
+## Independent tester identity and native host diagnostics (from a1a5f0e)
+- Direct LocalScript automatic entry checks server-authorized numeric tester and host preflight independently; only a ready, wired controller reports Ready.
+- Bounded identity replication wait, immediate missing hierarchy diagnostics, revocation and teardown; legacy loader messages are neutral rather than unconditional success.
+- Private numeric allowlist is never committed; public server example continues default deny.
+- No feature module, original native source, provider restriction or legacy execution mechanism changed.

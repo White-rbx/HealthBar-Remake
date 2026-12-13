@@ -19,6 +19,7 @@ local function bootHost()
         return if name=="OnScreenKeyboardVisible" then env.keyboardChanged else env.keyboardPositionChanged
     end
     local player=env.Instance.new("Player");player.UserId=100;pg.Parent=player
+    player:SetAttribute("ArcsenPrivateQAAuthorized",true)
     local services={
         Players={LocalPlayer=player},
         TextService={GetTextSize=function(_,value,sz,font,bounds)
@@ -121,8 +122,7 @@ check("automatic native entry connects authorized optional QA category and origi
     local q=m.env.Instance.new("Frame");q.Name="QAHost";q.Parent=menu
     screen:SetAttribute("ArcsenOpenOnMount",true);Auto(api,entry);assert(slot.Visible)
     local category=findDescendant(slot,"ArcsenQACategory")
-    assert(category and not category.Visible)
-    p:SetAttribute("ArcsenPrivateQAAuthorized",true);assert(category.Visible)
+    assert(category and category.Visible) -- automatic entry now requires server tester authorization
     category:FindFirstChild("QAHeader").Activated:Fire();local b=category:FindFirstChild("QABody")
     b:FindFirstChild("EnableQA").Activated:Fire();b:FindFirstChild("OpenQA").Activated:Fire()
     assert(q:FindFirstChild("Arcsen").Visible and not slot.Visible)

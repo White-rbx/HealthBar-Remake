@@ -5,7 +5,7 @@ def count(path):
  r=re.findall(r'RESULT: (\d+) PASS / (\d+) FAIL',(e/path).read_text())
  return tuple(sum(int(x[i]) for x in r) for i in (0,1))
 assert count('tests-regression.log')==count('direct-tests-regression.log')==(377,0)
-counts={'run_modular_visual':1,'run_parity_targeted':8,'run_original_first':6,'host_contract':13,'experience_host_contract':10,'integrated_qa_contract':14,'qa_identity_contract':4,'original_first_host':3,'native_original_entry':9,'direct_local_only':3}
+counts={'run_modular_visual':1,'run_parity_targeted':8,'run_original_first':6,'host_contract':13,'experience_host_contract':10,'integrated_qa_contract':14,'qa_identity_contract':4,'original_first_host':3,'native_original_entry':9,'direct_local_only':3,'direct_startup_diagnostics':11}
 for name,n in counts.items():assert (e/(name+'.log')).read_text().count('PASS | ')==n,(name,n)
 assert 'Ran 18 tests' in (e/'backend.log').read_text() and '\nOK\n' in (e/'backend.log').read_text()
 m=json.load(open(d/'Arcsen_Direct_Source_Manifest.json'))
@@ -22,8 +22,12 @@ Actual direct LocalScript feature regression (test-only lexical access): 377/377
 Compilation: {comp}/{comp} PASS
 Mock backend: 18/18 PASS; 0 actual provider requests
 Native original entry API-double: 9/9 PASS
-New LocalScript-only guard, original loc ownership and original native gradient contract: 3/3 PASS
-All other focused checks: {', '.join(f'{k} {v}/{v}' for k,v in counts.items() if k not in ('native_original_entry','direct_local_only'))}
+LocalScript-only guard, original loc ownership and original native gradient contract: 3/3 PASS
+Independent tester/host/startup diagnosis and bounded cleanup checks: 11/11 PASS
+Server-side identity uses numeric Player.UserId, and client status never grants server access.
+The private populated allowlist is excluded from repository and generated artifacts.
+Real account sign-in and actual host authorization are not established by these API-double tests.
+All other focused checks: {', '.join(f'{k} {v}/{v}' for k,v in counts.items() if k not in ('native_original_entry','direct_local_only','direct_startup_diagnostics'))}
 Original artwork: 56 unique IDs, 60 ordered references, 16 actions
 76 direct feature sections; all 193 lexical connections verified
 Source SHA-256: {m['sourceSHA256']}

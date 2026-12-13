@@ -7,17 +7,21 @@ Actual delivered source: LocalScript-only guard at start, direct function startu
 No runtime require calls, module factory/resolver or exported Bundle.
 Historical source regression: 377/377 PASS
 Actual direct LocalScript feature regression (test-only lexical access): 377/377 PASS
-Compilation: 121/121 PASS
+Compilation: 122/122 PASS
 Mock backend: 18/18 PASS; 0 actual provider requests
 Native original entry API-double: 9/9 PASS
-New LocalScript-only guard, original loc ownership and original native gradient contract: 3/3 PASS
+LocalScript-only guard, original loc ownership and original native gradient contract: 3/3 PASS
+Independent tester/host/startup diagnosis and bounded cleanup checks: 11/11 PASS
+Server-side identity uses numeric Player.UserId, and client status never grants server access.
+The private populated allowlist is excluded from repository and generated artifacts.
+Real account sign-in and actual host authorization are not established by these API-double tests.
 All other focused checks: run_modular_visual 1/1, run_parity_targeted 8/8, run_original_first 6/6, host_contract 13/13, experience_host_contract 10/10, integrated_qa_contract 14/14, qa_identity_contract 4/4, original_first_host 3/3
 Original artwork: 56 unique IDs, 60 ordered references, 16 actions
 76 direct feature sections; all 193 lexical connections verified
-Source SHA-256: 8f574cf4c56a597e32cedb2fa88c723233e70de060056df0d244f5ebfef1c6e8
-Source bytes: 722081
-Embedded native host SHA-256: 456c19e99c07558f44698e223d113e7a5e3b984481b05f7e7b9d02a8a76e2b53
+Source SHA-256: e1f4c9eca45ab421a1ae5a4d81a4ff8258e90ff5417c511bc697b4e2bdd964df
+Source bytes: 731753
+Embedded native host SHA-256: 3200f4edbeac84268d82306e48382dfbb79260dd9f43ed002d5b01172ab445ae
 Host, memory authorization, private tester gate and provider restrictions retained.
 No live provider request, no actual Android run. Device acceptance PENDING.
 Original legacy monolith not executed; only approved supported original source and safe integrated functionality.
-Exact feceb078 pre-upgrade Lua and native host rollback independently reconstructed: PASS.
+Loader.lua QA-branch patch: only unconditional success print and generic success notification changed to readiness-unverified diagnostics. No loading call changed. Public config remains empty. Actual native host installation remains pending.

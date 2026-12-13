@@ -1496,7 +1496,7 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/White-rbx/HealthBar-R
 
 -- Arcsen
 loadstring(game:HttpGet("https://raw.githubusercontent.com/White-rbx/HealthBar-Remake/refs/heads/loadstring/Arcsen.lua"))()
-print("[ Arcsen ] Successful loaded.")
+warn("[ Arcsen ] Entry returned; initialization not confirmed. Check Arcsen diagnostics.")
 
 -- Seacrh
 loadstring(game:HttpGet("https://raw.githubusercontent.com/White-rbx/HealthBar-Remake/refs/heads/ExperienceSettings-(loadstring)/Search.lua"))()
@@ -1546,10 +1546,10 @@ print("------------------------------------------------------------")
 task.spawn(function()
 	local StarterGui = game:GetService("StarterGui")
     
-    -- #1 Notification (Success)
+    -- #1 Notification (Loader progress; not component readiness)
     StarterGui:SetCore("SendNotification", {
-        Title = "Successful loaded.";
-        Text = "Thanks for using!";
+        Title = "Loader finished.";
+        Text = "Component readiness is not confirmed. Check diagnostics.";
         Duration = 5;
         Icon = "rbxassetid://131296854308169";
     })
