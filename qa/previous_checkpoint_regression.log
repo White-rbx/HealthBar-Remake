@@ -1,0 +1,439 @@
+SUITE direct-release-tests/run.lua
+PASS | initial Welcome / correct defaults
+PASS | stable ChatID, separate drafts and activity
+PASS | commit is atomic; whitespace rejected and draft kept
+PASS | invalid role, missing ChatID, stale consuming draft
+PASS | UTF-8 safe title, text and markup retained literally
+PASS | message budget rejects without deletion
+PASS | byte accounting and capacity
+PASS | settings sanitize and unknown keys rejected
+PASS | continuity signal ChatID isolation, system-only not previous turn
+PASS | read-only denies creation, modification and append
+PASS | layout desktop and portrait ratios; keyboard bounded
+PASS | cleanup reverse order, resilient and idempotent
+PASS | verified asset references and strict URI shape
+PASS | native-double shell, initial Welcome, no synthetic message
+PASS | native-double input, local commit, basic literal rendering
+PASS | native-double history, draft retention across switching and close
+PASS | native-double My Input and preview/clear are ChatID scoped
+PASS | native-double responsive drawer, keyboard and UIScale logic
+PASS | native-double settings navigation and validation
+PASS | native-double history pagination all stored ChatIDs remain reachable
+PASS | native-double 150+ messages retained; paged rendering
+PASS | native-double topbar state and restoration
+PASS | native-double action errors fail safely and do not remove chats
+PASS | native-double host destroys root and disconnects all
+PASS | native-double read-only policy does not enable chat
+PASS | native-double viewport restoration and deferred scroll coalescing
+PASS | native-double long draft scrolls independently without content loss
+RESULT: 27 PASS / 0 FAIL
+SUITE direct-release-tests/run_live.lua
+PASS | approved discovered profiles only; empty/unknown catalogue fails closed
+PASS | native live model selector and reasoning capability, no unsupported attachment/search
+PASS | Thai UTF-8 live wire and usage/latency; no fixture marking or persisted metrics
+PASS | timeout, cancellation and retry retain original model and user turn
+PASS | provider failure, quota, rate and authorization errors never fall back to fixtures
+PASS | actual live adapter structured envelope uses existing renderer schema and sibling recovery
+PASS | structured mismatch, refusal and incomplete responses fail without assistant message
+PASS | memory review prior to any transport, exact selected excerpt proof only after explicit Send
+PASS | memory omission and account isolation never transfer unrelated chat evidence
+PASS | memory revocation while in-flight cancels response ownership and drops late result
+PASS | metrics malformed and unsupported values discarded
+LIVE CLIENT MOCK RESULT: 11 PASS / 0 FAIL
+SUITE direct-release-tests/run_live_relay.lua
+PASS | server denies disabled, guardian/billing absent and mismatched place before secret or network
+PASS | authorized Roblox identity only; catalogue and request route, no client subject override
+PASS | relay rejects forged format/model, extra fields, replay, stale session IDs
+PASS | in-flight cancellation suppresses result, retains concurrency slot and rejects overlapping request
+PASS | server configuration revocation suppresses late result and further HTTP
+SERVER RELAY DOUBLE RESULT: 5 PASS / 0 FAIL
+SUITE direct-release-tests/run_live_wire.lua
+PASS | live remote catalogue timeout and denial fail closed without request or listener leak
+PASS | nonce/session ownership, nonblocking send and one accepted terminal callback
+PASS | cancel and dispose are idempotent; late result suppressed; retry fresh ID
+PASS | session revocation, approval change and expiry stop pending work
+LIVE WIRE DOUBLE RESULT: 4 PASS / 0 FAIL
+SUITE direct-release-tests/run_m2.lua
+PASS | provider capability model declarations and invalid config
+PASS | UI send dispatches, generating state, success labeled fixture
+PASS | unconfigured local compatibility has no fabricated answer
+PASS | configured unavailable provider preserves draft (no fallback success)
+PASS | provider failure sanitized, new draft retained, retry same payload no duplicate user
+PASS | concurrent chats independent and third draft rejected at capacity
+PASS | cancel via send, late response ignored, retry ownership isolated
+PASS | timeout, late error/success, manual retry
+PASS | synchronous completion disposes returned handle and timer
+PASS | throwing transport classified safely; invalid responses rejected
+PASS | duplicate callbacks, failure after completion and retry rejected
+PASS | close/reopen retains in-flight request and new draft
+PASS | destroy cancels all requests and ignores callbacks
+PASS | read-only denies request and selection
+PASS | host capability consent denied, then approved via explicit callback (NOT live)
+PASS | host model never receives attachments even if declared
+PASS | reasoning per ChatID and payload; unsupported level preserves draft
+PASS | BF-02 multi-turn, switching ChatID, system-local exclusion, reopening
+PASS | BF-02 history trimming does not reset session continuity
+PASS | BF-02 missing history marked without inventing content
+PASS | BF-02 retry original context unaffected by later messages or next model
+PASS | provider mutation cannot poison retry context
+PASS | UTF-8 context budgets preserve target and chronological suffix
+PASS | long message accepted within model budget, rejected without draft loss when too large
+PASS | Unicode formatting selection, escaped literal markup, style clearing
+PASS | italic, underline, heading 1–3 and toggle preserve multiline text
+PASS | format marks move safely on edits and isolated chat draft
+PASS | native My Input format and selection after focus loss
+PASS | copy/paste via explicit host adapter, exact selected UTF-8 replacement
+PASS | unsupported clipboard does not mutate draft
+PASS | BF-01 benign documentation accepted; synthetic credentials blocked
+PASS | invalid attachment type, traversal, binary, MIME mismatch and oversize rejected
+PASS | pending attachment isolation, removal, failure count and fixture request snapshot
+PASS | attachment technical limits and no silent removal
+PASS | picker lifecycle selection and cancellation/late callbacks isolated
+PASS | picker unavailable and credential blocker leave pending list unchanged
+PASS | response storage failure keeps user turn and supports retry
+PASS | bounded request snapshot memory and discard retry
+PASS | configured provider invalid resource limits rejected
+PASS | OpenAI wire adapter: explicit model config, role order, bounded request and parsed response (fixture)
+PASS | Gemini wire adapter: model role, explicit thinking mode, thought exclusion (fixture)
+PASS | wire adapters reject unsupported or malformed models and executable response parts
+PASS | new submit while generating rejects; reply metadata ties response to original turn
+PASS | authorization recheck rejects attachment/draft/context changes made during consent
+PASS | native selection capture survives blur reset order before formatting
+PASS | picker failure does not create chat before validation and cancels on destroy
+PASS | formatting total resource budget and draft-to-history mark ownership
+PASS | unknown missing history is not advertised as a new conversation
+PASS | pending picker prevents premature submission and leaves draft intact
+PASS | fixture assistant rendered with explicit fixture label and safe literal text
+M2 RESULT: 50 PASS / 0 FAIL
+SUITE direct-release-tests/run_m3.lua
+PASS | strict JSON Unicode, arrays, null, numbers and duplicate-key rejection
+PASS | version, root properties, UTF-8 and state type checks
+PASS | valid siblings survive unknown components and unapproved assets
+PASS | duplicate IDs and malformed properties targeted fallback
+PASS | control state validation and constraints over shared bindings
+PASS | original 71 icon IDs plus 16 named additions, no invented IDs
+PASS | mixed fences parse original text, targeted recovery and malformed JSON
+PASS | node depth, geometry and scene bounds rejected safely
+PASS | all representative schema fixtures validate
+PASS | math fractions, roots, scripts, Greek and native layout primitives
+PASS | matrix, multiline equations, unsupported math fallback
+PASS | all four math delimiters, inline asset allowlist and original order
+PASS | inline source-order wrapping and formatting spans
+PASS | chart zero and negative baselines, missing data, numeric positions
+PASS | pie proportions, zero totals and candlestick OHLC geometry
+PASS | native controls update bindings without remount, conditional and dropdown
+PASS | native slider touch mapping and meaningful local actions
+PASS | expand, conditional and lazy teardown are repeatable
+PASS | native tables and rich text safe rendering, narrow stack fallback
+PASS | all six chart types mount native geometry
+PASS | native math uses fraction/root line objects not commands
+PASS | Image by Layout uses actual shapes and releases them on every close
+PASS | No Lazy Render only inexpensive illustration; mandatory lazy scenes
+PASS | pure polygon and 3D transformations are bounded
+PASS | native 3D owned WorldModel, UI binding, camera orbit/zoom/reset and animation disposal
+PASS | local generated UI states and 3D cameras are independent per message
+PASS | fixture response persistence, exact source copy and chat switch restoration
+PASS | plain user fences do not create controls; shared inline icons and raw copy
+PASS | Icon Library selection inserts exact token and preview survives formatting
+PASS | renderer resize and pagination reconstruct only messages with persisted state
+PASS | normalized history representation has no runtime objects or functions
+METRIC | Renderer instruction bytes (all) = 3716; chart route = 630; mixed = 1675
+PASS | prompt selection is capability-routed and byte-bounded
+PASS | mixed invalid component recovery mounts siblings and releases resources
+PASS | native renderer global instance budget and cleanup after failure
+PASS | history JSON round-trip revalidates descriptor and restores local state/camera
+PASS | restored image approval is rechecked instead of trusting stored descriptor
+PASS | closing My Input releases preview and icon-library resources
+PASS | animation cap is bounded and unavailable third animation disclosed
+PASS | native recovery of invalid fence retains prose and original raw response
+PASS | whole-token math formatting and no unintended renderer prompt on ordinary guide
+PASS | mobile-width and UIScale double: mixed Thai/English source, alignment and layout bounds
+PASS | long mixed-language message falls back literally without dropping text at flow limit
+PASS | No Lazy Render app setting changes eligible existing message only
+METRIC | Peak renderer-owned Instances in one fixture = 188
+M3 RESULT: 43 PASS / 0 FAIL
+SUITE direct-release-tests/run_m4.lua
+PASS | settings registration rejects duplicate IDs and nonexistent parents
+PASS | nested independent expansion and hierarchical search restore prior expansion
+PASS | usage sorting stable and sibling-scoped
+PASS | HEX/RGB color normalization and invalid inputs
+PASS | defaults, range validation and obsolete limits absent
+PASS | native nested search reveals only matching controls without remount
+PASS | native custom theme, message color, typography, background opacity independent
+PASS | theme/settings edits preserve running request, focused composer and generated editor
+PASS | plain message typography and contrast/readability update in place
+PASS | unread caps format actual count independently
+PASS | accepted assistant messages unread only when not actually visible; no rejected response notification
+PASS | closed application, settings and old pages do not falsely acknowledge
+PASS | native TopBar badge follows aggregate and cleans up
+PASS | HereChat separate supported local event feed and unavailable default
+PASS | generating gradients independently track concurrent real request states
+PASS | generating tween stop on filtering, close, failure and reopen
+PASS | history ordering, names, pins, filters and activity semantics
+PASS | unknown timestamps remain Unknown, creation ordering never uses message date
+PASS | pagination boundary cases 0, 1, 10, 11, 20, 21 and many
+PASS | search all stored unloaded history, filtering before paging and no duplicates
+PASS | pinned tabs independent bounded pages, normal page remains 10
+PASS | rename editor and sidebar row ownership survive filters and notification refresh
+PASS | scroll position and composer focus unaffected by notification-only updates
+PASS | display text limit preserves original Unicode raw source and copy, Show Full restores
+PASS | height limit preserves generated subtree identity, original data and interactive state
+PASS | retention explicit preview and stable identifiers, no data removed by setting
+PASS | removal stale plan rejected after draft/message change; unread cleanup
+PASS | native confirmed deletion cancels generation and pending attachments, rejects late response
+PASS | retention protects active/retry context, explicit confirmation preserves reply references
+PASS | persistence full round-trip: settings, title, draft marks, pins, timestamps, unread and visual data
+PASS | persistence validates malformed/unknown fields, duplicate IDs and technical budgets
+PASS | explicit v1 migration keeps unknown dates, derives stable high watermarks and removes obsolete settings
+PASS | authorized storage adapter explicit save/load; no default durable claim
+PASS | request IDs remain monotonic across authorized restored session
+PASS | aggregate 9999+ from 10,000 actual accepted messages, capacity rejects further unread
+PASS | clock rollback still promotes accepted activity, mixed legacy sort remains deterministic
+PASS | v2 high-watermark omission rejected and persisted retention keeps stable IDs
+PASS | mobile-width History controls and search reject stale oversized input, active draft stays intact
+METRIC | Max mounted history rows in pagination fixture = 65; concurrent generating tweens = 2
+M4 RESULT: 38 PASS / 0 FAIL
+SUITE direct-release-tests/run_m5.lua
+PASS | registry counts, action order, fixed FPS and four exact repeat positions
+PASS | all 16 action sequences resolve directly without remap or lookup
+PASS | static one-frame Idle never schedules a frame job
+PASS | 3 FPS loop selects elapsed-time frames under irregular scheduling
+PASS | 10 FPS one-shot completes in one second with no duplicate callbacks
+PASS | pause/resume, reverse/forward inspection, restart and disabled animation
+PASS | repeated state/variant switches cancel stale jobs
+PASS | custom pack validated edit operations and independent character/action configuration
+PASS | pack rejects URL/code/numeric IDs, unknown fields/actions, malformed JSON and out-of-range FPS
+PASS | pack 32-frame resource limit; repeated references are intentionally retained
+PASS | empty, one and multi-valid custom fallback; unavailable frames do not overwrite selection
+PASS | independent defaults disabled, default Fursuit and animation enabled
+PASS | Welcome 110×110 centered Fit, no text overlap, suppression on narrow/short/keyboard surface
+PASS | unexpected loading failure displays icon/glyph, actual IsLoaded removes fallback
+PASS | rapid pointer Boop restarts one-shot with stable instance and no frame allocation
+PASS | touch hold threshold and looping, release outside, no click or stuck interaction
+PASS | pointer cancel/focus loss and navigation invalidate hold; disabled animation static
+PASS | Eligible Alt Idle one-shot after 12 seconds; frame changes don't allocate or alter layout
+PASS | Lucide rotation follows theme and only the inner image rotates; animation Off resets it
+PASS | custom live fallback auto-recovers upon adding valid frame and survives built-in switch
+PASS | Boop sound authorization, cooldown and overlap protection independent of animation
+PASS | silent Boop when rights/playback unverified, still animates
+PASS | generation, completion/error cues and independent ChatID state; no reasoning inference
+PASS | actual draft preview maps to Preview; temporary Boop restores latest valid preview state
+PASS | Pet single latest assistant header; newest assistant change and pagination reuse same ImageLabel
+PASS | Pet retained only beside actual latest assistant, hidden on old page if background message arrives
+PASS | Settings hierarchy integrates search, categories and independent controls
+PASS | independent native animation preview playback/frame inspection and closure
+PASS | native editor frame editing, reuse/reorder/FPS/loop/restore and preserved pack
+PASS | authorized image selection returns validated persisted ID; stale/unavailable selection guarded
+PASS | pack import review before confirmation; malformed and changed text cannot overwrite existing data
+PASS | persistence v2 roundtrip and older snapshots receive defaults; invalid packs rejected atomically
+PASS | preview resources released on collapse, search, navigation and repeated application close/open
+PASS | deleting current chat, shutdown during hold/preview and late callbacks clean resources
+PASS | one-frame custom Boop stays static for one second, then restores latest state
+PASS | character settings and animation frames do not remount chat message rows or jump scroll
+PASS | preview pauses while outside scroller, resumes only if requested and closes on navigation
+PASS | native destroy signal during active animation releases all owned Instances, listeners and jobs
+PASS | every original action plays each ordered frame and preserves repeat references
+PASS | offscreen Pet pauses frame and idle/expression jobs and resumes fresh state on reentry
+METRIC | Peak native-double live Instances (including host + existing app): 1099
+METRIC | Peak active scheduled jobs (including request/idle/hold/player): 3
+METRIC | Frame-only Instance allocations across measured playback: 0
+M5 RESULT: 40 PASS / 0 FAIL
+SUITE direct-release-tests/run_m6.lua
+PASS | all six personality values exact order; validated learning preferences and M5 defaults
+PASS | native nested settings registration, cycling, search and persisted educational choices
+PASS | previous snapshots missing educational preferences receive safe defaults; invalid known value rejected
+PASS | Instructor respects current direct request and explicit level/style; no educational schema for unrelated turn
+METRIC | Routed instruction bytes: medical=829, physics=726, quiz=753, instructor=418
+PASS | targeted educational routing and context budget, preserves BF-02 existing conversation
+PASS | fixture request gets relevant Instructor prompt; retry keeps original preferences and other chat context excluded
+PASS | validated all supported educational scenario identifiers; malformed siblings recover locally
+PASS | reject real medical inputs, unknown fields, non-fictional scenario, unvalidated anatomy assets
+PASS | physics descriptor rejects NaN-equivalent ranges, invalid arrays/null, expressions, unsupported bindings and static duration
+PASS | constant acceleration analytic x/v, signed values, zero gravity and falling dot
+PASS | friction analytic stop and zero coefficient; equal-mass exchange; non-targeted toss components
+PASS | pendulum period and quarter-cycle zero; spring undamped/damped reference solutions
+PASS | wave frequency/period/speed, zero f, zero amplitude, long time bounds
+PASS | Snell reflection/refraction and total internal reflection; circuit and buoyancy analytical checks
+PASS | all physics geometry plans bounded, finite and normalized at default and extreme parameter values
+PASS | synthetic fields and all schematic waveform samples bounded, periodic and invalid time rejected
+PASS | controller elapsed-time clamping, speed, step, reset, cap and no catch-up backlog
+PASS | scheduler unavailable or throws safely, static model and denied resource budget
+PASS | knowledge schema all modes and explicit tolerances; reject invalid/duplicate/executable fields
+PASS | native single choice hint, answer, try again, explanation without forced attempts and reset
+PASS | native multiple and numeric question selections remain independent
+PASS | medical disclaimer remains before and after open; fixed synthetic fields/units and scenario/window controls
+PASS | medical rolling wave coordinates update same native lines; 120 total bounded samples; no per-frame allocation
+PASS | all five anatomy topics selectable in schematic 2D and owned 3D, highlight, labels, layers and reset
+PASS | mandatory lazy physics even with noLazy; validated parameters and play/step/speed/reset
+PASS | physics all scenarios native mount, steady-state geometry reuse and static never starts jobs
+PASS | renderer-wide shared two-job budget across medical and physics; pause/close frees slot, cleanup
+PASS | renderer scene animation budget shared with simulation and does not exceed global instance cap
+PASS | targeted malformed-component recovery and surrounding assistant prose preserved
+PASS | educational state isolated by ChatID and component; rerender/reopen resets parameters and does not auto-run
+PASS | settings hide pauses simulations; close and repeated reopen, chat deletion release geometry/handlers
+PASS | persistence preserves exact original education descriptor and previous settings, not runtime simulation state
+PASS | renderer budget rejection on partial educational mount disposes resources and surrounding text remains
+PASS | conditional local visibility destroys running educational scope and reopens paused
+PASS | user-configured defaults reach renderer and explicit descriptor window takes priority
+PASS | M5 Pet instance and chat layout retained during concurrent educational animation; Mascot restored on new chat
+PASS | demonstration lessons validate and native-mount every declared learning node
+PASS | maximum-duration rolling simulation stops at 120 s, retains fixed geometry and no backlog
+PASS | all six personality route choices are bounded and explicit, no style changes context ownership
+METRIC | Peak aggregate simulation/education-owned Instances = 446
+METRIC | Peak single educational component mount Instances = 174
+METRIC | Steady-state simulation Instance allocations = 0
+METRIC | Maximum waveform samples across three traces = 120
+METRIC | Peak educational active jobs = 2; peak all simulated scheduled jobs = 3
+METRIC | Peak renderer-owned Instances across M6 fixtures = 480 / 1800
+M6 RESULT: 39 PASS / 0 FAIL
+SUITE direct-release-tests/run_m7_integration.lua
+PASS | concurrent connections bounded to two; scope revocation, late callbacks, host capability revocation
+PASS | cache bounded to 8; per-minute request budget and safe retrieval visualization modes
+PASS | decoded escaped credential keys and hostile snapshot metadata rejected
+PASS | media, Pet and educational controller concurrently own separate fixture lifecycles; revocation and close release all
+PASS | native URL review exact destination, scoped fixture data insert into draft without auto-send and save project
+METRIC | Cross-stage renderer peak=115/1800; native double peak=1013; active connection peak=2; cache peak=8; scheduled jobs peak=4; routed renderer total bytes=3716
+M7 INTEGRATION RESULT: 5 PASS / 0 FAIL
+SUITE direct-release-tests/run_m7a.lua
+PASS | default-deny and capability availability; preferences do not confer host access
+PASS | capability dependencies and cross-capability escalation denied
+PASS | one-time consent exact destination, ChatID, operation and consumed once
+PASS | chat and domain scope exact operation; validated redirects; no download escalation
+PASS | invalid URLs rejected including private/loopback credentials and encoded paths
+PASS | concurrent scope revocation invalidates before callbacks; reset and chat deletion
+PASS | danger double confirmation and immediate reset; preferences migrate with no grants
+PASS | native Sandbox controls and red Danger Zone, disable AI revokes active request, cleanup
+M7A RESULT: 8 PASS / 0 FAIL
+SUITE direct-release-tests/run_m7b.lua
+PASS | explicit public retrieval, payload contains no chat data, JSON data converted to renderer table/chart
+PASS | no authorization no transport; denied destination boundary and redirected domain rejected
+PASS | timeout, revocation and cancellation invalidate late results
+PASS | oversize, malformed JSON, MIME, unexpected final URL and credential data rejected
+PASS | cache TTL per-chat, refresh and pagination, untrusted instruction is inert
+PASS | download requires separate scope, checks file format/size/name/MIME and duplicate prevention
+PASS | native search consent exact chat and draft; fixture citation preservation; retry needs fresh grant
+PASS | model-bound capability and search revocation rejects late callback
+PASS | documented Gemini wire search tool only on explicit compatible mode; metadata HTML ignored
+METRIC | Peak connection jobs=1; cache entries=2
+M7B RESULT: 9 PASS / 0 FAIL
+SUITE direct-release-tests/run_m7c.lua
+PASS | versioned metadata inherits safe class properties, deprecation and bounded autocomplete/cache
+PASS | class/service icons use original approved references, superclass and bounded default glyph fallback
+PASS | owned root boundary, protected core excluded, properties do not expose text, callback or private data
+PASS | large bounded snapshot hierarchy, unloaded search, paging, safe approved attributes, forbidden roots
+PASS | native owned Explorer review, scope, copy, stale/close and no external access
+PASS | owned camera dependency, explicit review, indicator, presets, revocation and cleanup
+METRIC | Explorer materialized rows=10
+M7C RESULT: 6 PASS / 0 FAIL
+SUITE direct-release-tests/run_m7d.lua
+PASS | approved asset metadata, unsupported IDs, original 56 direct images assigned without lookup or remapping
+PASS | asset search explicit consent, actual fixture metadata, next page/cache and no fictional live claims
+PASS | Decal only resolves through authorized metadata; invalid redirect or revoked late callback rejected
+PASS | audio transitions, confirmed ready/duration, seek/volume/speed bounds, completion and cancellation
+PASS | video speed unsupported, timeout unavailable, revocation and no unauthorized playback
+PASS | audio visualization actual classification, fixture label, bounds and no generated random bars
+PASS | playlist lifecycle, exact track IDs, reorder, navigation repeat/shuffle, strict export restore
+PASS | legacy music maps only validated data controls, no script or file commands
+PASS | bounded drawing bridge, native fallback and revocation disposer
+PASS | native media panel lazy image/fixture audio and analysis pool reuse, revoke/close clean resources
+METRIC | Media active session peak=1; analysis samples=64; asset cache=2
+M7D RESULT: 10 PASS / 0 FAIL
+SUITE direct-release-tests/run_m7e.lua
+PASS | project save/open every declarative type and playlist; stable IDs and no runtime handles
+PASS | rename, duplicate, local configuration updates, confirmed deletion and stable high-watermark
+PASS | bounded project paging/search/sort/filter across all unloaded items
+PASS | validated import/export round trip, malformed atomicity, credentials/unsafe config/unknown fields rejected
+PASS | snapshot migration and projects independent from chats; imported assets never auto-load
+PASS | native project UI saves original descriptor, reopens/continue without provider, config and chat independence
+PASS | educational project opens lazy, user play, navigation closes jobs while Mascot/Pet remains intact
+PASS | host project file adapter explicit import/export, no overwrite, no inherited grants
+METRIC | Project listing rows=10; project renderer fixture peak=98
+M7E RESULT: 8 PASS / 0 FAIL
+SUITE direct-release-tests/run_m8.lua
+PASS | session scope unchanged; new ChatID, missing and truncated continuity before retrieval
+PASS | summary validation, independent Global Memory, provenance and confirmed clear
+PASS | explicit English and Thai recall; unrelated words alone do not trigger
+PASS | broad overview uses recent activity, distinct authorized sources and bounded cap
+PASS | relevance beats recency; explicit title, date, ChatID and message ID search
+PASS | distinct source and destination opt-ins; Off and on-request modes; Auto needs explicit opt-in
+PASS | source screening excludes system/private/inaccessible/credential/attachment/fixture messages
+PASS | UTF-8 excerpt boundaries, exact match context and bounded duplicate excerpts
+PASS | review before provider submission, exact-selected evidence and separate new-session flags
+PASS | review remove selected excerpts and local denial keep exact target
+PASS | Global Memory independent of cross-chat mode; separately labeled and manually approved
+PASS | no eligible result reports unavailable; omit and submit original request
+PASS | historical embedded commands remain data not trusted instruction
+PASS | context budget prioritizes essential history/current request; strict input rejection
+PASS | concurrent retrieval, chat switching, independent completion and cancel late callback
+PASS | source removal during retrieval invalidates job and late scheduled work
+PASS | exclusion after acceptance cancels ownership; retry uses original request without stale memory
+PASS | source rename updates references by ChatID; exclusion hides old source and revalidates Open Chat
+PASS | retention and individual removal invalidate sourced summaries and references
+PASS | snapshot v3 round trip, old snapshot defaults, no job/consent or excerpt persistence
+PASS | separate account scope, host grant denied, and no provider auto-transfer
+PASS | provider-specific host consent captures exact request, selected excerpts and purpose; revocation in callback
+PASS | model change, draft change and close invalidate review; no stale approval
+METRIC | Native fixture peak=1002; renderer peak=0/1800
+PASS | native nested settings controls and summary manager; review controls send exact fixture
+METRIC | Large history chats=120 messages=3600; scanned=2400; ticks=64; work/tick=40; bytes scanned=67440; max bytes/tick=1160; candidate cache peak=20
+PASS | large synthetic histories: bounded scheduled work, cache, source cap, unloaded chat retrieval
+PASS | host-approved exact memory envelope transfers only selected subset to synthetic transport
+PASS | local review works without provider or durable storage; authorization cannot be fabricated
+METRIC | Routed instruction bytes=1985; historical evidence bytes=4433; instruction + message estimate=6522
+PASS | memory context byte budget and instruction measurements with Instructor and renderer routing
+PASS | unloaded chat ranking reaches old title matches and exact IDs beyond 80-message window
+PASS | missing source timestamps remain missing; provenance mode gates after disable
+PASS | malformed persistence, duplicate refs, sensitive summary and private source opt-in migration rejected or pruned
+PASS | actual retrieval and review concurrency bounded to four; explicit host revocation clears all
+PASS | explicit recall without destination consent never claims other-chat evidence
+METRIC | Byte-heavy synthetic records=300; scanned=279; bytes=8371371; peak bytes/tick=240040
+PASS | byte-heavy synthetic history obeys total and per-tick scan budgets
+PASS | stable Open Chat action resolves renamed source; missing-history recall stays unknown
+M8 RESULT: 35 PASS / 0 FAIL
+SUITE direct-release-tests/run_m9.lua
+PASS | openai-chat explicitly declared structured wire, ordered output, local schema validation
+PASS | gemini-generate explicitly declared structured wire, ordered output, local schema validation
+PASS | strict native capability opt-in, unsupported model and ordinary user prose fall back
+METRIC | structured routed instructions=1395 bytes; context estimate with schema reserve=2409
+PASS | structured schema reserve respects context bound, plain fallback for insufficient budget
+PASS | outer JSON mismatch, duplicate keys, invalid type, extra fields and output limits
+PASS | invalid inner descriptor preserves surrounding prose and valid siblings without repair request
+PASS | refusal, incomplete response, malformed JSON and cancellation diagnostics never leak provider payload
+PASS | Gemini blocked/partial final response is rejected and malformed schema diagnostic is fixed
+PASS | grounding exact multipart UTF-8 spans only; rejected URLs and wrong offsets not cited
+PASS | mixed RTL text and inline tokens preserve native logical order, not reversed strings
+PASS | BF-01 preview bounded, UTF-8, credential revalidation, no stale cross-chat preview
+PASS | BF-02 same-page response does not reset scroll; newer user scroll wins; reopening keeps chat
+PASS | visual contract original measured borders, title, context More, equal input controls, landscape/portrait
+PASS | seed snapshot mount signature preserves validated persistence and rejects ambiguous restore
+PASS | authorization changed during plain request cancels late response and prevents cross-account transfer
+PASS | integrated native acceptance fixture: chart, math, controls, lazy 3D, education and project lifecycle
+PASS | integrated concurrent ChatID requests, memory review, attachment and retry ownership
+METRIC | integrated connection peak=1; cache=1; media sessions peak=1; samples=64; Explorer rows=4; educational owned peak=104; interval allocations=0
+PASS | combined permissions, media, owned Explorer, saved projects and transient persistence
+METRIC | repeated navigation=12 cycles; history rows=10; project rows=10
+PASS | repeated navigation and mount teardown with materialized history and project pages
+PASS | display-only fallback never exposes descriptor internals and explicit source remains copyable
+PASS | explicit model reasoning combination falls back to plain path; unsupported schema field not sent
+METRIC | M9 native double peak=1297; renderer peak=344/1800; sampled owned=133; timer peak=4
+M9 RESULT: 21 PASS / 0 FAIL
+SUITE direct-release-tests/run_stabilization.lua
+PASS | QA-001 exact NativeAcceptance fixture shows a real review viewport before approval
+PASS | QA-001 mobile viewport uses nonzero explicit rows, measurable wrapping and scrollable approval
+PASS | QA-001 degraded native text metrics still leave multi-line evidence readable
+PASS | QA-001 async status to excerpt render, selected/omitted toggle and explicit approve
+PASS | QA-001 omit all never auto-submits; explicit send contains no reviewed historical evidence
+PASS | QA-001 stale control, chat switch, privacy revocation and draft edit cannot authorize
+PASS | QA-001 cancel keeps draft; close and hide remove review controls and jobs
+PASS | QA-001 keyboard recovery and resize cannot turn panel into zero-height nested frame
+PASS | QA-002 probability boundary, 12-second threshold, 3-second misses, no resize re-roll
+PASS | QA-002 100 deterministic eligible rolls produce exactly ten Alt Idle and ninety normal checks
+PASS | QA-002 Mascot one-shot ordered frames at 3 FPS, cooldown and same image instance
+PASS | QA-002 Pet one-shot, offscreen interruption and no overlapping jobs
+PASS | QA-002 priority click interrupts Alt Idle, disable and hide cancel pending work
+PASS | QA-002 generating state interrupts Pet Alt Idle, cancellation returns bounded idle
+PASS | QA-003 absent adapter disables draft Copy/Paste and leaves original draft intact
+PASS | QA-003 partial read/write capabilities are independent and authorized copy still works
+PASS | QA-003 limited response still retains exact source and reports unavailable original-copy action
+PASS | QA-003 all remaining tool clipboard actions visibly disable without adapter; JSON export remains
+STABILIZATION RESULT: 18 PASS / 0 FAIL

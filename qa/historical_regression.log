@@ -1,0 +1,14 @@
+PASS	stable baseline subtracts 50, 5 and top attachment offset exactly once
+PASS	30% cap leaves at least 70% of the attachment-adjusted chat
+PASS	very small window produces nonnegative attachment and chat dimensions
+PASS	keyboard overlap uses the chat rectangle and avoids double deduction
+PASS	floating keyboard away from the composer does not shrink the chat
+PASS	a partial floating keyboard at the bottom gets bounded lift
+PASS	a full-width keyboard away from the screen bottom is not treated as docked
+PASS	keyboards outside the chat horizontally leave its height unchanged
+PASS	viewport already ending at docked keyboard stays at platform size
+PASS	welcome uses user nickname and configured copy
+PASS	device-time periods and DisplayName fallback
+PASS	migration keeps old drafts and accepted conversations
+[Arcsen] QA_READY (Local Fixture)
+Historical excerpt complete

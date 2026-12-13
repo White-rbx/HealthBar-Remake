@@ -1,0 +1,7 @@
+PASS | baseline compilation
+PASS | compile Arcsen_QA.lua
+PASS | compile qa/NativeEntryTest.lua
+PASS | compile qa/HistoricalEntryTest.lua
+PASS | compile qa/MockNative.lua
+PASS | compile qa/test_initial.luau
+PASS | compile qa/test_historical.luau
