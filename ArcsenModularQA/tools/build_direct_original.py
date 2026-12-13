@@ -115,7 +115,34 @@ host=host.replace('function adapter:isOpen() return approved() and app.opened or
         return app.opened
     end''')
 out.append('\n-- Direct native initialization and existing authorization checks\n'+host)
-out.append('\n'+read('direct/startup_diagnostics.lua'))
+# The optional temporary account diagnostic is removable without touching the
+# original startup gate or any integrated feature code.
+startup=read('direct/startup_diagnostics.lua')
+account_qa='--without-temporary-account-qa' not in sys.argv
+if account_qa:
+    def replace_once(before,after):
+        global startup
+        assert startup.count(before)==1,before
+        startup=startup.replace(before,after)
+    replace_once('        if allowed==true then return p,"QA_IDENTITY_VERIFIED" end','''        if allowed==true then
+            local account=temporaryAccountStatus(p)
+            if account~="QA_ACCOUNT_NOT_CONFIGURED" and account~="QA_ACCOUNT_AUTHORIZED" then
+                return p,"QA_TESTER_NOT_AUTHORIZED"
+            end
+            return p,"QA_IDENTITY_VERIFIED"
+        end''')
+    replace_once('    -- Set state last so an observing host never sees Ready before both results.','    local account=temporaryAccountStatus()\n    -- Set state last so an observing host never sees Ready before both results.')
+    replace_once('        entry:SetAttribute("ArcsenQAHostStatus",host)','        entry:SetAttribute("ArcsenQAHostStatus",host)\n        entry:SetAttribute("ArcsenQAAccountStatus",account)')
+    replace_once('    if detail and detail~="" then message=message.."\\n"..detail end','    message=message.."\\nAccount: "..account\n    if detail and detail~="" then message=message.."\\n"..detail end')
+    replace_once('    local mounted,controller,why,release=pcall(launchOwnedLocalScript,entry)','''    if temporaryAccountStatus(player)~="QA_ACCOUNT_NOT_CONFIGURED" and ctx.mode~="Fixture" then
+        startupReport(entry,"Failed",identity,host,"QA_ACCOUNT_FIXTURE_ONLY","Temporary account QA is Fixture only")
+        return nil,"QA_ACCOUNT_FIXTURE_ONLY"
+    end
+    local mounted,controller,why,release=pcall(launchOwnedLocalScript,entry)''')
+    replace_once('        if sessionHost()~="QA_HOST_AUTHORIZED" then stop("QA_HOST_AUTHORIZATION_REVOKED");return false end','        if temporaryAccountStatus(current)~="QA_ACCOUNT_NOT_CONFIGURED" and ctx.mode~="Fixture" then stop("QA_ACCOUNT_FIXTURE_ONLY");return false end\n        if sessionHost()~="QA_HOST_AUTHORIZED" then stop("QA_HOST_AUTHORIZATION_REVOKED");return false end')
+    replace_once('        scope:connect(player:GetAttributeChangedSignal("ArcsenPrivateQAAuthorized"),verify)','        scope:connect(player:GetAttributeChangedSignal("ArcsenPrivateQAAuthorized"),verify)\n        scope:connect(player:GetAttributeChangedSignal("ArcsenQAAccountStatus"),verify)')
+    startup=read('direct/account_qa_diagnostics.lua')+'\n'+startup
+out.append('\n'+startup)
 out.append('\n-- DIRECT LOCALSCRIPT ENTRY (no ModuleScript return)\nif script and script:IsA("LocalScript") then\n    launchVerifiedLocalScript(script)\nend\n')
 artifact=''.join(out).encode()
 # No production module system or exported Bundle.
@@ -125,7 +152,10 @@ assert b'return Bundle' not in artifact
 assert artifact.count(b'local function mountOriginalNative(')==1
 assert artifact.startswith(b'-- Arcsen_QA.lua')
 assert b'app=setmetatable(loc,Arcsen)' in artifact and b'local Menu=screen:FindFirstChild("Menu")' in artifact
-D=W/'direct-dist';D.mkdir(exist_ok=True)
+if not account_qa:
+    assert '--write-distribution' not in sys.argv and '--check-distribution' not in sys.argv,'Temporary-account-free verification must not overwrite QA distribution'
+    assert sha(artifact)=='e1f4c9eca45ab421a1ae5a4d81a4ff8258e90ff5417c511bc697b4e2bdd964df','Account-free candidate differs from cb0d7df'
+D=W/('direct-dist' if account_qa else 'direct-release-check');D.mkdir(exist_ok=True)
 (D/'Arcsen_QA.lua').write_bytes(artifact)
 if '--write-distribution' in sys.argv:(W.parent/'Arcsen_QA.lua').write_bytes(artifact)
 if '--check-distribution' in sys.argv:assert (W.parent/'Arcsen_QA.lua').read_bytes()==artifact
@@ -134,7 +164,7 @@ template=(W/'host/qa_host_template.rbxmx').read_bytes()
 model=template.replace(b'__ARCSEN_SOURCE__',escape(artifact.decode()).encode())
 assert ET.fromstring(model).find('.//ProtectedString[@name="Source"]').text.encode()==artifact
 (D/'Arcsen_Private_QA_Single_File_Host.rbxmx').write_bytes(model)
-manifest={'originalReferenceBlob':'6d524df9d85a601eb5e77170fa274f50ada1b56f','originalNativeSHA256':sha(prefix.encode()),'sourceCount':65,'integratedSectionCount':76,'lexicallyBoundEdges':sum(len(x['dependencies']) for x in audit),'sourceSHA256':sha(artifact),'bytes':len(artifact),'rbxmxSHA256':sha(model),'sections':audit}
+manifest={'originalReferenceBlob':'6d524df9d85a601eb5e77170fa274f50ada1b56f','originalNativeSHA256':sha(prefix.encode()),'sourceCount':65,'integratedSectionCount':76,'lexicallyBoundEdges':sum(len(x['dependencies']) for x in audit),'sourceSHA256':sha(artifact),'bytes':len(artifact),'rbxmxSHA256':sha(model),'sections':audit,'temporaryAccountQADiagnostics':account_qa}
 (D/'Arcsen_Direct_Source_Manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
 assert manifest['lexicallyBoundEdges']==193
 print('PASS | original native LocalScript prefix, direct loc state, 76 lexical feature sections, 193 static links')

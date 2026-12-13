@@ -1,10 +1,11 @@
 """Test-only exports of direct functions, not part of delivered LocalScript."""
 from pathlib import Path
-import json,shutil,re
+import json,shutil,re,sys
 w=Path(__file__).resolve().parent.parent
-t=w/'direct-tests';t.mkdir(exist_ok=True)
+release='--without-temporary-account-qa' in sys.argv
+t=w/('direct-release-tests' if release else 'direct-tests');t.mkdir(exist_ok=True)
 m=json.loads((w/'architecture.json').read_text())
-body=(w/'direct-dist/Arcsen_QA.lua').read_text()
+body=(w/('direct-release-check' if release else 'direct-dist')/'Arcsen_QA.lua').read_text()
 entry='-- DIRECT LOCALSCRIPT ENTRY (no ModuleScript return)'
 assert body.count(entry)==1
 test_body=body.split(entry,1)[0].replace('if not script or not script:IsA("LocalScript") then return end -- DIRECT_NATIVE_ENTRY_GUARD\n','',1)
@@ -63,3 +64,6 @@ s=s.replace('p[k]=v\n                local differs=', 'p[k]=v\n                i
 identity=(w/'host/PrivateQAIdentity.lua').read_text()
 (t/'QAIdentityTest.lua').write_text('return function(game, typeof)\n'+identity+'\nend\n')
 print('PASS | direct LocalScript test wrapper uses exact delivered source; inspection aliases exist in disposable tests only')
+
+account_gate=(w/'host/PrivateQAArcAccountGate.lua').read_text()
+(t/'QAArcAccountGateTest.lua').write_text('return function(game, typeof, task, os)\n'+account_gate+'\nend\n')

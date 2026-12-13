@@ -12377,6 +12377,26 @@ local function launchOwnedLocalScript(entry)
 end
 
 
+-- TEMPORARY_ACCOUNT_QA_DIAGNOSTICS: QA-only read-only codes.
+-- Observer status is not a credential. No account IDs or session material.
+local qaAccountCodes={
+    QA_ACCOUNT_DISABLED=true,QA_ACCOUNT_CONFIG_INVALID=true,QA_ACCOUNT_REVOKED=true,
+    QA_ACCOUNT_PLAYER_INVALID=true,QA_ACCOUNT_SCOPE_MISMATCH=true,QA_ACCOUNT_NOT_TARGET=true,
+    QA_ACCOUNT_GRANT_EXPIRED=true,QA_ACCOUNT_SESSION_UNAVAILABLE=true,QA_ACCOUNT_SESSION_INVALID=true,
+    QA_ACCOUNT_INACTIVE=true,QA_ACCOUNT_LINK_MISMATCH=true,QA_ACCOUNT_LINK_UNVERIFIED=true,
+    QA_ACCOUNT_AUTHORIZED=true,
+}
+local function temporaryAccountStatus(player)
+    local ok,code=pcall(function()
+        local p=player or game:GetService("Players").LocalPlayer
+        if typeof(p)~="Instance" or not p:IsA("Player") then return "QA_ACCOUNT_NOT_CONFIGURED" end
+        local status=p:GetAttribute("ArcsenQAAccountStatus")
+        if status==nil then return "QA_ACCOUNT_NOT_CONFIGURED" end
+        return type(status)=="string" and qaAccountCodes[status]==true and status or "QA_ACCOUNT_STATUS_INVALID"
+    end)
+    return ok and code or "QA_ACCOUNT_STATUS_UNAVAILABLE"
+end
+
 -- Direct LocalScript startup gate. The two checks are independent; diagnostic
 -- attributes are observations only, never grants. The private numeric allowlist
 -- lives in the authorized server's PrivateQAIdentity configuration.
@@ -12389,7 +12409,13 @@ local function testerIdentity()
             return p,"QA_IDENTITY_USERID_INVALID"
         end
         local allowed=p:GetAttribute("ArcsenPrivateQAAuthorized")
-        if allowed==true then return p,"QA_IDENTITY_VERIFIED" end
+        if allowed==true then
+            local account=temporaryAccountStatus(p)
+            if account~="QA_ACCOUNT_NOT_CONFIGURED" and account~="QA_ACCOUNT_AUTHORIZED" then
+                return p,"QA_TESTER_NOT_AUTHORIZED"
+            end
+            return p,"QA_IDENTITY_VERIFIED"
+        end
         if allowed==false then return p,"QA_TESTER_NOT_AUTHORIZED" end
         return p,"QA_IDENTITY_SERVER_PENDING"
     end)
@@ -12436,14 +12462,17 @@ local function startupHost(entry)
 end
 
 local function startupReport(entry,state,identity,host,code,detail)
+    local account=temporaryAccountStatus()
     -- Set state last so an observing host never sees Ready before both results.
     pcall(function()
         entry:SetAttribute("ArcsenQATesterStatus",identity)
         entry:SetAttribute("ArcsenQAHostStatus",host)
+        entry:SetAttribute("ArcsenQAAccountStatus",account)
         entry:SetAttribute("ArcsenQAStartupCode",code)
         entry:SetAttribute("ArcsenQAStartupState",state)
     end)
     local message="Arcsen "..state.." • "..code.."\nTester: "..identity.."\nHost: "..host
+    message=message.."\nAccount: "..account
     if detail and detail~="" then message=message.."\n"..detail end
     pcall(function()
         local root=entry.Parent
@@ -12482,6 +12511,10 @@ local function launchVerifiedLocalScript(entry)
         startupReport(entry,"Failed",identity,host,failure,detail)
         return nil,failure
     end
+    if temporaryAccountStatus(player)~="QA_ACCOUNT_NOT_CONFIGURED" and ctx.mode~="Fixture" then
+        startupReport(entry,"Failed",identity,host,"QA_ACCOUNT_FIXTURE_ONLY","Temporary account QA is Fixture only")
+        return nil,"QA_ACCOUNT_FIXTURE_ONLY"
+    end
     local mounted,controller,why,release=pcall(launchOwnedLocalScript,entry)
     if not mounted or not controller then
         local failure=mounted and type(why)=="string" and why or "QA_START_FAILED"
@@ -12517,11 +12550,13 @@ local function launchVerifiedLocalScript(entry)
         if ended then return false end
         local current,currentIdentity=testerIdentity()
         if current~=player or currentIdentity~="QA_IDENTITY_VERIFIED" then stop("QA_TESTER_AUTHORIZATION_REVOKED");return false end
+        if temporaryAccountStatus(current)~="QA_ACCOUNT_NOT_CONFIGURED" and ctx.mode~="Fixture" then stop("QA_ACCOUNT_FIXTURE_ONLY");return false end
         if sessionHost()~="QA_HOST_AUTHORIZED" then stop("QA_HOST_AUTHORIZATION_REVOKED");return false end
         return true
     end
     local wired=pcall(function()
         scope:connect(player:GetAttributeChangedSignal("ArcsenPrivateQAAuthorized"),verify)
+        scope:connect(player:GetAttributeChangedSignal("ArcsenQAAccountStatus"),verify)
         scope:connect(player.AncestryChanged,verify)
         scope:connect(entry.Destroying,function() stop("QA_SESSION_ENDED") end)
         scope:connect(ctx.root.Destroying,function() stop("QA_SESSION_ENDED") end)

@@ -7,21 +7,25 @@ Actual delivered source: LocalScript-only guard at start, direct function startu
 No runtime require calls, module factory/resolver or exported Bundle.
 Historical source regression: 377/377 PASS
 Actual direct LocalScript feature regression (test-only lexical access): 377/377 PASS
-Compilation: 122/122 PASS
+Compilation: 128/128 PASS
 Mock backend: 18/18 PASS; 0 actual provider requests
 Native original entry API-double: 9/9 PASS
 LocalScript-only guard, original loc ownership and original native gradient contract: 3/3 PASS
 Independent tester/host/startup diagnosis and bounded cleanup checks: 11/11 PASS
+Temporary account server contract (synthetic existing-session provider): 12/12 PASS
+Direct LocalScript account diagnostics: 6/6 PASS
+Read-only existing isolated QA account lookup: account exists; no verified Roblox association or currently active session; no grant issued or account records changed. No account identifiers in public evidence.
+Native trusted session source not available; actual account integration and Android UAT remain pending.
+Account-free removal rehearsal: exact cb0d7df source, 377/377 regression + 23/23 native checks, account-free original server bootstrap unchanged. No public release performed.
 Server-side identity uses numeric Player.UserId, and client status never grants server access.
 The private populated allowlist is excluded from repository and generated artifacts.
 Real account sign-in and actual host authorization are not established by these API-double tests.
 All other focused checks: run_modular_visual 1/1, run_parity_targeted 8/8, run_original_first 6/6, host_contract 13/13, experience_host_contract 10/10, integrated_qa_contract 14/14, qa_identity_contract 4/4, original_first_host 3/3
 Original artwork: 56 unique IDs, 60 ordered references, 16 actions
 76 direct feature sections; all 193 lexical connections verified
-Source SHA-256: e1f4c9eca45ab421a1ae5a4d81a4ff8258e90ff5417c511bc697b4e2bdd964df
-Source bytes: 731753
-Embedded native host SHA-256: 3200f4edbeac84268d82306e48382dfbb79260dd9f43ed002d5b01172ab445ae
+Source SHA-256: 310a7ed107594c29ebb0d1d58d2b40072e9643e2278ec7764cf5a00e7274e0bc
+Source bytes: 733766
+Embedded native host SHA-256: dfba8d05b29a8807e6085338dd3051f4b3bc5c820bcb4a98e69ab4fd0de29653
 Host, memory authorization, private tester gate and provider restrictions retained.
 No live provider request, no actual Android run. Device acceptance PENDING.
 Original legacy monolith not executed; only approved supported original source and safe integrated functionality.
-Loader.lua QA-branch patch: only unconditional success print and generic success notification changed to readiness-unverified diagnostics. No loading call changed. Public config remains empty. Actual native host installation remains pending.

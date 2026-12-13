@@ -4,9 +4,9 @@
   "sourceCount": 65,
   "integratedSectionCount": 76,
   "lexicallyBoundEdges": 193,
-  "sourceSHA256": "e1f4c9eca45ab421a1ae5a4d81a4ff8258e90ff5417c511bc697b4e2bdd964df",
-  "bytes": 731753,
-  "rbxmxSHA256": "3200f4edbeac84268d82306e48382dfbb79260dd9f43ed002d5b01172ab445ae",
+  "sourceSHA256": "310a7ed107594c29ebb0d1d58d2b40072e9643e2278ec7764cf5a00e7274e0bc",
+  "bytes": 733766,
+  "rbxmxSHA256": "dfba8d05b29a8807e6085338dd3051f4b3bc5c820bcb4a98e69ab4fd0de29653",
   "sections": [
     {
       "source": "src/Animation/AnimationRegistry.lua",
@@ -704,5 +704,6 @@
         "test:NativeAcceptance"
       ]
     }
-  ]
+  ],
+  "temporaryAccountQADiagnostics": true
 }

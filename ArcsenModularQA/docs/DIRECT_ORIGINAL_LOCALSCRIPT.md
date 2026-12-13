@@ -17,3 +17,5 @@ Original native application code and validated Mega Update functions in one file
 
 ## Verification boundary
 377 historical assertions passed on maintenance source; all 377 passed against the actual direct LocalScript via test-only lexical inspection. 121 compilation checks; 9 native entry and 3 additional direct-only contracts; 18 mocked backend tests. Actual Android/UAT pending. No actual provider calls. Test-only aliases do not exist in the deliverable.
+
+Temporary native account QA (disabled pending verified link and trusted server session source): see [TEMPORARY_ARCID_QA.md](TEMPORARY_ARCID_QA.md). The account-free option reconstructs the previous direct source, and no production release is made.

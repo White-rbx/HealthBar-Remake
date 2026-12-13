@@ -134,3 +134,10 @@ New primary source constructor and connected initializer, original category/hist
 - Bounded identity replication wait, immediate missing hierarchy diagnostics, revocation and teardown; legacy loader messages are neutral rather than unconditional success.
 - Private numeric allowlist is never committed; public server example continues default deny.
 - No feature module, original native source, provider restriction or legacy execution mechanism changed.
+
+## Temporary account QA (continuation of cb0d7df)
+- Read-only exact isolated account record inspection; no verified link/current session; no permission issued.
+- Server-only temporary account gate consumes existing trusted native-bound session proof, reuses existing identity service default-deny, no numeric fallback, scoped expiry/revocation.
+- Optional fixed-code account diagnostics in direct LocalScript; host preflight independent and temporary entitlement Fixture-only.
+- Temporary code removable: account-free rehearsal reconstructs cb0d7df byte-for-byte; previous ordinary server bootstrap unchanged. No production or service deployment.
+- Private identifiers/config/evidence excluded from repository; no real account operation or device acceptance.
