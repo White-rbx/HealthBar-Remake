@@ -101,6 +101,13 @@ function Mock.new()
         return setmetatable(o,{
             __index=function(t,k)
                 if methods[k] then return methods[k] end
+                if k=="AbsoluteContentSize" and kind=="UIListLayout" then
+                    local height=0
+                    for _,child in ipairs(p.Parent and p.Parent:GetChildren() or {}) do
+                        if child:IsA("GuiObject") and child.Visible then height+=child.AbsoluteSize.Y end
+                    end
+                    return vector(0,height)
+                end
                 if k=="AbsoluteSize" or k=="AbsoluteWindowSize" then
                     if p.FixedSize then return p.FixedSize end
                     local a=p.Parent and p.Parent.AbsoluteSize or vector(800,600)

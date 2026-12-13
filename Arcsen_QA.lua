@@ -2,10 +2,10 @@
 -- Source: 825b7ad2dbebd0ee17bf06c2ff32d20b9737a753, blob 6d524df9d85a601eb5e77170fa274f50ada1b56f.
 -- Install under the approved ExperienceSettings ScreenGui in an owned test experience.
 -- Server provisions the QA grant. This script only consumes it; it never grants access.
-local ver={sion=" UIs 7.3.52-rc.1.2.3 · QA1 ",channel="Private QA"}
+local ver={sion=" UIs 7.3.52-rc.1.2.3 · QA2 ",channel="Private QA"}
 local entry=script
 local s={Players=game:GetService("Players"),TweenService=game:GetService("TweenService"),
-    TextService=game:GetService("TextService"),UserInputService=game:GetService("UserInputService")}
+    TextService=game:GetService("TextService"),UserInputService=game:GetService("UserInputService"),RunService=game:GetService("RunService")}
 local player=s.Players.LocalPlayer
 local root=entry.Parent
 local function testerStatus()
@@ -269,24 +269,27 @@ local function Tween(obj, propertie, time, style)
     )
 
     local tween = s.TweenService:Create(obj, tweenInfo, properties)
-    ownTween(tween,obj)
+    if loc.NativeTweenOwner then loc.NativeTweenOwner(tween,obj) end
     tween:Play()
     return tween
 end
 
 local ASMBorder,LJMRound = "ASMBorder","LJMRound"
-loc.API = {PolicyReadOnly=false, Workspace={}, ChatData={}, ChatList={}, ChatPreferences={InputTextSize=22,AutoResizeInput=true,UserRichText=false}, PendingInputFiles={}}
+loc.NativeTweenOwner=ownTween
+loc.API = {PolicyReadOnly=false, Workspace={}, ChatData={}, ChatList={}, ChatPreferences={InputTextSize=22,AutoResizeInput=true,UserRichText=false}, PendingInputFiles={},
+    NewMessageMarkerStates={},PendingNewMessageMarkers={},MaxAttachmentsPerRequest=3,AttachmentQuotaLimit=15}
 local api=loc.API
 local w=api.Workspace
-
--- RC.1.2.3 original lines 750-995
 gpt.Name = "Arcsen"
 gpt.BackgroundTransparency = 0.2
 gpt.Size = UDim2.new(0.8,0,0.8,0)
 gpt.Position = UDim2.new(0.1,0,1,0) -- Open: Y(0.22,0)
 gpt.BorderMode = Enum.BorderMode.Inset
 gpt.BorderSizePixel = 5
-Corner(0,8,gpt)
+do
+    local corner=gpt:FindFirstChildOfClass("UICorner")
+    if corner then corner.CornerRadius=UDim.new(0,8) else Corner(0,8,gpt) end
+end
 
 local f1 = Instance.new("Frame")
 f1.Name = "List"
@@ -448,7 +451,7 @@ c_scr.Name = "CurrentChat"
 c_scr.Size = UDim2.new(1,0,1,0)
 c_scr.BackgroundColor3 = Color3.fromRGB(0,0,0)
 c_scr.ScrollBarThickness = 0
-c_scr.AutomaticCanvasSize = Enum.AutomaticSize.Y
+c_scr.AutomaticCanvasSize = Enum.AutomaticSize.None
 c_scr.ScrollingDirection = Enum.ScrollingDirection.Y
 c_scr.ClipsDescendants = true
 c_scr.CanvasSize = UDim2.new(0,0,0,0)
@@ -528,6 +531,14 @@ c_options.Parent = c_fr
 ListLayout(c_options,0,3,"HCenter", "VTop", "SLayout", "FillV")
 Corner(0,8,c_options)
 
+loc.CloseComposerMore=function()
+    if loc.ComposerLayout and c_state then loc.ComposerLayout.more(false) end
+end
+c_b_more.MouseButton1Click:Connect(function()
+    if loc.ComposerLayout then loc.ComposerLayout.more(not c_state) end
+end)
+
+
 -- RC.1.2.3 original lines 997-1018
 loc.CloseComposerMore=function()
     if loc.ComposerLayout and c_state then loc.ComposerLayout.more(false) end
@@ -551,8 +562,6 @@ c_attach.Visible = false
 c_attach.Parent = c_fr
 ListLayout(c_attach,0,3,"HLeft", "VTop", "SLayout", "FillH")
 Corner(0,8,c_attach)
-
--- RC.1.2.3 original lines 1389-1503
 local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOptions)
   messageOptions = type(messageOptions) == "table" and messageOptions or {}
   local system = issys == true
@@ -568,7 +577,12 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
   b_body.Size = UDim2.new(1,0,0,0)
   b_body.BackgroundTransparency = 1
   b_body.BackgroundColor3 = Color3.fromRGB(r or 255, g or 255, b or 255)
-  local presentationParent=messageOptions.PresentationParent or c_scr
+  local presentationParent=messageOptions.PresentationParent
+  if loc.API and loc.API.NativeFixture and not presentationParent then
+    presentationParent=c_scr
+    loc.ChatRenderLayoutIndex=(loc.ChatRenderLayoutIndex or 0)+1
+    messageOptions.PresentationOrder=loc.ChatRenderLayoutIndex
+  end
   local workspace=loc.API and loc.API.Workspace
   local viewEpoch=workspace and workspace.renderEpoch
   local viewChat=loc.API and tostring(loc.API.ActiveChatID or "") or ""
@@ -606,8 +620,11 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
 
   local meg1 = Instance.new("Frame")
   meg1.Name = "MessageOut"
-  meg1.Size = UDim2.new(1,0,0,0)
-  meg1.AutomaticSize = Enum.AutomaticSize.Y
+  meg1.AutomaticSize = Enum.AutomaticSize.XY
+  if loc.API and loc.API.NativeFixture then
+    meg1.Size=UDim2.new(1,0,0,0)
+    meg1.AutomaticSize=Enum.AutomaticSize.Y
+  end
   meg1.BackgroundTransparency = 1
   meg1.Parent = RL
   ListLayout(meg1, 0,5, "H"..dir, "VTop", "SLayout", "FillV")
@@ -641,7 +658,11 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
   main.BorderMode = Enum.BorderMode.Inset
   main.BorderSizePixel = 3
   main.BackgroundColor3 = b_body.BackgroundColor3
-  main.Size = UDim2.new(1,0,0,0)
+  main.Size = UDim2.new(0,50,0,0)
+  if loc.API and loc.API.NativeFixture then
+    main.Size=UDim2.new(1,0,0,0)
+    main.AutomaticSize=Enum.AutomaticSize.Y
+  end
   main.BackgroundTransparency = system and 1 or 0.5
   main.TextColor3 = b_body.BackgroundColor3
   messageOptions.RawText = tostring(txt or "Failed to generate.")
@@ -1450,6 +1471,390 @@ local function addset(name, gname, r, g, b, uiandfunction)
 
 end
 
+-- RC.1.2.3 original lines 3704-3706
+loc.API.EscapeRichText = function(value)
+    return tostring(value or ""):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")
+end
+
+-- RC.1.2.3 original lines 3752-3926
+-- Composer formatting is stored as sorted, nonoverlapping byte ranges into UTF-8 source.
+do
+    local model={maxRuns=128,style={Bold=1,Italic=2,Underline=4,Heading1=8,Heading2=16,Heading3=24}}
+    loc.API.InputFormatting=model
+    local function boundary(text,index)
+        local byte=text:byte(index)
+        return byte==nil or byte<128 or byte>=192
+    end
+    local function snap(text,index,forward)
+        index=math.clamp(math.floor(index),1,#text+1)
+        local delta=forward and 1 or -1
+        while not boundary(text,index) do index+=delta end
+        return index
+    end
+    function model.range(text,cursor,anchor)
+        cursor=type(cursor)=="number" and cursor>=1 and cursor or #text+1
+        anchor=type(anchor)=="number" and anchor>=1 and anchor or cursor
+        if cursor==anchor then local pos=snap(text,cursor,false); return pos,pos end
+        local first,last=snap(text,math.min(cursor,anchor),false),snap(text,math.max(cursor,anchor),true)
+        if utf8.graphemes and utf8.len(text) then
+            for a,b in utf8.graphemes(text) do
+                if a<first and first<=b then first=a end
+                if a<last and last<=b then last=b+1 end
+                if a>=last then break end
+            end
+        end
+        return first,last
+    end
+    local function append(output,first,last,mask)
+        if first>=last or mask==0 then return end
+        local previous=output[#output]
+        if previous and previous[2]==first and previous[3]==mask then previous[2]=last
+        else output[#output+1]={first,last,mask} end
+    end
+    function model.valid(text,runs)
+        if type(text)~="string" or type(runs)~="table" or #runs<1 or #runs>model.maxRuns or not utf8.len(text) then return nil end
+        local output={}
+        local ending=1
+        for key in pairs(runs) do
+            if type(key)~="number" or key%1~=0 or key<1 or key>#runs then return nil end
+        end
+        for index=1,#runs do
+            local run=runs[index]
+            if type(run)~="table" then return nil end
+            local first,last,mask=run[1],run[2],run[3]
+            if type(first)~="number" or first%1~=0 or first<ending or type(last)~="number" or last%1~=0
+                or last<=first or last>#text+1 or not boundary(text,first) or not boundary(text,last)
+                or type(mask)~="number" or mask%1~=0 or mask<1 or mask>31 then return nil end
+            append(output,first,last,mask)
+            ending=last
+        end
+        return output
+    end
+    local function segments(runs,first,last,visit,firstRun)
+        local at=first
+        for index=firstRun or 1,#runs do
+            local run=runs[index]
+            if run[1]>=last then break end
+            local a,b=math.max(at,run[1]),math.min(last,run[2])
+            if a<b then
+                if at<a then visit(at,a,0) end
+                visit(a,b,run[3])
+                at=b
+            end
+            if at>=last then break end
+        end
+        if at<last then visit(at,last,0) end
+    end
+    function model.maskAt(runs,position)
+        for _,run in ipairs(runs) do
+            if run[1]<=position and position<run[2] then return run[3] end
+            if run[1]>position then break end
+        end
+        return 0
+    end
+    function model.paragraph(text,first,last)
+        local before=text:sub(1,first-1):match(".*()\n")
+        local ending=text:find("\n",math.max(first,last-1),true)
+        return before and before+1 or 1,ending or #text+1
+    end
+    local function has(mask,flag)
+        return flag>=8 and bit32.band(mask,24)==flag or flag<8 and bit32.band(mask,flag)~=0
+    end
+    function model.selectionState(runs,first,last,pending,flag)
+        if first==last then
+            return has(pending or model.maskAt(runs,math.max(1,first-1)),flag) and "on" or "off"
+        end
+        local styled,unstyled=false,false
+        segments(runs,first,last,function(_,_,mask)
+            if has(mask,flag) then styled=true else unstyled=true end
+        end)
+        return styled and (unstyled and "mixed" or "on") or "off"
+    end
+    function model.active(runs,first,last,pending,flag)
+        return model.selectionState(runs,first,last,pending,flag)=="on"
+    end
+    function model.toggle(runs,first,last,pending,flag)
+        local remove=model.active(runs,first,last,pending,flag)
+        local function change(mask)
+            local bits=flag>=8 and 24 or flag
+            return bit32.bor(bit32.band(mask,bit32.bnot(bits)),remove and 0 or flag)
+        end
+        if first==last then return runs,change(pending or model.maskAt(runs,math.max(1,first-1))) end
+        local output={}
+        for _,run in ipairs(runs) do append(output,run[1],math.min(run[2],first),run[3]) end
+        segments(runs,first,last,function(a,b,mask) append(output,a,b,change(mask)) end)
+        for _,run in ipairs(runs) do append(output,math.max(run[1],last),run[2],run[3]) end
+        if #output>model.maxRuns then return nil end
+        return output,pending
+    end
+    function model.splice(runs,first,last,length,mask)
+        local output={}
+        local offset=first+length-last
+        for _,run in ipairs(runs) do append(output,run[1],math.min(run[2],first),run[3]) end
+        append(output,first,first+length,mask or 0)
+        for _,run in ipairs(runs) do append(output,math.max(run[1],last)+offset,run[2]+offset,run[3]) end
+        return output
+    end
+    function model.reconcile(old,new,runs,pending)
+        if old==new then return runs end
+        if not utf8.len(new) or new=="" then return {} end
+        if #runs==0 and not pending then return runs end
+        local shared=math.min(#old,#new)
+        local first=1
+        while first<=shared and old:byte(first)==new:byte(first) do first+=1 end
+        first=math.min(snap(old,first,false),snap(new,first,false))
+        local suffix=0
+        while suffix<=shared-first and old:byte(#old-suffix)==new:byte(#new-suffix) do suffix+=1 end
+        while suffix>0 and (not boundary(old,#old-suffix+1) or not boundary(new,#new-suffix+1)) do suffix-=1 end
+        local mask=pending or model.maskAt(runs,math.max(1,first-1))
+        if pending==nil and first==1 and old=="" then mask=0 end
+        return model.splice(runs,first,#old-suffix+1,#new-suffix-first+1,mask)
+    end
+    function model.replace(text,runs,first,last,replacement,pending)
+        local value=text:sub(1,first-1)..replacement..text:sub(last)
+        local base=pending or model.maskAt(runs,first)
+        return value,model.splice(runs,first,last,#replacement,base),first+#replacement
+    end
+    local fontSizes={22,18,15}
+    function model.render(text,runs,semantic)
+        if not runs or #runs==0 then return semantic and text or loc.API.EscapeRichText(text) end
+        local output={}
+        local function write(a,b,mask)
+            local value=text:sub(a,b-1)
+            if not semantic then value=loc.API.EscapeRichText(value) end
+            if value:find("%S") then
+                if bit32.btest(mask,4) then value="<u>"..value.."</u>" end
+                if bit32.btest(mask,2) then value=semantic and ("*"..value.."*") or ("<i>"..value.."</i>") end
+                if bit32.btest(mask,1) then value=semantic and ("**"..value.."**") or ("<b>"..value.."</b>") end
+                local heading=bit32.rshift(mask,3)
+                if not semantic and heading>0 then value='<font size="'..fontSizes[heading]..'"><b>'..value..'</b></font>' end
+            end
+            output[#output+1]=value
+        end
+        if not semantic then segments(runs,1,#text+1,write)
+        else
+            local at,index=1,1
+            while at<=#text do
+                while runs[index] and runs[index][2]<=at do index+=1 end
+                local run=runs[index]
+                if not run then output[#output+1]=text:sub(at); break end
+                local ending=text:find("\n",at,true) or #text+1
+                local heading=run[1]<=at and bit32.rshift(run[3],3) or 0
+                if heading>0 and at<ending then output[#output+1]=string.rep("#",heading).." " end
+                segments(runs,at,ending,write,index)
+                if ending<=#text then output[#output+1]="\n" end
+                at=ending+1
+            end
+        end
+        return table.concat(output)
+    end
+    function model.messageRuns(message)
+        if message.role=="user" and message.richText==true then return model.valid(message.text,message.inputFormats) end
+    end
+end
+
+-- RC.1.2.3 original lines 3943-3952
+    w.clean=function(value,maxBytes,multiline)
+        if type(value)~="string" or #value>maxBytes or not utf8.len(value) then return nil end
+        if multiline then value=value:gsub("\r\n","\n"):gsub("\r","\n") end
+        local check=multiline and value:gsub("[\n\t]","") or value
+        if check:find("%c") then return nil end
+        for _,cp in utf8.codes(check) do
+            if (cp>=0x80 and cp<=0x9f) or (cp>=0x202a and cp<=0x202e) or (cp>=0x2066 and cp<=0x2069) then return nil end
+        end
+        return value:match("^%s*(.-)%s*$")
+    end
+do local w=loc.API.Workspace
+    w.prefix=function(value,limit)
+        if #value<=limit then return value end
+        local cut=utf8.offset(value,0,limit+1) or limit+1
+        return value:sub(1,cut-1)
+    end
+    w.dates=function(chat)
+        local messages=chat.Messages or {}
+        local first=messages[1]
+        local last=messages[#messages]
+        local created=tonumber(chat.CreatedAt) or (first and tonumber(first.timestamp)) or 0
+        local updated=math.max(tonumber(chat.UpdatedAt) or 0,(last and (tonumber(last.editedAt) or tonumber(last.timestamp))) or 0,created)
+        return created,updated
+    end
+    w.rename=function(chat,value)
+        local title=w.clean(value,120)
+        if not title or title=="" then return false end
+        chat.Title=w.redact(title); chat.TitleGenerated=true
+        if chat.TitleRequestMeta then chat.TitleRequestMeta.Cancelled=true end
+        chat.UpdatedAt=os.time()
+        local titleBox=chat.Tab and chat.Tab:FindFirstChild("Name")
+        if titleBox then titleBox.Text=chat.Title end
+        if w.refreshTabs then w.refreshTabs() end
+        return true
+    end
+    w.titleMatches=function(chat,needle)
+        return needle=="" or (w.clean(chat.Title,160) or "New Chat"):lower():find(needle,1,true)~=nil
+    end
+end
+do local w=loc.API.Workspace
+    w.historyPage=function(count,requestedEnd,hit)
+        local last=math.clamp(math.floor(tonumber(requestedEnd) or count),0,count)
+        if hit then last=math.min(count,hit+28) end
+        return math.max(1,last-119),last
+    end
+end
+loc.WorkspaceButton=function(parent,caption,color,callback,height)
+    local button=Instance.new("TextButton")
+    button.AutomaticSize=Enum.AutomaticSize.X
+    button.Size=UDim2.fromOffset(0,height or 34)
+    button.BorderMode=Enum.BorderMode.Inset
+    button.BorderSizePixel=3
+    button.TextScaled=false
+    button.TextSize=13
+    button.RichText=false
+    button.Text=caption
+    button.TextColor3=Color3.fromRGB(245,245,250)
+    button.BackgroundColor3=color
+    button.BackgroundTransparency=0.5
+    local padding=Instance.new("UIPadding")
+    padding.PaddingLeft=UDim.new(0,9)
+    padding.PaddingRight=UDim.new(0,9)
+    padding.Parent=button
+    button.Active=callback~=nil
+    button.Interactable=callback~=nil
+    button.AutoButtonColor=callback~=nil
+    button.TextTransparency=callback and 0 or 0.5
+    button.Parent=parent
+    Corner(0,5,button)
+    if callback then button.Activated:Connect(callback) end
+    return button,padding
+end
+
+loc.WorkspaceMenuPosition=function(viewWidth,viewHeight,x,y,anchorHeight,width,height)
+    if width+8>viewWidth or height+8>viewHeight or y>=viewHeight or y+anchorHeight<=0 or x<0 or x>viewWidth then
+        return nil
+    end
+    local below=y+anchorHeight+4
+    local top=below+height<=viewHeight-4 and below or y-height-4
+    return math.clamp(x-width,4,viewWidth-width-4),math.clamp(top,4,viewHeight-height-4)
+end
+
+loc.CloseWorkspaceMenu=function()
+    local state=loc.WorkspaceMenu
+    if not state then return end
+    loc.WorkspaceMenu=nil
+    for _,connection in ipairs(state.connections) do connection:Disconnect() end
+    state.overlay:Destroy()
+end
+
+loc.API.ChatList = {}
+
+do
+    local w=loc.API.Workspace
+    scr.Position=UDim2.fromOffset(0,112)
+    scr.Size=UDim2.new(1,0,1,-112)
+    local searchBar=Instance.new("Frame")
+    searchBar.Size=UDim2.new(1,-12,0,34)
+    searchBar.Position=UDim2.fromOffset(6,74)
+    searchBar.BackgroundColor3=Color3.fromRGB(38,41,50)
+    searchBar.BorderMode=Enum.BorderMode.Inset
+    searchBar.BorderSizePixel=3
+    searchBar.BackgroundTransparency=0.5
+    searchBar.Parent=f1
+    Corner(0,5,searchBar)
+    local icon=Instance.new("ImageLabel")
+    icon.BackgroundTransparency=1
+    icon.Position=UDim2.fromOffset(6,9)
+    icon.Size=UDim2.fromOffset(16,16)
+    icon.Image=loc.ResolveArcsenIcon("search") or ""
+    icon.Parent=searchBar
+    local input=Instance.new("TextBox")
+    input.Size=UDim2.new(1,-64,1,0)
+    input.Position=UDim2.fromOffset(26,0)
+    input.BackgroundTransparency=1
+    input.PlaceholderText="Search Chats"
+    input.PlaceholderColor3=Color3.fromRGB(181,189,211)
+    input.TextColor3=Color3.fromRGB(245,245,250)
+    input.TextXAlignment=Enum.TextXAlignment.Left
+    input.TextTruncate=Enum.TextTruncate.AtEnd
+    input.TextSize=14
+    input.ClearTextOnFocus=false
+    input.Text=""
+    input.Parent=searchBar
+    local clear=loc.WorkspaceButton(searchBar,"×",searchBar.BackgroundColor3,function() input.Text="" end)
+    clear.AnchorPoint=Vector2.new(1,0)
+    clear.Position=UDim2.new(1,-1,0,0)
+    clear.Visible=false
+
+    local function historyLabel(order,opacity)
+        local label=Instance.new("TextLabel")
+        label.Size=UDim2.new(1,-12,0,36)
+        label.BackgroundColor3=searchBar.BackgroundColor3
+        label.BackgroundTransparency=opacity
+        label.TextColor3=input.TextColor3
+        label.TextSize=14
+        label.TextTruncate=Enum.TextTruncate.AtEnd
+        label.TextXAlignment=Enum.TextXAlignment.Left
+        label.LayoutOrder=order
+        local padding=Instance.new("UIPadding")
+        padding.PaddingLeft=UDim.new(0,8)
+        padding.PaddingRight=UDim.new(0,8)
+        padding.Parent=label
+        label.Visible=false
+        label.Parent=scr
+        Corner(0,5,label)
+        return label
+    end
+    local empty=historyLabel(-1999999998,1)
+    empty.Text="No matching chats"
+    local archive=historyLabel(-1999999997,0.45)
+    archive.Name="LegacyDraftArchive"
+    archive.Text="Legacy drafts kept in local chat storage"
+    function w.refreshArchivedDrafts()
+        archive.Visible=w.legacyDrafts~=nil and next(w.legacyDrafts)~=nil
+    end
+    local revision,job=0,nil
+    w.refreshTabs=function()
+        revision+=1
+        local token=revision
+        if job then task.cancel(job) end
+        job=task.delay(0.12,function()
+            job=nil
+            local needle=(w.clean(input.Text,120) or ""):lower()
+            clear.Visible=needle~=""
+            local found=false
+            for index,tab in ipairs(loc.API.ChatList) do
+                if index%64==0 then task.wait(); if revision~=token or not scr.Parent then return end end
+                local id=tab.Name
+                local chat=loc.API.ChatData[id]
+                if chat then
+                    local matches=w.titleMatches(chat,needle)
+                    tab.Visible=matches or chat.IsHereChat==true or id==loc.API.ActiveChatID
+                    tab.LayoutOrder=chat.IsHereChat and -1900000000 or (chat.Pinned and -1000000+index or index)
+                    found=found or (matches and not chat.IsHereChat)
+                end
+            end
+            empty.Visible=needle~="" and not found
+        end)
+    end
+    input:GetPropertyChangedSignal("Text"):Connect(w.refreshTabs)
+    scr.Destroying:Connect(function()
+        revision+=1
+        if job then task.cancel(job); job=nil end
+    end)
+    w.syncTabs=function(id)
+        local chat=id and loc.API.ChatData[id]
+        local tab=chat and chat.Tab
+        if w.selectedTab~=tab then
+            local previous=w.selectedTab and w.selectedTab:FindFirstChildOfClass("UIScale")
+            if previous then previous.Scale=0.8 end
+            local nextScale=tab and tab:FindFirstChildOfClass("UIScale")
+            if nextScale then nextScale.Scale=1; tab.Visible=true end
+            w.selectedTab=tab
+        end
+        w.refreshArchivedDrafts()
+        w.refreshTabs()
+    end
+end
+
+
 -- RC.1.2.3 original lines 14067-14345
 local function addchat(file, gen, nchat)
   local state = false
@@ -1665,7 +2070,7 @@ local function addchat(file, gen, nchat)
       loc.API.ChatData[tostring(nchat)] = nil
       if loc.API.ActiveChatID == tostring(nchat) then
         loc.API.ActiveChatID = nil
-        if type(loc.API.RenderChat) == "function" then loc.API.RenderChat(nil, true) end
+        if type(loc.API.RenderChat) == "function" then loc.API.RenderChat(nil) end
       end
       if type(loc.API.SaveChats) == "function" then loc.API.SaveChats() end
     end
@@ -1723,200 +2128,85 @@ local function addchat(file, gen, nchat)
   loc.API.Workspace.refreshTabs()
   return btn
 end
-
--- RC.1.2.3 original lines 3704-3706
-loc.API.EscapeRichText = function(value)
-    return tostring(value or ""):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")
+loc.API.Workspace.sameDraftAttachments=function(previous,attachments)
+    if not previous or not previous.attachmentQuotaCharged or #(previous.attachments or {})~=#attachments then return false end
+    for index,file in ipairs(attachments) do
+        local prior=previous.attachments[index]
+        if file.path~=prior.path or file.kind~=prior.kind or file.name~=prior.name then return false end
+    end
+    return true
 end
 
--- RC.1.2.3 original lines 3752-3926
--- Composer formatting is stored as sorted, nonoverlapping byte ranges into UTF-8 source.
-do
-    local model={maxRuns=128,style={Bold=1,Italic=2,Underline=4,Heading1=8,Heading2=16,Heading3=24}}
-    loc.API.InputFormatting=model
-    local function boundary(text,index)
-        local byte=text:byte(index)
-        return byte==nil or byte<128 or byte>=192
+loc.API.Workspace.recordSubmission=function(chat,message,files)
+    if chat.IsDraft then
+        local previous=chat.Messages[1]
+        message.WorkspaceID=previous and previous.WorkspaceID
+        chat.DraftText=message.text
+        chat.DraftAttachments=table.clone(files)
+        chat.Title=loc.API.DraftChatTitle(message.text)
+        chat.Messages[1]=message
+        return previous==nil
     end
-    local function snap(text,index,forward)
-        index=math.clamp(math.floor(index),1,#text+1)
-        local delta=forward and 1 or -1
-        while not boundary(text,index) do index+=delta end
-        return index
-    end
-    function model.range(text,cursor,anchor)
-        cursor=type(cursor)=="number" and cursor>=1 and cursor or #text+1
-        anchor=type(anchor)=="number" and anchor>=1 and anchor or cursor
-        if cursor==anchor then local pos=snap(text,cursor,false); return pos,pos end
-        local first,last=snap(text,math.min(cursor,anchor),false),snap(text,math.max(cursor,anchor),true)
-        if utf8.graphemes and utf8.len(text) then
-            for a,b in utf8.graphemes(text) do
-                if a<first and first<=b then first=a end
-                if a<last and last<=b then last=b+1 end
-                if a>=last then break end
-            end
-        end
-        return first,last
-    end
-    local function append(output,first,last,mask)
-        if first>=last or mask==0 then return end
-        local previous=output[#output]
-        if previous and previous[2]==first and previous[3]==mask then previous[2]=last
-        else output[#output+1]={first,last,mask} end
-    end
-    function model.valid(text,runs)
-        if type(text)~="string" or type(runs)~="table" or #runs<1 or #runs>model.maxRuns or not utf8.len(text) then return nil end
-        local output={}
-        local ending=1
-        for key in pairs(runs) do
-            if type(key)~="number" or key%1~=0 or key<1 or key>#runs then return nil end
-        end
-        for index=1,#runs do
-            local run=runs[index]
-            if type(run)~="table" then return nil end
-            local first,last,mask=run[1],run[2],run[3]
-            if type(first)~="number" or first%1~=0 or first<ending or type(last)~="number" or last%1~=0
-                or last<=first or last>#text+1 or not boundary(text,first) or not boundary(text,last)
-                or type(mask)~="number" or mask%1~=0 or mask<1 or mask>31 then return nil end
-            append(output,first,last,mask)
-            ending=last
-        end
-        return output
-    end
-    local function segments(runs,first,last,visit,firstRun)
-        local at=first
-        for index=firstRun or 1,#runs do
-            local run=runs[index]
-            if run[1]>=last then break end
-            local a,b=math.max(at,run[1]),math.min(last,run[2])
-            if a<b then
-                if at<a then visit(at,a,0) end
-                visit(a,b,run[3])
-                at=b
-            end
-            if at>=last then break end
-        end
-        if at<last then visit(at,last,0) end
-    end
-    function model.maskAt(runs,position)
-        for _,run in ipairs(runs) do
-            if run[1]<=position and position<run[2] then return run[3] end
-            if run[1]>position then break end
-        end
-        return 0
-    end
-    function model.paragraph(text,first,last)
-        local before=text:sub(1,first-1):match(".*()\n")
-        local ending=text:find("\n",math.max(first,last-1),true)
-        return before and before+1 or 1,ending or #text+1
-    end
-    local function has(mask,flag)
-        return flag>=8 and bit32.band(mask,24)==flag or flag<8 and bit32.band(mask,flag)~=0
-    end
-    function model.selectionState(runs,first,last,pending,flag)
-        if first==last then
-            return has(pending or model.maskAt(runs,math.max(1,first-1)),flag) and "on" or "off"
-        end
-        local styled,unstyled=false,false
-        segments(runs,first,last,function(_,_,mask)
-            if has(mask,flag) then styled=true else unstyled=true end
-        end)
-        return styled and (unstyled and "mixed" or "on") or "off"
-    end
-    function model.active(runs,first,last,pending,flag)
-        return model.selectionState(runs,first,last,pending,flag)=="on"
-    end
-    function model.toggle(runs,first,last,pending,flag)
-        local remove=model.active(runs,first,last,pending,flag)
-        local function change(mask)
-            local bits=flag>=8 and 24 or flag
-            return bit32.bor(bit32.band(mask,bit32.bnot(bits)),remove and 0 or flag)
-        end
-        if first==last then return runs,change(pending or model.maskAt(runs,math.max(1,first-1))) end
-        local output={}
-        for _,run in ipairs(runs) do append(output,run[1],math.min(run[2],first),run[3]) end
-        segments(runs,first,last,function(a,b,mask) append(output,a,b,change(mask)) end)
-        for _,run in ipairs(runs) do append(output,math.max(run[1],last),run[2],run[3]) end
-        if #output>model.maxRuns then return nil end
-        return output,pending
-    end
-    function model.splice(runs,first,last,length,mask)
-        local output={}
-        local offset=first+length-last
-        for _,run in ipairs(runs) do append(output,run[1],math.min(run[2],first),run[3]) end
-        append(output,first,first+length,mask or 0)
-        for _,run in ipairs(runs) do append(output,math.max(run[1],last)+offset,run[2]+offset,run[3]) end
-        return output
-    end
-    function model.reconcile(old,new,runs,pending)
-        if old==new then return runs end
-        if not utf8.len(new) or new=="" then return {} end
-        if #runs==0 and not pending then return runs end
-        local shared=math.min(#old,#new)
-        local first=1
-        while first<=shared and old:byte(first)==new:byte(first) do first+=1 end
-        first=math.min(snap(old,first,false),snap(new,first,false))
-        local suffix=0
-        while suffix<=shared-first and old:byte(#old-suffix)==new:byte(#new-suffix) do suffix+=1 end
-        while suffix>0 and (not boundary(old,#old-suffix+1) or not boundary(new,#new-suffix+1)) do suffix-=1 end
-        local mask=pending or model.maskAt(runs,math.max(1,first-1))
-        if pending==nil and first==1 and old=="" then mask=0 end
-        return model.splice(runs,first,#old-suffix+1,#new-suffix-first+1,mask)
-    end
-    function model.replace(text,runs,first,last,replacement,pending)
-        local value=text:sub(1,first-1)..replacement..text:sub(last)
-        local base=pending or model.maskAt(runs,first)
-        return value,model.splice(runs,first,last,#replacement,base),first+#replacement
-    end
-    local fontSizes={22,18,15}
-    function model.render(text,runs,semantic)
-        if not runs or #runs==0 then return semantic and text or loc.API.EscapeRichText(text) end
-        local output={}
-        local function write(a,b,mask)
-            local value=text:sub(a,b-1)
-            if not semantic then value=loc.API.EscapeRichText(value) end
-            if value:find("%S") then
-                if bit32.btest(mask,4) then value="<u>"..value.."</u>" end
-                if bit32.btest(mask,2) then value=semantic and ("*"..value.."*") or ("<i>"..value.."</i>") end
-                if bit32.btest(mask,1) then value=semantic and ("**"..value.."**") or ("<b>"..value.."</b>") end
-                local heading=bit32.rshift(mask,3)
-                if not semantic and heading>0 then value='<font size="'..fontSizes[heading]..'"><b>'..value..'</b></font>' end
-            end
-            output[#output+1]=value
-        end
-        if not semantic then segments(runs,1,#text+1,write)
-        else
-            local at,index=1,1
-            while at<=#text do
-                while runs[index] and runs[index][2]<=at do index+=1 end
-                local run=runs[index]
-                if not run then output[#output+1]=text:sub(at); break end
-                local ending=text:find("\n",at,true) or #text+1
-                local heading=run[1]<=at and bit32.rshift(run[3],3) or 0
-                if heading>0 and at<ending then output[#output+1]=string.rep("#",heading).." " end
-                segments(runs,at,ending,write,index)
-                if ending<=#text then output[#output+1]="\n" end
-                at=ending+1
-            end
-        end
-        return table.concat(output)
-    end
-    function model.messageRuns(message)
-        if message.role=="user" and message.richText==true then return model.valid(message.text,message.inputFormats) end
+    table.insert(chat.Messages,message)
+    return true
+end
+
+loc.API.Workspace.restoreDraft=function(_,chat)
+    if not chat.IsDraft then return end
+    local user=chat.Messages[1]
+    if user and user.role=="user" then
+        user.canRetry=true
+        if chat.DraftText==nil then chat.DraftText=user.text end
+        if chat.DraftAttachments==nil then chat.DraftAttachments=user.attachments end
     end
 end
 
--- RC.1.2.3 original lines 3943-3952
-    w.clean=function(value,maxBytes,multiline)
-        if type(value)~="string" or #value>maxBytes or not utf8.len(value) then return nil end
-        if multiline then value=value:gsub("\r\n","\n"):gsub("\r","\n") end
-        local check=multiline and value:gsub("[\n\t]","") or value
-        if check:find("%c") then return nil end
-        for _,cp in utf8.codes(check) do
-            if (cp>=0x80 and cp<=0x9f) or (cp>=0x202a and cp<=0x202e) or (cp>=0x2066 and cp<=0x2069) then return nil end
+loc.API.Workspace.promoteDraft=function(id,chat)
+    if not chat.IsDraft then return false end
+    for _,message in ipairs(chat.Messages) do
+        if message.role=="assistant" then
+            chat.IsDraft=false
+            chat.DraftSaved=nil
+            chat.DraftText=nil
+            chat.DraftAttachments=nil
+            chat.Tab=chat.Tab or addchat(nil,chat.Title,id)
+            loc.API.Workspace.syncTabs(loc.API.ActiveChatID)
+            return true
         end
-        return value:match("^%s*(.-)%s*$")
     end
+    return false
+end
+
+loc.API.ColorToRGB = function(color)
+    return {
+        math.floor(color.R * 255 + 0.5),
+        math.floor(color.G * 255 + 0.5),
+        math.floor(color.B * 255 + 0.5)
+    }
+end
+
+loc.API.StoredRGBToColor = function(values)
+    if type(values) ~= "table" then return nil end
+    if not tonumber(values[1]) or not tonumber(values[2]) or not tonumber(values[3]) then return nil end
+    return Color3.fromRGB(
+        math.clamp(math.floor(tonumber(values[1])), 0, 255),
+        math.clamp(math.floor(tonumber(values[2])), 0, 255),
+        math.clamp(math.floor(tonumber(values[3])), 0, 255)
+    )
+end
+
+loc.API.StatePalette = {
+    ["Excellent"] = {Color3.fromRGB(28, 130, 75), Color3.fromRGB(255, 255, 255)},
+    ["Good"] = {Color3.fromRGB(46, 139, 87), Color3.fromRGB(255, 255, 255)},
+    ["Quite good"] = {Color3.fromRGB(80, 145, 100), Color3.fromRGB(255, 255, 255)},
+    ["A little bit good"] = {Color3.fromRGB(126, 153, 84), Color3.fromRGB(20, 25, 15)},
+    ["Normal"] = {Color3.fromRGB(110, 120, 135), Color3.fromRGB(255, 255, 255)},
+    ["Abnormal"] = {Color3.fromRGB(220, 160, 45), Color3.fromRGB(25, 20, 10)},
+    ["Bad"] = {Color3.fromRGB(205, 105, 65), Color3.fromRGB(20, 10, 5)},
+    ["Very bad"] = {Color3.fromRGB(185, 55, 65), Color3.fromRGB(255, 255, 255)},
+    ["Critical"] = {Color3.fromRGB(120, 20, 45), Color3.fromRGB(255, 255, 255)},
+    ["Muted"] = {Color3.fromRGB(90, 90, 100), Color3.fromRGB(255, 255, 255)}
+}
 
 -- RC.1.2.3 original lines 4904-4922
 loc.API.LayoutUnits={}
@@ -2577,8 +2867,6 @@ do
     connect(c_box.Destroying,cleanup)
     controller.queue()
 end
-
--- RC.1.2.3 original lines 21583-21841
 -- Welcome is a local sibling of the message scroller, outside message layout/canvas sizing.
 do
     local w=loc.API.Workspace
@@ -2838,30 +3126,711 @@ do
         return archive,conversations
     end
 end
+
+-- A session-only diagnostic buffer. IDs are local serial numbers and no text,
+-- request metadata, account identifiers or scene descriptors are recorded.
+do
+    local trace={enabled=false}
+    loc.API.GhostTrace=trace
+    local entries,offset,count={},1,0
+    local chats,messages={},setmetatable({}, {__mode="k"})
+    local nextChat,nextMessage=0,0
+    local function aliases(id,message)
+        if id and not chats[id] and nextChat<256 then nextChat+=1; chats[id]=nextChat end
+        if message and not messages[message] then nextMessage+=1; messages[message]=nextMessage end
+        return id and (chats[id] or 0) or 0,message and messages[message] or 0
+    end
+    function trace.record(event,message,body,extra)
+        if not trace.enabled then return end
+        local w=loc.API.Workspace
+        local chat,msg=aliases(loc.API.ActiveChatID,message)
+        local layout=c_scr:FindFirstChildOfClass("UIListLayout")
+        local position,canvas,window=c_scr.CanvasPosition,c_scr.AbsoluteCanvasSize,c_scr.AbsoluteWindowSize
+        local content=layout and layout.AbsoluteContentSize
+        local scroll=loc.API.ChatScroll
+        entries[offset]=string.format("%s chat=%d epoch=%d msg=%d root=%d xy=%.0f,%.0f canvas=%.0f,%.0f content=%.0f,%.0f window=%.0f,%.0f pending=%d scroll=%s %s",
+            event,chat,w.renderEpoch or 0,msg,body and body:GetAttribute("ArcsenDebugRoot") or 0,
+            position.X,position.Y,canvas.X,canvas.Y,content and content.X or 0,content and content.Y or 0,
+            window.X,window.Y,trace.pending,scroll and scroll.owner() or "idle",extra or "")
+        offset=offset%100+1
+        count=math.min(100,count+1)
+    end
+    function trace.audit()
+        if not trace.enabled then return end
+        local seen,duplicate,stale,roots={},0,0,0
+        local epoch=loc.API.Workspace.renderEpoch or 0
+        for _,child in ipairs(c_scr:GetChildren()) do
+            local index=child:GetAttribute("ArcsenViewMessageIndex")
+            if index then
+                roots+=1
+                if seen[index] then duplicate+=1 end
+                seen[index]=true
+                if child:GetAttribute("ArcsenViewEpoch")~=epoch then stale+=1 end
+            end
+        end
+        trace.record("view-audit",nil,nil,string.format("roots=%d duplicates=%d stale=%d",roots,duplicate,stale))
+    end
+    function trace.set(enabled)
+        trace.enabled=enabled
+        if enabled then trace.audit() end
+    end
+    function trace.export()
+        local version=ver.sion:match("^%s*(.-)%s*$")
+        local lines={"Arcsen "..version.." · local rendering diagnostics"}
+        for i=1,count do
+            local index=(offset-count+i-2)%100+1
+            lines[#lines+1]=entries[index]
+        end
+        return table.concat(lines,"\n")
+    end
+    trace.pending=0
+    trace.serial=0
+end
+
+loc.API.DrawMessageCore = function(chatID, index, message, mount)
+    -- The native QA host binds a local presentation capability only. Reuse meg,
+    -- the same model-side input formatting and normal row ownership.
+    if loc.API.NativeFixture then
+        if not loc.API.NativeFixture.authorized() or (mount and not mount.current()) then return nil end
+        if message.role~="user" and message.role~="assistant" then return nil end
+        local isUser=message.role=="user"
+        local formats=isUser and loc.API.InputFormatting.messageRuns(message)
+        loc.ChatRenderLayoutIndex=(loc.ChatRenderLayoutIndex or 0)+1
+        local body=meg(message.text,isUser and "You" or "Arcsen · Local Fixture",isUser and "Right" or "Left",false,
+            isUser and 100 or 150,isUser and 180 or 220,255,nil,{
+                PresentationParent=c_scr,PresentationOrder=loc.ChatRenderLayoutIndex,
+                RichText=formats~=nil,DisplayRichText=formats and loc.API.InputFormatting.render(message.text,formats,false) or nil
+            })
+        if mount then mount.body=body end
+        return body
+    end
+    return nil
+end
+loc.API.DrawMessage=function(chatID,index,message)
+    local w=loc.API.Workspace
+    local id=tostring(chatID or "")
+    local chat=loc.API.ChatData[id]
+    local epoch=w.renderEpoch
+    if not chat or chat.Messages[index]~=message or tostring(loc.API.ActiveChatID or "")~=id then return nil end
+    local rows=w.renderedRows
+    if not rows then rows={}; w.renderedRows=rows end
+    local previous=rows[index]
+    if previous and previous.message==message then
+        if previous.pending then return nil end
+        if previous.body and previous.body.Parent==c_scr then return previous.body end
+    end
+    local entry={message=message,pending=true,index=index}
+    rows[index]=entry
+    if previous and previous.body and previous.body.Parent==c_scr then previous.body:Destroy() end
+    entry.current=function()
+        return w.renderEpoch==epoch and w.renderedRows==rows and rows[index]==entry
+            and tostring(loc.API.ActiveChatID or "")==id and loc.API.ChatData[id]==chat and chat.Messages[index]==message
+    end
+    local trace=loc.API.GhostTrace
+    local tracking=trace.enabled
+    if tracking then trace.pending+=1; trace.record("mount-pending",message) end
+    local ok,body=pcall(loc.API.DrawMessageCore,id,index,message,entry)
+    if tracking then trace.pending-=1 end
+    local current=entry.current()
+    if not current or not ok or not body or body.Parent~=c_scr then
+        if rows[index]==entry then rows[index]=nil end
+        local orphan=entry.body or (ok and body)
+        if orphan and orphan.Parent then orphan:Destroy() end
+        trace.record(current and "mount-failed" or "stale-rejected",message)
+        if not ok and current then warn("[Arcsen] A chat message could not mount.") end
+        return nil
+    end
+    entry.pending=false
+    entry.body=body
+    body:SetAttribute("ArcsenViewMessageIndex",index)
+    if tracking then
+        trace.serial+=1
+        body:SetAttribute("ArcsenDebugRoot",trace.serial)
+        trace.record("mounted",message,body)
+    end
+    return body
+end
+
+loc.API.CreateChatScrollController=function(frame,layout,heartbeat,view)
+    local controller={following=true}
+    local connection,request
+    local viewportPending=false
+    local function scale()
+        return loc.API.LayoutUnits and loc.API.LayoutUnits.scale(frame) or 1
+    end
+    local function extent()
+        return math.max(0,(frame.AbsoluteCanvasSize.Y-frame.AbsoluteWindowSize.Y)/scale())
+    end
+    local anchor,anchorQueued
+    local rememberedScale=scale()
+    local function rememberAnchor()
+        if anchorQueued or controller.following or not frame.GetChildren then return end
+        anchorQueued=true
+        local epoch,id=view()
+        task.defer(function()
+            anchorQueued=false
+            local liveEpoch,liveID=view()
+            if not frame.Parent or controller.following or epoch~=liveEpoch or id~=liveID or rememberedScale~=scale() then return end
+            local first,best
+            local top=frame.AbsolutePosition.Y
+            for _,child in ipairs(frame:GetChildren()) do
+                if child:IsA("GuiObject") and child.Visible and child:GetAttribute("ArcsenViewMessageIndex")~=nil then
+                    local offset=child.AbsolutePosition.Y-top
+                    if offset+child.AbsoluteSize.Y>0 and (not best or offset<best) then first,best=child,offset end
+                end
+            end
+            if first then anchor={node=first,y=best/rememberedScale,epoch=epoch,id=id} end
+        end)
+    end
+    function controller.cancel(manual)
+        if connection then connection:Disconnect(); connection=nil end
+        request=nil
+        if manual then controller.following=false end
+    end
+    function controller.owner()
+        return request and (request.mode.."@"..tostring(request.epoch)) or "idle"
+    end
+    function controller.atEnd()
+        return extent()-frame.CanvasPosition.Y<=56
+    end
+    function controller.seek(mode,target,force)
+        if mode=="bottom" and not force and not controller.following then return end
+        local epoch,id=view()
+        if request and request.mode==mode and request.epoch==epoch and request.id==id and request.target==target then return end
+        controller.cancel()
+        request={epoch=epoch,id=id,mode=mode,target=target,age=0,settled=0}
+        controller.following=mode=="bottom"
+        connection=heartbeat:Connect(function(dt)
+            local liveEpoch,liveID=view()
+            if not frame.Parent or liveEpoch~=epoch or liveID~=id or (mode=="match" and target.Parent~=frame)
+                or (mode=="anchor" and target.node.Parent~=frame) then
+                controller.cancel()
+                return
+            end
+            local size=frame.AbsoluteCanvasSize.Y
+            local height=frame.AbsoluteWindowSize.Y
+            local content=layout.AbsoluteContentSize.Y
+            local stable=request.size==size and request.content==content and request.height==height
+            request.settled=stable and request.settled+1 or 0
+            request.size,request.content,request.height=size,content,height
+            request.age+=math.min(0.1,dt)
+            if request.age>=1.5 then controller.cancel(); return end
+            if request.settled<2 then return end
+            local position=frame.CanvasPosition
+            local goal=0
+            if mode=="bottom" then
+                goal=extent()
+            elseif mode=="match" then
+                goal=math.clamp(position.Y+(target.AbsolutePosition.Y-frame.AbsolutePosition.Y)/scale(),0,extent())
+            elseif mode=="anchor" then
+                goal=math.clamp(position.Y+(target.node.AbsolutePosition.Y-frame.AbsolutePosition.Y)/scale()-target.y,0,extent())
+            elseif mode=="keep" then
+                goal=math.clamp(target,0,extent())
+            end
+            local difference=goal-position.Y
+            local nextY=math.abs(difference)<=1 and goal or position.Y+difference*(1-math.exp(-22*dt))
+            if nextY~=position.Y then
+                controller.written=nextY
+                frame.CanvasPosition=Vector2.new(position.X,nextY)
+            end
+            if math.abs(difference)<=1 then controller.cancel() end
+        end)
+    end
+    function controller.viewportChanging()
+        if viewportPending then return end
+        local nextScale=scale()
+        local scaled=nextScale~=rememberedScale
+        if scaled then rememberedScale=nextScale end
+        viewportPending=true
+        local epoch,id=view()
+        task.defer(function()
+            viewportPending=false
+            local liveEpoch,liveID=view()
+            if not frame.Parent or liveEpoch~=epoch or liveID~=id then return end
+            if controller.following and not (request and request.mode~="bottom") then
+                controller.seek("bottom")
+            elseif scaled and not request and anchor and anchor.node.Parent==frame and anchor.epoch==epoch and anchor.id==id then
+                controller.seek("anchor",anchor)
+            end
+        end)
+    end
+    function controller.changed()
+        if viewportPending then return end
+        local y=frame.CanvasPosition.Y
+        if controller.written and math.abs(y-controller.written)<2 then return end
+        controller.written=nil
+        if not request then
+            controller.following=controller.atEnd()
+            rememberAnchor()
+        end
+    end
+    return controller
+end
+
+do
+    local layout=c_scr:FindFirstChildOfClass("UIListLayout")
+    local controller=loc.API.CreateChatScrollController(c_scr,layout,s.RunService.Heartbeat,function()
+        return loc.API.Workspace.renderEpoch,loc.API.ActiveChatID
+    end)
+    loc.API.ChatScroll=controller
+    local queued=false
+    local trace=loc.API.GhostTrace
+    local function updateCanvas()
+        if queued then return end
+        queued=true
+        task.defer(function()
+            queued=false
+            if not c_scr.Parent or loc.API.ChatScrollMounting then return end
+            local scale=loc.API.LayoutUnits and loc.API.LayoutUnits.scale(c_scr) or 1
+            local height=math.max(0,math.ceil(layout.AbsoluteContentSize.Y/scale))
+            local size=c_scr.CanvasSize
+            if size.Y.Offset~=height then
+                c_scr.CanvasSize=UDim2.new(size.X.Scale,size.X.Offset,0,height)
+                trace.record("canvas-size")
+            end
+        end)
+    end
+    loc.API.CommitChatCanvas=updateCanvas
+    updateCanvas()
+    local touch,startY
+    local inputs=s.UserInputService
+    local connections={
+        c_scr.InputBegan:Connect(function(input)
+            local kind=input.UserInputType
+            if kind==Enum.UserInputType.Touch then
+                touch,startY=input,input.Position.Y
+            elseif kind==Enum.UserInputType.MouseButton1 then
+                if input.Position.X>=c_scr.AbsolutePosition.X+c_scr.AbsoluteSize.X-16 then controller.cancel(true) end
+            end
+        end),
+        inputs.InputChanged:Connect(function(input)
+            local kind=input.UserInputType
+            if input==touch and math.abs(input.Position.Y-startY)>=7 then
+                controller.cancel(true)
+                touch=nil
+            elseif kind==Enum.UserInputType.MouseWheel then
+                local p,size=c_scr.AbsolutePosition,c_scr.AbsoluteSize
+                if input.Position.X>=p.X and input.Position.X<p.X+size.X and input.Position.Y>=p.Y and input.Position.Y<p.Y+size.Y then
+                    controller.cancel(true)
+                end
+            end
+        end),
+        inputs.InputEnded:Connect(function(input) if input==touch then touch=nil end end),
+        layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(updateCanvas),
+        c_scr:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+            controller.changed()
+            if trace.enabled then
+                local before=trace.last
+                local after=c_scr.CanvasPosition
+                trace.last=after
+                local now=os.clock()
+                if not trace.lastPositionAt or now-trace.lastPositionAt>=0.05 then
+                    trace.lastPositionAt=now
+                    trace.record("canvas-position",nil,nil,before and string.format("from=%.0f,%.0f",before.X,before.Y) or nil)
+                end
+            end
+        end),
+        c_scr:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(function()
+            if controller.following and not loc.API.ChatScrollMounting and loc.IsArcsenChatOpen() then controller.seek("bottom") end
+        end),
+        c_scr:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(function()
+            if not loc.API.ChatScrollMounting and loc.IsArcsenChatOpen() then controller.viewportChanging() end
+        end)
+    }
+    c_scr.Destroying:Connect(function()
+        controller.cancel()
+        for _,item in ipairs(connections) do item:Disconnect() end
+    end)
+end
+
+loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
+    if loc.API.NativeFixture and not loc.API.NativeFixture.authorized() then return end
+    if loc.API.AttachmentPicker and tostring(chatID or "")~=tostring(loc.API.ActiveChatID or "") then
+        loc.API.AttachmentPicker.close()
+    end
+    if tostring(chatID or "")~=tostring(loc.API.ActiveChatID or "") and loc.API.UIRecovery and loc.API.UIRecovery.cancelActive then
+        loc.API.UIRecovery.cancelActive()
+    end
+    loc.CloseWorkspaceMenu()
+    if loc.API.Scene3D then loc.API.Scene3D.close() end
+    local w=loc.API.Workspace
+    if loc.API.NativeFixture then
+        loc.API.NativeFixture.beforeRender(chatID)
+    end
+    w.renderEpoch=(w.renderEpoch or 0)+1
+    local epoch=w.renderEpoch
+    w.renderedRows={}
+    local scroll=loc.API.ChatScroll
+    local oldY=c_scr.CanvasPosition.Y
+    local shouldFollow=scroll.following and scroll.atEnd()
+    scroll.cancel()
+    loc.API.ChatScrollMounting=true
+    loc.API.GhostTrace.record("render-begin")
+    loc.API.LastRenderedCounts = loc.API.LastRenderedCounts or {}
+    local targetID = tostring(chatID or "")
+    local targetChat = loc.API.ChatData and loc.API.ChatData[targetID]
+    local targetCount = targetChat and #(targetChat.Messages or {}) or 0
+    local previousCount = loc.API.LastRenderedCounts[targetID]
+    local activeTabChanged = tostring(loc.API.LastRenderedChatID or "") ~= targetID
+    local hasNewMessages = previousCount ~= nil and targetCount > previousCount
+    loc.API.LastRenderedCounts[targetID] = targetCount
+    loc.API.LastRenderedChatID = targetID
+    -- Tab switches rebuild message UI from the saved descriptor. This teardown is
+    -- expected and must not show a Restore button for UI that will be recreated.
+    for _, context in pairs(loc.API.ChatUIContextByMessage or {}) do
+        if context and not context.destroyed and context.body and context.body.Parent == c_scr then
+            context.suppressRestore = true
+        end
+    end
+    for _, child in ipairs(c_scr:GetChildren()) do
+        if child:IsA("Frame") and (child.Name == "Body" or child.Name == "GeneratedUI"
+            or child.Name == "GeneratedUIPlaceholder" or child.Name=="WorkspaceHistoryPager") then
+            child:Destroy()
+        end
+    end
+    if w.renderEpoch~=epoch then return end
+    loc.API.ThinkingFrame=nil
+    loc.ChatRenderLayoutIndex = 0
+    loc.API.ActiveChatID = targetChat and targetID or nil
+    if activeTabChanged and not loc.API.EditingMessage then
+        loc.API.RestoringDraft=true
+        if loc.API.ComposerEditor then loc.API.ComposerEditor.reset() else c_box.Text="" end
+        loc.API.PendingInputFiles={}
+        if loc.API.RefreshPendingAttachmentUI then loc.API.RefreshPendingAttachmentUI() end
+        loc.API.RestoringDraft=false
+    end
+    if loc.API.NativeFixture then loc.API.NativeFixture.afterRender(chatID) end
+    if loc.API.ComposerEditor then loc.API.ComposerEditor.refresh() end
+    w.refreshWelcome()
+    if w.renderEpoch~=epoch then return end
+    w.syncTabs(loc.API.ActiveChatID)
+    if type(loc.API.UpdateSendButton) == "function" then loc.API.UpdateSendButton() end
+    if w.renderEpoch~=epoch then return end
+    if not loc.API.ActiveChatID or not loc.API.ChatData[loc.API.ActiveChatID] then
+        loc.API.ChatScrollMounting=false
+        loc.API.CommitChatCanvas()
+        return
+    end
+    if type(loc.API.RenderTimeMarkersAt) == "function" then
+        loc.API.RenderTimeMarkersAt(loc.API.ActiveChatID, 0)
+    end
+    loc.API.RenderChatWindowVisible = type(loc.IsArcsenChatOpen) == "function" and loc.IsArcsenChatOpen()
+    -- Mark the chat as read but keep its visual divider for 10 seconds.
+    if loc.API.RenderChatWindowVisible and type(loc.API.AcknowledgeChatNotifications) == "function" then
+        loc.API.AcknowledgeChatNotifications(loc.API.ActiveChatID)
+    end
+    if loc.API.Workspace.refreshUsage then loc.API.Workspace.refreshUsage() end
+    if w.renderEpoch~=epoch or loc.API.ActiveChatID~=targetID then return end
+    local omitted=loc.API.ChatData[loc.API.ActiveChatID].ContextOmitted
+    if omitted and omitted>0 then
+        meg("Earlier turns were omitted from the last request due to the context budget.",nil,"Center",true,155,185,225,nil,{NoCounter=true})
+    end
+    local jump=w.jump
+    w.jump=nil
+    local matchedBody,hitIndex
+    local list=targetChat.Messages
+    if jump and jump.id==targetID then
+        if jump.index and list[jump.index] and list[jump.index].WorkspaceID==jump.messageID then
+            hitIndex=jump.index
+        else
+            for i=#list,math.max(1,#list-199),-1 do
+                if list[i].WorkspaceID==jump.messageID then hitIndex=i; break end
+            end
+        end
+    end
+    local first,last=w.historyPage(#list,requestedEnd,hitIndex)
+    if targetChat.IsHereChat then first,last=1,#list end
+    if first>1 or last<#list then
+        local pager=Instance.new("Frame")
+        pager.Name="WorkspaceHistoryPager"; pager.Size=UDim2.new(1,0,0,29)
+        pager.BackgroundTransparency=1; pager.LayoutOrder=loc.ChatRenderLayoutIndex+1; pager.Parent=c_scr
+        ListLayout(pager,0,6,"HLeft","VCenter","SLayout","FillH")
+        loc.ChatRenderLayoutIndex+=1
+        local function page(caption,pageEnd)
+            local button=Instance.new("TextButton")
+            button.Size=UDim2.fromOffset(100,27); button.Text=caption; button.TextSize=12; button.Parent=pager
+            Corner(0,4,button)
+            button.Activated:Connect(function()
+                if w.renderEpoch==epoch and loc.API.ActiveChatID==targetID then loc.API.RenderChat(targetID,false,pageEnd) end
+            end)
+        end
+        if first>1 then page("Load Earlier",first-1) end
+        if last<#list then page("Load Newer",math.min(#list,last+120)); page("Latest",#list) end
+    end
+    for renderIndex=first,last do
+        if w.renderEpoch~=epoch or loc.API.ActiveChatID~=targetID then return end
+        local renderMessage=list[renderIndex]
+        if not renderMessage then break end
+        loc.API.NewMessageMarkerState = loc.API.NewMessageMarkerStates[loc.API.ActiveChatID]
+        loc.API.PendingMarkerIndex = loc.API.NewMessageMarkerState
+            and tonumber(loc.API.NewMessageMarkerState.FirstMessageIndex)
+            or tonumber(loc.API.PendingNewMessageMarkers[loc.API.ActiveChatID])
+        if loc.API.PendingMarkerIndex and renderIndex >= loc.API.PendingMarkerIndex
+            and loc.API.NewMessageMarkerState
+            and os.clock() < (tonumber(loc.API.NewMessageMarkerState.ExpiresAt) or 0)
+            and (not loc.API.NewMessageMarkerState.Frame or not loc.API.NewMessageMarkerState.Frame.Parent) then
+            -- Keep exactly one temporary divider at the first unread message.
+            -- If a redraw destroys its frame, rebuild that same divider once, never once per message.
+            loc.API.NewMessageMarkerState.Shown = true
+            loc.API.PendingNewMessageMarkers[loc.API.ActiveChatID] = nil
+            loc.API.NewMessageMarkerState.Frame = meg(
+                "New message", "New message", "Center", true, 115, 190, 255, nil,
+                {NoCounter = true, IsNewMessageMarker = true}
+            )
+        end
+        local body=loc.API.DrawMessage(targetID,renderIndex,renderMessage)
+        if w.renderEpoch~=epoch or loc.API.ActiveChatID~=targetID then
+            if body and body.Parent then body:Destroy() end
+            return
+        end
+        if hitIndex==renderIndex then matchedBody=body end
+        if renderIndex==#list and renderMessage.role=="user" and renderMessage.canRetry and renderMessage.requestError and not targetChat.Busy then
+            loc.API.GenerationTrace.mount(targetID,renderIndex,renderMessage)
+        end
+        if type(loc.API.RenderTimeMarkersAt) == "function" then
+            loc.API.RenderTimeMarkersAt(loc.API.ActiveChatID, renderIndex)
+        end
+    end
+    if w.renderEpoch~=epoch or loc.API.ActiveChatID~=targetID then return end
+    if loc.API.ChatData[loc.API.ActiveChatID].Busy then
+        loc.API.RefreshThinkingStatus(loc.API.ActiveChatID)
+    end
+    loc.API.ChatScrollMounting=false
+    loc.API.CommitChatCanvas()
+    loc.API.GhostTrace.audit()
+    if matchedBody then
+        Stroke(matchedBody,ASMBorder,255,213,129,LJMRound,1,0)
+        scroll.seek("match",matchedBody,true)
+    elseif requestedEnd then
+        scroll.seek("top",nil,true)
+    elseif activeTabChanged or ((scrollToBottom==true or hasNewMessages) and shouldFollow) then
+        scroll.seek("bottom",nil,true)
+    elseif not shouldFollow then
+        scroll.seek("keep",oldY,true)
+    end
+end
+
+loc.API.ScrollChatToBottom=function(targetChatID,force)
+    if targetChatID and tostring(targetChatID)~=tostring(loc.API.ActiveChatID or "") then return end
+    loc.API.ChatScroll.seek("bottom",nil,force==true)
+end
+
+loc.API.DraftChatTitle = function(value)
+    local title = tostring(value or ""):gsub("[%c]", " "):gsub("%s+", " "):match("^%s*(.-)%s*$") or ""
+    if loc.API.StripRichText then title = loc.API.StripRichText(title) end
+    local ok, offset = pcall(utf8.offset, title, 49)
+    if ok and offset then title = title:sub(1, offset - 1) end
+    return title:match("%S") and title or "New Chat"
+end
+
+loc.API.CreateChat = function(firstMessage)
+    if loc.API.PolicyReadOnly == true then return nil, "Policy restricted" end
+    -- HttpService is stored in the shared service table (`s`); the old local declaration is commented out.
+    if loc.API.NativeFixture then
+        if not loc.API.NativeFixture.authorized() then return nil end
+        loc.API.NewChatID=loc.API.NativeFixture.nextID()
+        if not loc.API.NewChatID then return nil,"Session chat limit reached" end
+        loc.API.GUIDOK=true
+    else return nil, "Local Fixture required" end
+    loc.API.GUIDOK = nil
+    loc.API.ChatData[loc.API.NewChatID] = {
+        ID = loc.API.NewChatID,
+        CreatedAt = os.time(), UpdatedAt=os.time(),
+        Title = loc.API.DraftChatTitle(firstMessage),
+        IsDraft = true,
+        DraftText = tostring(firstMessage or ""),
+        Messages = {},
+        State = "Normal",
+        StateBackgroundRGB = loc.API.ColorToRGB(loc.API.StatePalette.Normal[1]),
+        StateTextRGB = loc.API.ColorToRGB(loc.API.StatePalette.Normal[2]),
+        Busy = false,
+        TitleGenerated = false
+    }
+    return loc.API.NewChatID
+end
+
+loc.API.UpdateSendButton = function()
+    loc.API.SendButtonChat = loc.API.ActiveChatID and loc.API.ChatData[tostring(loc.API.ActiveChatID)] or nil
+    loc.API.DefaultChatPlaceholder = "Say something..."
+    if loc.API.ChatTipLastChatID ~= tostring(loc.API.ActiveChatID or "") then
+        loc.API.ChatTipLastChatID = tostring(loc.API.ActiveChatID or "")
+        loc.API.ChatTipRunID = (tonumber(loc.API.ChatTipRunID) or 0) + 1
+    end
+    if loc.API.SendButtonChat and loc.API.SendButtonChat.IsHereChat then
+        c_box.TextEditable = true
+        c_box.PlaceholderText = "Message Roblox chat..."
+    else
+        c_box.TextEditable = true
+        c_box.PlaceholderText = loc.API.DefaultChatPlaceholder
+    end
+    local chat = loc.API.SendButtonChat
+    local mode = "Send"
+    if loc.API.PolicyReadOnly == true then
+        c_box.TextEditable = false
+        mode = "Disabled"
+    elseif chat and chat.Busy then
+        mode = chat.RequestMeta and chat.RequestMeta.Committing and "Finishing" or "Stop"
+    elseif chat and (chat.StopDebounceUntil or 0) > os.clock() then
+        mode = "Stopped"
+    end
+    loc.API.ChatSendButtonMode = mode
+    if mode == "Stop" then
+        c_b_send.Text = "■"
+        c_b_send.BackgroundColor3 = Color3.fromRGB(100,0,0)
+        c_b_send.TextColor3 = Color3.fromRGB(255,90,90)
+    elseif mode == "Send" then
+        c_b_send.Text = "✓"
+        c_b_send.BackgroundColor3 = Color3.new(0,0.5,0)
+        c_b_send.TextColor3 = Color3.new(0,1,0)
+    else
+        c_b_send.Text = mode == "Stopped" and "■" or "…"
+        c_b_send.BackgroundColor3 = Color3.fromRGB(65,65,65)
+        c_b_send.TextColor3 = Color3.fromRGB(180,180,180)
+    end
+    local enabled = mode == "Send" or mode == "Stop"
+    c_b_send.Active = enabled
+    c_b_send.Interactable = enabled
+    c_b_send.AutoButtonColor = enabled
+end
+
+loc.API.GenerateResponse = function(chatID, userIndex, workspaceRetry, manualRetry)
+    chatID = tostring(chatID)
+    local chat = loc.API.ChatData[chatID]
+    if not chat or chat.Busy or loc.API.PolicyReadOnly then return false end
+    if loc.API.NativeFixture then
+        -- Fixed local data only: no provider, tools, execution or historical context.
+        if workspaceRetry or not loc.API.NativeFixture.authorized() then return false end
+        local user=chat.Messages[userIndex]
+        if not user or user.role~="user" or userIndex~=#chat.Messages then return false end
+        chat.RequestGenerationId=(tonumber(chat.RequestGenerationId) or 0)+1
+        chat.Busy=true
+        local ok,text=pcall(loc.API.NativeFixture.reply,user.text)
+        if not ok or type(text)~="string" then
+            chat.Busy=false
+            user.canRetry=true
+            user.requestError="Local Fixture response unavailable"
+            return false
+        end
+        table.insert(chat.Messages,{role="assistant",text=text,timestamp=os.time()})
+        chat.Busy=false
+        user.canRetry=nil
+        user.requestError=nil
+        loc.API.Workspace.promoteDraft(chatID,chat)
+        loc.API.RenderChat(chatID,true)
+        return true
+    end
+    return false
+end
+loc.API.SendMessage = function(rawText)
+    if loc.API.PolicyReadOnly == true then return false, "Policy restricted" end
+    local fixture=loc.API.NativeFixture
+    if fixture and not fixture.authorized() then return false end
+    loc.API.UserText = tostring(rawText or "")
+    if fixture then
+        local valid=loc.API.Workspace.clean(loc.API.UserText,8192,true)
+        if not valid or valid=="" or #loc.API.PendingInputFiles>0 then
+            ding("Local Fixture: enter 1–8192 UTF-8 bytes without attachments.")
+            return false
+        end
+        local active=loc.API.ActiveChatID and loc.API.ChatData[tostring(loc.API.ActiveChatID)]
+        if active and #active.Messages>=150 then ding("Session history limit reached (150)"); return false end
+    end
+    loc.API.PendingCount = #loc.API.PendingInputFiles
+    if loc.API.PendingCount > loc.API.MaxAttachmentsPerRequest then
+        meg("You can attach up to 3 files per request.", nil, "Center", true, 255, 180, 80)
+        return
+    end
+    if not loc.API.UserText:match("%S") and loc.API.PendingCount == 0 then return end
+    if not fixture and (type(loc.API.Active.APIKey) ~= "string" or not loc.API.Active.APIKey:match("%S")) then
+        meg("API is not configured. Open API Settings and add your API key first.", nil, "Center", true, 255, 100, 100)
+        return
+    end
+    if not fixture and not loc.API.ProviderByModel[loc.API.Active.Model] then
+        meg("Please select a valid API model first.", nil, "Center", true, 255, 100, 100)
+        return
+    end
+    loc.API.QuotaUsed = fixture and 0 or loc.API.PruneAttachmentQuota()
+    local active=loc.API.ChatData[tostring(loc.API.ActiveChatID or "")]
+    local alreadyCharged=active and active.IsDraft
+        and loc.API.Workspace.sameDraftAttachments(active.Messages[1],loc.API.PendingInputFiles)
+    if not alreadyCharged and loc.API.QuotaUsed + loc.API.PendingCount > loc.API.AttachmentQuotaLimit then
+        loc.API.QuotaAvailable = math.max(0, loc.API.AttachmentQuotaLimit - loc.API.QuotaUsed)
+        meg("Attachment quota reached: " .. tostring(loc.API.QuotaUsed) .. "/15 attachments in the last 30 minutes. Available now: " .. tostring(loc.API.QuotaAvailable) .. ". Remove some attachments or wait for the quota window to roll forward.", nil, "Center", true, 255, 180, 80)
+        return
+    end
+    if not loc.API.ActiveChatID or not loc.API.ChatData[tostring(loc.API.ActiveChatID)] then
+        loc.API.NewChatID = loc.API.CreateChat(loc.API.UserText)
+    else
+        loc.API.NewChatID = tostring(loc.API.ActiveChatID)
+    end
+    if not loc.API.NewChatID then ding("Unable to create another chat in this session."); return false end
+    if loc.API.ChatData[loc.API.NewChatID].Busy then
+        meg("Wait until Arcsen finishes the current response in this chat.", nil, "Center", true, 255, 200, 80)
+        return
+    end
+
+    loc.API.MessageAttachments = {}
+    loc.API.AttachmentPrompt = fixture and "" or loc.API.ComposeAttachmentPrompt(loc.API.PendingInputFiles)
+    for _, pendingFile in ipairs(loc.API.PendingInputFiles) do
+        table.insert(loc.API.MessageAttachments, {
+            name = tostring(pendingFile.name or "Unknown"),
+            path = tostring(pendingFile.path or ""),
+            kind = tostring(pendingFile.kind or select(1, loc.API.GetAttachmentInfo(pendingFile.path or pendingFile.name)) or "text"),
+            mimeType = tostring(pendingFile.mimeType or select(2, loc.API.GetAttachmentInfo(pendingFile.path or pendingFile.name)) or "text/plain"),
+            readOnly = pendingFile.readOnly == true
+        })
+    end
+    loc.API.NewUserMessage = {
+        role = "user",
+        timestamp = os.time(),
+        text = loc.API.UserText,
+        attachmentPrompt = loc.API.AttachmentPrompt,
+        attachments = loc.API.MessageAttachments,
+        richText = loc.API.ChatPreferences.UserRichText == true,
+        inputFormats = loc.API.ComposerEditor.submitted(loc.API.UserText),
+        isSyn = false,
+        likedByUser = false,
+        likedByAI = false,
+        attachmentCount = loc.API.PendingCount,
+        attachmentQuotaCharged = alreadyCharged==true
+    }
+    if type(loc.API.MaybeDisplayTime) == "function" then
+        loc.API.MaybeDisplayTime(loc.API.NewChatID)
+    end
+    local draft = loc.API.ChatData[loc.API.NewChatID]
+    local first=loc.API.Workspace.recordSubmission(draft,loc.API.NewUserMessage,loc.API.PendingInputFiles)
+    if first and type(loc.RecordMessageForCounter) == "function" then
+        loc.RecordMessageForCounter("user")
+    end
+    local sentChatID = loc.API.NewChatID
+    local sentIndex = #draft.Messages
+    if fixture then draft.Draft=""; draft.DraftStyle=nil end
+    if loc.API.AttachmentPicker then loc.API.AttachmentPicker.close() end
+    loc.API.ActiveChatID = sentChatID
+    loc.API.Workspace.refreshWelcome()
+    loc.API.RestoringDraft=true
+    loc.API.ComposerEditor.reset()
+    loc.API.PendingInputFiles = {}
+    loc.API.RefreshPendingAttachmentUI()
+    loc.API.RestoringDraft=false
+    -- GenerateResponse reserves Busy before persistence/rendering can yield.
+    -- Its preparation already saves and renders the current chat.
+    if not loc.API.GenerateResponse(sentChatID, sentIndex) then
+        loc.API.Workspace.restoreDraft(sentChatID,draft)
+        if loc.API.ActiveChatID==sentChatID and loc.API.LastRenderedChatID~=sentChatID then loc.API.RenderChat(sentChatID,true) end
+    end
+end
+
 -- Initial QA bindings. No persisted history, historical memory transfer or live provider.
 -- Keep original local state and original constructor functions above.
 w.personal={WelcomeAnimation=false,DynamicGreeting=true,DynamicSubtitle=true}
 loc.IsArcsenChatOpen=function() return gpt.Visible and gpt.Position.Y.Scale<.95 end
-api.StoredRGBToColor=function(rgb)
-    if type(rgb)=="table" and #rgb==3 then return Color3.fromRGB(rgb[1],rgb[2],rgb[3]) end
+-- No private credential exists in this fixture session.
+w.redact=function(text) return text end
+w.stopWatchdog=function() end
+api.RefreshPendingAttachmentUI=function()
+    c_attach.Visible=false
 end
-api.ColorToRGB=function(c) return {math.floor(c.R*255),math.floor(c.G*255),math.floor(c.B*255)} end
-api.ParseRGB=function(value)
-    local r,g,b=value:match("^%s*(%d+)%s*,%s*(%d+)%s*,%s*(%d+)%s*$")
-    if not r then return nil end
-    r,g,b=tonumber(r),tonumber(g),tonumber(b)
-    if r>255 or g>255 or b>255 then return nil end
-    return Color3.fromRGB(r,g,b)
-end
-api.StatePalette={Normal={Color3.fromRGB(150,150,150),Color3.new(1,1,1)}}
-w.rename=function(record,value)
-    value=w.clean(value,120,false)
-    if not value or value=="" then return false end
-    record.Title=value
-    return true
-end
-w.refreshTabs=function() end -- session tabs already mount in their original layout.
-w.stopWatchdog=function() end -- no asynchronous provider requests in this cycle.
 local statusLabel=Instance.new("TextLabel")
 statusLabel.Name="FixtureStatus"
 statusLabel.Text="Local Fixture · offline"
@@ -2950,90 +3919,43 @@ for _,item in ipairs(sections) do
     end)
 end
 local nextId=0
-local welcomeDraft=""
-local welcomeStyle
-local restoring=false
+local welcomeDraft,welcomeStyle="",nil
+local switching=false
 local function saveDraft()
-    if restoring then return end
+    if switching or api.RestoringDraft then return end
     local record=api.ActiveChatID and api.ChatData[api.ActiveChatID]
     local snapshot=api.ComposerEditor.snapshot()
     if record then record.Draft=c_box.Text;record.DraftStyle=snapshot
     else welcomeDraft=c_box.Text;welcomeStyle=snapshot end
 end
-local function removeRows()
-    for _,child in ipairs(c_scr:GetChildren()) do
-        if child.Name=="Body" then child:Destroy() end
+api.NativeFixture={
+    authorized=check,
+    nextID=function()
+        if nextId>=30 then return nil end
+        nextId+=1
+        welcomeDraft,welcomeStyle="",nil
+        return tostring(nextId)
+    end,
+    beforeRender=function(id)
+        switching=true
+    end,
+    afterRender=function(id)
+        local record=id and api.ChatData[id]
+        local style=record and record.DraftStyle or (not record and welcomeStyle)
+        local text=record and (record.Draft or "") or welcomeDraft
+        api.ComposerEditor.reset(text,style and style.runs,style and style.pending,style and style.cursor,style and style.anchor)
+        switching=false
+    end,
+    reply=function(text)
+        if text=="QA:ping" then return "[Local Fixture] PONG" end
+        return "[Local Fixture] Message received. This response is deterministic; no external AI request was made."
     end
-end
-local pendingScroll=false
-local function scrollBottom()
-    local height=c_scr.AbsoluteWindowSize.Y
-    c_scr.CanvasPosition=Vector2.new(0,math.max(0,c_scr.AbsoluteCanvasSize.Y-height))
-end
-c_scr:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(function()
-    if pendingScroll then pendingScroll=false;scrollBottom() end
-end)
-local function drawMessage(message,order)
-    local isUser=message.role=="user"
-    local runs=isUser and api.InputFormatting.valid(message.text,message.runs) or nil
-    meg(message.text,isUser and "You" or "Arcsen · Local Fixture",isUser and "Right" or "Left",false,
-        isUser and 100 or 150,isUser and 180 or 220,255,nil,
-        {PresentationParent=c_scr,PresentationOrder=order,RichText=runs~=nil,
-         DisplayRichText=runs and api.InputFormatting.render(message.text,runs,false) or nil})
-end
-api.RenderChat=function(id,skipSave)
-    if not skipSave then saveDraft() end
-    api.ActiveChatID=id
-    pendingScroll=true
-    removeRows()
-    local record=id and api.ChatData[id]
-    restoring=true
-    local style=record and record.DraftStyle or (not record and welcomeStyle)
-    api.ComposerEditor.reset(record and record.Draft or welcomeDraft,
-        style and style.runs,style and style.pending,style and style.cursor,style and style.anchor)
-    restoring=false
-    if record then
-        for index,message in ipairs(record.Messages) do drawMessage(message,index) end
-    end
-    scrollBottom()
-    w.refreshWelcome()
-end
-local function fixtureResponse(text)
-    -- Deterministic, unmistakably labeled fixture; no AI response is fabricated.
-    if text=="QA:ping" then return "[Local Fixture] PONG" end
-    return "[Local Fixture] Message received. This response is deterministic; no external AI request was made."
-end
+}
 c_box:GetPropertyChangedSignal("Text"):Connect(saveDraft)
 c_b_send.Activated:Connect(function()
     if not check() or oset then return end
-    local valid=w.clean(c_box.Text,8192,true)
-    if not valid or valid=="" then
-        statusLabel.Text="Local Fixture: enter 1–8192 UTF-8 bytes";ding(statusLabel.Text);return
-    end
-    local text=c_box.Text
-    local runs=api.ComposerEditor.submitted(text)
-    local id=api.ActiveChatID
-    local record=id and api.ChatData[id]
-    if not record then
-        if nextId>=30 then statusLabel.Text="Session chat limit reached (30)";ding(statusLabel.Text);return end
-        nextId+=1;id=tostring(nextId)
-        record={Title="Chat "..id,Messages={},Draft="",State="Normal"}
-        api.ChatData[id]=record
-        record.Tab=addchat(nil,record.Title,id)
-        welcomeDraft="";welcomeStyle=nil
-        api.ActiveChatID=id
-    end
-    if #record.Messages>=150 then statusLabel.Text="Session history limit reached (150)";ding(statusLabel.Text);return end
-    local user={role="user",text=text,runs=runs}
-    local assistant={role="assistant",text=fixtureResponse(text)}
-    table.insert(record.Messages,user);table.insert(record.Messages,assistant)
-    restoring=true;api.ComposerEditor.reset("");restoring=false;record.Draft="";record.DraftStyle=nil
-    pendingScroll=true
-    drawMessage(user,#record.Messages-1);drawMessage(assistant,#record.Messages)
-    scrollBottom()
-    w.refreshWelcome()
-    statusLabel.Text="Local Fixture · complete"
-    vers.RichText=true;vers.Text='<b><stroke color="rgb(0,150,255)">'..ver.sion..'</stroke></b>'
+    api.SendMessage(c_box.Text)
+    saveDraft()
 end)
 new.Activated:Connect(function()
     if not check() then return end
@@ -3047,6 +3969,7 @@ connect(vAI.Activated,function()
         loc.CloseComposerMore()
         api.ComposerEditor.close()
         loc.SettingsIndex.window(false)
+        if api.ChatScroll then api.ChatScroll.cancel() end
         gpt.Position=UDim2.new(.1,0,1,0)
         gpt.Visible=false
     else

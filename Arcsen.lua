@@ -541,6 +541,7 @@ local function Tween(obj, propertie, time, style)
     )
 
     local tween = s.TweenService:Create(obj, tweenInfo, properties)
+    if loc.NativeTweenOwner then loc.NativeTweenOwner(tween,obj) end
     tween:Play()
     return tween
 end
@@ -753,7 +754,10 @@ gpt.Size = UDim2.new(0.8,0,0.8,0)
 gpt.Position = UDim2.new(0.1,0,1,0) -- Open: Y(0.22,0)
 gpt.BorderMode = Enum.BorderMode.Inset
 gpt.BorderSizePixel = 5
-gpt.UICorner.CornerRadius = UDim.new(0,8)
+do
+    local corner=gpt:FindFirstChildOfClass("UICorner")
+    if corner then corner.CornerRadius=UDim.new(0,8) else Corner(0,8,gpt) end
+end
 
 local f1 = Instance.new("Frame")
 f1.Name = "List"
@@ -1402,6 +1406,11 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
   b_body.BackgroundTransparency = 1
   b_body.BackgroundColor3 = Color3.fromRGB(r or 255, g or 255, b or 255)
   local presentationParent=messageOptions.PresentationParent
+  if loc.API and loc.API.NativeFixture and not presentationParent then
+    presentationParent=c_scr
+    loc.ChatRenderLayoutIndex=(loc.ChatRenderLayoutIndex or 0)+1
+    messageOptions.PresentationOrder=loc.ChatRenderLayoutIndex
+  end
   local workspace=loc.API and loc.API.Workspace
   local viewEpoch=workspace and workspace.renderEpoch
   local viewChat=loc.API and tostring(loc.API.ActiveChatID or "") or ""
@@ -1440,6 +1449,10 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
   local meg1 = Instance.new("Frame")
   meg1.Name = "MessageOut"
   meg1.AutomaticSize = Enum.AutomaticSize.XY
+  if loc.API and loc.API.NativeFixture then
+    meg1.Size=UDim2.new(1,0,0,0)
+    meg1.AutomaticSize=Enum.AutomaticSize.Y
+  end
   meg1.BackgroundTransparency = 1
   meg1.Parent = RL
   ListLayout(meg1, 0,5, "H"..dir, "VTop", "SLayout", "FillV")
@@ -1474,6 +1487,10 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
   main.BorderSizePixel = 3
   main.BackgroundColor3 = b_body.BackgroundColor3
   main.Size = UDim2.new(0,50,0,0)
+  if loc.API and loc.API.NativeFixture then
+    main.Size=UDim2.new(1,0,0,0)
+    main.AutomaticSize=Enum.AutomaticSize.Y
+  end
   main.BackgroundTransparency = system and 1 or 0.5
   main.TextColor3 = b_body.BackgroundColor3
   messageOptions.RawText = tostring(txt or "Failed to generate.")
@@ -20363,6 +20380,22 @@ do
 end
 
 loc.API.DrawMessageCore = function(chatID, index, message, mount)
+    -- The native QA host binds a local presentation capability only. Reuse meg,
+    -- the same model-side input formatting and normal row ownership.
+    if loc.API.NativeFixture then
+        if not loc.API.NativeFixture.authorized() or (mount and not mount.current()) then return nil end
+        if message.role~="user" and message.role~="assistant" then return nil end
+        local isUser=message.role=="user"
+        local formats=isUser and loc.API.InputFormatting.messageRuns(message)
+        loc.ChatRenderLayoutIndex=(loc.ChatRenderLayoutIndex or 0)+1
+        local body=meg(message.text,isUser and "You" or "Arcsen · Local Fixture",isUser and "Right" or "Left",false,
+            isUser and 100 or 150,isUser and 180 or 220,255,nil,{
+                PresentationParent=c_scr,PresentationOrder=loc.ChatRenderLayoutIndex,
+                RichText=formats~=nil,DisplayRichText=formats and loc.API.InputFormatting.render(message.text,formats,false) or nil
+            })
+        if mount then mount.body=body end
+        return body
+    end
     loc.API.DrawChatForMessage = loc.API.ChatData[tostring(chatID)]
     local isLatestMessage = loc.API.DrawChatForMessage ~= nil and index == #(loc.API.DrawChatForMessage.Messages or {})
 
@@ -21841,6 +21874,7 @@ do
 end
 
 loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
+    if loc.API.NativeFixture and not loc.API.NativeFixture.authorized() then return end
     if loc.API.AttachmentPicker and tostring(chatID or "")~=tostring(loc.API.ActiveChatID or "") then
         loc.API.AttachmentPicker.close()
     end
@@ -21848,8 +21882,11 @@ loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
         loc.API.UIRecovery.cancelActive()
     end
     loc.CloseWorkspaceMenu()
-    loc.API.Scene3D.close()
+    if loc.API.Scene3D then loc.API.Scene3D.close() end
     local w=loc.API.Workspace
+    if loc.API.NativeFixture then
+        loc.API.NativeFixture.beforeRender(chatID)
+    end
     w.renderEpoch=(w.renderEpoch or 0)+1
     local epoch=w.renderEpoch
     w.renderedRows={}
@@ -21892,6 +21929,7 @@ loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
         if loc.API.RefreshPendingAttachmentUI then loc.API.RefreshPendingAttachmentUI() end
         loc.API.RestoringDraft=false
     end
+    if loc.API.NativeFixture then loc.API.NativeFixture.afterRender(chatID) end
     if loc.API.ComposerEditor then loc.API.ComposerEditor.refresh() end
     w.refreshWelcome()
     if w.renderEpoch~=epoch then return end
@@ -25344,6 +25382,28 @@ loc.API.GenerateResponse = function(chatID, userIndex, workspaceRetry, manualRet
     chatID = tostring(chatID)
     local chat = loc.API.ChatData[chatID]
     if not chat or chat.Busy or loc.API.PolicyReadOnly then return false end
+    if loc.API.NativeFixture then
+        -- Fixed local data only: no provider, tools, execution or historical context.
+        if workspaceRetry or not loc.API.NativeFixture.authorized() then return false end
+        local user=chat.Messages[userIndex]
+        if not user or user.role~="user" or userIndex~=#chat.Messages then return false end
+        chat.RequestGenerationId=(tonumber(chat.RequestGenerationId) or 0)+1
+        chat.Busy=true
+        local ok,text=pcall(loc.API.NativeFixture.reply,user.text)
+        if not ok or type(text)~="string" then
+            chat.Busy=false
+            user.canRetry=true
+            user.requestError="Local Fixture response unavailable"
+            return false
+        end
+        table.insert(chat.Messages,{role="assistant",text=text,timestamp=os.time()})
+        chat.Busy=false
+        user.canRetry=nil
+        user.requestError=nil
+        loc.API.Workspace.promoteDraft(chatID,chat)
+        loc.API.RenderChat(chatID,true)
+        return true
+    end
     local expectedRun = (tonumber(chat.RequestGenerationId) or 0) + 1
     local ok, result = pcall(loc.API.GenerateResponseCore, chatID, userIndex, workspaceRetry, manualRetry)
     if not ok or result == false then
@@ -25660,9 +25720,16 @@ end
 loc.API.CreateChat = function(firstMessage)
     if loc.API.PolicyReadOnly == true then return nil, "Policy restricted" end
     -- HttpService is stored in the shared service table (`s`); the old local declaration is commented out.
-    loc.API.GUIDOK, loc.API.NewChatID = pcall(function()
-        return s.HttpService:GenerateGUID(false)
-    end)
+    if loc.API.NativeFixture then
+        if not loc.API.NativeFixture.authorized() then return nil end
+        loc.API.NewChatID=loc.API.NativeFixture.nextID()
+        if not loc.API.NewChatID then return nil,"Session chat limit reached" end
+        loc.API.GUIDOK=true
+    else
+        loc.API.GUIDOK, loc.API.NewChatID = pcall(function()
+            return s.HttpService:GenerateGUID(false)
+        end)
+    end
     if not loc.API.GUIDOK or type(loc.API.NewChatID) ~= "string" or loc.API.NewChatID == "" then
         -- Fallback ID so chat creation does not fail if GenerateGUID is unavailable.
         loc.API.NewChatID = tostring(os.time()) .. "-" .. tostring(math.random(100000, 999999)) .. "-" .. tostring(math.floor(os.clock() * 1000000))
@@ -26008,8 +26075,10 @@ end
 
 loc.API.SendMessage = function(rawText)
     if loc.API.PolicyReadOnly == true then return false, "Policy restricted" end
+    local fixture=loc.API.NativeFixture
+    if fixture and not fixture.authorized() then return false end
     loc.API.SendMessageActiveChat = loc.API.ActiveChatID and loc.API.ChatData[tostring(loc.API.ActiveChatID)] or nil
-    if loc.API.SendMessageActiveChat and loc.API.SendMessageActiveChat.IsHereChat then
+    if not fixture and loc.API.SendMessageActiveChat and loc.API.SendMessageActiveChat.IsHereChat then
         loc.API.HereChatText = tostring(rawText or "")
         if not loc.API.HereChatText:match("%S") then return false end
         if #(loc.API.PendingInputFiles or {}) > 0 then
@@ -26035,25 +26104,34 @@ loc.API.SendMessage = function(rawText)
         loc.API.ComposerEditor.reset()
         return true
     end
-    if loc.API.EditingMessage and type(loc.API.SubmitMessageEdit) == "function" then
+    if not fixture and loc.API.EditingMessage and type(loc.API.SubmitMessageEdit) == "function" then
         return loc.API.SubmitMessageEdit(rawText)
     end
     loc.API.UserText = tostring(rawText or "")
+    if fixture then
+        local valid=loc.API.Workspace.clean(loc.API.UserText,8192,true)
+        if not valid or valid=="" or #loc.API.PendingInputFiles>0 then
+            ding("Local Fixture: enter 1–8192 UTF-8 bytes without attachments.")
+            return false
+        end
+        local active=loc.API.ActiveChatID and loc.API.ChatData[tostring(loc.API.ActiveChatID)]
+        if active and #active.Messages>=150 then ding("Session history limit reached (150)"); return false end
+    end
     loc.API.PendingCount = #loc.API.PendingInputFiles
     if loc.API.PendingCount > loc.API.MaxAttachmentsPerRequest then
         meg("You can attach up to 3 files per request.", nil, "Center", true, 255, 180, 80)
         return
     end
     if not loc.API.UserText:match("%S") and loc.API.PendingCount == 0 then return end
-    if type(loc.API.Active.APIKey) ~= "string" or not loc.API.Active.APIKey:match("%S") then
+    if not fixture and (type(loc.API.Active.APIKey) ~= "string" or not loc.API.Active.APIKey:match("%S")) then
         meg("API is not configured. Open API Settings and add your API key first.", nil, "Center", true, 255, 100, 100)
         return
     end
-    if not loc.API.ProviderByModel[loc.API.Active.Model] then
+    if not fixture and not loc.API.ProviderByModel[loc.API.Active.Model] then
         meg("Please select a valid API model first.", nil, "Center", true, 255, 100, 100)
         return
     end
-    loc.API.QuotaUsed = loc.API.PruneAttachmentQuota()
+    loc.API.QuotaUsed = fixture and 0 or loc.API.PruneAttachmentQuota()
     local active=loc.API.ChatData[tostring(loc.API.ActiveChatID or "")]
     local alreadyCharged=active and active.IsDraft
         and loc.API.Workspace.sameDraftAttachments(active.Messages[1],loc.API.PendingInputFiles)
@@ -26067,13 +26145,14 @@ loc.API.SendMessage = function(rawText)
     else
         loc.API.NewChatID = tostring(loc.API.ActiveChatID)
     end
+    if not loc.API.NewChatID then ding("Unable to create another chat in this session."); return false end
     if loc.API.ChatData[loc.API.NewChatID].Busy then
         meg("Wait until Arcsen finishes the current response in this chat.", nil, "Center", true, 255, 200, 80)
         return
     end
 
     loc.API.MessageAttachments = {}
-    loc.API.AttachmentPrompt = loc.API.ComposeAttachmentPrompt(loc.API.PendingInputFiles)
+    loc.API.AttachmentPrompt = fixture and "" or loc.API.ComposeAttachmentPrompt(loc.API.PendingInputFiles)
     for _, pendingFile in ipairs(loc.API.PendingInputFiles) do
         table.insert(loc.API.MessageAttachments, {
             name = tostring(pendingFile.name or "Unknown"),
@@ -26107,6 +26186,7 @@ loc.API.SendMessage = function(rawText)
     end
     local sentChatID = loc.API.NewChatID
     local sentIndex = #draft.Messages
+    if fixture then draft.Draft=""; draft.DraftStyle=nil end
     if loc.API.AttachmentPicker then loc.API.AttachmentPicker.close() end
     loc.API.ActiveChatID = sentChatID
     loc.API.Workspace.refreshWelcome()

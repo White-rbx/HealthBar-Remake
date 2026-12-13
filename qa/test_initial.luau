@@ -33,9 +33,9 @@ local function setup()
     env.DateTime={now=function()return {ToLocalTime=function()return {Hour=12}end}end}
     env.workspace={CurrentCamera={ViewportSize=env.Vector2.new(1000,700)}}
     env.typeof=function(v)if type(v)=="table" and v._props then return "Instance" end return type(v)end
-    local services={Players={LocalPlayer=p},TextService={GetTextSize=function(_,value,sz,_,bounds)
+    local services={Players={LocalPlayer=p},RunService={Heartbeat=m.signal()},TextService={GetTextSize=function(_,value,sz,_,bounds)
         return env.Vector2.new(env.measureWidth(value,sz),env.measure(value,sz,nil,bounds.X))
-    end},UserInputService={OnScreenKeyboardVisible=false,GetPropertyChangedSignal=function()return m.signal()end},
+    end},UserInputService={InputChanged=m.signal(),InputEnded=m.signal(),OnScreenKeyboardVisible=false,GetPropertyChangedSignal=function()return m.signal()end},
         TweenService={Create=function(_,obj,_,goal)
             local t={Completed=m.signal()}
             function t:Play() for key,value in pairs(goal) do obj[key]=value end;self.Completed:Fire() end
@@ -238,5 +238,54 @@ check("original My Input remains anchored under UIScale changes in native double
     chat:GetPropertyChangedSignal("AbsoluteSize"):Fire();m:drain()
     assert(menu.Position.Y.Offset==oldBottom and menu.Position.X.Offset+menu.Size.X.Offset==oldRight)
     assert(menu.Position.Y.Offset<=480 and menu.Size.Y.Offset>=0)
+end)
+check("original row reservation and promotion mount exactly once",function()
+    local m,p,root,slot,btn=boot()
+    btn.Activated:Fire()
+    local box=find(slot,"ChatTextBox")
+    local send=find(slot,"ChatSend")
+    local function submit(value) box.Text=value;send.Activated:Fire();m:drain() end
+    submit("first")
+    local tab=find(slot,"1")
+    assert(tab and tab:FindFirstChildOfClass("UIScale").Scale==1)
+    submit("second")
+    send.Activated:Fire()
+    local seen={}
+    for _,child in ipairs(find(slot,"CurrentChat"):GetChildren()) do
+        if child.Name=="Body" then
+            local index=child:GetAttribute("ArcsenViewMessageIndex")
+            assert(index and not seen[index]);seen[index]=true
+        end
+    end
+    assert(seen[1] and seen[2] and seen[3] and seen[4] and not seen[5])
+    assert(find(slot,"1")==tab and not find(slot,"2"))
+    find(slot,"new").Activated:Fire();submit("isolated")
+    assert(tab:FindFirstChildOfClass("UIScale").Scale==.8)
+    tab.MouseButton1Click:Fire();m:drain()
+    assert(tab:FindFirstChildOfClass("UIScale").Scale==1)
+    assert(find(find(slot,"CurrentChat"),"Message").Text=="first")
+end)
+check("rejected text stays in original draft through navigation",function()
+    local m,p,root,slot,btn=boot()
+    btn.Activated:Fire()
+    local box=find(slot,"ChatTextBox")
+    box.Text="QA:ping";find(slot,"ChatSend").Activated:Fire()
+    local bad=string.rep("z",8193);box.Text=bad
+    find(slot,"ChatSend").Activated:Fire()
+    find(slot,"new").Activated:Fire()
+    find(slot,"1").MouseButton1Click:Fire()
+    assert(box.Text==bad)
+end)
+check("cleanup after populated history cancels original UI work",function()
+    local m,p,root,slot,btn,entry=boot()
+    btn.Activated:Fire()
+    local box=find(slot,"ChatTextBox")
+    box.Text="QA:ping";find(slot,"ChatSend").Activated:Fire()
+    local send=find(slot,"ChatSend")
+    p:SetAttribute("ArcsenPrivateQAAuthorized",false)
+    send.Activated:Fire();btn.Activated:Fire()
+    for _=1,8 do m:drain() end
+    assert(entry:GetAttribute("ArcsenQAStartupState")=="Stopped")
+    assert(#slot:GetChildren()==0 and m:timerCount()==0 and m:count()==0,tostring(m:count()))
 end)
 print("RESULT "..passed.."/"..passed.." PASS")

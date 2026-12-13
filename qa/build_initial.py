@@ -1,13 +1,26 @@
-"""Pin and assemble only supported RC.1.2.3 source ranges for initial native QA.
-Original Arcsen.lua remains untouched. This is not a full feature port."""
+"""Build a fixture-only native LocalScript from the directly integrated Arcsen.lua.
+Legacy host, transport and executable capabilities are omitted."""
 from pathlib import Path
 import hashlib
+import re
+import subprocess
 root=Path(__file__).resolve().parents[1]
 b=(root/'Arcsen.lua').read_bytes()
-assert hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()=='6d524df9d85a601eb5e77170fa274f50ada1b56f'
-lines=b.decode().splitlines(keepends=True)
+baseline=subprocess.check_output(['git','show','825b7ad:Arcsen.lua'],cwd=root)
+assert hashlib.sha1(b'blob '+str(len(baseline)).encode()+b'\0'+baseline).hexdigest()=='6d524df9d85a601eb5e77170fa274f50ada1b56f'
+source=b.decode()
+original=baseline.decode().splitlines(keepends=True)
 def src(a,z):
-    return ''.join(lines[a-1:z])
+    # Select source intervals by the unchanged adjacent source anchors, rather
+    # than old line offsets. Source edits inside these intervals are preserved.
+    left=''.join(original[a-1:a+3])
+    right=''.join(original[z:z+4])
+    start=source.index(left)
+    end=source.index(right,start)
+    return source[start:end]
+def clip(a,z):
+    start=source.index(a)
+    return source[start:source.index(z,start)]
 def edit(s,old,new):
     assert s.count(old)==1, repr(old)
     return s.replace(old,new)
@@ -15,24 +28,18 @@ def part(a,z):
     return f'\n-- RC.1.2.3 original lines {a}-{z}\n'+src(a,z)
 prefix=(root/'qa'/'initial_start.luau').read_text()
 suffix=(root/'qa'/'initial_bind.luau').read_text()
-ui=part(750,995)
-ui=edit(ui,'gpt.UICorner.CornerRadius = UDim.new(0,8)','Corner(0,8,gpt)')
+ui=clip('gpt.Name = "Arcsen"', 'local c_attach = Instance.new("ScrollingFrame")')
 # The original callback uses PolicyReadOnly; preserve behavior, track animation.
 ui=edit(ui,'local c_state = false','local c_state = false\nchat.LayoutOrder = 0')
 ui=edit(ui,'c_b_send.Position = UDim2.new(1,-130,0,0)','c_b_send.Position = UDim2.new(1,-130,0,0)')
-ui=edit(ui,'c_scr.AutomaticCanvasSize = Enum.AutomaticSize.None','c_scr.AutomaticCanvasSize = Enum.AutomaticSize.Y')
 # Use the original message constructor through its local presentation-only path.
-meg=part(1389,1503)
-meg=edit(meg,'local presentationParent=messageOptions.PresentationParent','local presentationParent=messageOptions.PresentationParent or c_scr')
+meg=clip("local function meg(txt",'  b_body:SetAttribute("ArcsenIsSyn"')
 meg=edit(meg,'main.RichText = messageOptions.RichText or messageOptions.IsSyn','main.RichText = messageOptions.RichText == true -- local escaped formatting only')
-meg=edit(meg,'main.Size = UDim2.new(0,50,0,0)','main.Size = UDim2.new(1,0,0,0)')
 meg=edit(meg,'main.AutomaticSize = Enum.AutomaticSize.XY','main.AutomaticSize = Enum.AutomaticSize.Y')
-meg=edit(meg,'meg1.AutomaticSize = Enum.AutomaticSize.XY','meg1.Size = UDim2.new(1,0,0,0)\n  meg1.AutomaticSize = Enum.AutomaticSize.Y')
 meg+='  return nil\nend\n'
 # Preserve original tab constructor but remove dependencies on unsupported persistence
 # and command mode. A session-only fixture owns the records.
 history=part(14067,14345)
-history=edit(history,'loc.API.RenderChat(nil) end','loc.API.RenderChat(nil, true) end')
 history=edit(history,'Tween(scale, {Scale = 0}, 0.1).Completed:Wait()','scale.Scale = 0')
 history=edit(history,'Tween(options, {Size = UDim2.new(1,0,0,0)}, 0.2).Completed:Wait()','options.Size = UDim2.new(1,0,0,0)')
 # Existing local tab options operate on bounded session-only ChatData.
@@ -56,25 +63,58 @@ editor=editor[:start]+"""    local function copy()
     end
 """+editor[end:]
 composer=part(21336,21581)
-parts=[prefix,part(231,348),part(511,546),'''\nlocal ASMBorder,LJMRound = "ASMBorder","LJMRound"
-loc.API = {PolicyReadOnly=false, Workspace={}, ChatData={}, ChatList={}, ChatPreferences={InputTextSize=22,AutoResizeInput=true,UserRichText=false}, PendingInputFiles={}}
+# The two functions below include a native branch and a legacy-only branch
+# in Arcsen.lua. Only the reviewed native branch is distributed.
+draw=clip("loc.API.DrawMessageCore = function", "    loc.API.DrawChatForMessage = ")
+draw+='    return nil\nend\n'
+generate=clip("loc.API.GenerateResponse = function", "    local expectedRun = ")
+generate+='    return false\nend\n'
+# Keep the same SendMessage implementation and shared append/promotion path.
+# The QA runtime has no command bridge, provider request or file access.
+send=clip("loc.API.SendMessage = function", "-- Chat persistence stores")
+# Exclude unreachable HereChat/command and message editing branches, not shared submission.
+start=send.index("    loc.API.SendMessageActiveChat =")
+end=send.index("    loc.API.UserText = ",start)
+send=send[:start]+send[end:]
+create=clip("loc.API.CreateChat = function","loc.API.PendingInputFiles =")
+start=create.index("    else\n        loc.API.GUIDOK")
+end=create.index("    loc.API.GUIDOK = nil",start)
+create=create[:start]+"    else return nil, \"Local Fixture required\" end\n"+create[end:]
+parts=[prefix,part(231,348),part(511,546),"""
+local ASMBorder,LJMRound = "ASMBorder","LJMRound"
+loc.NativeTweenOwner=ownTween
+loc.API = {PolicyReadOnly=false, Workspace={}, ChatData={}, ChatList={}, ChatPreferences={InputTextSize=22,AutoResizeInput=true,UserRichText=false}, PendingInputFiles={},
+    NewMessageMarkerStates={},PendingNewMessageMarkers={},MaxAttachmentsPerRequest=3,AttachmentQuotaLimit=15}
 local api=loc.API
 local w=api.Workspace
-''',ui,part(997,1018),meg,part(2313,2415),
-# Settings search and category behavior come directly from the baseline.
-edit(part(2416,3086),'if workspace then workspace.write(usageFile,{version=1,counts=counts},4096) end','-- QA session-only: no persistent settings usage writer.'),history,
-part(3704,3706),part(3752,3926),part(3943,3952),part(4904,4922),
+""",ui,part(997,1018),meg,part(2313,2415),
+edit(part(2416,3086),'if workspace then workspace.write(usageFile,{version=1,counts=counts},4096) end','-- QA session-only: no persistent settings usage writer.'),
+part(3704,3706),part(3752,3926),part(3943,3952),
+"do local w=loc.API.Workspace\n"+clip("    w.prefix=function", "    w.history=function")+"end\n",
+"do local w=loc.API.Workspace\n"+clip("    w.historyPage=function", "    w.loadedMessages=function")+"end\n",
+clip("loc.WorkspaceButton=function","loc.OpenWorkspaceMenu=function"),
+clip("loc.API.ChatList = {}", "local function addchat("),history,
+clip("loc.API.Workspace.sameDraftAttachments=", "-- New-message indicators"),
+clip("loc.API.ColorToRGB = function", "loc.API.HexToColor ="),
+part(4904,4922),
 """
 local function ding(message)
     vers.RichText=false
     vers.Text=tostring(message)
 end
-""",editor,composer,
-part(21583,21841),suffix]
-# Formatter block ends at exact 'end'; verify below with compiler.
+""",editor,composer,clip("-- Welcome is a local sibling", "loc.API.RenderChat = function"),
+clip("-- A session-only diagnostic buffer.", "loc.API.DrawMessageCore = function"),draw,
+clip("loc.API.DrawMessage=function","-- New messages retain their sent timestamp"),
+clip("loc.API.CreateChatScrollController=", "-- The native TextBox remains"),
+clip("loc.API.RenderChat = function", "loc.API.TitleChat ="),
+clip("loc.API.DraftChatTitle = function","-- Animation is presentation-only"),
+create,
+clip("loc.API.UpdateSendButton = function","-- Context-sensitive chat-tip"),
+generate,send,suffix]
 out=''.join(parts)
-# Make all direct application tweens owned by the start/stop boundary.
-out=edit(out,'    tween:Play()\n    return tween','    ownTween(tween,obj)\n    tween:Play()\n    return tween')
 out='\n'.join(line.rstrip() for line in out.splitlines())+'\n'
+# Refuse to emit known external/executable capabilities into the native candidate.
+assert not re.search(r"\b(?:loadstring|readfile|writefile|getgenv|setclipboard|getclipboard|HttpGet|request|require)\s*\(",out)
+assert "ArcsenCommand" not in out and "CoreGui" not in out
 (root/'Arcsen_QA.lua').write_text(out)
 print('Wrote',len(out.encode()),'bytes',len(out.splitlines()),'lines')

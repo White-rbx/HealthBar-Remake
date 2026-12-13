@@ -1,0 +1,63 @@
+Wrote 170533 bytes 4008 lines
+[Arcsen] Failed · QA_SCREEN_APPROVAL_REQUIRED
+PASS | identity and host diagnostics independent
+[Arcsen] Failed · QA_TESTER_NOT_AUTHORIZED
+PASS | server tester denial fails closed with compatible host
+[Arcsen] Failed · QA_ORIGINAL_FIXTURE_ONLY
+PASS | live route denied
+[Arcsen] Failed · QA_NATIVE_HIERARCHY_REQUIRED
+PASS | missing UI fails bounded
+[Arcsen] QA_READY (Local Fixture)
+PASS | native mount with original UI and TopBar
+[Arcsen] QA_READY (Local Fixture)
+PASS | fixture submission and UTF-8 content
+[Arcsen] QA_READY (Local Fixture)
+PASS | draft survives close/open and history switching
+[Arcsen] QA_READY (Local Fixture)
+PASS | settings navigation with original addset
+[Arcsen] QA_READY (Local Fixture)
+[Arcsen] Stopped · QA_TESTER_NOT_AUTHORIZED
+PASS | revocation cleans owned UI and preserves host
+[Arcsen] Failed · QA_IDENTITY_SERVER_UNAVAILABLE
+PASS | pending server decision times out in two seconds
+[Arcsen] Failed · QA_NATIVE_FRAME_NOT_EMPTY
+PASS | nonempty application host is not overwritten
+[Arcsen] QA_READY (Local Fixture)
+PASS | empty input and over-limit text create no conversation
+[Arcsen] QA_READY (Local Fixture)
+PASS | long accepted message and fixture retain exact content
+[Arcsen] QA_READY (Local Fixture)
+PASS | history tab deletion restores welcome without leaking draft
+[Arcsen] QA_READY (Local Fixture)
+PASS | repeated open and close do not recreate host or message instances
+[Arcsen] QA_READY (Local Fixture)
+[Arcsen] Stopped · QA_SCREEN_APPROVAL_REQUIRED
+PASS | host authorization revoked without deleting unrelated host children
+[Arcsen] QA_READY (Local Fixture)
+PASS | native settings search filters and resets
+[Arcsen] QA_READY (Local Fixture)
+PASS | original My Input preview, formatting and clipboard fallback
+[Arcsen] QA_READY (Local Fixture)
+PASS | original My Input remains anchored under UIScale changes in native double
+[Arcsen] QA_READY (Local Fixture)
+PASS | original row reservation and promotion mount exactly once
+[Arcsen] QA_READY (Local Fixture)
+PASS | rejected text stays in original draft through navigation
+[Arcsen] QA_READY (Local Fixture)
+[Arcsen] Stopped · QA_TESTER_NOT_AUTHORIZED
+PASS | cleanup after populated history cancels original UI work
+RESULT 22/22 PASS
+PASS	stable baseline subtracts 50, 5 and top attachment offset exactly once
+PASS	30% cap leaves at least 70% of the attachment-adjusted chat
+PASS	very small window produces nonnegative attachment and chat dimensions
+PASS	keyboard overlap uses the chat rectangle and avoids double deduction
+PASS	floating keyboard away from the composer does not shrink the chat
+PASS	a partial floating keyboard at the bottom gets bounded lift
+PASS	a full-width keyboard away from the screen bottom is not treated as docked
+PASS	keyboards outside the chat horizontally leave its height unchanged
+PASS	viewport already ending at docked keyboard stays at platform size
+PASS	welcome uses user nickname and configured copy
+PASS	device-time periods and DisplayName fallback
+PASS	migration keeps old drafts and accepted conversations
+[Arcsen] QA_READY (Local Fixture)
+Historical excerpt complete
