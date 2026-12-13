@@ -27,3 +27,6 @@ Root `Arcsen_QA.lua` is the deterministic primary distribution artifact (Fixture
 - `bash tools/verify.sh` runs historical and targeted tests; compile, dependency and asset checks; generates reports/evidence.
 
 See `docs/INTEGRATED_QA_HOST.md`, `docs/QA_ANDROID_GUIDE_TH.md`, `docs/QA_FEATURE_COMPATIBILITY.md`, and `docs/QA_VISUAL_PARITY_REPORT.md`. The new host-only glue creates QA in a supplied native original Settings container and never changes production data or the legacy loader. Server-only `host/PrivateQAIdentity.lua` + empty private config template provide private tester enrollment; actual deployment/enrollment not performed. The previous 76 modules are unchanged. A source URL is not a runtime host.
+
+## Original-first native initialization
+Arcsen_QA.lua now creates supported original native chassis via Layout.mountOriginal and binds Mega Update modules to it. Bundle.initializeOriginal(ownedHost, options) starts original blank fixture session; native LocalScript entry defaults to this path. Optional integrated QA category is still separate and privately gated. See docs/ORIGINAL_FIRST_HOST.md and docs/ORIGINAL_FIRST_COMPARISON.md. Repeat source comparison with ARCSEN_ORIGINAL_REFERENCE=/path/to/pinned/Arcsen.lua bash tools/verify.sh; original source inspected as data only. No legacy privileged execution.

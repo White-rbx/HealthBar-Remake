@@ -388,14 +388,15 @@
     "src:HistoryView": {
       "path": "src/History/HistoryView.lua",
       "previousSHA256": "19d4f9687b3ec0f5a4b7875f72a6eba3761ef139f5b7d28b05967bac90240ced",
-      "sha256": "2dcfe3b231bb392e65ccb879ea622c12572a5c7a35c90ee8b47515fc86a81cce",
+      "sha256": "af009b8a2d988a8d87291fd6e5d8056376991dbfd90620c8362d3ca549391e56",
       "dependencies": [
         "src:Cleanup",
         "src:History"
       ],
       "requireBranches": 2,
       "previousTag": "PRESERVED",
-      "parityPreviousSHA256": "c9b971852bba2dc4561c7510518616aba4b381e9ed5f140b74919682de826d59"
+      "parityPreviousSHA256": "c9b971852bba2dc4561c7510518616aba4b381e9ed5f140b74919682de826d59",
+      "originalFirstPreviousSHA256": "2dcfe3b231bb392e65ccb879ea622c12572a5c7a35c90ee8b47515fc86a81cce"
     },
     "src:Icons": {
       "path": "src/UI/Icons.lua",
@@ -447,10 +448,11 @@
     "src:Layout": {
       "path": "src/UI/Layout.lua",
       "previousSHA256": "68991a6c610674c422a1ee56b39a4aeec1546b5fb51af2fbd0412fee8326c724",
-      "sha256": "68991a6c610674c422a1ee56b39a4aeec1546b5fb51af2fbd0412fee8326c724",
+      "sha256": "9c4fb4bdaf4150bf3a514314323ae967b2d1a867c55c4a454d01f2f8f7bb87f8",
       "dependencies": [],
       "requireBranches": 0,
-      "previousTag": "PRESERVED"
+      "previousTag": "PRESERVED",
+      "originalFirstPreviousSHA256": "68991a6c610674c422a1ee56b39a4aeec1546b5fb51af2fbd0412fee8326c724"
     },
     "src:MathLayout": {
       "path": "src/NativeMath/MathLayout.lua",
@@ -547,7 +549,7 @@
     "src:MessageView": {
       "path": "src/Chat/MessageView.lua",
       "previousSHA256": "ade57f01ee3dcdf59ae2c53401b34bde3f8e8c837cafacb85cd1ad3ca7f94a0a",
-      "sha256": "770caedb397106c4dcf7e17a28c25629896dd807e12e67776cf773edd9f7c50f",
+      "sha256": "57c22587a6320adae2e05f14b8bde6926c0b9266c43b27b69ebe10097670dd77",
       "dependencies": [
         "src:Cleanup",
         "src:Formatting",
@@ -556,7 +558,8 @@
       ],
       "requireBranches": 4,
       "previousTag": "PRESERVED",
-      "parityPreviousSHA256": "d5dce5720810464fd98ed9def1d5d20ea466ad87219fbef4922c7996c1943c59"
+      "parityPreviousSHA256": "d5dce5720810464fd98ed9def1d5d20ea466ad87219fbef4922c7996c1943c59",
+      "originalFirstPreviousSHA256": "770caedb397106c4dcf7e17a28c25629896dd807e12e67776cf773edd9f7c50f"
     },
     "src:NativeMediaAdapter": {
       "path": "src/HostIntegration/NativeMediaAdapter.lua",
@@ -599,7 +602,7 @@
     "src:Persistence": {
       "path": "src/Core/Persistence.lua",
       "previousSHA256": "0cd55bcd10135f7d876e32a9dd73ede9ebd0da34d8a0369440eb39494087c521",
-      "sha256": "2f72066ced0d31e23269eb0a30c3442f18c04e5bf58ffd9749a8b3f2e96f5412",
+      "sha256": "fbbce08c5c1432c008f2d1683a1a662cc892457ecc3020588f42e6f097550dad",
       "dependencies": [
         "src:Attachments",
         "src:Formatting",
@@ -612,7 +615,8 @@
         "src:VisualData"
       ],
       "requireBranches": 9,
-      "previousTag": "PRESERVED"
+      "previousTag": "PRESERVED",
+      "originalFirstPreviousSHA256": "2f72066ced0d31e23269eb0a30c3442f18c04e5bf58ffd9749a8b3f2e96f5412"
     },
     "src:Playlists": {
       "path": "src/HostIntegration/Playlists.lua",
@@ -725,7 +729,7 @@
     "src:SettingsView": {
       "path": "src/UI/SettingsView.lua",
       "previousSHA256": "e83a3a9b65e816a26b9e62b21f640d9c52029b2b0d0a6067bbdb3f8b27c5a7bc",
-      "sha256": "9eed95086ef560163045694afffdf014d65613be857271083a46070f770d8aee",
+      "sha256": "d43e768649b26206685c916fb283a81b27007d0a78b996bc2ea2a0962ed4b226",
       "dependencies": [
         "src:CharacterSettings",
         "src:Instructor",
@@ -736,7 +740,8 @@
       ],
       "requireBranches": 6,
       "previousTag": "PRESERVED",
-      "parityPreviousSHA256": "0d7538f314c017935fd844961319f9db0bafd8a5e310622be5e4984acf391fef"
+      "parityPreviousSHA256": "0d7538f314c017935fd844961319f9db0bafd8a5e310622be5e4984acf391fef",
+      "originalFirstPreviousSHA256": "9eed95086ef560163045694afffdf014d65613be857271083a46070f770d8aee"
     },
     "src:SimulationController": {
       "path": "src/IntelligentUI/SimulationController.lua",
@@ -749,7 +754,7 @@
     "src:State": {
       "path": "src/Core/State.lua",
       "previousSHA256": "7e1fcd8777442f63865802af20eb39e7faa9eb3f62fafb1b44f12ec54cac75d5",
-      "sha256": "c0315d63478901449f2e6c753f0d88ee9cfa23d0537828492a8e5ab9cb04b99b",
+      "sha256": "5141ac3f430f67184eb90643444de833b8a0bf44929b409661bda71488e71050",
       "dependencies": [
         "src:Formatting",
         "src:MemoryData",
@@ -759,7 +764,8 @@
         "src:VisualData"
       ],
       "requireBranches": 6,
-      "previousTag": "PRESERVED"
+      "previousTag": "PRESERVED",
+      "originalFirstPreviousSHA256": "c0315d63478901449f2e6c753f0d88ee9cfa23d0537828492a8e5ab9cb04b99b"
     },
     "src:StructuredOutput": {
       "path": "src/Providers/StructuredOutput.lua",
@@ -792,7 +798,7 @@
     "src:View": {
       "path": "src/UI/View.lua",
       "previousSHA256": "f2dfe1741d5ce6026514eedb6b1b1c6d487272819ece59d31f92f72831b4efce",
-      "sha256": "4101fec6103b006c7f3758945a4bbd83e671bbae6617b60e31b7327b8a50d7d2",
+      "sha256": "4a6a029bbee85e9cf811d02b3cd0f8c109728214b1b5bb209e12629b43545cd2",
       "dependencies": [
         "src:Branding",
         "src:CharacterSettings",
@@ -814,7 +820,8 @@
       ],
       "requireBranches": 17,
       "previousTag": "LIVE_INTEGRATION",
-      "parityPreviousSHA256": "0badf91a5064628ebf17f029f9537de9dcbc08fdbe2fd669c3cf8dfd39c3506f"
+      "parityPreviousSHA256": "0badf91a5064628ebf17f029f9537de9dcbc08fdbe2fd669c3cf8dfd39c3506f",
+      "originalFirstPreviousSHA256": "4101fec6103b006c7f3758945a4bbd83e671bbae6617b60e31b7327b8a50d7d2"
     },
     "src:VisualData": {
       "path": "src/IntelligentUI/VisualData.lua",
@@ -847,7 +854,7 @@
     "test:NativeAcceptance": {
       "path": "src/QA/NativeAcceptance.lua",
       "previousSHA256": "d440edb03c6a41f5fc361d7b55aab6a7292c895a68e081d7a761f32c19c1f722",
-      "sha256": "d440edb03c6a41f5fc361d7b55aab6a7292c895a68e081d7a761f32c19c1f722",
+      "sha256": "f41b1830273dfc9e1d86d50a894a4fddd362fd14d77b0db447d81478476a330d",
       "dependencies": [
         "test:Descriptors",
         "test:NativeSmoke",
@@ -859,7 +866,8 @@
         "test:NativeSmokeM7"
       ],
       "requireBranches": 8,
-      "previousTag": "PRESERVED"
+      "previousTag": "PRESERVED",
+      "originalFirstPreviousSHA256": "d440edb03c6a41f5fc361d7b55aab6a7292c895a68e081d7a761f32c19c1f722"
     },
     "test:NativeSmoke": {
       "path": "src/QA/NativeSmoke.lua",
@@ -927,12 +935,13 @@
     "test:PrivateQAController": {
       "path": "src/QA/PrivateQAController.lua",
       "previousSHA256": "03a16645581880e03ebef3da57d6fb5129db68e5efe6a14ff04280810545416f",
-      "sha256": "03a16645581880e03ebef3da57d6fb5129db68e5efe6a14ff04280810545416f",
+      "sha256": "21bb13a41ff7a4ede1cf8ee419e564a4cfff38471dcbf27ed3e75e66af26b438",
       "dependencies": [
         "test:NativeAcceptance"
       ],
       "requireBranches": 1,
-      "previousTag": "PRESERVED"
+      "previousTag": "PRESERVED",
+      "originalFirstPreviousSHA256": "03a16645581880e03ebef3da57d6fb5129db68e5efe6a14ff04280810545416f"
     }
   },
   "applicationCount": 65,
@@ -958,5 +967,89 @@
     "previousExperienceGlueSHA256": "41f86e3da83ab59e3b0efe919b8842727db0bd462cec040501c530b132524fda",
     "experienceGlueSHA256": "7138ef516a066452202e56bae46482096710b49abed27d1fae80e6f39103cef8",
     "integratedGlueSHA256": "b625c2cd60d010e2287b664762bbb260ba8035e608e309339b6d6b341aeb3443"
+  },
+  "originalFirst": {
+    "baseCommit": "613a3172dcb01e45a2e2c0e3bcc822e3330e3b85",
+    "baselineBundleSHA256": "4cae597a2c6151944c86563c1e973f4b56d78a87528cec78bb5e1ad4566ec64e",
+    "baselineHostSHA256": "b5c39140c0043535d5eb581c35bd7a8d9384dc84ef66393ebec7018f8eb0598a",
+    "changedModules": [
+      "src:HistoryView",
+      "src:Layout",
+      "src:MessageView",
+      "src:Persistence",
+      "src:SettingsView",
+      "src:State",
+      "src:View",
+      "test:NativeAcceptance",
+      "test:PrivateQAController"
+    ],
+    "hosts": {
+      "host/launcher.lua": {
+        "oldSHA256": "f42ae73ef6ac0a72954babef267cab9d87db1437fcebcaac9e49d09f77b01521",
+        "newSHA256": "4c8ed7d2caba4079b77fd1c2f3e37e58cf6ff7501d500825e85982c9f8ffa0a0"
+      },
+      "host/experience_settings.lua": {
+        "oldSHA256": "7138ef516a066452202e56bae46482096710b49abed27d1fae80e6f39103cef8",
+        "newSHA256": "01a35e6f1ba2f9f7bb6947ac744701e20f5582a6ca87504420a0bd1c4443a80e"
+      }
+    },
+    "initializerSHA256": "d94e915840c8f86102adfab18830058df3e039fc4ab168d385f98f5c98ab0336",
+    "reference": {
+      "referenceCommit": "191d5cf25445318a9adf8cbbbc88de31f8820eaf",
+      "referenceBlob": "6d524df9d85a601eb5e77170fa274f50ada1b56f",
+      "sourceSHA256": "928f409b78445b76d0b795e125ae50c0dd650251eb593ae15c779385d37d4cce",
+      "sourceBytes": 1915664,
+      "sourceLines": 33668,
+      "spans": [
+        {
+          "start": 750,
+          "end": 846,
+          "role": "Original root, sidebar, window, header, version and buttons",
+          "sha256": "03124246ced7a49ba8fd60a88852ab92dba79b36596198434ff98f8728546e32"
+        },
+        {
+          "start": 848,
+          "end": 995,
+          "role": "History, InsideWindow, Chat, CurrentChat, composer and ChatOptions",
+          "sha256": "9fc51fe04df6547a0baca6d579c590d90a43e7e9f2a6700a3e388a8176271647"
+        },
+        {
+          "start": 2313,
+          "end": 2332,
+          "role": "SettingsPage and Settings",
+          "sha256": "82c326aa78bd441af472cb6805b5e893885bb52447c7e092e3ed8a09cad17fd1"
+        },
+        {
+          "start": 2997,
+          "end": 3067,
+          "role": "Original addset category chassis",
+          "sha256": "84c00babe014aaed652492d279ffa1e8f87a4da073cf5831a61044132a80edff"
+        },
+        {
+          "start": 14067,
+          "end": 14156,
+          "role": "Original history row and context menu",
+          "sha256": "e518eb08a0f9140056e773f656a3ed6c572c83393ebe71041b140fe47b624d0b"
+        },
+        {
+          "start": 1440,
+          "end": 1495,
+          "role": "Message root, speaker and native message body",
+          "sha256": "c8bf1dd82c582cc67eadfef55d2fffd36e7cdd7afbc15d960121f9ed4e00b328"
+        },
+        {
+          "start": 21644,
+          "end": 21669,
+          "role": "Welcome layout and typography",
+          "sha256": "acb7ed5e805a389cebde0e9f0b14db6eaeba3f54a50b0ce418ae946a278830e4"
+        },
+        {
+          "start": 28971,
+          "end": 29042,
+          "role": "Saved Responses search, detail, removal and export",
+          "sha256": "472c94a03d900aba17c9ee26ec96245afb468410a13fc4f9aba0b34ef2f12f65"
+        }
+      ]
+    }
   }
 }

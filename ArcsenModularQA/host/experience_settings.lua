@@ -22,9 +22,10 @@ end
 function Bundle.mountExperienceSettings(host,options)
     if type(options)~="table" or options.authorized~=true then return nil,"QA_OWNER_APPROVAL_REQUIRED" end
     for k in pairs(options) do
-        if not table.find({"authorized","topBar","palette","uiScale","openOnMount","fixtureCharacters"},k) then return nil,"ES_UNSUPPORTED_OPTION" end
+        if not table.find({"authorized","topBar","palette","uiScale","openOnMount","fixtureCharacters","originalSession"},k) then return nil,"ES_UNSUPPORTED_OPTION" end
     end
     if options.openOnMount~=nil and type(options.openOnMount)~="boolean" then return nil,"ES_INVALID_OPEN_OPTION" end
+    if options.originalSession~=nil and type(options.originalSession)~="boolean" then return nil,"QA_INVALID_ORIGINAL_OPTION" end
     if options.fixtureCharacters~=nil and type(options.fixtureCharacters)~="boolean" then return nil,"ES_INVALID_CHARACTER_OPTION" end
     local valid,palette=esPalette(options.palette)
     if not valid then return nil,"ES_INVALID_PALETTE" end
@@ -44,7 +45,7 @@ function Bundle.mountExperienceSettings(host,options)
     local screen=host:FindFirstAncestorOfClass("ScreenGui")
     local lease={}
     esHosts[host]=lease;if button then esButtons[button]=lease end
-    local controller,why=Bundle.mount(host,{authorized=true,mode="Fixture"})
+    local controller,why=Bundle.mount(host,{authorized=true,mode="Fixture",originalSession=options.originalSession==true})
     if not controller then
         esHosts[host]=nil;if button then esButtons[button]=nil end
         return nil,why

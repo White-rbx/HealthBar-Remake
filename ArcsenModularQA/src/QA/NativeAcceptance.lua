@@ -36,9 +36,9 @@ local function nativeDelay(seconds,fn)
 end
 -- Optional supplied delay is for deterministic CLI-double tests, or a trusted
 -- host scheduler with the same idempotent cancellation contract.
-function H.mountFixture(Arcsen,host,delay)
+local function fixtureConfig(delay)
     delay=delay or nativeDelay
-    local config={kind="fixture",id="native-acceptance-local",defaultModel="local-fixture",
+    return {kind="fixture",id="native-acceptance-local",defaultModel="local-fixture",
         maxConcurrent=3,timeout=10,models={{id="local-fixture",reasoning={"Medium","High"},attachments=true,contextBytes=49152,maxMessages=200,maxOutputBytes=32768}},
         transport={start=function(payload,callbacks)
             local alive=true
@@ -46,7 +46,15 @@ function H.mountFixture(Arcsen,host,delay)
             local cancel=delay(1.5,function() if alive then alive=false;callbacks.success(H.reply(target)) end end)
             return function() alive=false;if type(cancel)=="function" then cancel() end end
         end}}
-    local app,why=Arcsen.mount(host,nil,{provider=config,settings={AINickname="Arcsen",UserNickname="QA Fixture",MascotEnabled=true,PetEnabled=true}})
+end
+function H.mountOriginal(Arcsen,host,delay)
+    local app,why=Arcsen.mount(host,nil,{provider=fixtureConfig(delay)})
+    if not app then return nil,why end
+    if not app:open() then app:destroy();return nil,"Original initialization failed." end
+    return app
+end
+function H.mountFixture(Arcsen,host,delay)
+    local app,why=Arcsen.mount(host,nil,{provider=fixtureConfig(delay),settings={AINickname="Arcsen",UserNickname="QA Fixture",MascotEnabled=true,PetEnabled=true}})
     if not app then return nil,why end
     local ok=pcall(function()
         assert(app:open());assert(app:newChat())

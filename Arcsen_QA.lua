@@ -3778,7 +3778,7 @@ return H
 end
 -- END ORIGINAL src:History
 
--- BEGIN MODULAR src:HistoryView SHA256 fbac565fedc46c8bd3693a8bc2ec50718a318083d4f23983a4e0820b04b64f53
+-- BEGIN MODULAR src:HistoryView SHA256 126cb61416966f3b5caf45f6d9123df7d0cd2fd76120c2767398e8ea51a4de06
 factories["src:HistoryView"] = function(require, script)
 -- Targeted native history rows, bounded pinned paging, actual generation tweens.
 local History=if script then require(script.Parent.History) else require("./History")
@@ -3855,7 +3855,7 @@ local function createRow(v,id)
     r.root.BackgroundColor3=v.env.Color3.fromRGB(255,255,255)
     r.scale=v:make("UIScale","TabScale",r.root,{Scale=1})
     v:make("UIStroke","TabStroke",r.root,{Color=v.env.Color3.fromRGB(255,255,255),Thickness=1,ApplyStrokeMode=E.ApplyStrokeMode.Border})
-    r.title=v:make("TextBox","Title",r.root,{Size=U.new(1,-46,0,22),Position=U.fromOffset(4,3),Text="",TextEditable=false,
+    r.title=v:make("TextBox","Name",r.root,{Size=U.new(1,-46,0,22),Position=U.fromOffset(4,3),Text="",TextEditable=false,
         ClearTextOnFocus=false,TextWrapped=false,TextXAlignment=E.TextXAlignment.Left,TextSize=15,Font=E.Font.SourceSansSemibold,
         TextColor3=v.env.Color3.fromRGB(255,255,255),BackgroundTransparency=1,BorderSizePixel=0,RichText=false})
     r.badge=v:label("UnreadBadge",r.root,"",U.fromOffset(38,20),U.new(1,-42,0,32),12)
@@ -3864,19 +3864,25 @@ local function createRow(v,id)
     r.more=v:button("More",r.root,"•••",U.fromOffset(30,30),U.new(1,-34,0,1),function()
         r.actionsOpen=not r.actionsOpen
         r.root.Size=U.new(1,-8,0,r.actionsOpen and 91 or 57)
-        r.rename.Visible=r.actionsOpen;r.pin.Visible=r.actionsOpen;r.delete.Visible=r.actionsOpen
+        r.options.Visible=r.actionsOpen;r.rename.Visible=r.actionsOpen;r.pin.Visible=r.actionsOpen;r.delete.Visible=r.actionsOpen
         return true
     end,scope)
     r.more.BackgroundColor3=v.env.Color3.fromRGB(255,255,255);r.more.BackgroundTransparency=.75;r.more.BorderMode=E.BorderMode.Inset;r.more.BorderSizePixel=2;r.more.TextScaled=true
-    r.rename=v:button("Rename",r.root,"Rename",U.new(.34,-3,0,30),U.fromOffset(3,56),function()
+    -- Original addchat Options scrolling-frame ownership (L14141–14155).
+    r.options=v:make("ScrollingFrame","Options",r.root,{Size=U.new(1,-6,0,34),Position=U.fromOffset(3,56),
+        BackgroundColor3=v.env.Color3.fromRGB(0,0,0),BackgroundTransparency=1,BorderMode=E.BorderMode.Inset,
+        BorderSizePixel=5,CanvasSize=U.fromOffset(0,0),ScrollBarThickness=0,
+        ScrollingDirection=E.ScrollingDirection.Y,Visible=false})
+    v:corner(r.options,5)
+    r.rename=v:button("Rename",r.options,"Rename",U.new(.34,-3,0,30),U.fromOffset(0,0),function()
         if v.state.readOnly then return false,"Chat is read-only." end
         if v.renameRow and v.renameRow~=r then v.renameRow.title:ReleaseFocus() end
         r.editing=true; v.renameRow=r; r.title.TextEditable=true; r.title:CaptureFocus()
     end,scope); r.rename.TextSize=12
-    r.pin=v:button("Pin",r.root,"Pin",U.new(.30,-3,0,30),U.new(.34,0,0,56),function()
+    r.pin=v:button("Pin",r.options,"Pin",U.new(.30,-3,0,30),U.new(.34,0,0,0),function()
         local c=v.state.chats[id]; if c then return v.app:pinChat(id,not c.pinned) end
     end,scope); r.pin.TextSize=12
-    r.delete=v:button("Delete",r.root,"Delete",U.new(.36,-5,0,30),U.new(.64,0,0,56),function() return v:requestRemoval(id,"delete") end,scope); r.delete.TextSize=12
+    r.delete=v:button("Delete",r.options,"Delete",U.new(.36,-5,0,30),U.new(.64,0,0,0),function() return v:requestRemoval(id,"delete") end,scope); r.delete.TextSize=12
     r.rename.Visible=false;r.pin.Visible=false;r.delete.Visible=false
     scope:connect(r.title.FocusLost,function()
         if not r.editing then return end
@@ -4468,7 +4474,7 @@ return Json
 end
 -- END ORIGINAL src:Json
 
--- BEGIN MODULAR src:Layout SHA256 68991a6c610674c422a1ee56b39a4aeec1546b5fb51af2fbd0412fee8326c724
+-- BEGIN MODULAR src:Layout SHA256 9c4fb4bdaf4150bf3a514314323ae967b2d1a867c55c4a454d01f2f8f7bb87f8
 factories["src:Layout"] = function(require, script)
 -- Logical dimensions; native view supplies actual scaled measurements.
 local Layout = {}
@@ -4487,6 +4493,104 @@ function Layout.composer(height, measured, keyboard, autoResize)
     return {composer = composer, scroll = math.max(0, remaining-composer), keyboard = keyboard,
         panel = math.max(0, math.min(336, remaining-composer-8))}
 end
+-- Original-first native constructor. Ported from loadstring/Arcsen.lua,
+-- blob 6d524df9d85a601eb5e77170fa274f50ada1b56f, L750–995, L2313–2332,
+-- L21644–21669. The reviewed source spans are recorded in the reference manifest.
+-- Construction is local and explicit; no loc.API, legacy loader or privileged APIs.
+-- The original variables and parent relationships are retained. The Mega Update
+-- binds to these exact objects, not to a second rebuilt/recolored shell.
+function Layout.mountOriginal(v,parent,branding)
+    local U,D,C,E=v.env.UDim2,v.env.UDim,v.env.Color3,v.env.Enum
+    local white,black=C.fromRGB(255,255,255),C.fromRGB(0,0,0)
+    local gpt=v:make("Frame","Arcsen",parent,{
+        BackgroundColor3=black,BackgroundTransparency=.2,Size=U.new(.8,0,.8,0),
+        Position=U.new(.5,0,.5,0),AnchorPoint=v.env.Vector2.new(.5,.5),
+        BorderMode=E.BorderMode.Inset,BorderSizePixel=5,ClipsDescendants=true,Visible=false})
+    v.root=gpt;v:corner(gpt,8)
+    v.hostScale=v:make("UIScale","ArcsenHostScale",gpt,{Scale=1})
+    local f1=v:make("Frame","List",gpt,{Active=false,ClipsDescendants=true,Size=U.new(.3,0,1,0),
+        BackgroundColor3=C.fromRGB(89,89,89),BorderMode=gpt.BorderMode,BorderSizePixel=5})
+    v.sidebar=f1;v:corner(f1,8);v:gradient(f1,C.fromRGB(85,85,255),C.fromRGB(0,0,127))
+    local f2=v:make("Frame","Window",gpt,{Active=false,ClipsDescendants=true,Size=U.new(.7,-5,1,0),
+        Position=U.new(.3,5,0,0),BackgroundTransparency=1,BorderMode=gpt.BorderMode,BorderSizePixel=5})
+    v.window=f2;v:corner(f2,8)
+    local bar=v:make("Frame","BarUI",f1,{Size=U.new(1,0,0,50),BackgroundColor3=white,
+        BorderMode=gpt.BorderMode,BorderSizePixel=5})
+    v.bar=bar;v:corner(bar,8);v:gradient(bar,C.fromRGB(85,170,255),C.fromRGB(0,85,255)).Rotation=45
+    local topic=v:make("TextLabel","Topic",bar,{Size=U.new(.5,0,1,0),BackgroundTransparency=1,
+        BackgroundColor3=C.fromRGB(0,85,255),TextSize=16,TextScaled=true,TextWrapped=true,RichText=true,
+        TextXAlignment=E.TextXAlignment.Left,TextColor3=white,
+        Text='<u><b><stroke color="rgb(0,255,255)" thickness="1">Arcsen</stroke></b></u>'})
+    v.topic=topic
+    local vers=v:make("TextLabel","Version",f1,{Size=U.new(.9,0,0,15),Position=U.new(.05,0,0,52),
+        BackgroundColor3=C.fromRGB(85,85,255),BackgroundTransparency=0,TextSize=16,TextScaled=true,TextWrapped=true,
+        TextXAlignment=E.TextXAlignment.Center,TextColor3=white,Text="Clean QA • M9",RichText=false,
+        Font=E.Font.SourceSansSemibold})
+    v.version=vers;v:corner(vers,3)
+    local function originalIcon(name,image,x)
+        local obj=v:make("ImageButton",name,bar,{Size=U.new(0,40,0,40),Position=U.new(1,x,0,0),
+            BackgroundColor3=white,BackgroundTransparency=.75,Image=image,BorderSizePixel=0,ScaleType=E.ScaleType.Fit})
+        v:corner(obj,5);v:make("UIStroke","HeaderStroke",obj,{Color=white,Thickness=1,ApplyStrokeMode=E.ApplyStrokeMode.Border})
+        return obj
+    end
+    local set=originalIcon("Settings",branding.settings,-40)
+    local new=originalIcon("new",branding.newChat,-85)
+    v.setButton=set;v.newButton=new
+    local scr,historyLayout=v:list("History",f1,U.new(1,0,1,-72),U.new(0,0,0,72),black,1,8)
+    scr.BorderMode=gpt.BorderMode;scr.BorderSizePixel=5
+    v.history=scr;v.historyLayout=historyLayout
+    local inf2=v:make("Frame","InsideWindow",f2,{Size=U.new(1,0,1,0),BackgroundTransparency=1,Active=false,ClipsDescendants=true})
+    v.inside=inf2
+    local chat=v:make("Frame","Chat",inf2,{Size=U.new(1,0,1,0),BackgroundTransparency=1,Active=false})
+    v.chat=chat
+    local c_fr=v:make("Frame","ChatFrame",chat,{Size=U.new(1,0,1,-55),BackgroundTransparency=1,ClipsDescendants=true})
+    v.chatFrame=c_fr
+    local c_scr,messageLayout=v:list("CurrentChat",c_fr,U.new(1,0,1,0),nil,black,0,5)
+    c_scr.BorderMode=gpt.BorderMode;c_scr.BorderSizePixel=5;v:corner(c_scr,8)
+    v.current=c_scr;v.messageLayout=messageLayout
+    local c_input=v:make("Frame","ChatInput",chat,{Size=U.new(1,0,0,50),Position=U.new(0,0,1,-50),
+        BackgroundColor3=C.fromRGB(64,64,64),BorderMode=E.BorderMode.Inset,BorderSizePixel=5,Active=false})
+    v.composer=c_input;v:corner(c_input,8)
+    -- The verified keyboard/long-input improvement inserts only a scroll viewport
+    -- at the original TextBox position; the original composer and controls remain.
+    local editor=v:make("ScrollingFrame","EditorScroll",c_input,{Size=U.new(1,-90,1,-6),Position=U.fromOffset(3,3),
+        CanvasSize=U.fromOffset(0,0),BackgroundTransparency=1,BorderSizePixel=0,
+        ScrollingDirection=E.ScrollingDirection.Y,ScrollBarThickness=3,ClipsDescendants=true})
+    v.editorScroll=editor
+    local c_box=v:make("TextBox","ChatTextBox",editor,{Size=U.new(1,-5,1,0),BorderMode=E.BorderMode.Inset,
+        BorderSizePixel=0,BackgroundTransparency=1,TextScaled=false,TextSize=22,TextColor3=white,
+        TextXAlignment=E.TextXAlignment.Left,TextYAlignment=E.TextYAlignment.Center,Text="",PlaceholderText="Type /Help or say something...",
+        PlaceholderColor3=C.fromRGB(150,150,150),ClearTextOnFocus=false,MultiLine=true,TextWrapped=true,
+        RichText=false,Font=E.Font.SourceSans})
+    v.box=c_box
+    local c_b_send=v:make("TextButton","ChatSend",c_input,{Size=U.new(0,40,0,40),Position=U.new(1,-130,0,0),
+        BorderMode=E.BorderMode.Inset,BorderSizePixel=5,BackgroundColor3=C.fromRGB(0,128,0),
+        TextColor3=C.fromRGB(0,255,0),TextScaled=true,Text="✓",RichText=false})
+    v.send=c_b_send;v:corner(c_b_send,8)
+    local c_b_more=v:make("TextButton","ChatMore",c_input,{Size=U.new(0,40,0,40),Position=U.new(1,-40,0,0),
+        BorderMode=E.BorderMode.Inset,BorderSizePixel=5,BackgroundColor3=C.fromRGB(102,102,102),
+        TextColor3=white,TextScaled=true,Text="•••",RichText=false})
+    v.more=c_b_more;v:corner(c_b_more,8)
+    local c_options,inputList=v:list("ChatOptions",c_fr,U.new(0,300,0,180),U.new(1,-305,0,5),C.fromRGB(50,50,50),0,5)
+    c_options.BorderMode=gpt.BorderMode;c_options.BorderSizePixel=5;c_options.Visible=false;c_options.ZIndex=3
+    v.inputPanel=c_options;v.inputList=inputList;v:corner(c_options,8)
+    local welcome=v:make("Frame","ArcsenWelcome",c_fr,{Size=U.fromScale(1,1),ZIndex=1,BackgroundTransparency=1,
+        BorderSizePixel=0,Active=false,Visible=false})
+    v.welcome=welcome
+    local function line(name,y,height,size,font)
+        return v:make("TextLabel",name,welcome,{BackgroundTransparency=1,Position=U.new(0,12,.5,y),
+            Size=U.new(1,-24,0,height),Font=font,TextSize=size,TextColor3=white,
+            TextWrapped=true,RichText=false,Active=false,ZIndex=1})
+    end
+    v.greeting=line("Greeting",-52,55,25,E.Font.SourceSansSemibold)
+    v.subtitle=line("WelcomePrompt",3,48,18,E.Font.SourceSans);v.subtitle.TextTransparency=.2
+    local settingsPage=v:make("Frame","SettingsPage",inf2,{Size=U.fromScale(1,1),LayoutOrder=1,BackgroundTransparency=1,Visible=false})
+    local settings,settingsList=v:list("Settings",settingsPage,U.new(1,0,1,-42),U.fromOffset(0,42),C.fromRGB(32,32,32),0,5)
+    settings.BorderMode=E.BorderMode.Inset;settings.BorderSizePixel=5;v:corner(settings,8)
+    v.settingsPage=settingsPage;v.settings=settings;v.settingsList=settingsList
+    if gpt.SetAttribute then gpt:SetAttribute("ArcsenStructure","OriginalNativePort") end
+end
+
 return Layout
 end
 -- END ORIGINAL src:Layout
@@ -5732,7 +5836,7 @@ return M
 end
 -- END ORIGINAL src:MemoryView
 
--- BEGIN MODULAR src:MessageView SHA256 d655ad42dd56e01ef26903775b608809e333a49dcd085a3a45fcb341f8028029
+-- BEGIN MODULAR src:MessageView SHA256 c6a72b346bae4e444a30497aa42f1618d3b403f5a53ecce37c3b71bc43b3beae
 factories["src:MessageView"] = function(require, script)
 -- Per-message mounting, display-only limits, and targeted appearance updates.
 local Cleanup=if script then require(script.Parent.Cleanup) else require("./Cleanup")
@@ -5791,6 +5895,14 @@ function M.actions(v,meta,cfg)
             return v.app:copyMessage(meta.chatId,m.id)
         end,scope)); copy.LayoutOrder=4
         v:configureClipboard(copy,"write")
+    end
+    if m.role=="assistant" and meta.chatId~="here-chat" and not v.state.readOnly then
+        local save
+        save=own(scope,v:button("SaveResponse",row,m.saved and "Remove saved response" or "Save response",U.new(1,0,0,30),nil,function()
+            local good,why=v.state:setSavedResponse(meta.chatId,m.id,not m.saved)
+            if good then save.Text=m.saved and "Remove saved response" or "Save response";v:refreshSettings() end
+            return good,why
+        end,scope));save.LayoutOrder=5
     end
 end
 function M.setHeight(v,meta,cfg)
@@ -6618,7 +6730,7 @@ return Scene
 end
 -- END ORIGINAL src:NativeScene
 
--- BEGIN MODULAR src:Persistence SHA256 0cd55bcd10135f7d876e32a9dd73ede9ebd0da34d8a0369440eb39494087c521
+-- BEGIN MODULAR src:Persistence SHA256 696396313784d6585124b4c71b48686e1e6d5ceb17a090451b5e5017c7493a84
 factories["src:Persistence"] = function(require, script)
 -- Explicit host-owned, versioned, chunked data serialization. No storage or network access.
 local State=if script then require(script.Parent.State) else require("./State")
@@ -6686,7 +6798,7 @@ end
 local function snapshotMessage(m)
     local out={id=m.id,role=m.role,text=m.text,createdAt=m.createdAt,marks=m.marks and Formatting.copy(m.marks),
         attachments=m.attachments and Visual.copy(m.attachments),fixture=m.fixture,requestId=m.requestId,
-        replyToTurn=m.replyToTurn,attempt=m.attempt,memoryRefs=m.memoryRefs and Visual.copy(m.memoryRefs),unread=m.unread==true}
+        replyToTurn=m.replyToTurn,attempt=m.attempt,memoryRefs=m.memoryRefs and Visual.copy(m.memoryRefs),unread=m.unread==true,saved=m.saved==true and true or nil}
     if m.visuals then
         out.visualState={}
         for i,seg in ipairs(m.visuals.segments) do
@@ -6763,9 +6875,10 @@ function Store.restore(bundle,clock,assets)
         prefs(manifest.expanded,s.settingsExpanded,false); prefs(manifest.usage,s.settingsUsage,true)
         local maxChat,maxSeq,maxRequest=0,0,0
         local usedRequests={}
+        local savedCount=0
         local function addMessage(c,source,here)
             local raw=decode(source)
-            object(raw,fields("id role text createdAt marks attachments fixture requestId replyToTurn attempt unread visualState memoryRefs"))
+            object(raw,fields("id role text createdAt marks attachments fixture requestId replyToTurn attempt unread visualState memoryRefs saved"))
             local mid=integer(raw.id,1,1e9)
             check(mid>(c.maxMessageId or 0),"DUPLICATE_MESSAGE_ID")
             c.maxMessageId=mid
@@ -6774,6 +6887,10 @@ function Store.restore(bundle,clock,assets)
             local m={id=mid,role=role,text=value,createdAt=optionalTime(raw.createdAt)}
             if raw.marks~=nil then check(role=="user" and not here,"INVALID_MARK_OWNER"); m.marks=marks(raw.marks,value) end
             if raw.attachments~=nil then check(role=="user" and not here,"INVALID_ATTACHMENT_OWNER"); m.attachments=attachmentMetadata(raw.attachments) end
+            if raw.saved~=nil then
+                check(role=="assistant" and not here and type(raw.saved)=="boolean","INVALID_SAVED_RESPONSE")
+                if raw.saved then savedCount+=1;check(savedCount<=State.MAX_SAVED_RESPONSES,"SAVED_RESPONSE_LIMIT");m.saved=true end
+            end
             if raw.fixture~=nil then check(role=="assistant" and not here,"INVALID_FIXTURE"); if bool(raw.fixture,false) then m.fixture=true end end
             if raw.requestId~=nil then check(role=="assistant" and not here and type(raw.requestId)=="string" and #raw.requestId<=80 and raw.requestId:match("^[%w_%-]+$"),"INVALID_REQUEST_ID"); check(not usedRequests[raw.requestId],"DUPLICATE_REQUEST_ID"); usedRequests[raw.requestId]=true; m.requestId=raw.requestId; local n=raw.requestId:match("^request%-(%d+)$"); if n then maxRequest=math.max(maxRequest,integer(tonumber(n),1,1e9)) end end
             if raw.replyToTurn~=nil then check(role=="assistant" and not here,"INVALID_REPLY"); m.replyToTurn=integer(raw.replyToTurn,1,mid-1) end
@@ -8121,7 +8238,7 @@ return Tree
 end
 -- END ORIGINAL src:SettingsTree
 
--- BEGIN MODULAR src:SettingsView SHA256 3e6cafedc44988a645ee99e11d259d4bc42cbb8939181202681cfe3fef0420e0
+-- BEGIN MODULAR src:SettingsView SHA256 86d770c355fbda9511389754af928c0ce6478a704a24bd558a4c864a36ba4d10
 factories["src:SettingsView"] = function(require, script)
 -- Mount one stable hierarchy in the existing Settings scroller.
 local Tree=if script then require(script.Parent.SettingsTree) else require("./SettingsTree")
@@ -8172,15 +8289,29 @@ function Settings.build(v)
         SandboxGroup={{130,175,240},"119765975153029"},
         Memory={{160,140,255},"116902501990569"},
         ProjectGroup={{130,197,247},"77937190465422"},
+        API={{80,200,255},"133181135528313"},
+        SavedResponses={{235,190,120},"122894934359450"},
+        HistorySettings={{130,190,255},"70375455140492"},
+        WorkspaceUsage={{155,210,165},"115214641333880"},
+        Updates={{255,170,90},"70375455140492"},
+        Commands={{100,185,255},"90385430770591"},
     }
+    -- Legacy addset L2997–3065: named category frame, header and Inside
+    -- content body. Stable search IDs are retained independently of Instance names.
+    local originalNames={SandboxGroup="ArcsenSandbox",NativeUISettings="NativeRendering",HistorySettings="WorkspaceHistory"}
     local function group(id,label,parent,keywords)
         assert(v.settingsTree:addset(id,label,parent,"category",nil,keywords))
-        local shell=stack(id.."Group",parent and v.settingsMounted[parent].body or v.settings)
+        local shell=stack(parent and id.."Group" or originalNames[id] or id,parent and v.settingsMounted[parent].body or v.settings)
+        local style=categoryStyle[id]
+        if not parent and style then
+            shell.BackgroundColor3=v.env.Color3.fromRGB(table.unpack(style[1]))
+            shell.BackgroundTransparency=.75;shell.BorderMode=E.BorderMode.Inset;shell.BorderSizePixel=5
+            v:corner(shell,5)
+        end
         local header=v:button(id.."Header",shell,label,U.new(1,0,0,40),nil,function()
             v.settingsTree:toggle(id); Settings.plan(v)
         end); header.LayoutOrder=0
         header.BorderMode=E.BorderMode.Inset;header.BorderSizePixel=3
-        local style=categoryStyle[id]
         if style then
             local accent=v.env.Color3.fromRGB(table.unpack(style[1]))
             v:make("UIStroke","CategoryStroke",header,{Color=accent,Thickness=1,ApplyStrokeMode=E.ApplyStrokeMode.Border})
@@ -8188,7 +8319,7 @@ function Settings.build(v)
                 Size=U.fromOffset(16,16),Position=U.new(0,5,.5,-8),BackgroundTransparency=1,ScaleType=E.ScaleType.Fit})
             v:make("UIPadding","CategoryPadding",header,{PaddingLeft=v.env.UDim.new(0,24),PaddingRight=v.env.UDim.new(0,4)})
         end
-        local body=stack(id,shell); body.LayoutOrder=1
+        local body=stack("Inside",shell); body.LayoutOrder=1
         local mounted={shell=shell,header=header,body=body,root=parent==nil}
         v.settingsMounted[id]=mounted; v.settingsGroups[label]=mounted; v.settingsGroups[id]=mounted
     end
@@ -8215,6 +8346,12 @@ function Settings.build(v)
         end
         v.settingFields[key]=c; v.settingKinds[key]={kind=kind,label=label}
     end
+    group("API","API Settings",nil,"provider model capability")
+    control("NativeProviderStatus","Provider / model availability","API","action",nil,"provider model fixture",function()
+        local c=v.app:getCapabilities()
+        if c then v:status("Provider: "..tostring(c.model or c.name or "configured").." • see request status") else v:status("Provider unavailable in this host.") end
+        return true
+    end)
     ToolPanel.register(v,group,control)
     group("Personalization","Personalization",nil,"nickname appearance theme")
     group("Memory","Memory","Personalization","recall historical chat privacy")
@@ -8258,13 +8395,42 @@ function Settings.build(v)
     control("ChatBackgroundTransparency","Chat Background Transparency (0–1)","DisplaySettings","field",nil,"opacity")
     control("ChatTextLimit","Chat Text Limit (No Limit or 50–32768)","DisplaySettings","field")
     control("ChatHeightLimit","Chat Height Limit (None or 100–1000)","DisplaySettings","field")
-    group("HistorySettings","History & Storage","ChatSettings","retention save")
+    group("HistorySettings","Chat History",nil,"history storage retention save")
     control("RetentionMessages","Retention messages (150–10000)","HistorySettings","field")
     control("ApplyRetention","Review retention cleanup for current chat","HistorySettings","action",nil,"retention deletion",function()
         if v.hereOpen then return false,"Select a normal chat first." end
         return v:requestRemoval(v.state.activeId,"retention")
     end)
     control("SaveState","Save local state using authorized storage","HistorySettings","action",nil,"persistence",function() return v.app:saveState() end)
+    group("SavedResponses","Saved Responses",nil,"bookmark response search title export")
+    control("OpenSavedResponses","Browse saved responses","SavedResponses","action",nil,"search bookmark",function()
+        v.savedResponsesOpen=true;Settings.refreshSaved(v,true);return true
+    end)
+    local holder=stack("SavedResponsesCollection",v.settingsMounted.SavedResponses.body);holder.Visible=false;holder.LayoutOrder=1000
+    v.savedResponsesHost=holder
+    v.savedQuery=v:make("TextBox","SearchSavedResponses",holder,{Size=U.new(1,-8,0,38),Text="",PlaceholderText="Search titles or responses",
+        RichText=false,ClearTextOnFocus=false,TextSize=16,TextColor3=v.env.Color3.fromRGB(255,255,255),BackgroundColor3=v.env.Color3.fromRGB(64,64,64),LayoutOrder=0})
+    v:corner(v.savedQuery,5)
+    v.savedRows=stack("SavedResponseRows",holder);v.savedRows.LayoutOrder=1
+    v.savedPage=1
+    v.savedBack=v:button("SavedPrevious",holder,"Previous page",U.new(1,-8,0,32),nil,function() v.savedPage=math.max(1,v.savedPage-1);Settings.refreshSaved(v,true) end);v.savedBack.LayoutOrder=2
+    v.savedNext=v:button("SavedNext",holder,"Next page",U.new(1,-8,0,32),nil,function() v.savedPage+=1;Settings.refreshSaved(v,true) end);v.savedNext.LayoutOrder=3
+    v.cleanup:connect(v.savedQuery:GetPropertyChangedSignal("Text"),function()
+        if #v.savedQuery.Text<=160 and utf8.len(v.savedQuery.Text) then v.savedPage=1;Settings.refreshSaved(v,true) end
+    end)
+    v.cleanup:add(function() if v.savedScope then v.savedScope:destroy() end end)
+    group("WorkspaceUsage","Context and Token Usage",nil,"context usage latency")
+    control("NativeContextStatus","Show local context and session usage","WorkspaceUsage","action",nil,"",function()
+        v:status("Session: "..tostring(v.state.messageCount).." messages • "..tostring(v.state.bytes).." bytes. Actual provider usage is shown only when returned by an approved provider.");return true
+    end)
+    group("Updates","Change Logs / Update",nil,"version source")
+    control("NativeBuildStatus","Installed build information","Updates","action",nil,"version",function()
+        v:status("Original-first QA • M9. Static reviewed source; no automatic downloads.");return true
+    end)
+    group("Commands","Command",nil,"help")
+    control("NativeHelp","Supported /Help and native controls","Commands","action",nil,"help",function()
+        v.settingsOpen=false;v.inputOpen=true;v:applyLayout();v:updatePreview();v:status("Use My Input, Send, Retry, Cancel, History and Settings. No arbitrary command execution.");return true
+    end)
     group("NativeUISettings","Intelligent and Native UI",nil,"educational simulation")
     group("EducationalSimulation","Educational Simulation","NativeUISettings","learning simulations")
     group("MedicalSimulationSettings","Medical Simulation","EducationalSimulation","synthetic waveform learning only")
@@ -8275,6 +8441,55 @@ function Settings.build(v)
     control("SettingsUsageSort","Sort settings by usage","SettingsPreferences","cycle",{true,false})
     Settings.refresh(v)
 end
+function Settings.refreshSaved(v,force)
+    if not v.savedResponsesHost then return end
+    v.savedResponsesHost.Visible=v.savedResponsesOpen==true
+    if not v.savedResponsesOpen or not v.settingsOpen then return end
+    local list=v.state:savedResponses(v.savedQuery.Text)
+    local pages=math.max(1,math.ceil(#list/8));v.savedPage=math.clamp(v.savedPage,1,pages)
+    local first=(v.savedPage-1)*8+1
+    local signature={tostring(v.savedPage),v.savedQuery.Text,tostring(#list)}
+    for i=first,math.min(#list,first+7) do local r=list[i];table.insert(signature,r.chatId..":"..r.messageId..":"..r.title) end
+    local key=table.concat(signature,"\0")
+    if not force and key==v.savedSignature then return end
+    v.savedSignature=key
+    if v.savedScope then v.savedScope:destroy() end
+    local scope={connections={},closed=false}
+    function scope:connect(signal,fn)
+        local c=signal:Connect(fn);table.insert(self.connections,c);return c
+    end
+    function scope:destroy()
+        if self.closed then return end;self.closed=true
+        for _,c in ipairs(self.connections) do c:Disconnect() end;table.clear(self.connections)
+        for _,o in ipairs(v.savedRows:GetChildren()) do if o.Name~="UIListLayout" then o:Destroy() end end
+    end
+    v.savedScope=scope
+    local U=v.env.UDim2
+    if #list==0 then v:label("SavedEmpty",v.savedRows,"No saved responses.",U.new(1,-8,0,30),nil,14) end
+    for i=first,math.min(#list,first+7) do
+        local r=list[i]
+        local stop=utf8.offset(r.text,101);local excerpt=stop and r.text:sub(1,stop-1).."…" or r.text
+        local label=(r.fixture and "Fixture • " or "")..r.title.."\n"..excerpt
+        local open=v:button("OpenSavedResponse_"..i,v.savedRows,label,U.new(1,-8,0,56),nil,function()
+            local m=v.state:findMessage(r.chatId,r.messageId)
+            if not m or not m.saved then return false,"Saved response unavailable." end
+            local good,why=v.app:selectChat(r.chatId)
+            if good then
+                local chat=v.state.chats[r.chatId]
+                for j,msg in ipairs(chat.messages) do if msg.id==r.messageId then v.messagePage=math.floor((#chat.messages-j)/30);break end end
+                v:renderMessages()
+            end
+            return good,why
+        end,scope);open.LayoutOrder=i*2
+        local remove=v:button("RemoveSavedResponse_"..i,v.savedRows,"Remove bookmark",U.new(1,-8,0,30),nil,function()
+            local good,why=v.state:setSavedResponse(r.chatId,r.messageId,false)
+            if good then Settings.refreshSaved(v,true) end
+            return good,why
+        end,scope);remove.LayoutOrder=i*2+1
+    end
+    v.savedBack.Visible=v.savedPage>1;v.savedNext.Visible=v.savedPage<pages
+end
+
 function Settings.refresh(v)
     for key,field in pairs(v.settingFields) do
         local info=v.settingKinds[key]; local value=v.state.settings[key]
@@ -8289,7 +8504,7 @@ function Settings.refresh(v)
             end
         end
     end
-    Settings.plan(v)
+    Settings.plan(v);Settings.refreshSaved(v,false)
 end
 return Settings
 end
@@ -8360,7 +8575,7 @@ return C
 end
 -- END ORIGINAL src:SimulationController
 
--- BEGIN MODULAR src:State SHA256 7e1fcd8777442f63865802af20eb39e7faa9eb3f62fafb1b44f12ec54cac75d5
+-- BEGIN MODULAR src:State SHA256 d704f83c4e6473f9e30ca13adacda159facab167f9c79a767412cafd88769b09
 factories["src:State"] = function(require, script)
 -- Pure Luau state. No network, file I/O, generated code, or global state.
 local Formatting = if script then require(script.Parent.Formatting) else require("./Formatting")
@@ -8549,6 +8764,44 @@ function State:findMessage(id,messageId)
     if not chat then return nil end
     for _,m in ipairs(chat.messages) do if m.id==messageId then return m end end
     return nil
+end
+-- Original Saved Responses workflow: bookmarks refer to the original assistant
+-- message, never duplicate its content or transfer it to provider context.
+State.MAX_SAVED_RESPONSES=100
+function State:setSavedResponse(chatId,messageId,value)
+    if self.readOnly or type(value)~="boolean" then return false,"Saved response action unavailable." end
+    local chat=self.chats[chatId]
+    local message=chat and self:findMessage(chatId,messageId)
+    if not message or message.role~="assistant" or chat.private or chat.inaccessible then return false,"Response unavailable." end
+    if (message.saved==true)==value then return true end
+    if value then
+        local count=0
+        for _,id in ipairs(self.order) do
+            for _,m in ipairs(self.chats[id].messages) do
+                if m.saved==true then count+=1;if count>=self.MAX_SAVED_RESPONSES then return false,"Saved response limit reached." end end
+            end
+        end
+    end
+    message.saved=value and true or nil
+    return true
+end
+function State:savedResponses(query)
+    if type(query)~="string" or #query>160 or utf8.len(query)==nil then return {} end
+    local needle=query:lower()
+    local results={}
+    for i=#self.order,1,-1 do
+        local chat=self.chats[self.order[i]]
+        if chat and not chat.private and not chat.inaccessible then
+            for j=#chat.messages,1,-1 do
+                local m=chat.messages[j]
+                if m.role=="assistant" and m.saved==true and (needle=="" or chat.title:lower():find(needle,1,true) or m.text:lower():find(needle,1,true)) then
+                    table.insert(results,{chatId=chat.id,messageId=m.id,title=chat.title,text=m.text,index=j,fixture=m.fixture==true})
+                    if #results>=self.MAX_SAVED_RESPONSES then return results end
+                end
+            end
+        end
+    end
+    return results
 end
 function State:acknowledge(id)
     local chat=id=="here-chat" and self.here or self.chats[id]
@@ -9127,7 +9380,7 @@ return T
 end
 -- END ORIGINAL src:ToolPanel
 
--- BEGIN MODULAR src:View SHA256 f189d57c4fec09bdfc501b85289f32ecf0e88205877ed4e6eae70fbb841e5db4
+-- BEGIN MODULAR src:View SHA256 e30497c3e42bde08587db68e2ffaab68eb433993b0e29d0771c77d292c4f8a1d
 factories["src:View"] = function(require, script)
 local MemoryView=if script then require(script.Parent.MemoryView) else require("./MemoryView")
 local MemoryProvider=if script then require(script.Parent.Provider) else require("./Provider")
@@ -9211,62 +9464,34 @@ function View.new(env, parent, app, options)
         return self:make("UIGradient","UIGradient",owner,{Rotation=90,Color=env.ColorSequence.new(first,last)})
     end
     local ok = pcall(function()
-        self.root=self:frame("Arcsen",parent,U.fromScale(.8,.8),U.fromScale(.5,.5),bg,.2)
-        self.root.AnchorPoint=env.Vector2.new(.5,.5)
-        self.root.Visible=false
-        self.root.BorderMode=E.BorderMode.Inset;self.root.BorderSizePixel=5
-        self.root.ClipsDescendants=true
-        self.hostScale=self:make("UIScale","ArcsenHostScale",self.root,{Scale=1})
-        self:corner(self.root)
-        self.sidebar=self:frame("List",self.root,U.fromScale(.3,1),nil,C.fromRGB(89,89,89))
-        self.sidebar.BorderMode=E.BorderMode.Inset;self.sidebar.BorderSizePixel=5;self.sidebar.ClipsDescendants=true
-        self:corner(self.sidebar)
-        self:gradient(self.sidebar,C.fromRGB(85,85,255),C.fromRGB(0,0,127))
-        self.bar=self:frame("BarUI",self.sidebar,U.new(1,0,0,50),nil,white)
-        self.bar.BorderMode=E.BorderMode.Inset;self.bar.BorderSizePixel=5
-        self:corner(self.bar)
-        self:gradient(self.bar,C.fromRGB(85,170,255),C.fromRGB(0,85,255)).Rotation=45
+        -- Original shell is the application root; bind the completed engines to
+        -- its existing native instances rather than mounting a replacement UI.
+        Layout.mountOriginal(self,parent,Branding)
+        local function bindOriginal(button,callback)
+            self.cleanup:connect(button.Activated,function()
+                if self.opened and not self.destroyed then self.app:_action(callback) end
+            end)
+        end
         self.logo=self:label("ArcsenLogo",self.bar,Branding.fallback,U.fromOffset(25,44),U.fromOffset(4,3),23)
         self.logo.TextColor3=cyan
         if Branding.validAsset(options.logoImage) then
             local image=self:make("ImageLabel","ArcsenLogoImage",self.bar,{Size=U.fromOffset(24,24),
                 Position=U.fromOffset(4,13),BackgroundTransparency=1,Image=options.logoImage,ScaleType=E.ScaleType.Fit})
-            -- Native loading can fail; retain the cyan glyph until the image reports loaded.
             local function update() self.logo.Visible=not image.IsLoaded end
-            self.cleanup:connect(image:GetPropertyChangedSignal("IsLoaded"),update)
-            update()
+            self.cleanup:connect(image:GetPropertyChangedSignal("IsLoaded"),update);update()
         end
-        self.topic=self:label("Topic",self.bar,"Arcsen",U.new(1,-117,1,0),U.fromOffset(30,0),18)
+        -- Responsive extension of the original header: reserve space for the
+        -- logo and center the touch buttons vertically.
+        self.topic.Size=U.new(1,-117,1,0);self.topic.Position=U.fromOffset(30,0)
         self.topic.Font=E.Font.SourceSansSemibold
-        self.topic.RichText=true;self.topic.Text=' <u><b><stroke color="rgb(0,255,255)" thickness="1">Arcsen</stroke></b></u>'
-        self.topic.TextScaled=true
-        self.topic.TextColor3=white
-        self.topic.TextXAlignment=E.TextXAlignment.Left
-        local function iconButton(name,asset,pos,callback)
-            local b=self:make("ImageButton",name,self.bar,{Image=asset,Size=U.fromOffset(40,40),Position=pos,
-                BackgroundColor3=white,BackgroundTransparency=.75,BorderSizePixel=0,ScaleType=E.ScaleType.Fit})
-            self:corner(b,5)
-            self:make("UIStroke","HeaderStroke",b,{Color=white,Thickness=1,ApplyStrokeMode=E.ApplyStrokeMode.Border})
-            self.cleanup:connect(b.Activated,function() if self.opened then self.app:_action(callback) end end)
-            return b
-        end
-        self.newButton=iconButton("new",Branding.newChat,U.new(1,-86,0,5),function() app:newChat() end)
-        self.setButton=iconButton("Settings",Branding.settings,U.new(1,-43,0,5),function() self:toggleSettings() end)
+        self.newButton.Position=U.new(1,-86,0,5);self.setButton.Position=U.new(1,-43,0,5)
+        bindOriginal(self.newButton,function() app:newChat() end)
+        bindOriginal(self.setButton,function() self:toggleSettings() end)
         self.drawerBack=self:button("DrawerBack",self.sidebar,"Back to Chat",U.new(1,-12,0,36),U.new(0,6,1,-42),function()
             self.historyOpen=false; self:applyLayout()
         end)
-        self.version=self:label("Version",self.sidebar,"Clean QA • M9",U.new(.9,0,0,15),U.new(.05,0,0,52),13)
-        self.version.BackgroundColor3=C.fromRGB(85,85,255);self.version.BackgroundTransparency=0
-        self.version.TextScaled=true;self.version.Font=E.Font.SourceSansSemibold;self:corner(self.version,3)
-        self.history,self.historyLayout=self:list("History",self.sidebar,U.new(1,-8,1,-146),U.fromOffset(4,144),bg,1,8)
-        self.history.BorderMode=E.BorderMode.Inset;self.history.BorderSizePixel=5
+        self.history.Size=U.new(1,-8,1,-146);self.history.Position=U.fromOffset(4,144)
         HistoryView.mount(self)
-
-        self.window=self:frame("Window",self.root,U.new(.7,-5,1,0),U.new(.3,5,0,0),bg,1)
-        self.window.ClipsDescendants=true
-        self.window.BorderMode=E.BorderMode.Inset;self.window.BorderSizePixel=5;self:corner(self.window)
-        self.inside=self:frame("InsideWindow",self.window,U.fromScale(1,1),nil,bg,1)
-        self.chat=self:frame("Chat",self.inside,U.new(1,0,1,-40),U.fromOffset(0,40),bg,1)
         self.header=self:frame("Header",self.inside,U.new(1,0,0,40),nil,C.fromRGB(40,40,40))
         self:corner(self.header,5)
         self.historyButton=self:button("HistoryToggle",self.header,"☰",U.fromOffset(40,36),U.fromOffset(2,2),function()
@@ -9274,52 +9499,26 @@ function View.new(env, parent, app, options)
         end)
         self.title=self:label("ChatTitle",self.header,"Welcome",U.new(1,-90,1,0),U.fromOffset(44,0),16)
         self.closeButton=self:button("Close",self.header,"×",U.fromOffset(40,36),U.new(1,-42,0,2),function() app:close() end)
-
-        self.chatFrame=self:frame("ChatFrame",self.chat,U.new(1,0,1,-50),nil,bg,1)
-        self.chatFrame.ClipsDescendants=true
-        self.current,self.messageLayout=self:list("CurrentChat",self.chatFrame,U.fromScale(1,1),nil,bg,0,5)
-        self.current.BorderMode=E.BorderMode.Inset;self.current.BorderSizePixel=5
-        self:corner(self.current)
-        self.welcome=self:frame("ArcsenWelcome",self.chatFrame,U.fromScale(1,1),nil,bg,1)
-        self.welcome.ZIndex=1
-        self.greeting=self:label("Greeting",self.welcome,"Welcome",U.new(1,-24,0,55),U.new(0,12,.5,-52),25)
-        self.greeting.Font=E.Font.SourceSansSemibold
-        self.subtitle=self:label("WelcomePrompt",self.welcome,"What's on your list?",U.new(1,-24,0,48),U.new(0,12,.5,3),18)
-        self.subtitle.TextTransparency=.2
-
-        self.composer=self:frame("ChatInput",self.chat,U.new(1,0,0,50),U.new(0,0,1,-50),C.fromRGB(64,64,64))
-        self.composer.BorderMode=E.BorderMode.Inset;self.composer.BorderSizePixel=5
-        self:corner(self.composer)
-        self.editorScroll=self:make("ScrollingFrame","EditorScroll",self.composer,{Size=U.new(1,-90,1,-6),
-            Position=U.fromOffset(3,3),CanvasSize=U.fromOffset(0,0),BackgroundTransparency=1,BorderSizePixel=0,
-            ScrollingDirection=E.ScrollingDirection.Y,ScrollBarThickness=3,ClipsDescendants=true})
-        self.box=self:make("TextBox","ChatTextBox",self.editorScroll,{Size=U.new(1,-5,1,0),BackgroundTransparency=1,
-            Text="",TextSize=22,Font=E.Font.SourceSans,TextColor3=white,PlaceholderText="Type something...",
-            PlaceholderColor3=C.fromRGB(150,150,150),ClearTextOnFocus=false,MultiLine=true,RichText=false,
-            TextWrapped=true,TextXAlignment=E.TextXAlignment.Left,TextYAlignment=E.TextYAlignment.Center,BorderSizePixel=0})
-        self.send=self:button("ChatSend",self.composer,"✓",U.fromOffset(40,40),U.new(1,-85,1,-45),function()
+        bindOriginal(self.send,function()
             if app:getRequestStatus().state=="generating" or app:getRequestStatus().memory=="Retrieving Relevant Chats" then return app:cancelRequest() end
+            -- Only one explicit benign command; never execute or dispatch arbitrary source.
+            if self.box.Text:match("^%s*/[Hh][Ee][Ll][Pp]%s*$") then
+                self.inputOpen=true;self:applyLayout();self:updatePreview();self:status("Help: My Input, Send, Retry, Cancel, History and Settings. No arbitrary commands.")
+                return true
+            end
             return app:submit()
         end)
-        self.send.BackgroundColor3=C.fromRGB(0,128,0);self.send.TextColor3=C.fromRGB(0,255,0)
-        self.send.BorderMode=E.BorderMode.Inset;self.send.BorderSizePixel=5;self.send.TextScaled=true
-        self.send:FindFirstChild("UICorner").CornerRadius=D.new(0,8)
-        self.more=self:button("ChatMore",self.composer,"•••",U.fromOffset(40,40),U.new(1,-42,1,-45),function()
+        bindOriginal(self.more,function()
             self.inputOpen=not self.inputOpen; if not self.inputOpen then self.iconOpen=false; self:refreshIconLibrary() end; self:applyLayout(); self:updatePreview()
         end)
-        self.more.BorderMode=E.BorderMode.Inset;self.more.BorderSizePixel=5;self.more.TextScaled=true
-        self.more:FindFirstChild("UICorner").CornerRadius=D.new(0,8)
         self.notice=self:label("Status",self.inside,"Local-only • AI provider unavailable",U.new(1,-16,0,24),U.fromOffset(8,40),13)
-        self.notice.TextColor3=cyan
-        self.notice.ZIndex=2
+        self.notice.TextColor3=cyan;self.notice.ZIndex=2
         self.retryButton=self:button("Retry",self.inside,"Retry",U.fromOffset(66,28),U.new(1,-70,0,40),
             function() return app:retry() end)
-        self.retryButton.ZIndex=2; self.retryButton.Visible=false
-        self.chat.Position=U.fromOffset(0,68)
-        self.chat.Size=U.new(1,0,1,-68)
-        self.inputPanel,self.inputList=self:list("MyInput",self.chatFrame,U.new(1,-10,0,180),U.fromOffset(5,5),C.fromRGB(50,50,50),0,5)
-        self.inputPanel.ZIndex=3; self.inputPanel.Visible=false; self:corner(self.inputPanel,8)
-        self.inputPanel.BorderMode=E.BorderMode.Inset;self.inputPanel.BorderSizePixel=5
+        self.retryButton.ZIndex=2;self.retryButton.Visible=false
+        self.chat.Position=U.fromOffset(0,68);self.chat.Size=U.new(1,0,1,-68)
+        self.settingsPage.Position=U.fromOffset(0,68);self.settingsPage.Size=U.new(1,0,1,-68)
+        self.settings.Position=U.fromOffset(0,0);self.settings.Size=U.fromScale(1,1)
         local inputTitle=self:label("Title",self.inputPanel,"My Input",U.new(1,-12,0,32),nil,19)
         inputTitle.LayoutOrder=1
         self.inputClose=self:button("Close",self.inputPanel,"Close My Input",U.new(1,-12,0,36),nil,function()
@@ -9420,11 +9619,6 @@ function View.new(env, parent, app, options)
         self.iconRows.AutomaticSize=E.AutomaticSize.Y; self.iconRows.LayoutOrder=26; self.iconRows.Visible=false
         self.iconLayout=self:make("UIListLayout","UIListLayout",self.iconRows,{Padding=D.new(0,3),SortOrder=E.SortOrder.LayoutOrder})
 
-        self.settingsPage=self:frame("SettingsPage",self.inside,U.new(1,0,1,-68),U.fromOffset(0,68),bg,1)
-        self.settingsPage.Visible=false
-        self.settings,self.settingsList=self:list("Settings",self.settingsPage,U.fromScale(1,1),nil,C.fromRGB(32,32,32),0,6)
-        self.settings.BorderMode=E.BorderMode.Inset;self.settings.BorderSizePixel=5
-        self:corner(self.settings)
         self.characters=CharacterView.new(self)
         self:buildSettings()
         self.cleanup:connect(self.box:GetPropertyChangedSignal("Text"),function()
@@ -10230,7 +10424,7 @@ return Fixture
 end
 -- END ORIGINAL test:FixtureProvider
 
--- BEGIN MODULAR test:NativeAcceptance SHA256 d440edb03c6a41f5fc361d7b55aab6a7292c895a68e081d7a761f32c19c1f722
+-- BEGIN MODULAR test:NativeAcceptance SHA256 f41b1830273dfc9e1d86d50a894a4fddd362fd14d77b0db447d81478476a330d
 factories["test:NativeAcceptance"] = function(require, script)
 -- Owner-controlled Roblox LocalScript host only. No credentials, network,
 -- executor/injection or automatic environment discovery. Native tests remain
@@ -10270,9 +10464,9 @@ local function nativeDelay(seconds,fn)
 end
 -- Optional supplied delay is for deterministic CLI-double tests, or a trusted
 -- host scheduler with the same idempotent cancellation contract.
-function H.mountFixture(Arcsen,host,delay)
+local function fixtureConfig(delay)
     delay=delay or nativeDelay
-    local config={kind="fixture",id="native-acceptance-local",defaultModel="local-fixture",
+    return {kind="fixture",id="native-acceptance-local",defaultModel="local-fixture",
         maxConcurrent=3,timeout=10,models={{id="local-fixture",reasoning={"Medium","High"},attachments=true,contextBytes=49152,maxMessages=200,maxOutputBytes=32768}},
         transport={start=function(payload,callbacks)
             local alive=true
@@ -10280,7 +10474,15 @@ function H.mountFixture(Arcsen,host,delay)
             local cancel=delay(1.5,function() if alive then alive=false;callbacks.success(H.reply(target)) end end)
             return function() alive=false;if type(cancel)=="function" then cancel() end end
         end}}
-    local app,why=Arcsen.mount(host,nil,{provider=config,settings={AINickname="Arcsen",UserNickname="QA Fixture",MascotEnabled=true,PetEnabled=true}})
+end
+function H.mountOriginal(Arcsen,host,delay)
+    local app,why=Arcsen.mount(host,nil,{provider=fixtureConfig(delay)})
+    if not app then return nil,why end
+    if not app:open() then app:destroy();return nil,"Original initialization failed." end
+    return app
+end
+function H.mountFixture(Arcsen,host,delay)
+    local app,why=Arcsen.mount(host,nil,{provider=fixtureConfig(delay),settings={AINickname="Arcsen",UserNickname="QA Fixture",MascotEnabled=true,PetEnabled=true}})
     if not app then return nil,why end
     local ok=pcall(function()
         assert(app:open());assert(app:newChat())
@@ -10545,7 +10747,7 @@ end
 end
 -- END ORIGINAL test:NativeSmokeM7
 
--- BEGIN MODULAR test:PrivateQAController SHA256 03a16645581880e03ebef3da57d6fb5129db68e5efe6a14ff04280810545416f
+-- BEGIN MODULAR test:PrivateQAController SHA256 21bb13a41ff7a4ede1cf8ee419e564a4cfff38471dcbf27ed3e75e66af26b438
 factories["test:PrivateQAController"] = function(require, script)
 -- Test-host wrapper only. No changes to the Arcsen application or its UI.
 -- The owner supplies an empty authorized local PlayerGui GuiObject.
@@ -10587,6 +10789,15 @@ function C.start(Arcsen,host,Registry,runSmokeFirst,delay)
         return nil,"FIXTURE_ISOLATION_FAILED",results
     end
     return setmetatable({app=app,closed=false},C),nil,results
+end
+-- Original-first startup: no sample chats/projects or pre-enabled artwork.
+function C.startOriginal(Arcsen,host,delay)
+    if not host or not host:IsA("GuiObject") or #host:GetChildren()~=0 then return nil,"QA_HOST_NOT_EMPTY_OR_INVALID",{} end
+    local ok,app=pcall(Acceptance.mountOriginal,Arcsen,host,delay)
+    if not ok or not app then return nil,"ORIGINAL_MOUNT_FAILED",{} end
+    local valid,isolated=pcall(C.fixtureOnly,app)
+    if not valid or not isolated then pcall(app.destroy,app);return nil,"FIXTURE_ISOLATION_FAILED",{} end
+    return setmetatable({app=app,closed=false,original=true},C),nil,{}
 end
 function C:open()
     if self.closed then return false,"QA_STOPPED" end
@@ -10775,14 +10986,16 @@ local function preflight(host, options)
         return "QA_OWNER_APPROVAL_REQUIRED"
     end
     for k, v in pairs(options) do
-        if k ~= "authorized" and k ~= "runSmokeFirst" and k ~= "mode" then
+        if k ~= "authorized" and k ~= "runSmokeFirst" and k ~= "mode" and k ~= "originalSession" then
             return "QA_UNSUPPORTED_OPTION"
         end
+        if k=="originalSession" and type(v)~="boolean" then return "QA_INVALID_ORIGINAL_OPTION" end
         if k == "mode" and v ~= "Fixture" and v ~= "Live" then return "QA_INVALID_PROVIDER_MODE" end
         if k == "runSmokeFirst" and type(v) ~= "boolean" then
             return "QA_INVALID_SMOKE_OPTION"
         end
     end
+    if options.originalSession and (options.mode=="Live" or options.runSmokeFirst) then return "QA_ORIGINAL_FIXTURE_ONLY" end
     if game == nil then return "QA_NATIVE_HOST_UNAVAILABLE" end
     local ok, reason = pcall(function()
         local player = game:GetService("Players").LocalPlayer
@@ -10830,6 +11043,8 @@ function Bundle.mount(host, options)
     local success, controller, code, records
     if options.mode=="Live" then
         success, controller, code, records=pcall(startLive,Arcsen,Controller,host,host:FindFirstAncestorOfClass("ScreenGui"))
+    elseif options.originalSession then
+        success, controller, code, records=pcall(Controller.startOriginal,Arcsen,host)
     else
         success, controller, code, records=pcall(Controller.start,Arcsen,host,Registry,options.runSmokeFirst==true)
     end
@@ -10861,9 +11076,10 @@ end
 function Bundle.mountExperienceSettings(host,options)
     if type(options)~="table" or options.authorized~=true then return nil,"QA_OWNER_APPROVAL_REQUIRED" end
     for k in pairs(options) do
-        if not table.find({"authorized","topBar","palette","uiScale","openOnMount","fixtureCharacters"},k) then return nil,"ES_UNSUPPORTED_OPTION" end
+        if not table.find({"authorized","topBar","palette","uiScale","openOnMount","fixtureCharacters","originalSession"},k) then return nil,"ES_UNSUPPORTED_OPTION" end
     end
     if options.openOnMount~=nil and type(options.openOnMount)~="boolean" then return nil,"ES_INVALID_OPEN_OPTION" end
+    if options.originalSession~=nil and type(options.originalSession)~="boolean" then return nil,"QA_INVALID_ORIGINAL_OPTION" end
     if options.fixtureCharacters~=nil and type(options.fixtureCharacters)~="boolean" then return nil,"ES_INVALID_CHARACTER_OPTION" end
     local valid,palette=esPalette(options.palette)
     if not valid then return nil,"ES_INVALID_PALETTE" end
@@ -10883,7 +11099,7 @@ function Bundle.mountExperienceSettings(host,options)
     local screen=host:FindFirstAncestorOfClass("ScreenGui")
     local lease={}
     esHosts[host]=lease;if button then esButtons[button]=lease end
-    local controller,why=Bundle.mount(host,{authorized=true,mode="Fixture"})
+    local controller,why=Bundle.mount(host,{authorized=true,mode="Fixture",originalSession=options.originalSession==true})
     if not controller then
         esHosts[host]=nil;if button then esButtons[button]=nil end
         return nil,why
@@ -11291,6 +11507,66 @@ function Bundle.mountIntegratedQA(originalRoot,options)
     return table.freeze(api)
 end
 
+-- Connected original-first initializer. The host supplies its owned empty
+-- native Frame; the original constructor creates and owns the application.
+-- This is a static ModuleScript/LocalScript interface, not a remote loader.
+function Bundle.initializeOriginal(host,options)
+    if type(options)~="table" or options.authorized~=true then return nil,"QA_OWNER_APPROVAL_REQUIRED" end
+    for k in pairs(options) do
+        if not table.find({"authorized","topBar","palette","uiScale","openOnMount","qaParent","qaTopBar","sourceCommit"},k) then
+            return nil,"QA_UNSUPPORTED_ORIGINAL_OPTION"
+        end
+    end
+    if options.qaParent==nil and (options.qaTopBar~=nil or options.sourceCommit~=nil) then return nil,"QA_INTEGRATION_HOST_REQUIRED" end
+    local original,why=Bundle.mountExperienceSettings(host,{
+        authorized=true,topBar=options.topBar,palette=options.palette,uiScale=options.uiScale,
+        openOnMount=options.openOnMount,originalSession=true,fixtureCharacters=false
+    })
+    if not original then return nil,why end
+    local integration
+    if options.qaParent~=nil then
+        local success,category,code=pcall(function()
+            local root=assert(host:FindFirstChild("Arcsen"))
+            local settings=root:FindFirstChild("Window"):FindFirstChild("InsideWindow"):FindFirstChild("SettingsPage"):FindFirstChild("Settings")
+            return Bundle.mountIntegratedQA(root,{authorized=true,settingsParent=settings,qaParent=options.qaParent,
+                qaTopBar=options.qaTopBar,palette=options.palette,uiScale=options.uiScale,sourceCommit=options.sourceCommit})
+        end)
+        if not success or not category then original:destroy();return nil,success and code or "QA_ORIGINAL_INTEGRATION_FAILED" end
+        integration=category
+    end
+    local api={}
+    function api:open()
+        if integration and integration:diagnostics().initialized then integration:returnToOriginal() end
+        return original:open()
+    end
+    function api:close()
+        if integration and integration:diagnostics().initialized then integration:close() end
+        return original:close()
+    end
+    function api:setTheme(palette)
+        local ok,code=original:setTheme(palette)
+        if ok and integration then return integration:setTheme(palette) end
+        return ok,code
+    end
+    function api:setScale(value)
+        local ok,code=original:setScale(value)
+        if ok and integration then return integration:setScale(value) end
+        return ok,code
+    end
+    function api:capabilities()
+        local cap=original:capabilities()
+        cap.originalFirst=true;cap.integratedQA=integration~=nil
+        return cap
+    end
+    function api:qaDiagnostics() return integration and integration:diagnostics() or {authorized=false,initialized=false} end
+    function api:destroy()
+        if integration then integration:destroy();integration=nil end
+        original:destroy()
+    end
+    api.endSession=api.destroy
+    return table.freeze(api)
+end
+
 table.freeze(Bundle)
 
 -- Optional single-LocalScript entrypoint, matching the previous QA launcher.
@@ -11316,7 +11592,8 @@ local function launchOwnedLocalScript(entry)
     local mode=root:GetAttribute("ProviderMode") or "Fixture"
     setStatus(mode=="Live" and "LIVE • connecting approved relay" or "LOCAL FIXTURE • starting")
     local controller, code, records = Bundle.mount(host, {
-        authorized=true, mode=mode, runSmokeFirst=root:GetAttribute("RunSmokeFirst")==true
+        authorized=true, mode=mode, runSmokeFirst=root:GetAttribute("RunSmokeFirst")==true,
+        originalSession=mode=="Fixture" and root:GetAttribute("RunSmokeFirst")~=true and root:GetAttribute("SeedFixtures")~=true
     })
     for _, record in ipairs(records or {}) do
         print("Arcsen native smoke", record.id, record.status)

@@ -34,3 +34,10 @@
 - [ ] Record runtime version, device, orientation, startup time/FPS/memory if actually measured, and PASS/FAIL/PENDING. No personal data or credentials in screenshots.
 
 Rollback: Stop private Play, end QA session. Replace one ModuleScript with reviewed 1378a3b Lua from rollback ZIP, update pin to 1378a3b421bd93123b6b35134b92eead537c1b07. Optional RBXMX rollback is byte-identical. Remove only the integration you installed in private QA host; preserve original root and data. Never deploy production without separate approval.
+
+## Original-first รุ่นใหม่ (แทนคำแนะนำเริ่มต้นเดิม)
+ไฟล์หลัก Arcsen_QA.lua เริ่มต้นสร้าง Original Arcsen UI ที่รองรับ native host โดยตรง และเชื่อมฟีเจอร์ Mega ภายใน root เดียว ไม่จำเป็นต้องเปิดตัวเดิมอีกตัวก่อน. ใช้ LocalScript ใน ScreenGui ที่ได้รับอนุญาตและมี Host, OpenQA ตาม ORIGINAL_FIRST_HOST.md หรือเรียก initializeOriginal() จาก ModuleScript เดียวใน host ที่รองรับ. เริ่มจาก Welcome ว่าง ไม่สร้าง sample chat อัตโนมัติ; หากต้องการ memory fixture เดิมให้ตั้ง SeedFixtures=true. QA category แบบแยก session ยังเปิดได้ถ้า host ส่ง qaParent และ server อนุมัติ tester.
+- [ ] Original Send ส่ง fixture, More เปิด ChatOptions, Settings เดิมทำงาน, /Help เปิด My Input และ draft ไม่หาย
+- [ ] Saved Responses: Save response → Settings → Saved Responses → Search/Open/Remove bookmark; ลบ source แล้ว bookmark หาย
+- [ ] เริ่ม Welcome ว่าง, ไม่สร้าง root ซ้ำ, ปิด/เปิดและ endSession
+Rollback รุ่นนี้: 613a3172dcb01e45a2e2c0e3bcc822e3330e3b85 จาก ZIP รุ่นนี้ ไม่ใช่ 1378a3b; ไม่ migrate ข้อมูลจริง.

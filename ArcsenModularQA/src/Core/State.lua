@@ -186,6 +186,44 @@ function State:findMessage(id,messageId)
     for _,m in ipairs(chat.messages) do if m.id==messageId then return m end end
     return nil
 end
+-- Original Saved Responses workflow: bookmarks refer to the original assistant
+-- message, never duplicate its content or transfer it to provider context.
+State.MAX_SAVED_RESPONSES=100
+function State:setSavedResponse(chatId,messageId,value)
+    if self.readOnly or type(value)~="boolean" then return false,"Saved response action unavailable." end
+    local chat=self.chats[chatId]
+    local message=chat and self:findMessage(chatId,messageId)
+    if not message or message.role~="assistant" or chat.private or chat.inaccessible then return false,"Response unavailable." end
+    if (message.saved==true)==value then return true end
+    if value then
+        local count=0
+        for _,id in ipairs(self.order) do
+            for _,m in ipairs(self.chats[id].messages) do
+                if m.saved==true then count+=1;if count>=self.MAX_SAVED_RESPONSES then return false,"Saved response limit reached." end end
+            end
+        end
+    end
+    message.saved=value and true or nil
+    return true
+end
+function State:savedResponses(query)
+    if type(query)~="string" or #query>160 or utf8.len(query)==nil then return {} end
+    local needle=query:lower()
+    local results={}
+    for i=#self.order,1,-1 do
+        local chat=self.chats[self.order[i]]
+        if chat and not chat.private and not chat.inaccessible then
+            for j=#chat.messages,1,-1 do
+                local m=chat.messages[j]
+                if m.role=="assistant" and m.saved==true and (needle=="" or chat.title:lower():find(needle,1,true) or m.text:lower():find(needle,1,true)) then
+                    table.insert(results,{chatId=chat.id,messageId=m.id,title=chat.title,text=m.text,index=j,fixture=m.fixture==true})
+                    if #results>=self.MAX_SAVED_RESPONSES then return results end
+                end
+            end
+        end
+    end
+    return results
+end
 function State:acknowledge(id)
     local chat=id=="here-chat" and self.here or self.chats[id]
     if not chat then return false end

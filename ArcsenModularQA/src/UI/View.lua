@@ -80,62 +80,34 @@ function View.new(env, parent, app, options)
         return self:make("UIGradient","UIGradient",owner,{Rotation=90,Color=env.ColorSequence.new(first,last)})
     end
     local ok = pcall(function()
-        self.root=self:frame("Arcsen",parent,U.fromScale(.8,.8),U.fromScale(.5,.5),bg,.2)
-        self.root.AnchorPoint=env.Vector2.new(.5,.5)
-        self.root.Visible=false
-        self.root.BorderMode=E.BorderMode.Inset;self.root.BorderSizePixel=5
-        self.root.ClipsDescendants=true
-        self.hostScale=self:make("UIScale","ArcsenHostScale",self.root,{Scale=1})
-        self:corner(self.root)
-        self.sidebar=self:frame("List",self.root,U.fromScale(.3,1),nil,C.fromRGB(89,89,89))
-        self.sidebar.BorderMode=E.BorderMode.Inset;self.sidebar.BorderSizePixel=5;self.sidebar.ClipsDescendants=true
-        self:corner(self.sidebar)
-        self:gradient(self.sidebar,C.fromRGB(85,85,255),C.fromRGB(0,0,127))
-        self.bar=self:frame("BarUI",self.sidebar,U.new(1,0,0,50),nil,white)
-        self.bar.BorderMode=E.BorderMode.Inset;self.bar.BorderSizePixel=5
-        self:corner(self.bar)
-        self:gradient(self.bar,C.fromRGB(85,170,255),C.fromRGB(0,85,255)).Rotation=45
+        -- Original shell is the application root; bind the completed engines to
+        -- its existing native instances rather than mounting a replacement UI.
+        Layout.mountOriginal(self,parent,Branding)
+        local function bindOriginal(button,callback)
+            self.cleanup:connect(button.Activated,function()
+                if self.opened and not self.destroyed then self.app:_action(callback) end
+            end)
+        end
         self.logo=self:label("ArcsenLogo",self.bar,Branding.fallback,U.fromOffset(25,44),U.fromOffset(4,3),23)
         self.logo.TextColor3=cyan
         if Branding.validAsset(options.logoImage) then
             local image=self:make("ImageLabel","ArcsenLogoImage",self.bar,{Size=U.fromOffset(24,24),
                 Position=U.fromOffset(4,13),BackgroundTransparency=1,Image=options.logoImage,ScaleType=E.ScaleType.Fit})
-            -- Native loading can fail; retain the cyan glyph until the image reports loaded.
             local function update() self.logo.Visible=not image.IsLoaded end
-            self.cleanup:connect(image:GetPropertyChangedSignal("IsLoaded"),update)
-            update()
+            self.cleanup:connect(image:GetPropertyChangedSignal("IsLoaded"),update);update()
         end
-        self.topic=self:label("Topic",self.bar,"Arcsen",U.new(1,-117,1,0),U.fromOffset(30,0),18)
+        -- Responsive extension of the original header: reserve space for the
+        -- logo and center the touch buttons vertically.
+        self.topic.Size=U.new(1,-117,1,0);self.topic.Position=U.fromOffset(30,0)
         self.topic.Font=E.Font.SourceSansSemibold
-        self.topic.RichText=true;self.topic.Text=' <u><b><stroke color="rgb(0,255,255)" thickness="1">Arcsen</stroke></b></u>'
-        self.topic.TextScaled=true
-        self.topic.TextColor3=white
-        self.topic.TextXAlignment=E.TextXAlignment.Left
-        local function iconButton(name,asset,pos,callback)
-            local b=self:make("ImageButton",name,self.bar,{Image=asset,Size=U.fromOffset(40,40),Position=pos,
-                BackgroundColor3=white,BackgroundTransparency=.75,BorderSizePixel=0,ScaleType=E.ScaleType.Fit})
-            self:corner(b,5)
-            self:make("UIStroke","HeaderStroke",b,{Color=white,Thickness=1,ApplyStrokeMode=E.ApplyStrokeMode.Border})
-            self.cleanup:connect(b.Activated,function() if self.opened then self.app:_action(callback) end end)
-            return b
-        end
-        self.newButton=iconButton("new",Branding.newChat,U.new(1,-86,0,5),function() app:newChat() end)
-        self.setButton=iconButton("Settings",Branding.settings,U.new(1,-43,0,5),function() self:toggleSettings() end)
+        self.newButton.Position=U.new(1,-86,0,5);self.setButton.Position=U.new(1,-43,0,5)
+        bindOriginal(self.newButton,function() app:newChat() end)
+        bindOriginal(self.setButton,function() self:toggleSettings() end)
         self.drawerBack=self:button("DrawerBack",self.sidebar,"Back to Chat",U.new(1,-12,0,36),U.new(0,6,1,-42),function()
             self.historyOpen=false; self:applyLayout()
         end)
-        self.version=self:label("Version",self.sidebar,"Clean QA • M9",U.new(.9,0,0,15),U.new(.05,0,0,52),13)
-        self.version.BackgroundColor3=C.fromRGB(85,85,255);self.version.BackgroundTransparency=0
-        self.version.TextScaled=true;self.version.Font=E.Font.SourceSansSemibold;self:corner(self.version,3)
-        self.history,self.historyLayout=self:list("History",self.sidebar,U.new(1,-8,1,-146),U.fromOffset(4,144),bg,1,8)
-        self.history.BorderMode=E.BorderMode.Inset;self.history.BorderSizePixel=5
+        self.history.Size=U.new(1,-8,1,-146);self.history.Position=U.fromOffset(4,144)
         HistoryView.mount(self)
-
-        self.window=self:frame("Window",self.root,U.new(.7,-5,1,0),U.new(.3,5,0,0),bg,1)
-        self.window.ClipsDescendants=true
-        self.window.BorderMode=E.BorderMode.Inset;self.window.BorderSizePixel=5;self:corner(self.window)
-        self.inside=self:frame("InsideWindow",self.window,U.fromScale(1,1),nil,bg,1)
-        self.chat=self:frame("Chat",self.inside,U.new(1,0,1,-40),U.fromOffset(0,40),bg,1)
         self.header=self:frame("Header",self.inside,U.new(1,0,0,40),nil,C.fromRGB(40,40,40))
         self:corner(self.header,5)
         self.historyButton=self:button("HistoryToggle",self.header,"☰",U.fromOffset(40,36),U.fromOffset(2,2),function()
@@ -143,52 +115,26 @@ function View.new(env, parent, app, options)
         end)
         self.title=self:label("ChatTitle",self.header,"Welcome",U.new(1,-90,1,0),U.fromOffset(44,0),16)
         self.closeButton=self:button("Close",self.header,"×",U.fromOffset(40,36),U.new(1,-42,0,2),function() app:close() end)
-
-        self.chatFrame=self:frame("ChatFrame",self.chat,U.new(1,0,1,-50),nil,bg,1)
-        self.chatFrame.ClipsDescendants=true
-        self.current,self.messageLayout=self:list("CurrentChat",self.chatFrame,U.fromScale(1,1),nil,bg,0,5)
-        self.current.BorderMode=E.BorderMode.Inset;self.current.BorderSizePixel=5
-        self:corner(self.current)
-        self.welcome=self:frame("ArcsenWelcome",self.chatFrame,U.fromScale(1,1),nil,bg,1)
-        self.welcome.ZIndex=1
-        self.greeting=self:label("Greeting",self.welcome,"Welcome",U.new(1,-24,0,55),U.new(0,12,.5,-52),25)
-        self.greeting.Font=E.Font.SourceSansSemibold
-        self.subtitle=self:label("WelcomePrompt",self.welcome,"What's on your list?",U.new(1,-24,0,48),U.new(0,12,.5,3),18)
-        self.subtitle.TextTransparency=.2
-
-        self.composer=self:frame("ChatInput",self.chat,U.new(1,0,0,50),U.new(0,0,1,-50),C.fromRGB(64,64,64))
-        self.composer.BorderMode=E.BorderMode.Inset;self.composer.BorderSizePixel=5
-        self:corner(self.composer)
-        self.editorScroll=self:make("ScrollingFrame","EditorScroll",self.composer,{Size=U.new(1,-90,1,-6),
-            Position=U.fromOffset(3,3),CanvasSize=U.fromOffset(0,0),BackgroundTransparency=1,BorderSizePixel=0,
-            ScrollingDirection=E.ScrollingDirection.Y,ScrollBarThickness=3,ClipsDescendants=true})
-        self.box=self:make("TextBox","ChatTextBox",self.editorScroll,{Size=U.new(1,-5,1,0),BackgroundTransparency=1,
-            Text="",TextSize=22,Font=E.Font.SourceSans,TextColor3=white,PlaceholderText="Type something...",
-            PlaceholderColor3=C.fromRGB(150,150,150),ClearTextOnFocus=false,MultiLine=true,RichText=false,
-            TextWrapped=true,TextXAlignment=E.TextXAlignment.Left,TextYAlignment=E.TextYAlignment.Center,BorderSizePixel=0})
-        self.send=self:button("ChatSend",self.composer,"✓",U.fromOffset(40,40),U.new(1,-85,1,-45),function()
+        bindOriginal(self.send,function()
             if app:getRequestStatus().state=="generating" or app:getRequestStatus().memory=="Retrieving Relevant Chats" then return app:cancelRequest() end
+            -- Only one explicit benign command; never execute or dispatch arbitrary source.
+            if self.box.Text:match("^%s*/[Hh][Ee][Ll][Pp]%s*$") then
+                self.inputOpen=true;self:applyLayout();self:updatePreview();self:status("Help: My Input, Send, Retry, Cancel, History and Settings. No arbitrary commands.")
+                return true
+            end
             return app:submit()
         end)
-        self.send.BackgroundColor3=C.fromRGB(0,128,0);self.send.TextColor3=C.fromRGB(0,255,0)
-        self.send.BorderMode=E.BorderMode.Inset;self.send.BorderSizePixel=5;self.send.TextScaled=true
-        self.send:FindFirstChild("UICorner").CornerRadius=D.new(0,8)
-        self.more=self:button("ChatMore",self.composer,"•••",U.fromOffset(40,40),U.new(1,-42,1,-45),function()
+        bindOriginal(self.more,function()
             self.inputOpen=not self.inputOpen; if not self.inputOpen then self.iconOpen=false; self:refreshIconLibrary() end; self:applyLayout(); self:updatePreview()
         end)
-        self.more.BorderMode=E.BorderMode.Inset;self.more.BorderSizePixel=5;self.more.TextScaled=true
-        self.more:FindFirstChild("UICorner").CornerRadius=D.new(0,8)
         self.notice=self:label("Status",self.inside,"Local-only • AI provider unavailable",U.new(1,-16,0,24),U.fromOffset(8,40),13)
-        self.notice.TextColor3=cyan
-        self.notice.ZIndex=2
+        self.notice.TextColor3=cyan;self.notice.ZIndex=2
         self.retryButton=self:button("Retry",self.inside,"Retry",U.fromOffset(66,28),U.new(1,-70,0,40),
             function() return app:retry() end)
-        self.retryButton.ZIndex=2; self.retryButton.Visible=false
-        self.chat.Position=U.fromOffset(0,68)
-        self.chat.Size=U.new(1,0,1,-68)
-        self.inputPanel,self.inputList=self:list("MyInput",self.chatFrame,U.new(1,-10,0,180),U.fromOffset(5,5),C.fromRGB(50,50,50),0,5)
-        self.inputPanel.ZIndex=3; self.inputPanel.Visible=false; self:corner(self.inputPanel,8)
-        self.inputPanel.BorderMode=E.BorderMode.Inset;self.inputPanel.BorderSizePixel=5
+        self.retryButton.ZIndex=2;self.retryButton.Visible=false
+        self.chat.Position=U.fromOffset(0,68);self.chat.Size=U.new(1,0,1,-68)
+        self.settingsPage.Position=U.fromOffset(0,68);self.settingsPage.Size=U.new(1,0,1,-68)
+        self.settings.Position=U.fromOffset(0,0);self.settings.Size=U.fromScale(1,1)
         local inputTitle=self:label("Title",self.inputPanel,"My Input",U.new(1,-12,0,32),nil,19)
         inputTitle.LayoutOrder=1
         self.inputClose=self:button("Close",self.inputPanel,"Close My Input",U.new(1,-12,0,36),nil,function()
@@ -289,11 +235,6 @@ function View.new(env, parent, app, options)
         self.iconRows.AutomaticSize=E.AutomaticSize.Y; self.iconRows.LayoutOrder=26; self.iconRows.Visible=false
         self.iconLayout=self:make("UIListLayout","UIListLayout",self.iconRows,{Padding=D.new(0,3),SortOrder=E.SortOrder.LayoutOrder})
 
-        self.settingsPage=self:frame("SettingsPage",self.inside,U.new(1,0,1,-68),U.fromOffset(0,68),bg,1)
-        self.settingsPage.Visible=false
-        self.settings,self.settingsList=self:list("Settings",self.settingsPage,U.fromScale(1,1),nil,C.fromRGB(32,32,32),0,6)
-        self.settings.BorderMode=E.BorderMode.Inset;self.settings.BorderSizePixel=5
-        self:corner(self.settings)
         self.characters=CharacterView.new(self)
         self:buildSettings()
         self.cleanup:connect(self.box:GetPropertyChangedSignal("Text"),function()

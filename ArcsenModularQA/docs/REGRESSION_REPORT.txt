@@ -1,8 +1,8 @@
-Arcsen Integrated QA — executed regression report
+Arcsen Original-first Integration — executed regression report
 Feature Freeze active. No production deployment.
 Grouped-source historical regression: 377/377 PASS, 0 FAIL
 Generated bundle historical regression: 377/377 PASS, 0 FAIL
-Compilation: 118/118 PASS (source, tests, bundle and host doubles)
+Compilation: 120/120 PASS (source, tests, bundle and host doubles)
 Backend mock tests: 18/18 PASS; 0 actual provider requests
 Prior host API-double contract: 13/13 PASS
 Prior visual/performance: 8/8 grouped + 8/8 bundled PASS; 2/2 original visual tests
@@ -10,13 +10,17 @@ Prior ExperienceSettings API-double: 10/10 PASS
 Integrated native QA host API-double: 14/14 PASS (includes actual modular original Settings hierarchy)
 Private identity server API-double: 4/4 PASS (synthetic IDs, no real account enrollment)
 Native grouped hierarchy: 76/76 resolved; no cycles; 193/193 dependencies
-65 app + 11 QA canonical module hashes unchanged from 1378a3b
+65 app + 11 QA modules; 9 changed (7 application, 2 QA); 67 unchanged from 613a317
 Exact original asset registry: 56 unique IDs, 60 ordered refs, 16 actions
-Exact 1378a3b Lua/RBXMX rollback plus two earlier rollback reconstructions: PASS
-Root Arcsen_QA.lua canonical generation: 4cae597a2c6151944c86563c1e973f4b56d78a87528cec78bb5e1ad4566ec64e
-Optional RBXMX SHA256: b5c39140c0043535d5eb581c35bd7a8d9384dc84ef66393ebec7018f8eb0598a
+Exact 613a317 Lua/RBXMX rollback plus earlier rollback reconstructions: PASS
+Root Arcsen_QA.lua canonical generation: e8f91335e8c6f8ce4058c7d80953062641b2733eedaf1b7b06cbd597455580af
+Optional RBXMX SHA256: 220153f5bbbee58dac1fa7ecfee3e2fe7cce6a02657201db973bc27559c9753e
 RBXMX five-instance structure, disabled LocalScript and existing host approval retained
 Integrated QA is fixture-only. Server private config empty in public source; actual owner enrollment and real native host setup pending.
-Original legacy dedicated Saved Responses, complete variant/context menu and slash-command compatibility not equivalent; see feature audit.
+Original-first workflow tests: 6/6 modular + 6/6 bundled PASS
+Connected initialization tests: 3/3 PASS
+Original source verification: PASS | complete original Git blob + source SHA-256 + all eight source span hashes
+PASS | original-native constructor owns source hierarchy; View binds existing instances
+Saved Responses restored as privacy-preserving message bookmarks with source search, open, remove and authorized snapshot support. Complete legacy variant/context menu and arbitrary slash-command execution are not reproduced; see source comparison.
 Previous RustStudio UAT: 10/10 owner-reported (historic); not current candidate.
 Physical Android visual, startup/FPS/memory and official Roblox Android acceptance: PENDING.

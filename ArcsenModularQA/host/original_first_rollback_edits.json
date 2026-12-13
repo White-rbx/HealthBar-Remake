@@ -1,0 +1,276 @@
+{
+  "modules": {
+    "src:HistoryView": [
+      {
+        "offset": 4756,
+        "end": 4878,
+        "old": "    r.title=v:make(\"TextBox\",\"Title\",r.root,{Size=U.new(1,-46,0,22),Position=U.fromOffset(4,3),Text=\"\",TextEditable=false,\n"
+      },
+      {
+        "offset": 5647,
+        "end": 5777,
+        "old": "        r.rename.Visible=r.actionsOpen;r.pin.Visible=r.actionsOpen;r.delete.Visible=r.actionsOpen\n"
+      },
+      {
+        "offset": 5993,
+        "end": 6552,
+        "old": "    r.rename=v:button(\"Rename\",r.root,\"Rename\",U.new(.34,-3,0,30),U.fromOffset(3,56),function()\n"
+      },
+      {
+        "offset": 6833,
+        "end": 6921,
+        "old": "    r.pin=v:button(\"Pin\",r.root,\"Pin\",U.new(.30,-3,0,30),U.new(.34,0,0,56),function()\n"
+      },
+      {
+        "offset": 7042,
+        "end": 7209,
+        "old": "    r.delete=v:button(\"Delete\",r.root,\"Delete\",U.new(.36,-5,0,30),U.new(.64,0,0,56),function() return v:requestRemoval(id,\"delete\") end,scope); r.delete.TextSize=12\n"
+      }
+    ],
+    "src:Layout": [
+      {
+        "offset": 955,
+        "end": 8281,
+        "old": ""
+      }
+    ],
+    "src:MessageView": [
+      {
+        "offset": 3279,
+        "end": 3792,
+        "old": ""
+      }
+    ],
+    "src:Persistence": [
+      {
+        "offset": 3906,
+        "end": 4071,
+        "old": "        replyToTurn=m.replyToTurn,attempt=m.attempt,memoryRefs=m.memoryRefs and Visual.copy(m.memoryRefs),unread=m.unread==true}\n"
+      },
+      {
+        "offset": 9122,
+        "end": 9149,
+        "old": ""
+      },
+      {
+        "offset": 9235,
+        "end": 9384,
+        "old": "            object(raw,fields(\"id role text createdAt marks attachments fixture requestId replyToTurn attempt unread visualState memoryRefs\"))\n"
+      },
+      {
+        "offset": 10082,
+        "end": 10376,
+        "old": ""
+      }
+    ],
+    "src:SettingsView": [
+      {
+        "offset": 3127,
+        "end": 3447,
+        "old": ""
+      },
+      {
+        "offset": 3453,
+        "end": 3738,
+        "old": ""
+      },
+      {
+        "offset": 3868,
+        "end": 4303,
+        "old": "        local shell=stack(id..\"Group\",parent and v.settingsMounted[parent].body or v.settings)\n"
+      },
+      {
+        "offset": 4550,
+        "end": 4550,
+        "old": "        local style=categoryStyle[id]\n"
+      },
+      {
+        "offset": 5129,
+        "end": 5190,
+        "old": "        local body=stack(id,shell); body.LayoutOrder=1\n"
+      },
+      {
+        "offset": 6743,
+        "end": 7167,
+        "old": ""
+      },
+      {
+        "offset": 11063,
+        "end": 11144,
+        "old": "    group(\"HistorySettings\",\"History & Storage\",\"ChatSettings\",\"retention save\")\n"
+      },
+      {
+        "offset": 11673,
+        "end": 14258,
+        "old": ""
+      },
+      {
+        "offset": 15120,
+        "end": 17839,
+        "old": ""
+      },
+      {
+        "offset": 18686,
+        "end": 18738,
+        "old": "    Settings.plan(v)\n"
+      }
+    ],
+    "src:State": [
+      {
+        "offset": 10278,
+        "end": 12141,
+        "old": ""
+      }
+    ],
+    "src:View": [
+      {
+        "offset": 5726,
+        "end": 6171,
+        "old": "        self.root=self:frame(\"Arcsen\",parent,U.fromScale(.8,.8),U.fromScale(.5,.5),bg,.2)\n        self.root.AnchorPoint=env.Vector2.new(.5,.5)\n        self.root.Visible=false\n        self.root.BorderMode=E.BorderMode.Inset;self.root.BorderSizePixel=5\n        self.root.ClipsDescendants=true\n        self.hostScale=self:make(\"UIScale\",\"ArcsenHostScale\",self.root,{Scale=1})\n        self:corner(self.root)\n        self.sidebar=self:frame(\"List\",self.root,U.fromScale(.3,1),nil,C.fromRGB(89,89,89))\n        self.sidebar.BorderMode=E.BorderMode.Inset;self.sidebar.BorderSizePixel=5;self.sidebar.ClipsDescendants=true\n        self:corner(self.sidebar)\n        self:gradient(self.sidebar,C.fromRGB(85,85,255),C.fromRGB(0,0,127))\n        self.bar=self:frame(\"BarUI\",self.sidebar,U.new(1,0,0,50),nil,white)\n        self.bar.BorderMode=E.BorderMode.Inset;self.bar.BorderSizePixel=5\n        self:corner(self.bar)\n        self:gradient(self.bar,C.fromRGB(85,170,255),C.fromRGB(0,85,255)).Rotation=45\n"
+      },
+      {
+        "offset": 6593,
+        "end": 6593,
+        "old": "            -- Native loading can fail; retain the cyan glyph until the image reports loaded.\n"
+      },
+      {
+        "offset": 6670,
+        "end": 6763,
+        "old": "            self.cleanup:connect(image:GetPropertyChangedSignal(\"IsLoaded\"),update)\n            update()\n"
+      },
+      {
+        "offset": 6775,
+        "end": 6991,
+        "old": "        self.topic=self:label(\"Topic\",self.bar,\"Arcsen\",U.new(1,-117,1,0),U.fromOffset(30,0),18)\n"
+      },
+      {
+        "offset": 7041,
+        "end": 7271,
+        "old": "        self.topic.RichText=true;self.topic.Text=' <u><b><stroke color=\"rgb(0,255,255)\" thickness=\"1\">Arcsen</stroke></b></u>'\n        self.topic.TextScaled=true\n        self.topic.TextColor3=white\n        self.topic.TextXAlignment=E.TextXAlignment.Left\n        local function iconButton(name,asset,pos,callback)\n            local b=self:make(\"ImageButton\",name,self.bar,{Image=asset,Size=U.fromOffset(40,40),Position=pos,\n                BackgroundColor3=white,BackgroundTransparency=.75,BorderSizePixel=0,ScaleType=E.ScaleType.Fit})\n            self:corner(b,5)\n            self:make(\"UIStroke\",\"HeaderStroke\",b,{Color=white,Thickness=1,ApplyStrokeMode=E.ApplyStrokeMode.Border})\n            self.cleanup:connect(b.Activated,function() if self.opened then self.app:_action(callback) end end)\n            return b\n        end\n        self.newButton=iconButton(\"new\",Branding.newChat,U.new(1,-86,0,5),function() app:newChat() end)\n        self.setButton=iconButton(\"Settings\",Branding.settings,U.new(1,-43,0,5),function() self:toggleSettings() end)\n"
+      },
+      {
+        "offset": 7462,
+        "end": 7549,
+        "old": "        self.version=self:label(\"Version\",self.sidebar,\"Clean QA • M9\",U.new(.9,0,0,15),U.new(.05,0,0,52),13)\n        self.version.BackgroundColor3=C.fromRGB(85,85,255);self.version.BackgroundTransparency=0\n        self.version.TextScaled=true;self.version.Font=E.Font.SourceSansSemibold;self:corner(self.version,3)\n        self.history,self.historyLayout=self:list(\"History\",self.sidebar,U.new(1,-8,1,-146),U.fromOffset(4,144),bg,1,8)\n        self.history.BorderMode=E.BorderMode.Inset;self.history.BorderSizePixel=5\n"
+      },
+      {
+        "offset": 7581,
+        "end": 7581,
+        "old": "\n        self.window=self:frame(\"Window\",self.root,U.new(.7,-5,1,0),U.new(.3,5,0,0),bg,1)\n        self.window.ClipsDescendants=true\n        self.window.BorderMode=E.BorderMode.Inset;self.window.BorderSizePixel=5;self:corner(self.window)\n        self.inside=self:frame(\"InsideWindow\",self.window,U.fromScale(1,1),nil,bg,1)\n        self.chat=self:frame(\"Chat\",self.inside,U.new(1,0,1,-40),U.fromOffset(0,40),bg,1)\n"
+      },
+      {
+        "offset": 8129,
+        "end": 8171,
+        "old": "\n        self.chatFrame=self:frame(\"ChatFrame\",self.chat,U.new(1,0,1,-50),nil,bg,1)\n        self.chatFrame.ClipsDescendants=true\n        self.current,self.messageLayout=self:list(\"CurrentChat\",self.chatFrame,U.fromScale(1,1),nil,bg,0,5)\n        self.current.BorderMode=E.BorderMode.Inset;self.current.BorderSizePixel=5\n        self:corner(self.current)\n        self.welcome=self:frame(\"ArcsenWelcome\",self.chatFrame,U.fromScale(1,1),nil,bg,1)\n        self.welcome.ZIndex=1\n        self.greeting=self:label(\"Greeting\",self.welcome,\"Welcome\",U.new(1,-24,0,55),U.new(0,12,.5,-52),25)\n        self.greeting.Font=E.Font.SourceSansSemibold\n        self.subtitle=self:label(\"WelcomePrompt\",self.welcome,\"What's on your list?\",U.new(1,-24,0,48),U.new(0,12,.5,3),18)\n        self.subtitle.TextTransparency=.2\n\n        self.composer=self:frame(\"ChatInput\",self.chat,U.new(1,0,0,50),U.new(0,0,1,-50),C.fromRGB(64,64,64))\n        self.composer.BorderMode=E.BorderMode.Inset;self.composer.BorderSizePixel=5\n        self:corner(self.composer)\n        self.editorScroll=self:make(\"ScrollingFrame\",\"EditorScroll\",self.composer,{Size=U.new(1,-90,1,-6),\n            Position=U.fromOffset(3,3),CanvasSize=U.fromOffset(0,0),BackgroundTransparency=1,BorderSizePixel=0,\n            ScrollingDirection=E.ScrollingDirection.Y,ScrollBarThickness=3,ClipsDescendants=true})\n        self.box=self:make(\"TextBox\",\"ChatTextBox\",self.editorScroll,{Size=U.new(1,-5,1,0),BackgroundTransparency=1,\n            Text=\"\",TextSize=22,Font=E.Font.SourceSans,TextColor3=white,PlaceholderText=\"Type something...\",\n            PlaceholderColor3=C.fromRGB(150,150,150),ClearTextOnFocus=false,MultiLine=true,RichText=false,\n            TextWrapped=true,TextXAlignment=E.TextXAlignment.Left,TextYAlignment=E.TextYAlignment.Center,BorderSizePixel=0})\n        self.send=self:button(\"ChatSend\",self.composer,\"✓\",U.fromOffset(40,40),U.new(1,-85,1,-45),function()\n"
+      },
+      {
+        "offset": 8327,
+        "end": 8706,
+        "old": ""
+      },
+      {
+        "offset": 8751,
+        "end": 8793,
+        "old": "        self.send.BackgroundColor3=C.fromRGB(0,128,0);self.send.TextColor3=C.fromRGB(0,255,0)\n        self.send.BorderMode=E.BorderMode.Inset;self.send.BorderSizePixel=5;self.send.TextScaled=true\n        self.send:FindFirstChild(\"UICorner\").CornerRadius=D.new(0,8)\n        self.more=self:button(\"ChatMore\",self.composer,\"•••\",U.fromOffset(40,40),U.new(1,-42,1,-45),function()\n"
+      },
+      {
+        "offset": 8973,
+        "end": 8973,
+        "old": "        self.more.BorderMode=E.BorderMode.Inset;self.more.BorderSizePixel=5;self.more.TextScaled=true\n        self.more:FindFirstChild(\"UICorner\").CornerRadius=D.new(0,8)\n"
+      },
+      {
+        "offset": 9107,
+        "end": 9164,
+        "old": "        self.notice.TextColor3=cyan\n        self.notice.ZIndex=2\n"
+      },
+      {
+        "offset": 9315,
+        "end": 9637,
+        "old": "        self.retryButton.ZIndex=2; self.retryButton.Visible=false\n        self.chat.Position=U.fromOffset(0,68)\n        self.chat.Size=U.new(1,0,1,-68)\n        self.inputPanel,self.inputList=self:list(\"MyInput\",self.chatFrame,U.new(1,-10,0,180),U.fromOffset(5,5),C.fromRGB(50,50,50),0,5)\n        self.inputPanel.ZIndex=3; self.inputPanel.Visible=false; self:corner(self.inputPanel,8)\n        self.inputPanel.BorderMode=E.BorderMode.Inset;self.inputPanel.BorderSizePixel=5\n"
+      },
+      {
+        "offset": 16867,
+        "end": 16867,
+        "old": "        self.settingsPage=self:frame(\"SettingsPage\",self.inside,U.new(1,0,1,-68),U.fromOffset(0,68),bg,1)\n        self.settingsPage.Visible=false\n        self.settings,self.settingsList=self:list(\"Settings\",self.settingsPage,U.fromScale(1,1),nil,C.fromRGB(32,32,32),0,6)\n        self.settings.BorderMode=E.BorderMode.Inset;self.settings.BorderSizePixel=5\n        self:corner(self.settings)\n"
+      }
+    ],
+    "test:NativeAcceptance": [
+      {
+        "offset": 3006,
+        "end": 3042,
+        "old": "function H.mountFixture(Arcsen,host,delay)\n"
+      },
+      {
+        "offset": 3073,
+        "end": 3159,
+        "old": "    local config={kind=\"fixture\",id=\"native-acceptance-local\",defaultModel=\"local-fixture\",\n"
+      },
+      {
+        "offset": 3699,
+        "end": 4176,
+        "old": "    local app,why=Arcsen.mount(host,nil,{provider=config,settings={AINickname=\"Arcsen\",UserNickname=\"QA Fixture\",MascotEnabled=true,PetEnabled=true}})\n"
+      }
+    ],
+    "test:PrivateQAController": [
+      {
+        "offset": 2637,
+        "end": 3252,
+        "old": ""
+      }
+    ]
+  },
+  "hosts": {
+    "host/launcher.lua": {
+      "oldSHA256": "f42ae73ef6ac0a72954babef267cab9d87db1437fcebcaac9e49d09f77b01521",
+      "newSHA256": "4c8ed7d2caba4079b77fd1c2f3e37e58cf6ff7501d500825e85982c9f8ffa0a0",
+      "edits": [
+        {
+          "offset": 194,
+          "end": 296,
+          "old": "        if k ~= \"authorized\" and k ~= \"runSmokeFirst\" and k ~= \"mode\" then\n"
+        },
+        {
+          "offset": 351,
+          "end": 451,
+          "old": ""
+        },
+        {
+          "offset": 679,
+          "end": 805,
+          "old": ""
+        },
+        {
+          "offset": 3335,
+          "end": 3462,
+          "old": ""
+        },
+        {
+          "offset": 5055,
+          "end": 5276,
+          "old": "        authorized=true, mode=mode, runSmokeFirst=root:GetAttribute(\"RunSmokeFirst\")==true\n"
+        }
+      ]
+    },
+    "host/experience_settings.lua": {
+      "oldSHA256": "7138ef516a066452202e56bae46482096710b49abed27d1fae80e6f39103cef8",
+      "newSHA256": "01a35e6f1ba2f9f7bb6947ac744701e20f5582a6ca87504420a0bd1c4443a80e",
+      "edits": [
+        {
+          "offset": 1179,
+          "end": 1348,
+          "old": "        if not table.find({\"authorized\",\"topBar\",\"palette\",\"uiScale\",\"openOnMount\",\"fixtureCharacters\"},k) then return nil,\"ES_UNSUPPORTED_OPTION\" end\n"
+        },
+        {
+          "offset": 1474,
+          "end": 1604,
+          "old": ""
+        },
+        {
+          "offset": 2780,
+          "end": 2903,
+          "old": "    local controller,why=Bundle.mount(host,{authorized=true,mode=\"Fixture\"})\n"
+        }
+      ]
+    }
+  }
+}

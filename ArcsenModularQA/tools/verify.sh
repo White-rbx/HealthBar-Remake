@@ -19,7 +19,7 @@ done | tee evidence/compile.log
 for dir in tests bundle-tests; do
     (
       for f in "$dir"/run*.lua; do
-         [[ "$f" == *run_modular_visual.lua || "$f" == *run_parity_targeted.lua ]] && continue
+         [[ "$f" == *run_modular_visual.lua || "$f" == *run_parity_targeted.lua || "$f" == *run_original_first.lua ]] && continue
          "$LUAU" "$f"
       done
     ) | tee "evidence/$dir-regression.log"
@@ -34,6 +34,14 @@ python3 tests/verify_registry.py | tee evidence/registry.log
 "$LUAU" bundle-tests/experience_host_contract.lua | tee evidence/experience-host.log
 "$LUAU" bundle-tests/integrated_qa_contract.lua | tee evidence/integrated-qa.log
 "$LUAU" bundle-tests/qa_identity_contract.lua | tee evidence/qa-identity.log
+"$LUAU" tests/run_original_first.lua | tee evidence/original-first-modular.log
+"$LUAU" bundle-tests/run_original_first.lua | tee evidence/original-first-bundled.log
+"$LUAU" bundle-tests/original_first_host.lua | tee evidence/original-first-host.log
+if [[ -n "${ARCSEN_ORIGINAL_REFERENCE:-}" ]]; then
+    python3 tools/verify_original.py "$ARCSEN_ORIGINAL_REFERENCE" | tee evidence/original-source.log
+else
+    python3 tools/verify_original.py | tee evidence/original-source.log
+fi
 "$LUAU" tests/export_live_wire.lua > evidence/actual-luau-wires.jsonl
 (cd backend && python3 test_gateway.py) 2>&1 | tee evidence/backend.log
 python3 tools/report.py

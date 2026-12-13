@@ -47,15 +47,29 @@ function Settings.build(v)
         SandboxGroup={{130,175,240},"119765975153029"},
         Memory={{160,140,255},"116902501990569"},
         ProjectGroup={{130,197,247},"77937190465422"},
+        API={{80,200,255},"133181135528313"},
+        SavedResponses={{235,190,120},"122894934359450"},
+        HistorySettings={{130,190,255},"70375455140492"},
+        WorkspaceUsage={{155,210,165},"115214641333880"},
+        Updates={{255,170,90},"70375455140492"},
+        Commands={{100,185,255},"90385430770591"},
     }
+    -- Legacy addset L2997–3065: named category frame, header and Inside
+    -- content body. Stable search IDs are retained independently of Instance names.
+    local originalNames={SandboxGroup="ArcsenSandbox",NativeUISettings="NativeRendering",HistorySettings="WorkspaceHistory"}
     local function group(id,label,parent,keywords)
         assert(v.settingsTree:addset(id,label,parent,"category",nil,keywords))
-        local shell=stack(id.."Group",parent and v.settingsMounted[parent].body or v.settings)
+        local shell=stack(parent and id.."Group" or originalNames[id] or id,parent and v.settingsMounted[parent].body or v.settings)
+        local style=categoryStyle[id]
+        if not parent and style then
+            shell.BackgroundColor3=v.env.Color3.fromRGB(table.unpack(style[1]))
+            shell.BackgroundTransparency=.75;shell.BorderMode=E.BorderMode.Inset;shell.BorderSizePixel=5
+            v:corner(shell,5)
+        end
         local header=v:button(id.."Header",shell,label,U.new(1,0,0,40),nil,function()
             v.settingsTree:toggle(id); Settings.plan(v)
         end); header.LayoutOrder=0
         header.BorderMode=E.BorderMode.Inset;header.BorderSizePixel=3
-        local style=categoryStyle[id]
         if style then
             local accent=v.env.Color3.fromRGB(table.unpack(style[1]))
             v:make("UIStroke","CategoryStroke",header,{Color=accent,Thickness=1,ApplyStrokeMode=E.ApplyStrokeMode.Border})
@@ -63,7 +77,7 @@ function Settings.build(v)
                 Size=U.fromOffset(16,16),Position=U.new(0,5,.5,-8),BackgroundTransparency=1,ScaleType=E.ScaleType.Fit})
             v:make("UIPadding","CategoryPadding",header,{PaddingLeft=v.env.UDim.new(0,24),PaddingRight=v.env.UDim.new(0,4)})
         end
-        local body=stack(id,shell); body.LayoutOrder=1
+        local body=stack("Inside",shell); body.LayoutOrder=1
         local mounted={shell=shell,header=header,body=body,root=parent==nil}
         v.settingsMounted[id]=mounted; v.settingsGroups[label]=mounted; v.settingsGroups[id]=mounted
     end
@@ -90,6 +104,12 @@ function Settings.build(v)
         end
         v.settingFields[key]=c; v.settingKinds[key]={kind=kind,label=label}
     end
+    group("API","API Settings",nil,"provider model capability")
+    control("NativeProviderStatus","Provider / model availability","API","action",nil,"provider model fixture",function()
+        local c=v.app:getCapabilities()
+        if c then v:status("Provider: "..tostring(c.model or c.name or "configured").." • see request status") else v:status("Provider unavailable in this host.") end
+        return true
+    end)
     ToolPanel.register(v,group,control)
     group("Personalization","Personalization",nil,"nickname appearance theme")
     group("Memory","Memory","Personalization","recall historical chat privacy")
@@ -133,13 +153,42 @@ function Settings.build(v)
     control("ChatBackgroundTransparency","Chat Background Transparency (0–1)","DisplaySettings","field",nil,"opacity")
     control("ChatTextLimit","Chat Text Limit (No Limit or 50–32768)","DisplaySettings","field")
     control("ChatHeightLimit","Chat Height Limit (None or 100–1000)","DisplaySettings","field")
-    group("HistorySettings","History & Storage","ChatSettings","retention save")
+    group("HistorySettings","Chat History",nil,"history storage retention save")
     control("RetentionMessages","Retention messages (150–10000)","HistorySettings","field")
     control("ApplyRetention","Review retention cleanup for current chat","HistorySettings","action",nil,"retention deletion",function()
         if v.hereOpen then return false,"Select a normal chat first." end
         return v:requestRemoval(v.state.activeId,"retention")
     end)
     control("SaveState","Save local state using authorized storage","HistorySettings","action",nil,"persistence",function() return v.app:saveState() end)
+    group("SavedResponses","Saved Responses",nil,"bookmark response search title export")
+    control("OpenSavedResponses","Browse saved responses","SavedResponses","action",nil,"search bookmark",function()
+        v.savedResponsesOpen=true;Settings.refreshSaved(v,true);return true
+    end)
+    local holder=stack("SavedResponsesCollection",v.settingsMounted.SavedResponses.body);holder.Visible=false;holder.LayoutOrder=1000
+    v.savedResponsesHost=holder
+    v.savedQuery=v:make("TextBox","SearchSavedResponses",holder,{Size=U.new(1,-8,0,38),Text="",PlaceholderText="Search titles or responses",
+        RichText=false,ClearTextOnFocus=false,TextSize=16,TextColor3=v.env.Color3.fromRGB(255,255,255),BackgroundColor3=v.env.Color3.fromRGB(64,64,64),LayoutOrder=0})
+    v:corner(v.savedQuery,5)
+    v.savedRows=stack("SavedResponseRows",holder);v.savedRows.LayoutOrder=1
+    v.savedPage=1
+    v.savedBack=v:button("SavedPrevious",holder,"Previous page",U.new(1,-8,0,32),nil,function() v.savedPage=math.max(1,v.savedPage-1);Settings.refreshSaved(v,true) end);v.savedBack.LayoutOrder=2
+    v.savedNext=v:button("SavedNext",holder,"Next page",U.new(1,-8,0,32),nil,function() v.savedPage+=1;Settings.refreshSaved(v,true) end);v.savedNext.LayoutOrder=3
+    v.cleanup:connect(v.savedQuery:GetPropertyChangedSignal("Text"),function()
+        if #v.savedQuery.Text<=160 and utf8.len(v.savedQuery.Text) then v.savedPage=1;Settings.refreshSaved(v,true) end
+    end)
+    v.cleanup:add(function() if v.savedScope then v.savedScope:destroy() end end)
+    group("WorkspaceUsage","Context and Token Usage",nil,"context usage latency")
+    control("NativeContextStatus","Show local context and session usage","WorkspaceUsage","action",nil,"",function()
+        v:status("Session: "..tostring(v.state.messageCount).." messages • "..tostring(v.state.bytes).." bytes. Actual provider usage is shown only when returned by an approved provider.");return true
+    end)
+    group("Updates","Change Logs / Update",nil,"version source")
+    control("NativeBuildStatus","Installed build information","Updates","action",nil,"version",function()
+        v:status("Original-first QA • M9. Static reviewed source; no automatic downloads.");return true
+    end)
+    group("Commands","Command",nil,"help")
+    control("NativeHelp","Supported /Help and native controls","Commands","action",nil,"help",function()
+        v.settingsOpen=false;v.inputOpen=true;v:applyLayout();v:updatePreview();v:status("Use My Input, Send, Retry, Cancel, History and Settings. No arbitrary command execution.");return true
+    end)
     group("NativeUISettings","Intelligent and Native UI",nil,"educational simulation")
     group("EducationalSimulation","Educational Simulation","NativeUISettings","learning simulations")
     group("MedicalSimulationSettings","Medical Simulation","EducationalSimulation","synthetic waveform learning only")
@@ -150,6 +199,55 @@ function Settings.build(v)
     control("SettingsUsageSort","Sort settings by usage","SettingsPreferences","cycle",{true,false})
     Settings.refresh(v)
 end
+function Settings.refreshSaved(v,force)
+    if not v.savedResponsesHost then return end
+    v.savedResponsesHost.Visible=v.savedResponsesOpen==true
+    if not v.savedResponsesOpen or not v.settingsOpen then return end
+    local list=v.state:savedResponses(v.savedQuery.Text)
+    local pages=math.max(1,math.ceil(#list/8));v.savedPage=math.clamp(v.savedPage,1,pages)
+    local first=(v.savedPage-1)*8+1
+    local signature={tostring(v.savedPage),v.savedQuery.Text,tostring(#list)}
+    for i=first,math.min(#list,first+7) do local r=list[i];table.insert(signature,r.chatId..":"..r.messageId..":"..r.title) end
+    local key=table.concat(signature,"\0")
+    if not force and key==v.savedSignature then return end
+    v.savedSignature=key
+    if v.savedScope then v.savedScope:destroy() end
+    local scope={connections={},closed=false}
+    function scope:connect(signal,fn)
+        local c=signal:Connect(fn);table.insert(self.connections,c);return c
+    end
+    function scope:destroy()
+        if self.closed then return end;self.closed=true
+        for _,c in ipairs(self.connections) do c:Disconnect() end;table.clear(self.connections)
+        for _,o in ipairs(v.savedRows:GetChildren()) do if o.Name~="UIListLayout" then o:Destroy() end end
+    end
+    v.savedScope=scope
+    local U=v.env.UDim2
+    if #list==0 then v:label("SavedEmpty",v.savedRows,"No saved responses.",U.new(1,-8,0,30),nil,14) end
+    for i=first,math.min(#list,first+7) do
+        local r=list[i]
+        local stop=utf8.offset(r.text,101);local excerpt=stop and r.text:sub(1,stop-1).."…" or r.text
+        local label=(r.fixture and "Fixture • " or "")..r.title.."\n"..excerpt
+        local open=v:button("OpenSavedResponse_"..i,v.savedRows,label,U.new(1,-8,0,56),nil,function()
+            local m=v.state:findMessage(r.chatId,r.messageId)
+            if not m or not m.saved then return false,"Saved response unavailable." end
+            local good,why=v.app:selectChat(r.chatId)
+            if good then
+                local chat=v.state.chats[r.chatId]
+                for j,msg in ipairs(chat.messages) do if msg.id==r.messageId then v.messagePage=math.floor((#chat.messages-j)/30);break end end
+                v:renderMessages()
+            end
+            return good,why
+        end,scope);open.LayoutOrder=i*2
+        local remove=v:button("RemoveSavedResponse_"..i,v.savedRows,"Remove bookmark",U.new(1,-8,0,30),nil,function()
+            local good,why=v.state:setSavedResponse(r.chatId,r.messageId,false)
+            if good then Settings.refreshSaved(v,true) end
+            return good,why
+        end,scope);remove.LayoutOrder=i*2+1
+    end
+    v.savedBack.Visible=v.savedPage>1;v.savedNext.Visible=v.savedPage<pages
+end
+
 function Settings.refresh(v)
     for key,field in pairs(v.settingFields) do
         local info=v.settingKinds[key]; local value=v.state.settings[key]
@@ -164,6 +262,6 @@ function Settings.refresh(v)
             end
         end
     end
-    Settings.plan(v)
+    Settings.plan(v);Settings.refreshSaved(v,false)
 end
 return Settings

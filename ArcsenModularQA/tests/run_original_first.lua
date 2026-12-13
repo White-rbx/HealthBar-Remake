@@ -1,0 +1,67 @@
+local A=require("../src/Core/Arcsen")
+local S=require("../src/Core/State")
+local P=require("../src/Core/Persistence")
+local Mock=require("./MockNative")
+local Fixture=require("../src/QA/FixtureProvider")
+local n=0
+local function check(name,fn) fn();n+=1;print("PASS | "..name) end
+local function boot()
+    local m=Mock.new();local f=Fixture.new();local a=assert(A._new(m.env,m.parent,{provider=f.config}));assert(a:open());m:drain();return a,m,f
+end
+local function finish(a,m) a:destroy();m:drain();assert(m:count()==0 and m:timerCount()==0 and m:tweenCount()==0 and m:instanceCount()==1) end
+local function find(root,name) for _,o in ipairs(root:GetDescendants()) do if o.Name==name then return o end end end
+check("original-first constructor creates one root and exact retained chassis parent relationships",function()
+    local a,m=boot();local v=a.view
+    assert(#m.parent:GetChildren()==1 and v.root.Name=="Arcsen")
+    assert(v.sidebar.Parent==v.root and v.window.Parent==v.root and v.bar.Parent==v.sidebar)
+    assert(v.history.Parent==v.sidebar and v.chat.Parent==v.inside and v.inside.Parent==v.window)
+    assert(v.current.Parent==v.chatFrame and v.composer.Parent==v.chat and v.send.Parent==v.composer)
+    assert(v.inputPanel.Name=="ChatOptions" and v.inputPanel.Parent==v.chatFrame)
+    assert(v.settings.Parent==v.settingsPage and v.settingsPage.Parent==v.inside)
+    assert(v.welcome.Parent==v.chatFrame and v.box.Parent==v.editorScroll and v.editorScroll.Parent==v.composer)
+    finish(a,m)
+end)
+check("actual original ChatSend runs connected fixture and native chart renderer",function()
+    local a,m,f=boot();local v=a.view
+    v.box.Text="chart";v.send.Activated:Fire();assert(a:getRequestStatus().state=="generating")
+    local D=require("../src/QA/Descriptors")
+    f:success(1,D.fence(D.charts));m:drain()
+    assert(a:getRequestStatus().state=="completed" and find(v.current,"DeclarativeUI"))
+    assert(v.root.Parent==m.parent);finish(a,m)
+end)
+check("original My Input and /Help preserve unsent draft and never dispatch external command",function()
+    local a,m,f=boot();local v=a.view
+    v.box.Text="/Help";v.send.Activated:Fire()
+    assert(v.inputOpen and v.box.Text=="/Help" and a:getRequestStatus().state~="generating")
+    assert(v.notice.Text:find("No arbitrary commands",1,true));finish(a,m)
+end)
+check("original addset categories and historical Options container have connected controls",function()
+    local a,m=boot();local v=a.view
+    assert(v.settingsMounted.API.shell.Name=="API" and v.settingsMounted.SandboxGroup.shell.Name=="ArcsenSandbox")
+    assert(v.settingsMounted.NativeUISettings.shell.Name=="NativeRendering" and v.settingsMounted.SavedResponses.body.Name=="Inside")
+    local _,id=a:newChat();local r=v.historyRows[id];assert(r.title.Name=="Name" and r.options.Name=="Options")
+    r.more.Activated:Fire();assert(r.options.Visible and r.rename.Parent==r.options)
+    r.pin.Activated:Fire();assert(a.state.chats[id].pinned)
+    finish(a,m)
+end)
+check("saved response button and original collection search/open/remove keep source intact",function()
+    local a,m=boot();local v=a.view
+    local _,id=a:newChat();assert(a:appendLocalMessage(id,"assistant","Synthetic original response chart"))
+    local msg=a.state.chats[id].messages[1]
+    find(v.current,"SaveResponse").Activated:Fire();assert(msg.saved)
+    v:toggleSettings();v.settingFields.OpenSavedResponses.Activated:Fire()
+    v.savedQuery.Text="response chart";assert(find(v.savedRows,"OpenSavedResponse_1"))
+    find(v.savedRows,"OpenSavedResponse_1").Activated:Fire();assert(a.state.activeId==id and not v.settingsOpen)
+    v:toggleSettings();v.settingFields.OpenSavedResponses.Activated:Fire()
+    find(v.savedRows,"RemoveSavedResponse_1").Activated:Fire();assert(not msg.saved and msg.text=="Synthetic original response chart")
+    finish(a,m)
+end)
+check("bookmark persistence is opt-in with message ownership, validation and no duplicated text",function()
+    local s=S.new(function()return 100 end);local _,id=s:newChat()
+    local _,m=s:append(id,"assistant","synthetic answer",false);assert(s:setSavedResponse(id,m.id,true))
+    assert(not s:setSavedResponse("here-chat",1,true))
+    local snap=assert(P.serialize(s));local restored=assert(P.restore(snap));local result=restored:savedResponses("answer")
+    assert(#result==1 and result[1].text=="synthetic answer" and restored.bytes==s.bytes)
+    local plan=assert(restored:previewRemoval(id,"delete"));assert(restored:confirmRemoval(plan.token));assert(#restored:savedResponses("")==0)
+end)
+print("ORIGINAL-FIRST TARGETED RESULT: "..n.." PASS / 0 FAIL")

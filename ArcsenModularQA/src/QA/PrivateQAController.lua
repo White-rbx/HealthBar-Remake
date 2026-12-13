@@ -39,6 +39,15 @@ function C.start(Arcsen,host,Registry,runSmokeFirst,delay)
     end
     return setmetatable({app=app,closed=false},C),nil,results
 end
+-- Original-first startup: no sample chats/projects or pre-enabled artwork.
+function C.startOriginal(Arcsen,host,delay)
+    if not host or not host:IsA("GuiObject") or #host:GetChildren()~=0 then return nil,"QA_HOST_NOT_EMPTY_OR_INVALID",{} end
+    local ok,app=pcall(Acceptance.mountOriginal,Arcsen,host,delay)
+    if not ok or not app then return nil,"ORIGINAL_MOUNT_FAILED",{} end
+    local valid,isolated=pcall(C.fixtureOnly,app)
+    if not valid or not isolated then pcall(app.destroy,app);return nil,"FIXTURE_ISOLATION_FAILED",{} end
+    return setmetatable({app=app,closed=false,original=true},C),nil,{}
+end
 function C:open()
     if self.closed then return false,"QA_STOPPED" end
     return self.app:open()

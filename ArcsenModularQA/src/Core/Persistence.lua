@@ -64,7 +64,7 @@ end
 local function snapshotMessage(m)
     local out={id=m.id,role=m.role,text=m.text,createdAt=m.createdAt,marks=m.marks and Formatting.copy(m.marks),
         attachments=m.attachments and Visual.copy(m.attachments),fixture=m.fixture,requestId=m.requestId,
-        replyToTurn=m.replyToTurn,attempt=m.attempt,memoryRefs=m.memoryRefs and Visual.copy(m.memoryRefs),unread=m.unread==true}
+        replyToTurn=m.replyToTurn,attempt=m.attempt,memoryRefs=m.memoryRefs and Visual.copy(m.memoryRefs),unread=m.unread==true,saved=m.saved==true and true or nil}
     if m.visuals then
         out.visualState={}
         for i,seg in ipairs(m.visuals.segments) do
@@ -141,9 +141,10 @@ function Store.restore(bundle,clock,assets)
         prefs(manifest.expanded,s.settingsExpanded,false); prefs(manifest.usage,s.settingsUsage,true)
         local maxChat,maxSeq,maxRequest=0,0,0
         local usedRequests={}
+        local savedCount=0
         local function addMessage(c,source,here)
             local raw=decode(source)
-            object(raw,fields("id role text createdAt marks attachments fixture requestId replyToTurn attempt unread visualState memoryRefs"))
+            object(raw,fields("id role text createdAt marks attachments fixture requestId replyToTurn attempt unread visualState memoryRefs saved"))
             local mid=integer(raw.id,1,1e9)
             check(mid>(c.maxMessageId or 0),"DUPLICATE_MESSAGE_ID")
             c.maxMessageId=mid
@@ -152,6 +153,10 @@ function Store.restore(bundle,clock,assets)
             local m={id=mid,role=role,text=value,createdAt=optionalTime(raw.createdAt)}
             if raw.marks~=nil then check(role=="user" and not here,"INVALID_MARK_OWNER"); m.marks=marks(raw.marks,value) end
             if raw.attachments~=nil then check(role=="user" and not here,"INVALID_ATTACHMENT_OWNER"); m.attachments=attachmentMetadata(raw.attachments) end
+            if raw.saved~=nil then
+                check(role=="assistant" and not here and type(raw.saved)=="boolean","INVALID_SAVED_RESPONSE")
+                if raw.saved then savedCount+=1;check(savedCount<=State.MAX_SAVED_RESPONSES,"SAVED_RESPONSE_LIMIT");m.saved=true end
+            end
             if raw.fixture~=nil then check(role=="assistant" and not here,"INVALID_FIXTURE"); if bool(raw.fixture,false) then m.fixture=true end end
             if raw.requestId~=nil then check(role=="assistant" and not here and type(raw.requestId)=="string" and #raw.requestId<=80 and raw.requestId:match("^[%w_%-]+$"),"INVALID_REQUEST_ID"); check(not usedRequests[raw.requestId],"DUPLICATE_REQUEST_ID"); usedRequests[raw.requestId]=true; m.requestId=raw.requestId; local n=raw.requestId:match("^request%-(%d+)$"); if n then maxRequest=math.max(maxRequest,integer(tonumber(n),1,1e9)) end end
             if raw.replyToTurn~=nil then check(role=="assistant" and not here,"INVALID_REPLY"); m.replyToTurn=integer(raw.replyToTurn,1,mid-1) end

@@ -73,7 +73,7 @@ local function createRow(v,id)
     r.root.BackgroundColor3=v.env.Color3.fromRGB(255,255,255)
     r.scale=v:make("UIScale","TabScale",r.root,{Scale=1})
     v:make("UIStroke","TabStroke",r.root,{Color=v.env.Color3.fromRGB(255,255,255),Thickness=1,ApplyStrokeMode=E.ApplyStrokeMode.Border})
-    r.title=v:make("TextBox","Title",r.root,{Size=U.new(1,-46,0,22),Position=U.fromOffset(4,3),Text="",TextEditable=false,
+    r.title=v:make("TextBox","Name",r.root,{Size=U.new(1,-46,0,22),Position=U.fromOffset(4,3),Text="",TextEditable=false,
         ClearTextOnFocus=false,TextWrapped=false,TextXAlignment=E.TextXAlignment.Left,TextSize=15,Font=E.Font.SourceSansSemibold,
         TextColor3=v.env.Color3.fromRGB(255,255,255),BackgroundTransparency=1,BorderSizePixel=0,RichText=false})
     r.badge=v:label("UnreadBadge",r.root,"",U.fromOffset(38,20),U.new(1,-42,0,32),12)
@@ -82,19 +82,25 @@ local function createRow(v,id)
     r.more=v:button("More",r.root,"•••",U.fromOffset(30,30),U.new(1,-34,0,1),function()
         r.actionsOpen=not r.actionsOpen
         r.root.Size=U.new(1,-8,0,r.actionsOpen and 91 or 57)
-        r.rename.Visible=r.actionsOpen;r.pin.Visible=r.actionsOpen;r.delete.Visible=r.actionsOpen
+        r.options.Visible=r.actionsOpen;r.rename.Visible=r.actionsOpen;r.pin.Visible=r.actionsOpen;r.delete.Visible=r.actionsOpen
         return true
     end,scope)
     r.more.BackgroundColor3=v.env.Color3.fromRGB(255,255,255);r.more.BackgroundTransparency=.75;r.more.BorderMode=E.BorderMode.Inset;r.more.BorderSizePixel=2;r.more.TextScaled=true
-    r.rename=v:button("Rename",r.root,"Rename",U.new(.34,-3,0,30),U.fromOffset(3,56),function()
+    -- Original addchat Options scrolling-frame ownership (L14141–14155).
+    r.options=v:make("ScrollingFrame","Options",r.root,{Size=U.new(1,-6,0,34),Position=U.fromOffset(3,56),
+        BackgroundColor3=v.env.Color3.fromRGB(0,0,0),BackgroundTransparency=1,BorderMode=E.BorderMode.Inset,
+        BorderSizePixel=5,CanvasSize=U.fromOffset(0,0),ScrollBarThickness=0,
+        ScrollingDirection=E.ScrollingDirection.Y,Visible=false})
+    v:corner(r.options,5)
+    r.rename=v:button("Rename",r.options,"Rename",U.new(.34,-3,0,30),U.fromOffset(0,0),function()
         if v.state.readOnly then return false,"Chat is read-only." end
         if v.renameRow and v.renameRow~=r then v.renameRow.title:ReleaseFocus() end
         r.editing=true; v.renameRow=r; r.title.TextEditable=true; r.title:CaptureFocus()
     end,scope); r.rename.TextSize=12
-    r.pin=v:button("Pin",r.root,"Pin",U.new(.30,-3,0,30),U.new(.34,0,0,56),function()
+    r.pin=v:button("Pin",r.options,"Pin",U.new(.30,-3,0,30),U.new(.34,0,0,0),function()
         local c=v.state.chats[id]; if c then return v.app:pinChat(id,not c.pinned) end
     end,scope); r.pin.TextSize=12
-    r.delete=v:button("Delete",r.root,"Delete",U.new(.36,-5,0,30),U.new(.64,0,0,56),function() return v:requestRemoval(id,"delete") end,scope); r.delete.TextSize=12
+    r.delete=v:button("Delete",r.options,"Delete",U.new(.36,-5,0,30),U.new(.64,0,0,0),function() return v:requestRemoval(id,"delete") end,scope); r.delete.TextSize=12
     r.rename.Visible=false;r.pin.Visible=false;r.delete.Visible=false
     scope:connect(r.title.FocusLost,function()
         if not r.editing then return end

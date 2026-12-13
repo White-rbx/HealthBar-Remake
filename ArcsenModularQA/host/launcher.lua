@@ -4,14 +4,16 @@ local function preflight(host, options)
         return "QA_OWNER_APPROVAL_REQUIRED"
     end
     for k, v in pairs(options) do
-        if k ~= "authorized" and k ~= "runSmokeFirst" and k ~= "mode" then
+        if k ~= "authorized" and k ~= "runSmokeFirst" and k ~= "mode" and k ~= "originalSession" then
             return "QA_UNSUPPORTED_OPTION"
         end
+        if k=="originalSession" and type(v)~="boolean" then return "QA_INVALID_ORIGINAL_OPTION" end
         if k == "mode" and v ~= "Fixture" and v ~= "Live" then return "QA_INVALID_PROVIDER_MODE" end
         if k == "runSmokeFirst" and type(v) ~= "boolean" then
             return "QA_INVALID_SMOKE_OPTION"
         end
     end
+    if options.originalSession and (options.mode=="Live" or options.runSmokeFirst) then return "QA_ORIGINAL_FIXTURE_ONLY" end
     if game == nil then return "QA_NATIVE_HOST_UNAVAILABLE" end
     local ok, reason = pcall(function()
         local player = game:GetService("Players").LocalPlayer
@@ -59,6 +61,8 @@ function Bundle.mount(host, options)
     local success, controller, code, records
     if options.mode=="Live" then
         success, controller, code, records=pcall(startLive,Arcsen,Controller,host,host:FindFirstAncestorOfClass("ScreenGui"))
+    elseif options.originalSession then
+        success, controller, code, records=pcall(Controller.startOriginal,Arcsen,host)
     else
         success, controller, code, records=pcall(Controller.start,Arcsen,host,Registry,options.runSmokeFirst==true)
     end
@@ -91,7 +95,8 @@ local function launchOwnedLocalScript(entry)
     local mode=root:GetAttribute("ProviderMode") or "Fixture"
     setStatus(mode=="Live" and "LIVE • connecting approved relay" or "LOCAL FIXTURE • starting")
     local controller, code, records = Bundle.mount(host, {
-        authorized=true, mode=mode, runSmokeFirst=root:GetAttribute("RunSmokeFirst")==true
+        authorized=true, mode=mode, runSmokeFirst=root:GetAttribute("RunSmokeFirst")==true,
+        originalSession=mode=="Fixture" and root:GetAttribute("RunSmokeFirst")~=true and root:GetAttribute("SeedFixtures")~=true
     })
     for _, record in ipairs(records or {}) do
         print("Arcsen native smoke", record.id, record.status)

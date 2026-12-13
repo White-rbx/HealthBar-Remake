@@ -1,0 +1,57 @@
+{
+  "referenceCommit": "191d5cf25445318a9adf8cbbbc88de31f8820eaf",
+  "referenceBlob": "6d524df9d85a601eb5e77170fa274f50ada1b56f",
+  "sourceSHA256": "928f409b78445b76d0b795e125ae50c0dd650251eb593ae15c779385d37d4cce",
+  "sourceBytes": 1915664,
+  "sourceLines": 33668,
+  "spans": [
+    {
+      "start": 750,
+      "end": 846,
+      "role": "Original root, sidebar, window, header, version and buttons",
+      "sha256": "03124246ced7a49ba8fd60a88852ab92dba79b36596198434ff98f8728546e32"
+    },
+    {
+      "start": 848,
+      "end": 995,
+      "role": "History, InsideWindow, Chat, CurrentChat, composer and ChatOptions",
+      "sha256": "9fc51fe04df6547a0baca6d579c590d90a43e7e9f2a6700a3e388a8176271647"
+    },
+    {
+      "start": 2313,
+      "end": 2332,
+      "role": "SettingsPage and Settings",
+      "sha256": "82c326aa78bd441af472cb6805b5e893885bb52447c7e092e3ed8a09cad17fd1"
+    },
+    {
+      "start": 2997,
+      "end": 3067,
+      "role": "Original addset category chassis",
+      "sha256": "84c00babe014aaed652492d279ffa1e8f87a4da073cf5831a61044132a80edff"
+    },
+    {
+      "start": 14067,
+      "end": 14156,
+      "role": "Original history row and context menu",
+      "sha256": "e518eb08a0f9140056e773f656a3ed6c572c83393ebe71041b140fe47b624d0b"
+    },
+    {
+      "start": 1440,
+      "end": 1495,
+      "role": "Message root, speaker and native message body",
+      "sha256": "c8bf1dd82c582cc67eadfef55d2fffd36e7cdd7afbc15d960121f9ed4e00b328"
+    },
+    {
+      "start": 21644,
+      "end": 21669,
+      "role": "Welcome layout and typography",
+      "sha256": "acb7ed5e805a389cebde0e9f0b14db6eaeba3f54a50b0ce418ae946a278830e4"
+    },
+    {
+      "start": 28971,
+      "end": 29042,
+      "role": "Saved Responses search, detail, removal and export",
+      "sha256": "472c94a03d900aba17c9ee26ec96245afb468410a13fc4f9aba0b34ef2f12f65"
+    }
+  ]
+}

@@ -56,6 +56,14 @@ function M.actions(v,meta,cfg)
         end,scope)); copy.LayoutOrder=4
         v:configureClipboard(copy,"write")
     end
+    if m.role=="assistant" and meta.chatId~="here-chat" and not v.state.readOnly then
+        local save
+        save=own(scope,v:button("SaveResponse",row,m.saved and "Remove saved response" or "Save response",U.new(1,0,0,30),nil,function()
+            local good,why=v.state:setSavedResponse(meta.chatId,m.id,not m.saved)
+            if good then save.Text=m.saved and "Remove saved response" or "Save response";v:refreshSettings() end
+            return good,why
+        end,scope));save.LayoutOrder=5
+    end
 end
 function M.setHeight(v,meta,cfg)
     if meta.config.height~=cfg.height then
