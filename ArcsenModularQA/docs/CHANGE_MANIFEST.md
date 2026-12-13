@@ -114,3 +114,10 @@ New primary source constructor and connected initializer, original category/hist
 - Six canonical modules changed; 70 byte-identical; 193 edges unchanged.
 - New native API-double startup tests run actual generated LocalScript body. Full original comparison pinned, exact 18edf7d rollback retained; Android retest pending.
 - Distribution: single reviewed Arcsen_QA.lua, no production/loadstring edits.
+
+## Direct original native source upgrade from 0877f63
+- Four modules use actual approved original construction statements (Layout, View, SettingsView, HistoryView); 72 unchanged, 193 edges unchanged.
+- Single distribution starts with the direct original native constructor, not duplicated in Layout service.
+- 330/339 exact noncomment source-line matches across ten approved spans, verified against full original Git blob.
+- Two additional native API-double tests cover partial allocation failure rollback and direct source addset/addchat/message workflow.
+- Keep all approval checks, Local Fixture, real host boundary, and exact 0877f63 rollback; actual Android retest pending.

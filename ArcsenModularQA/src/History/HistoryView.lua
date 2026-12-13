@@ -64,38 +64,116 @@ local function scaleRow(v,r)
     if r.scale.Scale~=value then r.scale.Scale=value end
 end
 function H.updateTweens(v) for _,r in pairs(v.historyRows or {}) do scaleRow(v,r); generation(v,r) end end
-local function createRow(v,id)
+-- Original addchat native construction (L14070–14099, L14120–14132,
+-- L14141–14154). Its legacy global/file handlers are not imported.
+local function addchat(v,id)
     local U,E=v.env.UDim2,v.env.Enum
+    local UDim2,Enum=U,E
+    local C=v.env.Color3
+    local Color3={fromRGB=C.fromRGB,new=C.new or function(r,g,b)return C.fromRGB(r*255,g*255,b*255)end}
     local scope=Cleanup.new()
     local r={id=id,scope=scope,editing=false}
-    r.root=v:button(id,v.history,"",U.new(1,-8,0,57),nil,function() if not r.editing then return v.app:selectChat(id) end end,scope)
-    r.root.ClipsDescendants=true;r.root.BorderMode=E.BorderMode.Inset;r.root.BorderSizePixel=5
-    r.root.BackgroundColor3=v.env.Color3.fromRGB(255,255,255)
-    r.scale=v:make("UIScale","TabScale",r.root,{Scale=1})
-    v:make("UIStroke","TabStroke",r.root,{Color=v.env.Color3.fromRGB(255,255,255),Thickness=1,ApplyStrokeMode=E.ApplyStrokeMode.Border})
-    r.title=v:make("TextBox","Name",r.root,{Size=U.new(1,-46,0,22),Position=U.fromOffset(4,3),Text="",TextEditable=false,
-        ClearTextOnFocus=false,TextWrapped=false,TextXAlignment=E.TextXAlignment.Left,TextSize=15,Font=E.Font.SourceSansSemibold,
-        TextColor3=v.env.Color3.fromRGB(255,255,255),BackgroundTransparency=1,BorderSizePixel=0,RichText=false})
+    local scr,gpt,nchat,gen=v.history,v.root,id,""
+    local Instance={new=function(kind)
+        local obj=v.env.Instance.new(kind)
+        scope:add(function() obj:Destroy() end)
+        return obj
+    end}
+    local function Corner(_,radius,obj) v:corner(obj,radius) end
+    local ok=pcall(function()
+  local btn = Instance.new("TextButton")
+  btn.Name = tostring(nchat or "Unknown Chat")
+  btn.Size = UDim2.new(1,0,0,40)
+  btn.BackgroundColor3 = Color3.fromRGB(255,255,255)
+  btn.BorderMode = Enum.BorderMode.Inset
+  btn.BorderSizePixel = 5
+  btn.BackgroundTransparency = 0.75
+  btn.AutomaticSize = Enum.AutomaticSize.Y
+  btn.Text = ""
+  btn.Parent = scr
+  Corner(0,5,btn)
+
+  local scale = Instance.new("UIScale")
+  scale.Scale = 0.8
+  scale.Parent = btn
+
+  local titleBox = Instance.new("TextBox")
+  titleBox.Name = "Name"
+  titleBox.Size = UDim2.new(1,-34,0,30)
+  titleBox.BackgroundTransparency = 1
+  titleBox.TextXAlignment = Enum.TextXAlignment.Left
+  titleBox.TextYAlignment = Enum.TextYAlignment.Center
+  titleBox.TextSize = 22
+  titleBox.TextScaled = true
+  titleBox.ClearTextOnFocus = false
+  titleBox.TextColor3 = Color3.new(1,1,1)
+  titleBox.Active = false
+  titleBox.TextEditable = false
+  titleBox.Text = tostring(gen or "New Chat")
+  titleBox.Parent = btn
+  local more = Instance.new("TextButton")
+  more.Name = "More"
+  more.Size = UDim2.new(0,30,0,30)
+  more.Position = UDim2.new(1,-30,0,0)
+  more.Text = "•••"
+  more.BorderMode = Enum.BorderMode.Inset
+  more.BorderSizePixel = 2
+  more.BackgroundTransparency = 0.75
+  more.TextScaled = true
+  more.TextColor3 = Color3.new(1,1,1)
+  more.BackgroundColor3 = Color3.fromRGB(255,255,255)
+  more.Parent = btn
+  Corner(0,3,more)
+  local options = Instance.new("ScrollingFrame")
+  options.Name = "Options"
+  options.Position = UDim2.new(0,0,0,34)
+  options.Size = UDim2.new(1,0,0,0)
+  options.BackgroundColor3 = Color3.fromRGB(0,0,0)
+  options.ScrollBarThickness = 0
+  options.AutomaticCanvasSize = Enum.AutomaticSize.Y
+  options.ScrollingDirection = Enum.ScrollingDirection.Y
+  options.CanvasSize = UDim2.new(0,0,0,0)
+  options.BorderMode = gpt.BorderMode
+  options.BorderSizePixel = 5
+  options.Visible = false
+  options.Parent = btn
+  Corner(0,5,options)
+
+    -- Use the original tab, title, more and options, while preserving the
+    -- bounded mobile row geometry and per-ChatID request/session ownership.
+    r.root,r.scale,r.title,r.more,r.options=btn,scale,titleBox,more,options
+    btn.Size=U.new(1,-8,0,57);btn.AutomaticSize=E.AutomaticSize.None;btn.AutoButtonColor=true
+    btn.ClipsDescendants=true;btn.TextScaled=false;btn.RichText=false
+    scale.Name="TabScale";scale.Scale=1
+    v:make("UIStroke","TabStroke",btn,{Color=C.fromRGB(255,255,255),Thickness=1,ApplyStrokeMode=E.ApplyStrokeMode.Border})
+    titleBox.Size=U.new(1,-46,0,22);titleBox.Position=U.fromOffset(4,3);titleBox.TextScaled=false
+    titleBox.Font=E.Font.SourceSansSemibold;titleBox.TextSize=15;titleBox.TextWrapped=false
+    titleBox.BorderSizePixel=0;titleBox.RichText=false
+    more.Position=U.new(1,-34,0,1);more.TextWrapped=true;more.AutoButtonColor=true;more.RichText=false
+    options.Size=U.new(1,-6,0,34);options.Position=U.fromOffset(3,56)
+    options.BackgroundTransparency=1;options.AutomaticCanvasSize=E.AutomaticSize.None
+    for _,obj in ipairs({btn,titleBox,more}) do pcall(function()obj.TextDirection=E.TextDirection.Auto end) end
+    scope:connect(btn.Activated,function()
+        if v.opened and not v.destroyed and not r.editing then v.app:_action(function()return v.app:selectChat(id)end) end
+    end)
+    scope:connect(more.Activated,function()
+        if not v.opened or v.destroyed then return end
+        v.app:_action(function()
+            r.actionsOpen=not r.actionsOpen
+            r.root.Size=U.new(1,-8,0,r.actionsOpen and 91 or 57)
+            r.options.Visible=r.actionsOpen;r.rename.Visible=r.actionsOpen;r.pin.Visible=r.actionsOpen;r.delete.Visible=r.actionsOpen
+            return true
+        end)
+    end)
+    end)
+    if not ok then scope:destroy();error("Original history row construction failed.") end
     r.badge=v:label("UnreadBadge",r.root,"",U.fromOffset(38,20),U.new(1,-42,0,32),12)
-    r.badge.BackgroundTransparency=0; r.badge.BackgroundColor3=v.env.Color3.fromRGB(182,45,65); v:corner(r.badge,6)
+    r.badge.BackgroundTransparency=0; r.badge.BackgroundColor3=C.fromRGB(182,45,65); v:corner(r.badge,6)
     r.date=v:label("CreatedDate",r.root,"",U.new(1,-46,0,29),U.fromOffset(4,25),12); r.date.TextXAlignment=E.TextXAlignment.Left
-    r.more=v:button("More",r.root,"•••",U.fromOffset(30,30),U.new(1,-34,0,1),function()
-        r.actionsOpen=not r.actionsOpen
-        r.root.Size=U.new(1,-8,0,r.actionsOpen and 91 or 57)
-        r.options.Visible=r.actionsOpen;r.rename.Visible=r.actionsOpen;r.pin.Visible=r.actionsOpen;r.delete.Visible=r.actionsOpen
-        return true
-    end,scope)
-    r.more.BackgroundColor3=v.env.Color3.fromRGB(255,255,255);r.more.BackgroundTransparency=.75;r.more.BorderMode=E.BorderMode.Inset;r.more.BorderSizePixel=2;r.more.TextScaled=true
-    -- Original addchat Options scrolling-frame ownership (L14141–14155).
-    r.options=v:make("ScrollingFrame","Options",r.root,{Size=U.new(1,-6,0,34),Position=U.fromOffset(3,56),
-        BackgroundColor3=v.env.Color3.fromRGB(0,0,0),BackgroundTransparency=1,BorderMode=E.BorderMode.Inset,
-        BorderSizePixel=5,CanvasSize=U.fromOffset(0,0),ScrollBarThickness=0,
-        ScrollingDirection=E.ScrollingDirection.Y,Visible=false})
-    v:corner(r.options,5)
     r.rename=v:button("Rename",r.options,"Rename",U.new(.34,-3,0,30),U.fromOffset(0,0),function()
         if v.state.readOnly then return false,"Chat is read-only." end
         if v.renameRow and v.renameRow~=r then v.renameRow.title:ReleaseFocus() end
-        r.editing=true; v.renameRow=r; r.title.TextEditable=true; r.title:CaptureFocus()
+        r.editing=true; v.renameRow=r; r.title.TextEditable=true; r.title.Active=true; r.title:CaptureFocus()
     end,scope); r.rename.TextSize=12
     r.pin=v:button("Pin",r.options,"Pin",U.new(.30,-3,0,30),U.new(.34,0,0,0),function()
         local c=v.state.chats[id]; if c then return v.app:pinChat(id,not c.pinned) end
@@ -105,7 +183,7 @@ local function createRow(v,id)
     scope:connect(r.title.FocusLost,function()
         if not r.editing then return end
         r.editing=false; if v.renameRow==r then v.renameRow=nil end
-        r.title.TextEditable=false
+        r.title.TextEditable=false;r.title.Active=false
         local ok,reason=v.app:renameChat(id,r.title.Text)
         if not ok then local c=v.state.chats[id]; if c then r.title.Text=c.title end; v:status(reason) end
         H.refresh(v)
@@ -171,7 +249,7 @@ function H.refresh(v)
     local hereRow=special(v,"HereChat",hereLabel,1,function() return v.app:selectHereChat() end)
     hereRow.BackgroundTransparency=v.hereOpen and .4 or .75
     for i,c in ipairs(ordered) do
-        local r=v.historyRows[c.id] or createRow(v,c.id)
+        local r=v.historyRows[c.id] or addchat(v,c.id)
         r.root.LayoutOrder=i+10
         if not r.editing and r.title.Text~=c.title then r.title.Text=c.title end
         r.root.BackgroundTransparency=(state.activeId==c.id and not v.hereOpen) and .5 or .78

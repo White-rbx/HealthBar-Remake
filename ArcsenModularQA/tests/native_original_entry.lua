@@ -130,4 +130,46 @@ check("automatic native entry connects authorized optional QA category and origi
     entry:Destroy();m:drain();assert(#q:GetChildren()==0 and slot.Name=="ChatGPT" and #slot:GetChildren()==0 and m:count()==0)
     p:Destroy()
 end)
+check("direct original source constructor failure restores borrowed root and leaves zero resources",function()
+    local m,p,screen,menu,slot,button,entry,other,api,status=setup()
+    local new=api.Instance.new
+    local calls=0
+    api.Instance={new=function(kind)
+        calls+=1
+        if calls==10 then error("synthetic native allocation failure") end
+        return new(kind)
+    end}
+    local instances=m:instanceCount()
+    Auto(api,entry);m:drain()
+    assert(calls>=10 and slot.Name=="ChatGPT" and #slot:GetChildren()==0 and slot.BackgroundTransparency==.7)
+    assert(not button:FindFirstChild("Counter") and other:FindFirstChild("Keep"))
+    assert(m:count()==0 and m:timerCount()==0 and m:instanceCount()==instances)
+    p:Destroy();assert(m:instanceCount()==0)
+end)
+check("direct original addchat, addset and MessageOut operate within automatic host",function()
+    local m,p,screen,menu,slot,button,entry,other,api=setup()
+    screen:SetAttribute("ArcsenOpenOnMount",true)
+    Auto(api,entry)
+    local nativeWindow=slot:FindFirstChild("Window")
+    local settingsPage=nativeWindow:FindFirstChild("InsideWindow"):FindFirstChild("SettingsPage")
+    local settings=settingsPage:FindFirstChild("Settings")
+    assert(settings:FindFirstChild("API"):FindFirstChild("Inside"))
+    slot:FindFirstChild("List"):FindFirstChild("BarUI"):FindFirstChild("Settings").Activated:Fire()
+    local category=settings:FindFirstChild("ChatSettings")
+    local was=category:FindFirstChild("Inside").Visible
+    category:FindFirstChild("ChatSettingsHeader").Activated:Fire()
+    assert(category:FindFirstChild("Inside").Visible~=was)
+    findDescendant(slot,"BackToChat").Activated:Fire()
+    local box=findDescendant(slot,"ChatTextBox")
+    box.Text="fixture visual";findDescendant(slot,"ChatSend").Activated:Fire();m:advance(1.6);m:drain()
+    local row=findDescendant(slot,"MessageOut");assert(row and row:FindFirstChild("Name"))
+    assert(findDescendant(slot,"DeclarativeUI"))
+    local hist=slot:FindFirstChild("List"):FindFirstChild("History")
+    local tab
+    for _,candidate in ipairs(hist:GetChildren()) do if candidate:FindFirstChild("Name") and candidate:FindFirstChild("More") then tab=candidate;break end end
+    assert(tab and tab:FindFirstChild("Options"))
+    tab:FindFirstChild("More").Activated:Fire();assert(tab:FindFirstChild("Options").Visible)
+    entry:Destroy();m:drain();assert(slot.Name=="ChatGPT" and #slot:GetChildren()==0 and m:count()==0)
+    p:Destroy();assert(m:instanceCount()==0)
+end)
 print("NATIVE ORIGINAL ENTRY RESULT: "..count.." PASS / 0 FAIL")

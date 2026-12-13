@@ -1,6 +1,376 @@
--- Arcsen modular Private QA (generated from src/). Local Fixture default.
--- Authorized native host only; static local module resolution.
--- See docs/Android_QA_TH.md. Do not edit this generated artifact.
+-- Arcsen Private QA: supported original native source + verified Mega Update services.
+-- Authorized native host only; Local Fixture default. Single LocalScript distribution.
+-- See ArcsenModularQA/docs/ORIGINAL_SOURCE_UPGRADE.md.
+
+-- DIRECT ORIGINAL SOURCE: original blob 6d524df9d85a601eb5e77170fa274f50ada1b56f.
+-- L750-869, L894-995, L21644-21669 and L2313-2332 are the actual native
+-- constructor statements from the original application. Native lifecycle,
+-- mobile viewport and safe text rendering changes are deliberately localized.
+local function mountOriginalNative(v,parent,branding)
+    local U,D,C,E=v.env.UDim2,v.env.UDim,v.env.Color3,v.env.Enum
+    local UDim2,UDim,Enum=U,D,E
+    local black=C.fromRGB(0,0,0)
+    local Color3={fromRGB=C.fromRGB,new=C.new or function(r,g,b) return C.fromRGB(r*255,g*255,b*255) end}
+    local constructed={}
+    local Instance={new=function(kind)
+        local obj=v.env.Instance.new(kind)
+        table.insert(constructed,obj)
+        return obj
+    end}
+    local function Corner(_,radius,obj) v:corner(obj,radius) end
+    local function ListLayout(obj,_,pad)
+        return v:make("UIListLayout","UIListLayout",obj,{Padding=UDim.new(0,pad),
+            SortOrder=Enum.SortOrder.LayoutOrder,HorizontalAlignment=Enum.HorizontalAlignment.Center})
+    end
+    local ASMBorder,LJMRound
+    local function Stroke(obj,_,r,g,b,_,width)
+        return v:make("UIStroke","HeaderStroke",obj,{Color=Color3.fromRGB(r,g,b),Thickness=width,ApplyStrokeMode=Enum.ApplyStrokeMode.Border})
+    end
+    local function Gradient(obj,rotation,_,_,colors)
+        local gradient=v:gradient(obj,colors[1],colors[#colors])
+        gradient.Rotation=rotation
+        return gradient
+    end
+    local props={
+        BackgroundColor3=black,BackgroundTransparency=.2,Size=U.new(.8,0,.8,0),
+        Position=U.new(.5,0,.5,0),AnchorPoint=v.env.Vector2.new(.5,.5),
+        BorderMode=E.BorderMode.Inset,BorderSizePixel=5,ClipsDescendants=true,Visible=false}
+    local gpt
+    if v.options.adoptRoot==true then
+        -- Original L550–555 / L750: the designated ChatGPT object IS gpt,
+        -- renamed in place. Only an empty, explicitly approved native slot.
+        assert(parent:IsA("Frame") and parent.Name=="ChatGPT" and #parent:GetChildren()==0)
+        assert(parent.Parent and parent.Parent.Name=="Menu" and not parent.Parent:FindFirstChild("Arcsen"))
+        gpt=parent;v.root=gpt;v.adoptedRoot={properties={},children={},attribute=gpt:GetAttribute("ArcsenStructure")}
+        for k in pairs(props) do table.insert(v.adoptedRoot.properties,{key=k,value=gpt[k]}) end
+        table.insert(v.adoptedRoot.properties,{key="Name",value=gpt.Name})
+        -- Original property assignments run below on the exact host slot.
+    else
+        gpt=v:make("Frame","Arcsen",parent,props);v.root=gpt
+    end
+    local ok,err=pcall(function()
+gpt.Name = "Arcsen"
+gpt.BackgroundTransparency = 0.2
+gpt.Size = UDim2.new(0.8,0,0.8,0)
+gpt.Position = UDim2.new(0.1,0,1,0) -- Open: Y(0.22,0)
+gpt.BorderMode = Enum.BorderMode.Inset
+gpt.BorderSizePixel = 5
+Corner(0,8,gpt)
+    gpt.BackgroundColor3=Color3.fromRGB(0,0,0)
+    gpt.AnchorPoint=v.env.Vector2.new(.5,.5)
+    gpt.Position=UDim2.new(.5,0,.5,0)
+    gpt.ClipsDescendants=true;gpt.Visible=false
+    v.hostScale=v:make("UIScale","ArcsenHostScale",gpt,{Scale=1})
+
+local f1 = Instance.new("Frame")
+f1.Name = "List"
+f1.Active = false
+f1.ClipsDescendants = true
+f1.Size = UDim2.new(0.3,0,1,0)
+f1.BackgroundColor3 = Color3.fromRGB(89, 89, 89)
+f1.BorderMode = gpt.BorderMode
+f1.BorderSizePixel = 5
+f1.Parent = gpt
+Corner(0,8,f1)
+Gradient(f1, 90,0,0,{Color3.fromRGB(85,85,255),Color3.fromRGB(0,0,127)})
+
+local f2 = Instance.new("Frame")
+f2.Name = "Window"
+f2.Active = false
+f2.ClipsDescendants = true
+f2.Size = UDim2.new(0.7,-5,1,0)
+f2.Position = UDim2.new(0.3,5,0,0)
+f2.BackgroundTransparency = 1
+f2.BorderMode = gpt.BorderMode
+f2.BorderSizePixel = 5
+f2.Parent = gpt
+Corner(0,8,f2)
+
+--—————————————————————————————————————————————
+
+local bar = Instance.new("Frame")
+bar.Name = "BarUI"
+bar.Size = UDim2.new(1,0,0,50)
+bar.BorderMode = gpt.BorderMode
+bar.BorderSizePixel = 5
+bar.Parent = f1
+Corner(0,8,bar)
+Gradient(bar, 45, 0,0, {Color3.fromRGB(85,170,255), Color3.fromRGB(0,85,255)})
+
+local topic = Instance.new("TextLabel")
+topic.Name = "Topic"
+topic.Size = UDim2.new(0.5,0,1,0)
+topic.BackgroundTransparency = 1
+topic.BackgroundColor3 = Color3.fromRGB(0,85,255)
+topic.TextSize = 16
+topic.TextScaled = true
+topic.TextWrapped = true
+topic.RichText = true
+topic.TextXAlignment = Enum.TextXAlignment.Left
+topic.TextColor3 = Color3.new(1,1,1)
+topic.Text = '<u><b><stroke color="rgb(0,255,255)" thickness="1">Arcsen</stroke></b></u>'
+topic.Parent = bar
+
+local vers = Instance.new("TextLabel")
+vers.Name = "Version"
+vers.Size = UDim2.new(0.9,0,0,15)
+vers.Position = UDim2.new(0.05,0,0,52)
+vers.BackgroundColor3 = Color3.fromRGB(85,85,255)
+vers.TextSize = 16
+vers.TextScaled = true
+vers.TextWrapped = true
+vers.RichText = true
+vers.TextXAlignment = Enum.TextXAlignment.Center
+vers.TextColor3 = Color3.new(1,1,1)
+vers.Text = "Clean QA • M9" -- existing QA label; do not claim legacy release version.
+vers.Parent = f1
+Corner(0,3,vers)
+
+local set = Instance.new("ImageButton")
+set.Name = "Settings"
+set.Size = UDim2.new(0,40,0,40)
+set.Position = UDim2.new(1,-40,0,0)
+set.BackgroundColor3 = Color3.fromRGB(255,255,255)
+set.BackgroundTransparency = 0.75
+set.Image = "rbxassetid://109951202940492"
+set.Parent = bar
+Corner(0,5,set)
+Stroke(set, ASMBorder, 255,255,255, LJMRound, 1, 0)
+local set_g = Gradient(set, 45,0,0,{Color3.new(1,1,1),Color3.new(1,1,1),},{0,1,0})
+set_g.Parent = set:FindFirstChild("HeaderStroke")
+
+local new = Instance.new("ImageButton")
+new.Name = "new"
+new.Size = UDim2.new(0,40,0,40)
+new.Position = UDim2.new(1,-85,0,0)
+new.BackgroundColor3 = Color3.fromRGB(255,255,255)
+new.BackgroundTransparency = 0.75
+new.Image = "rbxassetid://73984153023004"
+new.Parent = bar
+Corner(0,5,new)
+Stroke(new, ASMBorder, 255,255,255, LJMRound, 1, 0)
+local set_n =Gradient(new, 45,0,0,{Color3.new(1,1,1),Color3.new(1,1,1),},{0,1,0})
+set_n.Parent = new:FindFirstChild("HeaderStroke")
+
+local scr = Instance.new("ScrollingFrame")
+scr.Name = "History"
+scr.Position = UDim2.new(0,0,0,72)
+scr.Size = UDim2.new(1,0,1,-72)
+scr.BackgroundTransparency = 1
+scr.ScrollBarThickness = 0
+scr.AutomaticCanvasSize = Enum.AutomaticSize.Y
+scr.ScrollingDirection = Enum.ScrollingDirection.Y
+scr.CanvasSize = UDim2.new(0,0,0,0)
+scr.BorderMode = gpt.BorderMode
+scr.BorderSizePixel = 5
+scr.Parent = f1
+ListLayout(scr,0,8,"HCenter", "VTop", "SLayout", "FillV")
+
+local inf2 = Instance.new("Frame")
+inf2.Name = "InsideWindow"
+inf2.Size = UDim2.new(1,0,1,0)
+inf2.BackgroundTransparency = 1
+inf2.Active = false
+inf2.Parent = f2
+-- M9 owns the header and page layout within InsideWindow.
+
+local chat = Instance.new("Frame")
+chat.Name = "Chat"
+chat.Size = UDim2.new(1,0,1,0)
+chat.BackgroundTransparency = 1
+chat.Active = false
+chat.Parent = inf2
+
+--————————————————————————————————————————————
+
+-- Composer lifecycle is owned by the validated Mega Update request engine.
+
+local c_fr = Instance.new("Frame")
+c_fr.Name = "ChatFrame"
+c_fr.Size = UDim2.new(1,0,1,-55)
+c_fr.BackgroundTransparency = 1
+c_fr.ClipsDescendants = true
+c_fr.Parent = chat
+
+local c_scr = Instance.new("ScrollingFrame")
+c_scr.Name = "CurrentChat"
+c_scr.Size = UDim2.new(1,0,1,0)
+c_scr.BackgroundColor3 = Color3.fromRGB(0,0,0)
+c_scr.ScrollBarThickness = 0
+c_scr.AutomaticCanvasSize = Enum.AutomaticSize.None
+c_scr.ScrollingDirection = Enum.ScrollingDirection.Y
+c_scr.ClipsDescendants = true
+c_scr.CanvasSize = UDim2.new(0,0,0,0)
+c_scr.BorderMode = gpt.BorderMode
+c_scr.BorderSizePixel = 5
+c_scr.Parent = c_fr
+ListLayout(c_scr,0,5,"HLeft", "VTop", "SLayout", "FillV")
+Corner(0,8,c_scr)
+
+local c_input = Instance.new("Frame")
+c_input.Name = "ChatInput"
+c_input.Size = UDim2.new(1,0,0,50)
+c_input.Position = UDim2.new(0,0,1,-50)
+c_input.BackgroundColor3 = Color3.fromRGB(64,64,64)
+c_input.BorderMode = Enum.BorderMode.Inset
+c_input.BorderSizePixel = 5
+c_input.Active = false
+c_input.Parent = chat
+Corner(0,8,c_input)
+
+-- Preserve the original TextBox within the already verified mobile scroll viewport.
+local editor=v:make("ScrollingFrame","EditorScroll",c_input,{Size=UDim2.new(1,-90,1,-6),Position=UDim2.fromOffset(3,3),
+    CanvasSize=UDim2.fromOffset(0,0),BackgroundTransparency=1,BorderSizePixel=0,
+    ScrollingDirection=Enum.ScrollingDirection.Y,ScrollBarThickness=3,ClipsDescendants=true})
+local c_box = Instance.new("TextBox")
+c_box.Name = "ChatTextBox"
+c_box.Size = UDim2.new(1,-90,1,0)
+c_box.BorderMode = Enum.BorderMode.Inset
+c_box.BorderSizePixel = 5
+c_box.BackgroundTransparency = 1
+c_box.TextScaled = false
+c_box.TextSize = 22
+c_box.TextColor3 = Color3.new(1,1,1)
+c_box.TextXAlignment = Enum.TextXAlignment.Left
+c_box.Text = ""
+c_box.PlaceholderText = "Type /Help or say something..."
+c_box.PlaceholderColor3 = Color3.fromRGB(150,150,150)
+c_box.ClearTextOnFocus = false
+c_box.MultiLine = true
+c_box.Parent = editor
+
+local c_b_send = Instance.new("TextButton")
+c_b_send.Name = "ChatSend"
+c_b_send.Size = UDim2.new(0,40,0,40)
+c_b_send.Position = UDim2.new(1,-130,0,0)
+c_b_send.BorderMode = Enum.BorderMode.Inset
+c_b_send.BorderSizePixel = 5
+c_b_send.BackgroundColor3 = Color3.new(0,0.5,0)
+c_b_send.TextColor3 = Color3.new(0,1,0)
+c_b_send.TextScaled = true
+c_b_send.Text = "✓"
+c_b_send.Parent = c_input
+Corner(0,8,c_b_send)
+
+local c_b_more = Instance.new("TextButton")
+c_b_more.Name = "ChatMore"
+c_b_more.Size = UDim2.new(0,40,0,40)
+c_b_more.Position = UDim2.new(1,-40,0,0)
+c_b_more.BorderMode = Enum.BorderMode.Inset
+c_b_more.BorderSizePixel = 5
+c_b_more.BackgroundColor3 = Color3.new(0.4,0.4,0.4)
+c_b_more.TextColor3 = Color3.new(1,1,1)
+c_b_more.TextScaled = true
+c_b_more.Text = "•••"
+c_b_more.Parent = c_input
+Corner(0,8,c_b_more)
+
+local c_options = Instance.new("ScrollingFrame")
+c_options.Name = "ChatOptions"
+c_options.Position = UDim2.new(1,-305, 0, 5)
+c_options.Size = UDim2.new(0,300,0,-10)
+c_options.BackgroundColor3 = Color3.fromRGB(50,50,50)
+c_options.ScrollBarThickness = 0
+c_options.AutomaticCanvasSize = Enum.AutomaticSize.Y
+c_options.ScrollingDirection = Enum.ScrollingDirection.Y
+c_options.CanvasSize = UDim2.new(0,0,0,0)
+c_options.BorderMode = gpt.BorderMode
+c_options.BorderSizePixel = 5
+c_options.Visible = false
+c_options.Parent = c_fr
+ListLayout(c_options,0,3,"HCenter", "VTop", "SLayout", "FillV")
+Corner(0,8,c_options)
+    local frame=Instance.new("Frame")
+    frame.Name="ArcsenWelcome"
+    frame.ZIndex=1
+    frame.BackgroundTransparency=1
+    frame.BorderSizePixel=0
+    frame.Active=false
+    frame.Visible=false
+    frame.Parent=c_fr
+    local function line(name,y,height,size,font)
+        local label=Instance.new("TextLabel")
+        label.Name=name
+        label.BackgroundTransparency=1
+        label.Position=UDim2.new(0,12,0.5,y)
+        label.Size=UDim2.new(1,-24,0,height)
+        label.Font=font
+        label.TextSize=size
+        label.TextColor3=c_box.TextColor3
+        label.TextWrapped=true
+        label.RichText=false -- Do not interpret user-controlled greeting markup.
+        label.Active=false
+        label.ZIndex=1
+        label.Parent=frame
+        return label
+    end
+    local title=line("Greeting",-52,55,25,Enum.Font.SourceSansSemibold)
+    local subtitle=line("WelcomePrompt",3,48,18,Enum.Font.SourceSans)
+local settingsPage=Instance.new("Frame")
+settingsPage.Name="SettingsPage"
+settingsPage.Size=UDim2.fromScale(1,1)
+settingsPage.LayoutOrder=1
+settingsPage.BackgroundTransparency=1
+settingsPage.Parent=inf2
+
+local settings  = Instance.new("ScrollingFrame")
+settings.Name = "Settings"
+settings.Size = UDim2.new(1,0,1,-42)
+settings.Position = UDim2.fromOffset(0,42)
+settings.BackgroundTransparency = 1
+settings.BorderMode = Enum.BorderMode.Inset
+settings.BorderSizePixel = 5
+settings.CanvasSize = UDim2.new(0,0,0,0)
+settings.ScrollingDirection = Enum.ScrollingDirection.Y
+settings.ScrollBarThickness = 0
+settings.AutomaticCanvasSize = Enum.AutomaticSize.Y
+settings.Parent = settingsPage
+ListLayout(settings, 0,5, "HLeft", "VTop", "SLayout", "FillV")
+
+    -- Bind native originals directly to the verified services and responsive layout.
+    -- The previous generated properties are preserved where necessary for the
+    -- validated mobile keyboard and renderer lifecycle.
+    v.sidebar=f1;v.window=f2;v.bar=bar;v.topic=topic;v.version=vers
+    v.setButton=set;v.newButton=new
+    v.history=scr;v.historyLayout=scr:FindFirstChild("UIListLayout")
+    v.inside=inf2;v.chat=chat;v.chatFrame=c_fr
+    v.current=c_scr;v.messageLayout=c_scr:FindFirstChild("UIListLayout")
+    v.composer=c_input;v.editorScroll=editor;v.box=c_box
+    v.send=c_b_send;v.more=c_b_more;v.inputPanel=c_options
+    v.inputList=c_options:FindFirstChild("UIListLayout")
+    v.welcome=frame;v.greeting=title;v.subtitle=subtitle
+    v.settingsPage=settingsPage;v.settings=settings;v.settingsList=settings:FindFirstChild("UIListLayout")
+    bar.BackgroundColor3=Color3.fromRGB(255,255,255)
+    vers.BackgroundTransparency=0;vers.Font=Enum.Font.SourceSansSemibold;vers.RichText=false
+    for _,icon in ipairs({set,new}) do icon.BorderSizePixel=0;icon.ScaleType=Enum.ScaleType.Fit end
+    scr.BackgroundColor3=Color3.fromRGB(0,0,0);scr.ScrollBarThickness=3;scr.ClipsDescendants=true
+    inf2.ClipsDescendants=true
+    c_scr.AutomaticCanvasSize=Enum.AutomaticSize.Y;c_scr.ScrollBarThickness=3
+    c_box.Size=UDim2.new(1,-5,1,0);c_box.BorderSizePixel=0;c_box.TextYAlignment=Enum.TextYAlignment.Center
+    c_box.TextWrapped=true;c_box.RichText=false;c_box.Font=Enum.Font.SourceSans
+    c_b_send.RichText=false;c_b_more.RichText=false
+    c_options.Size=UDim2.new(0,300,0,180);c_options.ScrollBarThickness=3;c_options.ClipsDescendants=true;c_options.ZIndex=3
+    c_options.BackgroundTransparency=0
+    v.inputList.Padding=UDim.new(0,5)
+    frame.Size=UDim2.fromScale(1,1);subtitle.TextTransparency=.2
+    settingsPage.Visible=false;settings.BackgroundColor3=Color3.fromRGB(32,32,32)
+    settings.BackgroundTransparency=0;settings.ScrollBarThickness=3;settings.ClipsDescendants=true;Corner(0,8,settings)
+    if gpt.SetAttribute then gpt:SetAttribute("ArcsenStructure","OriginalNativePort") end
+
+    end)
+    if not ok then
+        -- Never leak partial native construction or a foreign host child.
+        for i=#constructed,1,-1 do pcall(function() constructed[i]:Destroy() end) end
+        error("Original native constructor failed.")
+    end
+    if v.adoptedRoot then
+        for _,obj in ipairs(constructed) do if obj.Parent==gpt then table.insert(v.adoptedRoot.children,obj) end end
+    end
+    for _,obj in ipairs(constructed) do
+        if obj:IsA("TextLabel") or obj:IsA("TextBox") or obj:IsA("TextButton") then pcall(function() obj.TextDirection=Enum.TextDirection.Auto end) end
+    end
+end
+
 local factories = {}
 
 -- BEGIN MODULAR src:AnimationPack SHA256 8a10736cc3462e5226215e74e0f32fe6a6872b193c5898d5e829ce75314c03a0
@@ -3787,7 +4157,7 @@ return H
 end
 -- END ORIGINAL src:History
 
--- BEGIN MODULAR src:HistoryView SHA256 847ea32647aa1a8425de05f79083e3b154a590f091c562497e1c12ed0e3f1394
+-- BEGIN MODULAR src:HistoryView SHA256 4dbfdbdc0c60416140d3dac7173410ffc289351b821e39f13147b91dc0466d8f
 factories["src:HistoryView"] = function(require, script)
 -- Targeted native history rows, bounded pinned paging, actual generation tweens.
 local History=if script then require(script.Parent.History) else require("./History")
@@ -3855,38 +4225,116 @@ local function scaleRow(v,r)
     if r.scale.Scale~=value then r.scale.Scale=value end
 end
 function H.updateTweens(v) for _,r in pairs(v.historyRows or {}) do scaleRow(v,r); generation(v,r) end end
-local function createRow(v,id)
+-- Original addchat native construction (L14070–14099, L14120–14132,
+-- L14141–14154). Its legacy global/file handlers are not imported.
+local function addchat(v,id)
     local U,E=v.env.UDim2,v.env.Enum
+    local UDim2,Enum=U,E
+    local C=v.env.Color3
+    local Color3={fromRGB=C.fromRGB,new=C.new or function(r,g,b)return C.fromRGB(r*255,g*255,b*255)end}
     local scope=Cleanup.new()
     local r={id=id,scope=scope,editing=false}
-    r.root=v:button(id,v.history,"",U.new(1,-8,0,57),nil,function() if not r.editing then return v.app:selectChat(id) end end,scope)
-    r.root.ClipsDescendants=true;r.root.BorderMode=E.BorderMode.Inset;r.root.BorderSizePixel=5
-    r.root.BackgroundColor3=v.env.Color3.fromRGB(255,255,255)
-    r.scale=v:make("UIScale","TabScale",r.root,{Scale=1})
-    v:make("UIStroke","TabStroke",r.root,{Color=v.env.Color3.fromRGB(255,255,255),Thickness=1,ApplyStrokeMode=E.ApplyStrokeMode.Border})
-    r.title=v:make("TextBox","Name",r.root,{Size=U.new(1,-46,0,22),Position=U.fromOffset(4,3),Text="",TextEditable=false,
-        ClearTextOnFocus=false,TextWrapped=false,TextXAlignment=E.TextXAlignment.Left,TextSize=15,Font=E.Font.SourceSansSemibold,
-        TextColor3=v.env.Color3.fromRGB(255,255,255),BackgroundTransparency=1,BorderSizePixel=0,RichText=false})
+    local scr,gpt,nchat,gen=v.history,v.root,id,""
+    local Instance={new=function(kind)
+        local obj=v.env.Instance.new(kind)
+        scope:add(function() obj:Destroy() end)
+        return obj
+    end}
+    local function Corner(_,radius,obj) v:corner(obj,radius) end
+    local ok=pcall(function()
+  local btn = Instance.new("TextButton")
+  btn.Name = tostring(nchat or "Unknown Chat")
+  btn.Size = UDim2.new(1,0,0,40)
+  btn.BackgroundColor3 = Color3.fromRGB(255,255,255)
+  btn.BorderMode = Enum.BorderMode.Inset
+  btn.BorderSizePixel = 5
+  btn.BackgroundTransparency = 0.75
+  btn.AutomaticSize = Enum.AutomaticSize.Y
+  btn.Text = ""
+  btn.Parent = scr
+  Corner(0,5,btn)
+
+  local scale = Instance.new("UIScale")
+  scale.Scale = 0.8
+  scale.Parent = btn
+
+  local titleBox = Instance.new("TextBox")
+  titleBox.Name = "Name"
+  titleBox.Size = UDim2.new(1,-34,0,30)
+  titleBox.BackgroundTransparency = 1
+  titleBox.TextXAlignment = Enum.TextXAlignment.Left
+  titleBox.TextYAlignment = Enum.TextYAlignment.Center
+  titleBox.TextSize = 22
+  titleBox.TextScaled = true
+  titleBox.ClearTextOnFocus = false
+  titleBox.TextColor3 = Color3.new(1,1,1)
+  titleBox.Active = false
+  titleBox.TextEditable = false
+  titleBox.Text = tostring(gen or "New Chat")
+  titleBox.Parent = btn
+  local more = Instance.new("TextButton")
+  more.Name = "More"
+  more.Size = UDim2.new(0,30,0,30)
+  more.Position = UDim2.new(1,-30,0,0)
+  more.Text = "•••"
+  more.BorderMode = Enum.BorderMode.Inset
+  more.BorderSizePixel = 2
+  more.BackgroundTransparency = 0.75
+  more.TextScaled = true
+  more.TextColor3 = Color3.new(1,1,1)
+  more.BackgroundColor3 = Color3.fromRGB(255,255,255)
+  more.Parent = btn
+  Corner(0,3,more)
+  local options = Instance.new("ScrollingFrame")
+  options.Name = "Options"
+  options.Position = UDim2.new(0,0,0,34)
+  options.Size = UDim2.new(1,0,0,0)
+  options.BackgroundColor3 = Color3.fromRGB(0,0,0)
+  options.ScrollBarThickness = 0
+  options.AutomaticCanvasSize = Enum.AutomaticSize.Y
+  options.ScrollingDirection = Enum.ScrollingDirection.Y
+  options.CanvasSize = UDim2.new(0,0,0,0)
+  options.BorderMode = gpt.BorderMode
+  options.BorderSizePixel = 5
+  options.Visible = false
+  options.Parent = btn
+  Corner(0,5,options)
+
+    -- Use the original tab, title, more and options, while preserving the
+    -- bounded mobile row geometry and per-ChatID request/session ownership.
+    r.root,r.scale,r.title,r.more,r.options=btn,scale,titleBox,more,options
+    btn.Size=U.new(1,-8,0,57);btn.AutomaticSize=E.AutomaticSize.None;btn.AutoButtonColor=true
+    btn.ClipsDescendants=true;btn.TextScaled=false;btn.RichText=false
+    scale.Name="TabScale";scale.Scale=1
+    v:make("UIStroke","TabStroke",btn,{Color=C.fromRGB(255,255,255),Thickness=1,ApplyStrokeMode=E.ApplyStrokeMode.Border})
+    titleBox.Size=U.new(1,-46,0,22);titleBox.Position=U.fromOffset(4,3);titleBox.TextScaled=false
+    titleBox.Font=E.Font.SourceSansSemibold;titleBox.TextSize=15;titleBox.TextWrapped=false
+    titleBox.BorderSizePixel=0;titleBox.RichText=false
+    more.Position=U.new(1,-34,0,1);more.TextWrapped=true;more.AutoButtonColor=true;more.RichText=false
+    options.Size=U.new(1,-6,0,34);options.Position=U.fromOffset(3,56)
+    options.BackgroundTransparency=1;options.AutomaticCanvasSize=E.AutomaticSize.None
+    for _,obj in ipairs({btn,titleBox,more}) do pcall(function()obj.TextDirection=E.TextDirection.Auto end) end
+    scope:connect(btn.Activated,function()
+        if v.opened and not v.destroyed and not r.editing then v.app:_action(function()return v.app:selectChat(id)end) end
+    end)
+    scope:connect(more.Activated,function()
+        if not v.opened or v.destroyed then return end
+        v.app:_action(function()
+            r.actionsOpen=not r.actionsOpen
+            r.root.Size=U.new(1,-8,0,r.actionsOpen and 91 or 57)
+            r.options.Visible=r.actionsOpen;r.rename.Visible=r.actionsOpen;r.pin.Visible=r.actionsOpen;r.delete.Visible=r.actionsOpen
+            return true
+        end)
+    end)
+    end)
+    if not ok then scope:destroy();error("Original history row construction failed.") end
     r.badge=v:label("UnreadBadge",r.root,"",U.fromOffset(38,20),U.new(1,-42,0,32),12)
-    r.badge.BackgroundTransparency=0; r.badge.BackgroundColor3=v.env.Color3.fromRGB(182,45,65); v:corner(r.badge,6)
+    r.badge.BackgroundTransparency=0; r.badge.BackgroundColor3=C.fromRGB(182,45,65); v:corner(r.badge,6)
     r.date=v:label("CreatedDate",r.root,"",U.new(1,-46,0,29),U.fromOffset(4,25),12); r.date.TextXAlignment=E.TextXAlignment.Left
-    r.more=v:button("More",r.root,"•••",U.fromOffset(30,30),U.new(1,-34,0,1),function()
-        r.actionsOpen=not r.actionsOpen
-        r.root.Size=U.new(1,-8,0,r.actionsOpen and 91 or 57)
-        r.options.Visible=r.actionsOpen;r.rename.Visible=r.actionsOpen;r.pin.Visible=r.actionsOpen;r.delete.Visible=r.actionsOpen
-        return true
-    end,scope)
-    r.more.BackgroundColor3=v.env.Color3.fromRGB(255,255,255);r.more.BackgroundTransparency=.75;r.more.BorderMode=E.BorderMode.Inset;r.more.BorderSizePixel=2;r.more.TextScaled=true
-    -- Original addchat Options scrolling-frame ownership (L14141–14155).
-    r.options=v:make("ScrollingFrame","Options",r.root,{Size=U.new(1,-6,0,34),Position=U.fromOffset(3,56),
-        BackgroundColor3=v.env.Color3.fromRGB(0,0,0),BackgroundTransparency=1,BorderMode=E.BorderMode.Inset,
-        BorderSizePixel=5,CanvasSize=U.fromOffset(0,0),ScrollBarThickness=0,
-        ScrollingDirection=E.ScrollingDirection.Y,Visible=false})
-    v:corner(r.options,5)
     r.rename=v:button("Rename",r.options,"Rename",U.new(.34,-3,0,30),U.fromOffset(0,0),function()
         if v.state.readOnly then return false,"Chat is read-only." end
         if v.renameRow and v.renameRow~=r then v.renameRow.title:ReleaseFocus() end
-        r.editing=true; v.renameRow=r; r.title.TextEditable=true; r.title:CaptureFocus()
+        r.editing=true; v.renameRow=r; r.title.TextEditable=true; r.title.Active=true; r.title:CaptureFocus()
     end,scope); r.rename.TextSize=12
     r.pin=v:button("Pin",r.options,"Pin",U.new(.30,-3,0,30),U.new(.34,0,0,0),function()
         local c=v.state.chats[id]; if c then return v.app:pinChat(id,not c.pinned) end
@@ -3896,7 +4344,7 @@ local function createRow(v,id)
     scope:connect(r.title.FocusLost,function()
         if not r.editing then return end
         r.editing=false; if v.renameRow==r then v.renameRow=nil end
-        r.title.TextEditable=false
+        r.title.TextEditable=false;r.title.Active=false
         local ok,reason=v.app:renameChat(id,r.title.Text)
         if not ok then local c=v.state.chats[id]; if c then r.title.Text=c.title end; v:status(reason) end
         H.refresh(v)
@@ -3962,7 +4410,7 @@ function H.refresh(v)
     local hereRow=special(v,"HereChat",hereLabel,1,function() return v.app:selectHereChat() end)
     hereRow.BackgroundTransparency=v.hereOpen and .4 or .75
     for i,c in ipairs(ordered) do
-        local r=v.historyRows[c.id] or createRow(v,c.id)
+        local r=v.historyRows[c.id] or addchat(v,c.id)
         r.root.LayoutOrder=i+10
         if not r.editing and r.title.Text~=c.title then r.title.Text=c.title end
         r.root.BackgroundTransparency=(state.activeId==c.id and not v.hereOpen) and .5 or .78
@@ -4483,7 +4931,7 @@ return Json
 end
 -- END ORIGINAL src:Json
 
--- BEGIN MODULAR src:Layout SHA256 a5f07dca63f73a8827813a5b1c2543b0ca683eb930de246dd202c56f30db7d86
+-- BEGIN MODULAR src:Layout SHA256 a34132bfb59e0cca9ead6c691adc303c8490e32705af99910b3ff82747dd402f
 factories["src:Layout"] = function(require, script)
 -- Logical dimensions; native view supplies actual scaled measurements.
 local Layout = {}
@@ -4502,118 +4950,9 @@ function Layout.composer(height, measured, keyboard, autoResize)
     return {composer = composer, scroll = math.max(0, remaining-composer), keyboard = keyboard,
         panel = math.max(0, math.min(336, remaining-composer-8))}
 end
--- Original-first native constructor. Ported from loadstring/Arcsen.lua,
--- blob 6d524df9d85a601eb5e77170fa274f50ada1b56f, L750–995, L2313–2332,
--- L21644–21669. The reviewed source spans are recorded in the reference manifest.
--- Construction is local and explicit; no loc.API, legacy loader or privileged APIs.
--- The original variables and parent relationships are retained. The Mega Update
--- binds to these exact objects, not to a second rebuilt/recolored shell.
 function Layout.mountOriginal(v,parent,branding)
-    local U,D,C,E=v.env.UDim2,v.env.UDim,v.env.Color3,v.env.Enum
-    local white,black=C.fromRGB(255,255,255),C.fromRGB(0,0,0)
-    local props={
-        BackgroundColor3=black,BackgroundTransparency=.2,Size=U.new(.8,0,.8,0),
-        Position=U.new(.5,0,.5,0),AnchorPoint=v.env.Vector2.new(.5,.5),
-        BorderMode=E.BorderMode.Inset,BorderSizePixel=5,ClipsDescendants=true,Visible=false}
-    local gpt
-    if v.options.adoptRoot==true then
-        -- Original L550–555 / L750: the designated ChatGPT object IS gpt,
-        -- renamed in place. Only an empty, explicitly approved native slot.
-        assert(parent:IsA("Frame") and parent.Name=="ChatGPT" and #parent:GetChildren()==0)
-        assert(parent.Parent and parent.Parent.Name=="Menu" and not parent.Parent:FindFirstChild("Arcsen"))
-        gpt=parent;v.root=gpt;v.adoptedRoot={properties={},children={},attribute=gpt:GetAttribute("ArcsenStructure")}
-        for k in pairs(props) do table.insert(v.adoptedRoot.properties,{key=k,value=gpt[k]}) end
-        table.insert(v.adoptedRoot.properties,{key="Name",value=gpt.Name})
-        for k,value in pairs(props) do gpt[k]=value end
-        gpt.Name="Arcsen"
-    else
-        gpt=v:make("Frame","Arcsen",parent,props);v.root=gpt
-    end
-    v:corner(gpt,8)
-    v.hostScale=v:make("UIScale","ArcsenHostScale",gpt,{Scale=1})
-    local f1=v:make("Frame","List",gpt,{Active=false,ClipsDescendants=true,Size=U.new(.3,0,1,0),
-        BackgroundColor3=C.fromRGB(89,89,89),BorderMode=gpt.BorderMode,BorderSizePixel=5})
-    v.sidebar=f1;v:corner(f1,8);v:gradient(f1,C.fromRGB(85,85,255),C.fromRGB(0,0,127))
-    local f2=v:make("Frame","Window",gpt,{Active=false,ClipsDescendants=true,Size=U.new(.7,-5,1,0),
-        Position=U.new(.3,5,0,0),BackgroundTransparency=1,BorderMode=gpt.BorderMode,BorderSizePixel=5})
-    v.window=f2;v:corner(f2,8)
-    local bar=v:make("Frame","BarUI",f1,{Size=U.new(1,0,0,50),BackgroundColor3=white,
-        BorderMode=gpt.BorderMode,BorderSizePixel=5})
-    v.bar=bar;v:corner(bar,8);v:gradient(bar,C.fromRGB(85,170,255),C.fromRGB(0,85,255)).Rotation=45
-    local topic=v:make("TextLabel","Topic",bar,{Size=U.new(.5,0,1,0),BackgroundTransparency=1,
-        BackgroundColor3=C.fromRGB(0,85,255),TextSize=16,TextScaled=true,TextWrapped=true,RichText=true,
-        TextXAlignment=E.TextXAlignment.Left,TextColor3=white,
-        Text='<u><b><stroke color="rgb(0,255,255)" thickness="1">Arcsen</stroke></b></u>'})
-    v.topic=topic
-    local vers=v:make("TextLabel","Version",f1,{Size=U.new(.9,0,0,15),Position=U.new(.05,0,0,52),
-        BackgroundColor3=C.fromRGB(85,85,255),BackgroundTransparency=0,TextSize=16,TextScaled=true,TextWrapped=true,
-        TextXAlignment=E.TextXAlignment.Center,TextColor3=white,Text="Clean QA • M9",RichText=false,
-        Font=E.Font.SourceSansSemibold})
-    v.version=vers;v:corner(vers,3)
-    local function originalIcon(name,image,x)
-        local obj=v:make("ImageButton",name,bar,{Size=U.new(0,40,0,40),Position=U.new(1,x,0,0),
-            BackgroundColor3=white,BackgroundTransparency=.75,Image=image,BorderSizePixel=0,ScaleType=E.ScaleType.Fit})
-        v:corner(obj,5);v:make("UIStroke","HeaderStroke",obj,{Color=white,Thickness=1,ApplyStrokeMode=E.ApplyStrokeMode.Border})
-        return obj
-    end
-    local set=originalIcon("Settings",branding.settings,-40)
-    local new=originalIcon("new",branding.newChat,-85)
-    v.setButton=set;v.newButton=new
-    local scr,historyLayout=v:list("History",f1,U.new(1,0,1,-72),U.new(0,0,0,72),black,1,8)
-    scr.BorderMode=gpt.BorderMode;scr.BorderSizePixel=5
-    v.history=scr;v.historyLayout=historyLayout
-    local inf2=v:make("Frame","InsideWindow",f2,{Size=U.new(1,0,1,0),BackgroundTransparency=1,Active=false,ClipsDescendants=true})
-    v.inside=inf2
-    local chat=v:make("Frame","Chat",inf2,{Size=U.new(1,0,1,0),BackgroundTransparency=1,Active=false})
-    v.chat=chat
-    local c_fr=v:make("Frame","ChatFrame",chat,{Size=U.new(1,0,1,-55),BackgroundTransparency=1,ClipsDescendants=true})
-    v.chatFrame=c_fr
-    local c_scr,messageLayout=v:list("CurrentChat",c_fr,U.new(1,0,1,0),nil,black,0,5)
-    c_scr.BorderMode=gpt.BorderMode;c_scr.BorderSizePixel=5;v:corner(c_scr,8)
-    v.current=c_scr;v.messageLayout=messageLayout
-    local c_input=v:make("Frame","ChatInput",chat,{Size=U.new(1,0,0,50),Position=U.new(0,0,1,-50),
-        BackgroundColor3=C.fromRGB(64,64,64),BorderMode=E.BorderMode.Inset,BorderSizePixel=5,Active=false})
-    v.composer=c_input;v:corner(c_input,8)
-    -- The verified keyboard/long-input improvement inserts only a scroll viewport
-    -- at the original TextBox position; the original composer and controls remain.
-    local editor=v:make("ScrollingFrame","EditorScroll",c_input,{Size=U.new(1,-90,1,-6),Position=U.fromOffset(3,3),
-        CanvasSize=U.fromOffset(0,0),BackgroundTransparency=1,BorderSizePixel=0,
-        ScrollingDirection=E.ScrollingDirection.Y,ScrollBarThickness=3,ClipsDescendants=true})
-    v.editorScroll=editor
-    local c_box=v:make("TextBox","ChatTextBox",editor,{Size=U.new(1,-5,1,0),BorderMode=E.BorderMode.Inset,
-        BorderSizePixel=0,BackgroundTransparency=1,TextScaled=false,TextSize=22,TextColor3=white,
-        TextXAlignment=E.TextXAlignment.Left,TextYAlignment=E.TextYAlignment.Center,Text="",PlaceholderText="Type /Help or say something...",
-        PlaceholderColor3=C.fromRGB(150,150,150),ClearTextOnFocus=false,MultiLine=true,TextWrapped=true,
-        RichText=false,Font=E.Font.SourceSans})
-    v.box=c_box
-    local c_b_send=v:make("TextButton","ChatSend",c_input,{Size=U.new(0,40,0,40),Position=U.new(1,-130,0,0),
-        BorderMode=E.BorderMode.Inset,BorderSizePixel=5,BackgroundColor3=C.fromRGB(0,128,0),
-        TextColor3=C.fromRGB(0,255,0),TextScaled=true,Text="✓",RichText=false})
-    v.send=c_b_send;v:corner(c_b_send,8)
-    local c_b_more=v:make("TextButton","ChatMore",c_input,{Size=U.new(0,40,0,40),Position=U.new(1,-40,0,0),
-        BorderMode=E.BorderMode.Inset,BorderSizePixel=5,BackgroundColor3=C.fromRGB(102,102,102),
-        TextColor3=white,TextScaled=true,Text="•••",RichText=false})
-    v.more=c_b_more;v:corner(c_b_more,8)
-    local c_options,inputList=v:list("ChatOptions",c_fr,U.new(0,300,0,180),U.new(1,-305,0,5),C.fromRGB(50,50,50),0,5)
-    c_options.BorderMode=gpt.BorderMode;c_options.BorderSizePixel=5;c_options.Visible=false;c_options.ZIndex=3
-    v.inputPanel=c_options;v.inputList=inputList;v:corner(c_options,8)
-    local welcome=v:make("Frame","ArcsenWelcome",c_fr,{Size=U.fromScale(1,1),ZIndex=1,BackgroundTransparency=1,
-        BorderSizePixel=0,Active=false,Visible=false})
-    v.welcome=welcome
-    local function line(name,y,height,size,font)
-        return v:make("TextLabel",name,welcome,{BackgroundTransparency=1,Position=U.new(0,12,.5,y),
-            Size=U.new(1,-24,0,height),Font=font,TextSize=size,TextColor3=white,
-            TextWrapped=true,RichText=false,Active=false,ZIndex=1})
-    end
-    v.greeting=line("Greeting",-52,55,25,E.Font.SourceSansSemibold)
-    v.subtitle=line("WelcomePrompt",3,48,18,E.Font.SourceSans);v.subtitle.TextTransparency=.2
-    local settingsPage=v:make("Frame","SettingsPage",inf2,{Size=U.fromScale(1,1),LayoutOrder=1,BackgroundTransparency=1,Visible=false})
-    local settings,settingsList=v:list("Settings",settingsPage,U.new(1,0,1,-42),U.fromOffset(0,42),C.fromRGB(32,32,32),0,5)
-    settings.BorderMode=E.BorderMode.Inset;settings.BorderSizePixel=5;v:corner(settings,8)
-    v.settingsPage=settingsPage;v.settings=settings;v.settingsList=settingsList
-    if gpt.SetAttribute then gpt:SetAttribute("ArcsenStructure","OriginalNativePort") end
+    return mountOriginalNative(v,parent,branding)
 end
-
 return Layout
 end
 -- END ORIGINAL src:Layout
@@ -8261,7 +8600,7 @@ return Tree
 end
 -- END ORIGINAL src:SettingsTree
 
--- BEGIN MODULAR src:SettingsView SHA256 86d770c355fbda9511389754af928c0ce6478a704a24bd558a4c864a36ba4d10
+-- BEGIN MODULAR src:SettingsView SHA256 f58df5e6562da480f94d51092a46bc11b46a3107a684ff7bdb8f6756f4b2fdac
 factories["src:SettingsView"] = function(require, script)
 -- Mount one stable hierarchy in the existing Settings scroller.
 local Tree=if script then require(script.Parent.SettingsTree) else require("./SettingsTree")
@@ -8319,18 +8658,37 @@ function Settings.build(v)
         Updates={{255,170,90},"70375455140492"},
         Commands={{100,185,255},"90385430770591"},
     }
-    -- Legacy addset L2997–3065: named category frame, header and Inside
-    -- content body. Stable search IDs are retained independently of Instance names.
+    -- Actual supported original addset Frame and Inside construction. The
+    -- current validated tree owns visibility, search, setting mutation and the
+    -- existing 40-pixel native header preserves touch targets.
     local originalNames={SandboxGroup="ArcsenSandbox",NativeUISettings="NativeRendering",HistorySettings="WorkspaceHistory"}
-    local function group(id,label,parent,keywords)
+    local function addset(id,label,parent,keywords)
         assert(v.settingsTree:addset(id,label,parent,"category",nil,keywords))
-        local shell=stack(parent and id.."Group" or originalNames[id] or id,parent and v.settingsMounted[parent].body or v.settings)
         local style=categoryStyle[id]
-        if not parent and style then
-            shell.BackgroundColor3=v.env.Color3.fromRGB(table.unpack(style[1]))
-            shell.BackgroundTransparency=.75;shell.BorderMode=E.BorderMode.Inset;shell.BorderSizePixel=5
-            v:corner(shell,5)
-        end
+        local settings=parent and v.settingsMounted[parent].body or v.settings
+        local name=parent and id.."Group" or originalNames[id] or id
+        local r,g,b=255,255,255
+        if style then r,g,b=table.unpack(style[1]) end
+        local UDim2,Enum,Color3=U,E,v.env.Color3
+        local Instance={new=function(kind)return v:make(kind,kind,settings,{})end}
+        local function Corner(_,radius,obj) v:corner(obj,radius) end
+  local Body_s = Instance.new("Frame")
+  Body_s.Name = tostring(name or "UnknownGroup")
+  Body_s.AutomaticSize = Enum.AutomaticSize.Y
+  Body_s.BackgroundColor3 = Color3.fromRGB(r or 255, g or 255, b or 255)
+  Body_s.Size = UDim2.new(1,0,0,0)
+  Body_s.BorderMode = Enum.BorderMode.Inset
+  Body_s.BorderSizePixel = 5
+  Body_s.BackgroundTransparency = 0.75
+  Body_s.Active = false
+  Body_s.Parent = settings
+  Corner(0,5,Body_s)
+
+        local shell=Body_s
+        shell.Size=U.new(1,-8,0,0)
+        if parent or not style then shell.BackgroundTransparency=1;shell.BorderSizePixel=0 end
+        v:make("UIListLayout","UIListLayout",shell,{SortOrder=E.SortOrder.LayoutOrder,Padding=v.env.UDim.new(0,5),
+            HorizontalAlignment=E.HorizontalAlignment.Center})
         local header=v:button(id.."Header",shell,label,U.new(1,0,0,40),nil,function()
             v.settingsTree:toggle(id); Settings.plan(v)
         end); header.LayoutOrder=0
@@ -8342,10 +8700,26 @@ function Settings.build(v)
                 Size=U.fromOffset(16,16),Position=U.new(0,5,.5,-8),BackgroundTransparency=1,ScaleType=E.ScaleType.Fit})
             v:make("UIPadding","CategoryPadding",header,{PaddingLeft=v.env.UDim.new(0,24),PaddingRight=v.env.UDim.new(0,4)})
         end
-        local body=stack("Inside",shell); body.LayoutOrder=1
+        -- Original addset L3051–3060: same independently expanded body.
+        Instance={new=function(kind)return v:make(kind,kind,Body_s,{})end}
+  local fm = Instance.new("Frame")
+  fm.Name = "Inside"
+  fm.Position = UDim2.new(0,0,0,25)
+  fm.Size = UDim2.new(1,0,0,0)
+  fm.AutomaticSize = Enum.AutomaticSize.Y
+  fm.BackgroundTransparency = 1
+  fm.BorderMode = Enum.BorderMode.Inset
+  fm.BorderSizePixel = 5
+  fm.Visible = false
+  fm.Parent = Body_s
+        local body=fm
+        body.Size=U.new(1,-8,0,0);body.Position=U.fromOffset(0,0);body.BorderSizePixel=0;body.LayoutOrder=1
+        v:make("UIListLayout","UIListLayout",body,{SortOrder=E.SortOrder.LayoutOrder,Padding=v.env.UDim.new(0,5),
+            HorizontalAlignment=E.HorizontalAlignment.Center})
         local mounted={shell=shell,header=header,body=body,root=parent==nil}
         v.settingsMounted[id]=mounted; v.settingsGroups[label]=mounted; v.settingsGroups[id]=mounted
     end
+    local group=addset
     local function control(key,label,parent,kind,values,keywords,action)
         local id=key
         assert(v.settingsTree:addset(id,label,parent,"control",key,keywords))
@@ -9403,7 +9777,7 @@ return T
 end
 -- END ORIGINAL src:ToolPanel
 
--- BEGIN MODULAR src:View SHA256 8b9d95aeebef08861f53bf811c2c99227c47774900f373a98fbb76222f2f0a8a
+-- BEGIN MODULAR src:View SHA256 4157c458bb40d314f7d1ec703c16bb73216f73e1ea3c6561106eb5f535c0c522
 factories["src:View"] = function(require, script)
 local MemoryView=if script then require(script.Parent.MemoryView) else require("./MemoryView")
 local MemoryProvider=if script then require(script.Parent.Provider) else require("./Provider")
@@ -9937,11 +10311,41 @@ function View:renderMessages()
         local color=user and self.colors.user or (m.role=="system" and self.colors.text or self.colors.assistant)
         local name=user and self.state.settings.UserNickname or (m.role=="assistant" and self.state.settings.AINickname or "System")
         if m.fixture then name="Test fixture · "..name end
-        local row=self:frame("MessageOut",self.current,U.new(1,-12,0,0),nil,nil,1)
-        row.AutomaticSize=E.AutomaticSize.Y; row.LayoutOrder=i
-        local rowLayout=self:make("UIListLayout","UIListLayout",row,{SortOrder=E.SortOrder.LayoutOrder,Padding=self.env.UDim.new(0,5),HorizontalAlignment=E.HorizontalAlignment[alignment]})
-        local label=self:label("Name",row,name,U.new(.9,0,0,19),nil,12)
-        label.TextXAlignment=E.TextXAlignment[alignment]; label.TextColor3=color; label.LayoutOrder=0
+        -- Execute the supported original MessageOut / Name constructor
+        -- (L1440–1458). The completed validated Mega Update renderer owns the body.
+        local Instance={new=function(kind)return self:make(kind,kind,self.current,{})end}
+        local Enum=E
+        local RL,b_body,per,dir=self.current,{BackgroundColor3=color},name,alignment
+        local function ListLayout(owner,_,padding)
+            return self:make("UIListLayout","UIListLayout",owner,{SortOrder=E.SortOrder.LayoutOrder,
+                Padding=self.env.UDim.new(0,padding),HorizontalAlignment=E.HorizontalAlignment[alignment]})
+        end
+  local meg1 = Instance.new("Frame")
+  meg1.Name = "MessageOut"
+  meg1.AutomaticSize = Enum.AutomaticSize.XY
+  meg1.BackgroundTransparency = 1
+  meg1.Parent = RL
+  ListLayout(meg1, 0,5, "H"..dir, "VTop", "SLayout", "FillV")
+
+  local m_name = Instance.new("TextLabel")
+  m_name.Name = "Name"
+  m_name.AutomaticSize = Enum.AutomaticSize.XY
+  m_name.BackgroundTransparency = 1
+  m_name.TextSize = 12
+  m_name.TextColor3 = b_body.BackgroundColor3
+  m_name.Text = tostring(per or "Person")
+  m_name.RichText = false -- User/provider text is never trusted markup.
+  m_name.TextWrapped = true
+  m_name.TextXAlignment = Enum.TextXAlignment[dir] or Enum.TextXAlignment.Left
+  m_name.TextYAlignment = Enum.TextYAlignment.Top
+  m_name.Parent = meg1
+        local row=meg1
+        row.Size=U.new(1,-12,0,0);row.AutomaticSize=E.AutomaticSize.Y;row.LayoutOrder=i
+        row.BorderSizePixel=0
+        local rowLayout=row:FindFirstChild("UIListLayout")
+        local label=m_name
+        label.Size=U.new(.9,0,0,19);label.AutomaticSize=E.AutomaticSize.None;label.Font=E.Font.SourceSans
+        label.BorderSizePixel=0;label.LayoutOrder=0
         local meta={message=m,row=row,rowLayout=rowLayout,label=label,chatId=self.hereOpen and "here-chat" or chat.id}
         self.messageRows[m.id]=meta
         self.visualCleanup:add(function() if meta.bodyScope then meta.bodyScope:destroy() end end)

@@ -1,0 +1,130 @@
+{
+  "src:Layout": [
+    {
+      "offset": 955,
+      "end": 1319,
+      "old": "-- Original-first native constructor. Ported from loadstring/Arcsen.lua,\n-- blob 6d524df9d85a601eb5e77170fa274f50ada1b56f, L750–995, L2313–2332,\n-- L21644–21669. The reviewed source spans are recorded in the reference manifest.\n-- Construction is local and explicit; no loc.API, legacy loader or privileged APIs.\n-- The original variables and parent relationships are retained. The Mega Update\n-- binds to these exact objects, not to a second rebuilt/recolored shell.\nfunction Layout.mountOriginal(v,parent,branding)\n"
+    },
+    {
+      "offset": 1384,
+      "end": 2439,
+      "old": "    local white,black=C.fromRGB(255,255,255),C.fromRGB(0,0,0)\n"
+    },
+    {
+      "offset": 3398,
+      "end": 3473,
+      "old": "        for k,value in pairs(props) do gpt[k]=value end\n        gpt.Name=\"Arcsen\"\n"
+    },
+    {
+      "offset": 3551,
+      "end": 3984,
+      "old": "    v:corner(gpt,8)\n"
+    },
+    {
+      "offset": 4050,
+      "end": 12124,
+      "old": "    local f1=v:make(\"Frame\",\"List\",gpt,{Active=false,ClipsDescendants=true,Size=U.new(.3,0,1,0),\n        BackgroundColor3=C.fromRGB(89,89,89),BorderMode=gpt.BorderMode,BorderSizePixel=5})\n    v.sidebar=f1;v:corner(f1,8);v:gradient(f1,C.fromRGB(85,85,255),C.fromRGB(0,0,127))\n    local f2=v:make(\"Frame\",\"Window\",gpt,{Active=false,ClipsDescendants=true,Size=U.new(.7,-5,1,0),\n        Position=U.new(.3,5,0,0),BackgroundTransparency=1,BorderMode=gpt.BorderMode,BorderSizePixel=5})\n    v.window=f2;v:corner(f2,8)\n    local bar=v:make(\"Frame\",\"BarUI\",f1,{Size=U.new(1,0,0,50),BackgroundColor3=white,\n        BorderMode=gpt.BorderMode,BorderSizePixel=5})\n    v.bar=bar;v:corner(bar,8);v:gradient(bar,C.fromRGB(85,170,255),C.fromRGB(0,85,255)).Rotation=45\n    local topic=v:make(\"TextLabel\",\"Topic\",bar,{Size=U.new(.5,0,1,0),BackgroundTransparency=1,\n        BackgroundColor3=C.fromRGB(0,85,255),TextSize=16,TextScaled=true,TextWrapped=true,RichText=true,\n        TextXAlignment=E.TextXAlignment.Left,TextColor3=white,\n        Text='<u><b><stroke color=\"rgb(0,255,255)\" thickness=\"1\">Arcsen</stroke></b></u>'})\n    v.topic=topic\n    local vers=v:make(\"TextLabel\",\"Version\",f1,{Size=U.new(.9,0,0,15),Position=U.new(.05,0,0,52),\n        BackgroundColor3=C.fromRGB(85,85,255),BackgroundTransparency=0,TextSize=16,TextScaled=true,TextWrapped=true,\n        TextXAlignment=E.TextXAlignment.Center,TextColor3=white,Text=\"Clean QA • M9\",RichText=false,\n        Font=E.Font.SourceSansSemibold})\n    v.version=vers;v:corner(vers,3)\n    local function originalIcon(name,image,x)\n        local obj=v:make(\"ImageButton\",name,bar,{Size=U.new(0,40,0,40),Position=U.new(1,x,0,0),\n            BackgroundColor3=white,BackgroundTransparency=.75,Image=image,BorderSizePixel=0,ScaleType=E.ScaleType.Fit})\n        v:corner(obj,5);v:make(\"UIStroke\",\"HeaderStroke\",obj,{Color=white,Thickness=1,ApplyStrokeMode=E.ApplyStrokeMode.Border})\n        return obj\n"
+    },
+    {
+      "offset": 12132,
+      "end": 13309,
+      "old": "    local set=originalIcon(\"Settings\",branding.settings,-40)\n    local new=originalIcon(\"new\",branding.newChat,-85)\n"
+    },
+    {
+      "offset": 13345,
+      "end": 15364,
+      "old": "    local scr,historyLayout=v:list(\"History\",f1,U.new(1,0,1,-72),U.new(0,0,0,72),black,1,8)\n    scr.BorderMode=gpt.BorderMode;scr.BorderSizePixel=5\n    v.history=scr;v.historyLayout=historyLayout\n    local inf2=v:make(\"Frame\",\"InsideWindow\",f2,{Size=U.new(1,0,1,0),BackgroundTransparency=1,Active=false,ClipsDescendants=true})\n    v.inside=inf2\n    local chat=v:make(\"Frame\",\"Chat\",inf2,{Size=U.new(1,0,1,0),BackgroundTransparency=1,Active=false})\n    v.chat=chat\n    local c_fr=v:make(\"Frame\",\"ChatFrame\",chat,{Size=U.new(1,0,1,-55),BackgroundTransparency=1,ClipsDescendants=true})\n    v.chatFrame=c_fr\n    local c_scr,messageLayout=v:list(\"CurrentChat\",c_fr,U.new(1,0,1,0),nil,black,0,5)\n    c_scr.BorderMode=gpt.BorderMode;c_scr.BorderSizePixel=5;v:corner(c_scr,8)\n    v.current=c_scr;v.messageLayout=messageLayout\n    local c_input=v:make(\"Frame\",\"ChatInput\",chat,{Size=U.new(1,0,0,50),Position=U.new(0,0,1,-50),\n        BackgroundColor3=C.fromRGB(64,64,64),BorderMode=E.BorderMode.Inset,BorderSizePixel=5,Active=false})\n    v.composer=c_input;v:corner(c_input,8)\n    -- The verified keyboard/long-input improvement inserts only a scroll viewport\n    -- at the original TextBox position; the original composer and controls remain.\n    local editor=v:make(\"ScrollingFrame\",\"EditorScroll\",c_input,{Size=U.new(1,-90,1,-6),Position=U.fromOffset(3,3),\n        CanvasSize=U.fromOffset(0,0),BackgroundTransparency=1,BorderSizePixel=0,\n        ScrollingDirection=E.ScrollingDirection.Y,ScrollBarThickness=3,ClipsDescendants=true})\n    v.editorScroll=editor\n    local c_box=v:make(\"TextBox\",\"ChatTextBox\",editor,{Size=U.new(1,-5,1,0),BorderMode=E.BorderMode.Inset,\n        BorderSizePixel=0,BackgroundTransparency=1,TextScaled=false,TextSize=22,TextColor3=white,\n        TextXAlignment=E.TextXAlignment.Left,TextYAlignment=E.TextYAlignment.Center,Text=\"\",PlaceholderText=\"Type /Help or say something...\",\n        PlaceholderColor3=C.fromRGB(150,150,150),ClearTextOnFocus=false,MultiLine=true,TextWrapped=true,\n        RichText=false,Font=E.Font.SourceSans})\n    v.box=c_box\n    local c_b_send=v:make(\"TextButton\",\"ChatSend\",c_input,{Size=U.new(0,40,0,40),Position=U.new(1,-130,0,0),\n        BorderMode=E.BorderMode.Inset,BorderSizePixel=5,BackgroundColor3=C.fromRGB(0,128,0),\n        TextColor3=C.fromRGB(0,255,0),TextScaled=true,Text=\"✓\",RichText=false})\n    v.send=c_b_send;v:corner(c_b_send,8)\n    local c_b_more=v:make(\"TextButton\",\"ChatMore\",c_input,{Size=U.new(0,40,0,40),Position=U.new(1,-40,0,0),\n        BorderMode=E.BorderMode.Inset,BorderSizePixel=5,BackgroundColor3=C.fromRGB(102,102,102),\n        TextColor3=white,TextScaled=true,Text=\"•••\",RichText=false})\n    v.more=c_b_more;v:corner(c_b_more,8)\n    local c_options,inputList=v:list(\"ChatOptions\",c_fr,U.new(0,300,0,180),U.new(1,-305,0,5),C.fromRGB(50,50,50),0,5)\n    c_options.BorderMode=gpt.BorderMode;c_options.BorderSizePixel=5;c_options.Visible=false;c_options.ZIndex=3\n    v.inputPanel=c_options;v.inputList=inputList;v:corner(c_options,8)\n    local welcome=v:make(\"Frame\",\"ArcsenWelcome\",c_fr,{Size=U.fromScale(1,1),ZIndex=1,BackgroundTransparency=1,\n        BorderSizePixel=0,Active=false,Visible=false})\n    v.welcome=welcome\n    local function line(name,y,height,size,font)\n        return v:make(\"TextLabel\",name,welcome,{BackgroundTransparency=1,Position=U.new(0,12,.5,y),\n            Size=U.new(1,-24,0,height),Font=font,TextSize=size,TextColor3=white,\n            TextWrapped=true,RichText=false,Active=false,ZIndex=1})\n"
+    },
+    {
+      "offset": 15372,
+      "end": 15723,
+      "old": "    v.greeting=line(\"Greeting\",-52,55,25,E.Font.SourceSansSemibold)\n    v.subtitle=line(\"WelcomePrompt\",3,48,18,E.Font.SourceSans);v.subtitle.TextTransparency=.2\n    local settingsPage=v:make(\"Frame\",\"SettingsPage\",inf2,{Size=U.fromScale(1,1),LayoutOrder=1,BackgroundTransparency=1,Visible=false})\n    local settings,settingsList=v:list(\"Settings\",settingsPage,U.new(1,0,1,-42),U.fromOffset(0,42),C.fromRGB(32,32,32),0,5)\n    settings.BorderMode=E.BorderMode.Inset;settings.BorderSizePixel=5;v:corner(settings,8)\n    v.settingsPage=settingsPage;v.settings=settings;v.settingsList=settingsList\n    if gpt.SetAttribute then gpt:SetAttribute(\"ArcsenStructure\",\"OriginalNativePort\") end\n"
+    },
+    {
+      "offset": 15727,
+      "end": 15830,
+      "old": "\n"
+    }
+  ],
+  "src:View": [
+    {
+      "offset": 35676,
+      "end": 37426,
+      "old": "        local row=self:frame(\"MessageOut\",self.current,U.new(1,-12,0,0),nil,nil,1)\n        row.AutomaticSize=E.AutomaticSize.Y; row.LayoutOrder=i\n        local rowLayout=self:make(\"UIListLayout\",\"UIListLayout\",row,{SortOrder=E.SortOrder.LayoutOrder,Padding=self.env.UDim.new(0,5),HorizontalAlignment=E.HorizontalAlignment[alignment]})\n        local label=self:label(\"Name\",row,name,U.new(.9,0,0,19),nil,12)\n        label.TextXAlignment=E.TextXAlignment[alignment]; label.TextColor3=color; label.LayoutOrder=0\n"
+    }
+  ],
+  "src:SettingsView": [
+    {
+      "offset": 3453,
+      "end": 3672,
+      "old": "    -- Legacy addset L2997–3065: named category frame, header and Inside\n    -- content body. Stable search IDs are retained independently of Instance names.\n"
+    },
+    {
+      "offset": 3797,
+      "end": 3849,
+      "old": "    local function group(id,label,parent,keywords)\n"
+    },
+    {
+      "offset": 3928,
+      "end": 3928,
+      "old": "        local shell=stack(parent and id..\"Group\" or originalNames[id] or id,parent and v.settingsMounted[parent].body or v.settings)\n"
+    },
+    {
+      "offset": 3966,
+      "end": 5164,
+      "old": "        if not parent and style then\n            shell.BackgroundColor3=v.env.Color3.fromRGB(table.unpack(style[1]))\n            shell.BackgroundTransparency=.75;shell.BorderMode=E.BorderMode.Inset;shell.BorderSizePixel=5\n            v:corner(shell,5)\n        end\n"
+    },
+    {
+      "offset": 5990,
+      "end": 6751,
+      "old": "        local body=stack(\"Inside\",shell); body.LayoutOrder=1\n"
+    },
+    {
+      "offset": 6937,
+      "end": 6960,
+      "old": ""
+    }
+  ],
+  "src:HistoryView": [
+    {
+      "offset": 4127,
+      "end": 4299,
+      "old": "local function createRow(v,id)\n"
+    },
+    {
+      "offset": 4336,
+      "end": 4490,
+      "old": ""
+    },
+    {
+      "offset": 4566,
+      "end": 8660,
+      "old": "    r.root=v:button(id,v.history,\"\",U.new(1,-8,0,57),nil,function() if not r.editing then return v.app:selectChat(id) end end,scope)\n    r.root.ClipsDescendants=true;r.root.BorderMode=E.BorderMode.Inset;r.root.BorderSizePixel=5\n    r.root.BackgroundColor3=v.env.Color3.fromRGB(255,255,255)\n    r.scale=v:make(\"UIScale\",\"TabScale\",r.root,{Scale=1})\n    v:make(\"UIStroke\",\"TabStroke\",r.root,{Color=v.env.Color3.fromRGB(255,255,255),Thickness=1,ApplyStrokeMode=E.ApplyStrokeMode.Border})\n    r.title=v:make(\"TextBox\",\"Name\",r.root,{Size=U.new(1,-46,0,22),Position=U.fromOffset(4,3),Text=\"\",TextEditable=false,\n        ClearTextOnFocus=false,TextWrapped=false,TextXAlignment=E.TextXAlignment.Left,TextSize=15,Font=E.Font.SourceSansSemibold,\n        TextColor3=v.env.Color3.fromRGB(255,255,255),BackgroundTransparency=1,BorderSizePixel=0,RichText=false})\n"
+    },
+    {
+      "offset": 8746,
+      "end": 8851,
+      "old": "    r.badge.BackgroundTransparency=0; r.badge.BackgroundColor3=v.env.Color3.fromRGB(182,45,65); v:corner(r.badge,6)\n"
+    },
+    {
+      "offset": 8980,
+      "end": 8980,
+      "old": "    r.more=v:button(\"More\",r.root,\"•••\",U.fromOffset(30,30),U.new(1,-34,0,1),function()\n        r.actionsOpen=not r.actionsOpen\n        r.root.Size=U.new(1,-8,0,r.actionsOpen and 91 or 57)\n        r.options.Visible=r.actionsOpen;r.rename.Visible=r.actionsOpen;r.pin.Visible=r.actionsOpen;r.delete.Visible=r.actionsOpen\n        return true\n    end,scope)\n    r.more.BackgroundColor3=v.env.Color3.fromRGB(255,255,255);r.more.BackgroundTransparency=.75;r.more.BorderMode=E.BorderMode.Inset;r.more.BorderSizePixel=2;r.more.TextScaled=true\n    -- Original addchat Options scrolling-frame ownership (L14141–14155).\n    r.options=v:make(\"ScrollingFrame\",\"Options\",r.root,{Size=U.new(1,-6,0,34),Position=U.fromOffset(3,56),\n        BackgroundColor3=v.env.Color3.fromRGB(0,0,0),BackgroundTransparency=1,BorderMode=E.BorderMode.Inset,\n        BorderSizePixel=5,CanvasSize=U.fromOffset(0,0),ScrollBarThickness=0,\n        ScrollingDirection=E.ScrollingDirection.Y,Visible=false})\n    v:corner(r.options,5)\n"
+    },
+    {
+      "offset": 9233,
+      "end": 9343,
+      "old": "        r.editing=true; v.renameRow=r; r.title.TextEditable=true; r.title:CaptureFocus()\n"
+    },
+    {
+      "offset": 9982,
+      "end": 10038,
+      "old": "        r.title.TextEditable=false\n"
+    },
+    {
+      "offset": 13558,
+      "end": 13613,
+      "old": "        local r=v.historyRows[c.id] or createRow(v,c.id)\n"
+    }
+  ]
+}

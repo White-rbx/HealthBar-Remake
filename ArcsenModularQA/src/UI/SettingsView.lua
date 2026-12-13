@@ -54,18 +54,37 @@ function Settings.build(v)
         Updates={{255,170,90},"70375455140492"},
         Commands={{100,185,255},"90385430770591"},
     }
-    -- Legacy addset L2997–3065: named category frame, header and Inside
-    -- content body. Stable search IDs are retained independently of Instance names.
+    -- Actual supported original addset Frame and Inside construction. The
+    -- current validated tree owns visibility, search, setting mutation and the
+    -- existing 40-pixel native header preserves touch targets.
     local originalNames={SandboxGroup="ArcsenSandbox",NativeUISettings="NativeRendering",HistorySettings="WorkspaceHistory"}
-    local function group(id,label,parent,keywords)
+    local function addset(id,label,parent,keywords)
         assert(v.settingsTree:addset(id,label,parent,"category",nil,keywords))
-        local shell=stack(parent and id.."Group" or originalNames[id] or id,parent and v.settingsMounted[parent].body or v.settings)
         local style=categoryStyle[id]
-        if not parent and style then
-            shell.BackgroundColor3=v.env.Color3.fromRGB(table.unpack(style[1]))
-            shell.BackgroundTransparency=.75;shell.BorderMode=E.BorderMode.Inset;shell.BorderSizePixel=5
-            v:corner(shell,5)
-        end
+        local settings=parent and v.settingsMounted[parent].body or v.settings
+        local name=parent and id.."Group" or originalNames[id] or id
+        local r,g,b=255,255,255
+        if style then r,g,b=table.unpack(style[1]) end
+        local UDim2,Enum,Color3=U,E,v.env.Color3
+        local Instance={new=function(kind)return v:make(kind,kind,settings,{})end}
+        local function Corner(_,radius,obj) v:corner(obj,radius) end
+  local Body_s = Instance.new("Frame")
+  Body_s.Name = tostring(name or "UnknownGroup")
+  Body_s.AutomaticSize = Enum.AutomaticSize.Y
+  Body_s.BackgroundColor3 = Color3.fromRGB(r or 255, g or 255, b or 255)
+  Body_s.Size = UDim2.new(1,0,0,0)
+  Body_s.BorderMode = Enum.BorderMode.Inset
+  Body_s.BorderSizePixel = 5
+  Body_s.BackgroundTransparency = 0.75
+  Body_s.Active = false
+  Body_s.Parent = settings
+  Corner(0,5,Body_s)
+
+        local shell=Body_s
+        shell.Size=U.new(1,-8,0,0)
+        if parent or not style then shell.BackgroundTransparency=1;shell.BorderSizePixel=0 end
+        v:make("UIListLayout","UIListLayout",shell,{SortOrder=E.SortOrder.LayoutOrder,Padding=v.env.UDim.new(0,5),
+            HorizontalAlignment=E.HorizontalAlignment.Center})
         local header=v:button(id.."Header",shell,label,U.new(1,0,0,40),nil,function()
             v.settingsTree:toggle(id); Settings.plan(v)
         end); header.LayoutOrder=0
@@ -77,10 +96,26 @@ function Settings.build(v)
                 Size=U.fromOffset(16,16),Position=U.new(0,5,.5,-8),BackgroundTransparency=1,ScaleType=E.ScaleType.Fit})
             v:make("UIPadding","CategoryPadding",header,{PaddingLeft=v.env.UDim.new(0,24),PaddingRight=v.env.UDim.new(0,4)})
         end
-        local body=stack("Inside",shell); body.LayoutOrder=1
+        -- Original addset L3051–3060: same independently expanded body.
+        Instance={new=function(kind)return v:make(kind,kind,Body_s,{})end}
+  local fm = Instance.new("Frame")
+  fm.Name = "Inside"
+  fm.Position = UDim2.new(0,0,0,25)
+  fm.Size = UDim2.new(1,0,0,0)
+  fm.AutomaticSize = Enum.AutomaticSize.Y
+  fm.BackgroundTransparency = 1
+  fm.BorderMode = Enum.BorderMode.Inset
+  fm.BorderSizePixel = 5
+  fm.Visible = false
+  fm.Parent = Body_s
+        local body=fm
+        body.Size=U.new(1,-8,0,0);body.Position=U.fromOffset(0,0);body.BorderSizePixel=0;body.LayoutOrder=1
+        v:make("UIListLayout","UIListLayout",body,{SortOrder=E.SortOrder.LayoutOrder,Padding=v.env.UDim.new(0,5),
+            HorizontalAlignment=E.HorizontalAlignment.Center})
         local mounted={shell=shell,header=header,body=body,root=parent==nil}
         v.settingsMounted[id]=mounted; v.settingsGroups[label]=mounted; v.settingsGroups[id]=mounted
     end
+    local group=addset
     local function control(key,label,parent,kind,values,keywords,action)
         local id=key
         assert(v.settingsTree:addset(id,label,parent,"control",key,keywords))

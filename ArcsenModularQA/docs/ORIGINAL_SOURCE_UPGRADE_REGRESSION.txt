@@ -1,0 +1,31 @@
+Arcsen Direct Original Native Source Upgrade — executed regression report
+Feature Freeze active. No production deployment.
+Grouped-source historical regression: 377/377 PASS, 0 FAIL
+Generated bundle historical regression: 377/377 PASS, 0 FAIL
+Compilation: 122/122 PASS (source, tests, bundle and host doubles)
+Backend mock tests: 18/18 PASS; 0 actual provider requests
+Prior host API-double contract: 13/13 PASS
+Prior visual/performance: 8/8 grouped + 8/8 bundled PASS; 2/2 original visual tests
+Prior ExperienceSettings API-double: 10/10 PASS
+Integrated native QA host API-double: 14/14 PASS (includes actual modular original Settings hierarchy)
+Private identity server API-double: 4/4 PASS (synthetic IDs, no real account enrollment)
+Native grouped hierarchy: 76/76 resolved; no cycles; 193/193 dependencies
+65 app + 11 QA modules; 4 native application modules changed; 72 unchanged from 0877f63
+Exact original asset registry: 56 unique IDs, 60 ordered refs, 16 actions
+Exact 0877f63 Lua/RBXMX rollback plus earlier rollback reconstructions: PASS
+Root Arcsen_QA.lua canonical generation: 33da9eb0f9075a2fde326ed22cd8a823e7bb0d6d096713a7fb446ecc41bfe4c8
+Optional RBXMX SHA256: 25666e95750cd1c28ea5dfaf5bcf8474bed2eae3d64cc3e0420f9d7fecd49336
+RBXMX five-instance structure, disabled LocalScript and existing host approval retained
+Integrated QA is fixture-only. Server private config empty in public source; actual owner enrollment and real native host setup pending.
+Original-first workflow tests: 6/6 modular + 6/6 bundled PASS
+Prior connected initialization tests: 3/3 PASS
+Automatic LocalScript/native original slot tests: 9/9 PASS (native API double, 7 existing + 2 new direct-source checks)
+Original source verification: PASS | complete original Git blob + source SHA-256 + all eight source span hashes
+PASS | original-native constructor owns source hierarchy; View binds existing instances
+PASS | six additional original entry/Settings/policy source-span hashes; full 18edf7d bundle rollback hash pinned
+PASS | actual LocalScript launch connects the approved original native slot
+PASS | 330/339 executable source lines in 10 approved original-native spans match exact original statements (whitespace normalized)
+PASS | actual original application constructor defined before internal Mega Update service registry; no duplicate constructor in bundled service
+Saved Responses restored as privacy-preserving message bookmarks with source search, open, remove and authorized snapshot support. Complete legacy variant/context menu and arbitrary slash-command execution are not reproduced; see source comparison.
+Previous RustStudio UAT: 10/10 owner-reported (historic); not current candidate.
+Physical Android visual, startup/FPS/memory and official Roblox Android acceptance: PENDING.

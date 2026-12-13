@@ -530,11 +530,41 @@ function View:renderMessages()
         local color=user and self.colors.user or (m.role=="system" and self.colors.text or self.colors.assistant)
         local name=user and self.state.settings.UserNickname or (m.role=="assistant" and self.state.settings.AINickname or "System")
         if m.fixture then name="Test fixture · "..name end
-        local row=self:frame("MessageOut",self.current,U.new(1,-12,0,0),nil,nil,1)
-        row.AutomaticSize=E.AutomaticSize.Y; row.LayoutOrder=i
-        local rowLayout=self:make("UIListLayout","UIListLayout",row,{SortOrder=E.SortOrder.LayoutOrder,Padding=self.env.UDim.new(0,5),HorizontalAlignment=E.HorizontalAlignment[alignment]})
-        local label=self:label("Name",row,name,U.new(.9,0,0,19),nil,12)
-        label.TextXAlignment=E.TextXAlignment[alignment]; label.TextColor3=color; label.LayoutOrder=0
+        -- Execute the supported original MessageOut / Name constructor
+        -- (L1440–1458). The completed validated Mega Update renderer owns the body.
+        local Instance={new=function(kind)return self:make(kind,kind,self.current,{})end}
+        local Enum=E
+        local RL,b_body,per,dir=self.current,{BackgroundColor3=color},name,alignment
+        local function ListLayout(owner,_,padding)
+            return self:make("UIListLayout","UIListLayout",owner,{SortOrder=E.SortOrder.LayoutOrder,
+                Padding=self.env.UDim.new(0,padding),HorizontalAlignment=E.HorizontalAlignment[alignment]})
+        end
+  local meg1 = Instance.new("Frame")
+  meg1.Name = "MessageOut"
+  meg1.AutomaticSize = Enum.AutomaticSize.XY
+  meg1.BackgroundTransparency = 1
+  meg1.Parent = RL
+  ListLayout(meg1, 0,5, "H"..dir, "VTop", "SLayout", "FillV")
+
+  local m_name = Instance.new("TextLabel")
+  m_name.Name = "Name"
+  m_name.AutomaticSize = Enum.AutomaticSize.XY
+  m_name.BackgroundTransparency = 1
+  m_name.TextSize = 12
+  m_name.TextColor3 = b_body.BackgroundColor3
+  m_name.Text = tostring(per or "Person")
+  m_name.RichText = false -- User/provider text is never trusted markup.
+  m_name.TextWrapped = true
+  m_name.TextXAlignment = Enum.TextXAlignment[dir] or Enum.TextXAlignment.Left
+  m_name.TextYAlignment = Enum.TextYAlignment.Top
+  m_name.Parent = meg1
+        local row=meg1
+        row.Size=U.new(1,-12,0,0);row.AutomaticSize=E.AutomaticSize.Y;row.LayoutOrder=i
+        row.BorderSizePixel=0
+        local rowLayout=row:FindFirstChild("UIListLayout")
+        local label=m_name
+        label.Size=U.new(.9,0,0,19);label.AutomaticSize=E.AutomaticSize.None;label.Font=E.Font.SourceSans
+        label.BorderSizePixel=0;label.LayoutOrder=0
         local meta={message=m,row=row,rowLayout=rowLayout,label=label,chatId=self.hereOpen and "here-chat" or chat.id}
         self.messageRows[m.id]=meta
         self.visualCleanup:add(function() if meta.bodyScope then meta.bodyScope:destroy() end end)

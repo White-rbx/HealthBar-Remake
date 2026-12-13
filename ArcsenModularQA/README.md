@@ -33,3 +33,6 @@ Arcsen_QA.lua now creates supported original native chassis via Layout.mountOrig
 
 ## Automatic original native entry (continuation of 18edf7d)
 For the original-style authorized native ExperienceSettings host, install the single root Arcsen_QA.lua directly as a LocalScript under the approved ScreenGui. Its automatic entry adopts the existing empty Menu.ChatGPT frame, connects Menu.TopBar.Holder.z8_ChatGPT, and starts a blank fixture session (closed by default). ModuleScript API remains available but is not required. See docs/NATIVE_ENTRY_HOST.md and docs/NATIVE_ENTRY_COMPARISON.md; this path is fixture-only and cannot mount the legacy CoreGui host.
+
+## Direct original supported source upgrade (continuation of 0877f63)
+The original native construction statements are now used directly, including original addset, addchat and MessageOut construction. The executable original native constructor is placed before the in-file Mega Update service registry. No separate ModuleScripts are required. See docs/ORIGINAL_SOURCE_UPGRADE.md and docs/NATIVE_ENTRY_HOST.md. This is a deliberately bounded supported-native source upgrade, not executable reuse of the full restricted legacy monolith.
