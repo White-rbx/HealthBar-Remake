@@ -1,0 +1,23 @@
+Arcsen direct original LocalScript — executed QA report
+Feature Freeze remains active. No production or legacy loader changes.
+Original supported native source selected using pinned full original Git blob.
+Original-source provenance: 422/433 noncomment statements match across 15 selected original spans (not a whole-file parity metric).
+Original loc owns the actual native application state and native variables.
+Actual delivered source: LocalScript-only guard at start, direct function startup at end.
+No runtime require calls, module factory/resolver or exported Bundle.
+Historical source regression: 377/377 PASS
+Actual direct LocalScript feature regression (test-only lexical access): 377/377 PASS
+Compilation: 121/121 PASS
+Mock backend: 18/18 PASS; 0 actual provider requests
+Native original entry API-double: 9/9 PASS
+New LocalScript-only guard, original loc ownership and original native gradient contract: 3/3 PASS
+All other focused checks: run_modular_visual 1/1, run_parity_targeted 8/8, run_original_first 6/6, host_contract 13/13, experience_host_contract 10/10, integrated_qa_contract 14/14, qa_identity_contract 4/4, original_first_host 3/3
+Original artwork: 56 unique IDs, 60 ordered references, 16 actions
+76 direct feature sections; all 193 lexical connections verified
+Source SHA-256: 8f574cf4c56a597e32cedb2fa88c723233e70de060056df0d244f5ebfef1c6e8
+Source bytes: 722081
+Embedded native host SHA-256: 456c19e99c07558f44698e223d113e7a5e3b984481b05f7e7b9d02a8a76e2b53
+Host, memory authorization, private tester gate and provider restrictions retained.
+No live provider request, no actual Android run. Device acceptance PENDING.
+Original legacy monolith not executed; only approved supported original source and safe integrated functionality.
+Exact feceb078 pre-upgrade Lua and native host rollback independently reconstructed: PASS.

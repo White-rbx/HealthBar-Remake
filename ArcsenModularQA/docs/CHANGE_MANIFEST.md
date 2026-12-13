@@ -121,3 +121,10 @@ New primary source constructor and connected initializer, original category/hist
 - 330/339 exact noncomment source-line matches across ten approved spans, verified against full original Git blob.
 - Two additional native API-double tests cover partial allocation failure rollback and direct source addset/addchat/message workflow.
 - Keep all approval checks, Local Fixture, real host boundary, and exact 0877f63 rollback; actual Android retest pending.
+
+## Direct original LocalScript (continuation of feceb078)
+- Original native source prefix retained and original helper functions used directly; original loc state owns the authorized application.
+- Existing feature code integrated through direct lexical bindings; no runtime module resolver, module return or external installation.
+- Build and verification tools dedicated to direct native artifact; prior source and rollback checkpoints preserved.
+- Original source provenance: 422/433 code-line matches across 15 selected authorized native spans; scope is not full legacy monolith.
+- Test results kept separate from actual mobile acceptance. No original loadstring/production branch change.

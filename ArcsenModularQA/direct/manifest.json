@@ -1,0 +1,708 @@
+{
+  "originalReferenceBlob": "6d524df9d85a601eb5e77170fa274f50ada1b56f",
+  "originalNativeSHA256": "b21261e7280ad00e1fdb57665db37d4c9201624e0bd4f957dc272f52941a9b7e",
+  "sourceCount": 65,
+  "integratedSectionCount": 76,
+  "lexicallyBoundEdges": 193,
+  "sourceSHA256": "8f574cf4c56a597e32cedb2fa88c723233e70de060056df0d244f5ebfef1c6e8",
+  "bytes": 722081,
+  "rbxmxSHA256": "456c19e99c07558f44698e223d113e7a5e3b984481b05f7e7b9d02a8a76e2b53",
+  "sections": [
+    {
+      "source": "src/Animation/AnimationRegistry.lua",
+      "originalSHA256": "cf34320c47358bffe2ccbe09b71d05184e259afdd9137cedffe5bb4d652589c1",
+      "directBlockSHA256": "72b54d936a59e42c488690f9a90c94038d74c82c68a05109e52edc1a563ea0c2",
+      "dependencies": []
+    },
+    {
+      "source": "src/Core/Json.lua",
+      "originalSHA256": "b6456c97a6a75f3b594ce60adf9518df47a09a94849c3a5b9967ab2d1902fe8b",
+      "directBlockSHA256": "20c86558e121ebb2800c76cd9f19670be7ad486b4038f5384fd0ceb02e90f2f0",
+      "dependencies": []
+    },
+    {
+      "source": "src/Animation/AnimationPack.lua",
+      "originalSHA256": "68f36eea0c95d14e7dcf464edf864444da9b0a4b964d87e7d0da956f574e8ebc",
+      "directBlockSHA256": "1c381e8fdb71fa00df042705eb24a781c7399b14c82121dc6c11e3930f9cf113",
+      "dependencies": [
+        "src:AnimationRegistry",
+        "src:Json"
+      ]
+    },
+    {
+      "source": "src/Animation/AnimationPlayer.lua",
+      "originalSHA256": "5e76e3c4f0afdd0215be42bb1de244d7c9a21e184ae36f6baa07d28c2d848c78",
+      "directBlockSHA256": "651468bc31109249e46d57b04bdcd216749bf39ed3cb0c7c7bd39976b7c1abd9",
+      "dependencies": []
+    },
+    {
+      "source": "src/Chat/Attachments.lua",
+      "originalSHA256": "2a6f411550c6b3379eed14dddbf3b77e837dddfc837fc0d029731496fad9f27a",
+      "directBlockSHA256": "ee1fc5dc7923144ebc7f7d9b7d8560558585f15277f2df7c8060bc9e856b24d2",
+      "dependencies": []
+    },
+    {
+      "source": "src/UI/Branding.lua",
+      "originalSHA256": "4d1dd77152f036badcbce55c6e2d82980f2e5fc02464f7850d0b751629635270",
+      "directBlockSHA256": "249dd6f201a7527f2d9b876387fca71b4a0d6ffc86988705bd15cf81e0462c0b",
+      "dependencies": []
+    },
+    {
+      "source": "src/IntelligentUI/Instructor.lua",
+      "originalSHA256": "5e6dbf4c3e396037a3a9037bc1d6b4a0c42c71b763237cabf51222e171d3bd5d",
+      "directBlockSHA256": "00b45acf8329f82530efabbc5102e373bb450133a3cfa6a1ad9f4834060d4f9c",
+      "dependencies": []
+    },
+    {
+      "source": "src/Sandbox/DataGuard.lua",
+      "originalSHA256": "40dae0d7881549650db10295d599c0b006015b8977b79f59d4a04f056fc04086",
+      "directBlockSHA256": "552518c146a3f832ba86d9106369bcda717e4539115b8bb02292b12c74849ccb",
+      "dependencies": [
+        "src:Attachments",
+        "src:Json"
+      ]
+    },
+    {
+      "source": "src/Memory/MemoryData.lua",
+      "originalSHA256": "a382c6bf8412f5be357bc6b2c17095474575c2f8d6f9a59b139cb40087b83247",
+      "directBlockSHA256": "6e4e5c8106a27cbad772ecf96c86080857a5b01fad166949f0804db632e74462",
+      "dependencies": [
+        "src:DataGuard",
+        "src:Json"
+      ]
+    },
+    {
+      "source": "src/History/History.lua",
+      "originalSHA256": "261f7f7919ddb3b4385d9b71fc65e0fd98faf02b8e843b1c6a309605b2e07c0c",
+      "directBlockSHA256": "a6b53962a7704659fb7d2a94c13830cd2cee67ea44bc29039c1045b1b6bb146d",
+      "dependencies": []
+    },
+    {
+      "source": "src/Memory/MemoryRetrieval.lua",
+      "originalSHA256": "ba498ad98913f3b439bde22877baaed0f9bc6194f0a787c5d86d5475d0bbb1ea",
+      "directBlockSHA256": "44c195ce2d5a51cac7389489b45a3f00ca09cf015c0b544c985afea065598ec1",
+      "dependencies": [
+        "src:MemoryData",
+        "src:History"
+      ]
+    },
+    {
+      "source": "src/Providers/StructuredOutput.lua",
+      "originalSHA256": "513773634bc8eb1adf778ccf25a9466f4b22f4d02219f65cae6e0c74baf3cf9c",
+      "directBlockSHA256": "ef8ed91ee0ee3422eda11878d5e2c2d66d6111ce610906c306aa6d3a8a53e339",
+      "dependencies": [
+        "src:Json"
+      ]
+    },
+    {
+      "source": "src/IntelligentUI/RendererPrompt.lua",
+      "originalSHA256": "c1044aadd29a33f649c626f1719584472ff9363a10e9010e76ad5e9e2de73729",
+      "directBlockSHA256": "7098584ec9fc309816d1bdc2d3a0be2af62c86ca3f879524f9dcb0e5f487d691",
+      "dependencies": [
+        "src:StructuredOutput"
+      ]
+    },
+    {
+      "source": "src/Chat/Context.lua",
+      "originalSHA256": "76bdfcd2e950ee5eb87fd924c31119c5e558c35a274fadbf7f69c25702b7a33c",
+      "directBlockSHA256": "cde4bf0d3c082f3b726f7b7c1dfe73b38cdff42fdadb3fdbb0bd5ef7d6d50ce9",
+      "dependencies": [
+        "src:RendererPrompt",
+        "src:Instructor",
+        "src:MemoryData",
+        "src:MemoryRetrieval"
+      ]
+    },
+    {
+      "source": "src/Sandbox/Sandbox.lua",
+      "originalSHA256": "5f4e699b5c4ebf2c422dcc03bba42cc86e2590deefc591b99d1a5f8938787f68",
+      "directBlockSHA256": "cb2936fde56d6cfcef8d42cf2b07a8e2a8b3acf3984fe42154375486bf581dff",
+      "dependencies": [
+        "src:Attachments"
+      ]
+    },
+    {
+      "source": "src/Providers/Grounding.lua",
+      "originalSHA256": "3efad5fbff0a6d09d5e2207cc0b8fd048c3236dc4614ab185f8792452e994319",
+      "directBlockSHA256": "8d55d661930f620cb930687fe67be29f79627136f22ef7ebd32907e98fa68c7b",
+      "dependencies": [
+        "src:Sandbox",
+        "src:Attachments"
+      ]
+    },
+    {
+      "source": "src/UI/Icons.lua",
+      "originalSHA256": "66fb9fe762d0f1bd56a98724c60eeb6f726092fc0e6ef0d4dbf6d5c60438eca0",
+      "directBlockSHA256": "e9dc77f0c0db4c99b204d446d5c976533ebd20e1a97004189204352992513986",
+      "dependencies": []
+    },
+    {
+      "source": "src/IntelligentUI/EducationMedical.lua",
+      "originalSHA256": "a58b98dda760faa976882d0f95fcf88e4a04da2fbb2539b0b5bf0be439388994",
+      "directBlockSHA256": "806f0f01669ecb019130d2273e23a466e9670cdb2a52b4a7bdb61494d2eab590",
+      "dependencies": []
+    },
+    {
+      "source": "src/IntelligentUI/EducationPhysics.lua",
+      "originalSHA256": "6e472b0999abd9fa13157dda767d62ce6eb7009a3a11eed34e1d2e0fd331f4e5",
+      "directBlockSHA256": "360884696e5530f4718b3fe8973a78c24b75ec7ec586b622d119bb9d57e27110",
+      "dependencies": []
+    },
+    {
+      "source": "src/IntelligentUI/EducationSchema.lua",
+      "originalSHA256": "6772144c1291db211b8164ee1582959fd8c8c65a5edf079069a2715f818fe895",
+      "directBlockSHA256": "0bf2d1aa5dc1ccfaf6bcb08ba5d67afc3981157096801e7fe6708787589e14d5",
+      "dependencies": [
+        "src:Json",
+        "src:EducationPhysics",
+        "src:EducationMedical"
+      ]
+    },
+    {
+      "source": "src/IntelligentUI/Schema.lua",
+      "originalSHA256": "d6c242bd83ac12357c83dd35d1c82eb2024f78943b228885b0da3068092e503b",
+      "directBlockSHA256": "115e91c9628b52399df35685dd7bc26ebf9801424abd81e79200ae7bfb172035",
+      "dependencies": [
+        "src:Json",
+        "src:Icons",
+        "src:EducationSchema"
+      ]
+    },
+    {
+      "source": "src/IntelligentUI/VisualData.lua",
+      "originalSHA256": "4ca7274b24fffd74363d6f94c3ba5644c237a6519b6cd8bfb654e372525726be",
+      "directBlockSHA256": "e5d6026822e54dbd705a6e6222b78a20f1ed451cc5c49364a9e5342eb8a7725f",
+      "dependencies": [
+        "src:Schema",
+        "src:Icons",
+        "src:Json"
+      ]
+    },
+    {
+      "source": "src/Memory/Memory.lua",
+      "originalSHA256": "45661c8bb005c566ffbd8bce003de9a7d3a2241c7b427a947a4f9c786ca0e207",
+      "directBlockSHA256": "581c93463c0b36385bea3ed5243d7d3463a958d3f78c564a0e36a6410247a5b5",
+      "dependencies": [
+        "src:MemoryData",
+        "src:MemoryRetrieval",
+        "src:Json",
+        "src:VisualData"
+      ]
+    },
+    {
+      "source": "src/Providers/Provider.lua",
+      "originalSHA256": "a3d3563fbfdea16e0fa134e4d237b937a38a1c8d227cfc759679871fab3456c7",
+      "directBlockSHA256": "8365a3a3b267b33c7f14132682c86e4b46188d263e460bbfbe086b5aad9bc902",
+      "dependencies": []
+    },
+    {
+      "source": "src/Chat/ChatEngine.lua",
+      "originalSHA256": "ae8f7cd3e88053cb226ab59976a583656da75eca7371bd4886df3795b9d66ada",
+      "directBlockSHA256": "60b438a9f8d3d13ee62512cb09f954020654f310092a4db42ff8a3d8890dd6dd",
+      "dependencies": [
+        "src:Provider",
+        "src:Context",
+        "src:Grounding",
+        "src:Attachments",
+        "src:Memory",
+        "src:MemoryRetrieval"
+      ]
+    },
+    {
+      "source": "src/Core/Cleanup.lua",
+      "originalSHA256": "4d5513290c43a4e0bb627cac90e30e4333b35957c64f2d718e4f951a999976c8",
+      "directBlockSHA256": "73cbbf4ec88fcd32e59a13ad3f1dcc8cd7c24dc8e7a3149c4a91486cc3663e2a",
+      "dependencies": []
+    },
+    {
+      "source": "src/Sandbox/Connectivity.lua",
+      "originalSHA256": "310242186e15a5bbc5ec8113a4044e20743aceb04f05beeb752ac809118d382d",
+      "directBlockSHA256": "e99e6d0112b81bbb908cd225ef2b6d3fb5278b20afadcc8c505fb67aea28669a",
+      "dependencies": [
+        "src:Sandbox",
+        "src:Json",
+        "src:Attachments",
+        "src:DataGuard"
+      ]
+    },
+    {
+      "source": "src/UI/Formatting.lua",
+      "originalSHA256": "d7a343e41b74ff487584447314ff2fde47b6d3741673a9f9cebb626a46510271",
+      "directBlockSHA256": "953c3c2e7a0d506aa53a9400186164103cfc7ae32fedc80ce883063d697d5968",
+      "dependencies": []
+    },
+    {
+      "source": "src/HostIntegration/MediaAssets.lua",
+      "originalSHA256": "42c3f03adf4aa59e1e898140d9f2df27d9d6c80f7b43444cf36da9bb94861b18",
+      "directBlockSHA256": "7cf05d9f63a2816d88b571a68574812163bf9589956464a6ded1a4ae4e8f2512",
+      "dependencies": [
+        "src:Sandbox",
+        "src:Attachments",
+        "src:AnimationRegistry",
+        "src:Icons"
+      ]
+    },
+    {
+      "source": "src/Memory/MemoryView.lua",
+      "originalSHA256": "d30ea3a0edea1ae7acd9a592063152e95f2996b0ccac1e88028cd572b432f2e3",
+      "directBlockSHA256": "6e573a19abf6d897126f8a44ebfdc526a23d43060c712d39e49ef9d5a3df34a1",
+      "dependencies": [
+        "src:Cleanup",
+        "src:MemoryData",
+        "src:History"
+      ]
+    },
+    {
+      "source": "src/HostIntegration/Playlists.lua",
+      "originalSHA256": "6c885192f5442f6b78cf90f0a4e3b600976d29b5bf9f1eddc0d36907eee779eb",
+      "directBlockSHA256": "d2a2c6f58caaa733f579f1eb2e5b1b0a0d597f6407673b263a9d16b9460e1e74",
+      "dependencies": [
+        "src:MediaAssets",
+        "src:Attachments"
+      ]
+    },
+    {
+      "source": "src/Personalization/Preferences.lua",
+      "originalSHA256": "6d927bfcebf2c21b41899c3380826438a2774e5f42d2ae3d092a0ad31dc78b55",
+      "directBlockSHA256": "2ff79e1da9af606ee1973470caa251a312944e1c8e3eb66cab41f2fcc19bea43",
+      "dependencies": [
+        "src:AnimationPack",
+        "src:Instructor"
+      ]
+    },
+    {
+      "source": "src/IntelligentUI/Projects.lua",
+      "originalSHA256": "0283963c763420e1904772a6f667d35d0e2aa53374fea7e090a7a3723cd5f0f5",
+      "directBlockSHA256": "a5d374b2eba311700752b3c8ec4ec80902cb3449729355dd1509d880d54aa2f2",
+      "dependencies": [
+        "src:Json",
+        "src:Schema",
+        "src:VisualData",
+        "src:Attachments",
+        "src:Playlists",
+        "src:Sandbox",
+        "src:DataGuard"
+      ]
+    },
+    {
+      "source": "src/Core/State.lua",
+      "originalSHA256": "5141ac3f430f67184eb90643444de833b8a0bf44929b409661bda71488e71050",
+      "directBlockSHA256": "c87cce4b06d259814007129b32ce91f941081ab01a348f91dc54d0c21107fae4",
+      "dependencies": [
+        "src:Formatting",
+        "src:VisualData",
+        "src:Preferences",
+        "src:Playlists",
+        "src:Projects",
+        "src:MemoryData"
+      ]
+    },
+    {
+      "source": "src/Core/Persistence.lua",
+      "originalSHA256": "fbbce08c5c1432c008f2d1683a1a662cc892457ecc3020588f42e6f097550dad",
+      "directBlockSHA256": "e1c4a7a10d222cbc5db18acf9b1e66493a7267850d433870921deca7f12711d2",
+      "dependencies": [
+        "src:State",
+        "src:Preferences",
+        "src:Json",
+        "src:VisualData",
+        "src:Formatting",
+        "src:Attachments",
+        "src:Playlists",
+        "src:Projects",
+        "src:MemoryData"
+      ]
+    },
+    {
+      "source": "src/Animation/CharacterArt.lua",
+      "originalSHA256": "e1141090168d26d17d76f575c32a57b8a2ad5ecf0a8a937b53be6413389a0911",
+      "directBlockSHA256": "4639e60758c93d47853fe8e6603b03e4c05cc2edda34a523662b2315aa0659d4",
+      "dependencies": [
+        "src:AnimationRegistry",
+        "src:AnimationPack",
+        "src:Icons",
+        "src:AnimationPlayer",
+        "src:Cleanup"
+      ]
+    },
+    {
+      "source": "src/Personalization/CharacterSettings.lua",
+      "originalSHA256": "13f62dc4d348aa3fa918cb9b4e2d40ae1aaa99f8b265db9968cb8d797f4c22b8",
+      "directBlockSHA256": "51115a23bdbee19a4d9b9b4538b3048f5fb2ff9c79cefdc128605514446abad9",
+      "dependencies": [
+        "src:AnimationPack",
+        "src:AnimationRegistry",
+        "src:CharacterArt",
+        "src:Cleanup"
+      ]
+    },
+    {
+      "source": "src/Animation/BoopAudio.lua",
+      "originalSHA256": "d94b690c74f8a110d60d411aa28a1eae721c04fd3d9f0103aa2a1a9e781567d7",
+      "directBlockSHA256": "3624258dca17327779f43fbfb8644b10d7bb972c62fe02324c105a7662f35d12",
+      "dependencies": [
+        "src:AnimationRegistry"
+      ]
+    },
+    {
+      "source": "src/Animation/CharacterView.lua",
+      "originalSHA256": "07e563ed8b03ee499bd300840d16cd199a26288a35b0668b6c2bd1dbb55a63a6",
+      "directBlockSHA256": "e9ecf4a08a31a9df42b8c051b8f2579bb8a72eebb7b10d972268848f33b2de8f",
+      "dependencies": [
+        "src:CharacterArt",
+        "src:AnimationPack",
+        "src:BoopAudio"
+      ]
+    },
+    {
+      "source": "src/History/HistoryView.lua",
+      "originalSHA256": "fc41ed825370af30d22321a093fd8279029cd60637e226111d93ee6c11ba0438",
+      "directBlockSHA256": "44a746452bb7987a68dac451c74fad3a65c71b6f3ce4f9d2b5612be0bf17ec89",
+      "dependencies": [
+        "src:History",
+        "src:Cleanup"
+      ]
+    },
+    {
+      "source": "src/NativeMath/MathLayout.lua",
+      "originalSHA256": "0969debcb8cfed5bfde1fb8a41dcd6addc2336e6bd16532c26675a9957fe9459",
+      "directBlockSHA256": "3338538831f936ebfb6063892c964726091aa211f8a21ccef2540abed69460c4",
+      "dependencies": []
+    },
+    {
+      "source": "src/IntelligentUI/Inline.lua",
+      "originalSHA256": "5a5f4a74f65095141e733ad657c78a3e11ced911750ab2cb71d227663a8970f9",
+      "directBlockSHA256": "2118d69dfa27e1060134c6599e895b789fee8eecd893b8298c87dc1a0c1c4cb0",
+      "dependencies": [
+        "src:MathLayout",
+        "src:Icons",
+        "src:Formatting"
+      ]
+    },
+    {
+      "source": "src/UI/Layout.lua",
+      "originalSHA256": "ebb95d1428798dd19a7a8c69f712b008332b08d2db73c7be7f846214178b5665",
+      "directBlockSHA256": "19037f528cce4b28df0c7553af34c548008db96159ec778dc119be0d6cb020d9",
+      "dependencies": []
+    },
+    {
+      "source": "src/Chat/MessageView.lua",
+      "originalSHA256": "57c22587a6320adae2e05f14b8bde6926c0b9266c43b27b69ebe10097670dd77",
+      "directBlockSHA256": "2c00a17381fc982b97438856384d25dbb108f57cb3d344d89693b2bfad91f365",
+      "dependencies": [
+        "src:Cleanup",
+        "src:Formatting",
+        "src:Inline",
+        "src:VisualData"
+      ]
+    },
+    {
+      "source": "src/IntelligentUI/CanvasGeometry.lua",
+      "originalSHA256": "464c76939dca2e51be0ade5c661289629a90beb55a4191f102d671462ae628e3",
+      "directBlockSHA256": "6ae60f239eb996e87233e01ecdf4c1bfa38f9844a165a19258f056659e6dbbb2",
+      "dependencies": []
+    },
+    {
+      "source": "src/IntelligentUI/Charts.lua",
+      "originalSHA256": "8b1f5fcbfad5cc660449e1b677aa8f8b6cf2fd8022d84076d447954140aec201",
+      "directBlockSHA256": "ee6d640c575c57844f93bb74ff03150c0abb47e3b59c50137c575070b5f11b3b",
+      "dependencies": []
+    },
+    {
+      "source": "src/IntelligentUI/EducationGeometry.lua",
+      "originalSHA256": "499609e02657f872256cda33dc18c5805c00913f2ad3a25558ee8f0928d39815",
+      "directBlockSHA256": "a1e5ed43354e307d8cac3dd2f13f7c8533af7278a6ba2ec4299dc1f89d9b97f8",
+      "dependencies": [
+        "src:EducationPhysics",
+        "src:Charts"
+      ]
+    },
+    {
+      "source": "src/Native3D/NativeScene.lua",
+      "originalSHA256": "bdf9c4bbc17aec23e94a3a924fe2e3b6786d18faf1cfb7b8a40c6295acaff7e2",
+      "directBlockSHA256": "05e93c9eade3ea6bcb209cc1245e7032b22baf779903dfb573c6304bddc3f0be",
+      "dependencies": []
+    },
+    {
+      "source": "src/IntelligentUI/SimulationController.lua",
+      "originalSHA256": "bedf28cb9d4e5a4bfbe4ffbddb9631fca78f6d160e24907cedfe0eca0f16b7fe",
+      "directBlockSHA256": "f0c9b3e27c5fb01edb4226098c830aad5bc973424982743fb8e11d3ade833a8f",
+      "dependencies": []
+    },
+    {
+      "source": "src/IntelligentUI/EducationView.lua",
+      "originalSHA256": "60df00afa3f7c8ac0acc5e379fcfd0d4ba613efff1fc54f340f22de693422237",
+      "directBlockSHA256": "f5d31c99452ad6836a6a64434487b8cf84547532b1c64c6868d996e3cc50b869",
+      "dependencies": [
+        "src:EducationPhysics",
+        "src:EducationMedical",
+        "src:EducationSchema",
+        "src:EducationGeometry",
+        "src:SimulationController",
+        "src:CanvasGeometry",
+        "src:Charts",
+        "src:NativeScene"
+      ]
+    },
+    {
+      "source": "src/Sandbox/EngineRegistry.lua",
+      "originalSHA256": "b3c501a21507c4243b6f3ac349d13c9b7a487f9ac08a564b8cd2cf05c896b195",
+      "directBlockSHA256": "3b3b77475cbf2391471c003cfdff511e100f2c0ebb42ff1369f750ae21ee754f",
+      "dependencies": []
+    },
+    {
+      "source": "src/IntelligentUI/NativeRenderer.lua",
+      "originalSHA256": "dd3b47960a2bc9fce75b8e065604b531bdbfe30a93c4765f7818f916d0cbb6dc",
+      "directBlockSHA256": "157d853e98cf1bfa577214ce63d5d45261c44d8f6aabe7af0759f962e687c017",
+      "dependencies": [
+        "src:Cleanup",
+        "src:VisualData",
+        "src:Inline",
+        "src:Icons",
+        "src:MathLayout",
+        "src:Charts",
+        "src:CanvasGeometry",
+        "src:NativeScene",
+        "src:Formatting",
+        "src:EducationView",
+        "src:EducationSchema",
+        "src:EducationMedical",
+        "src:EngineRegistry"
+      ]
+    },
+    {
+      "source": "src/Personalization/SettingsTree.lua",
+      "originalSHA256": "bbb53d8d8c296ae65709b09e0afc0a4b50131b9fd9d3df8f83d686d75287dddb",
+      "directBlockSHA256": "3f5d76cb5ae13a8cf84ffb69e7dffa4a5c8a4fb3d19f6f84a585ee1c102bd0ce",
+      "dependencies": []
+    },
+    {
+      "source": "src/UI/InstanceIcons.lua",
+      "originalSHA256": "225853fa6caad22cee7fcfcf2d2d2303168ef38ada6cee59faf222f26770b626",
+      "directBlockSHA256": "a9963142e3da21c4e3c58f958569246e4b11c7c0e4b037e9b5c49d929921653c",
+      "dependencies": [
+        "src:EngineRegistry",
+        "src:Icons"
+      ]
+    },
+    {
+      "source": "src/Sandbox/Explorer.lua",
+      "originalSHA256": "21b2816cb38e8f52b527fa1df65d8f9914a066e3bc9b86e402d155c1191c7244",
+      "directBlockSHA256": "dafe31a92d9293c0a4d0447d4c88118a1fde7e3508bc68ab4bbafaee85c088f5",
+      "dependencies": [
+        "src:EngineRegistry",
+        "src:Attachments",
+        "src:InstanceIcons"
+      ]
+    },
+    {
+      "source": "src/HostIntegration/DrawingBridge.lua",
+      "originalSHA256": "57c69193944163e58805f6757dc1099003efc5e632112648beb0f4924ba2f3e1",
+      "directBlockSHA256": "0506d7ee68a9e0a7087d5998e8fa2f2936db3470afc94ea4a25e803947e1afda",
+      "dependencies": []
+    },
+    {
+      "source": "src/HostIntegration/MediaPlayer.lua",
+      "originalSHA256": "6f965744898c3ff7d9fa70483b7d62fe776bd10a9f5abc27967dbc05a67b3613",
+      "directBlockSHA256": "c24d4c53f88cddc3efdcc7c5d7be1ce6bd32e8bf78ed8227561c745c7a5914fd",
+      "dependencies": [
+        "src:MediaAssets"
+      ]
+    },
+    {
+      "source": "src/HostIntegration/NativeMediaAdapter.lua",
+      "originalSHA256": "18c08f224159d9947883d7baefef597470625495e70c22035dcbb398d57b72e5",
+      "directBlockSHA256": "68b7fbe1021abb6124dec32b17517010d7852e9360f150175ff196682c177635",
+      "dependencies": []
+    },
+    {
+      "source": "src/HostIntegration/MediaView.lua",
+      "originalSHA256": "d73485ebdce2aad732726306915943c4d2ef3242539b315c352c53f3d07189fd",
+      "directBlockSHA256": "21eb762595924128f9bc7e6adaa55e069964bc55e9d9a4e223babcd5492e0f22",
+      "dependencies": [
+        "src:MediaAssets",
+        "src:MediaPlayer",
+        "src:NativeMediaAdapter",
+        "src:CanvasGeometry",
+        "src:DrawingBridge"
+      ]
+    },
+    {
+      "source": "src/IntelligentUI/ProjectView.lua",
+      "originalSHA256": "aadb6748c914416146d4b69357d1ca03bd4dc500ce67734899382b18b3d4df1b",
+      "directBlockSHA256": "6dbf1013a015bd59326f4691cbeb76bb3835b2dd1c7eb5a145d506078485e014",
+      "dependencies": [
+        "src:Projects",
+        "src:Json"
+      ]
+    },
+    {
+      "source": "src/UI/ToolPanel.lua",
+      "originalSHA256": "318c17902d6753e8214d8357e0fc16177ad921a8bdcb75b8baf662b24d6240b2",
+      "directBlockSHA256": "b9dfcdf5abd0be9a48cf0a4c9f16eb36ae7a7dafb89bc4ca3d2db603cd209794",
+      "dependencies": [
+        "src:Cleanup",
+        "src:Sandbox",
+        "src:Explorer",
+        "src:EngineRegistry",
+        "src:NativeScene",
+        "src:Json",
+        "src:MediaView",
+        "src:ProjectView",
+        "src:Schema"
+      ]
+    },
+    {
+      "source": "src/UI/SettingsView.lua",
+      "originalSHA256": "577438311beee10b48321e7b9ff5ecd96fecc2c4c806a3b18b3a5914af553856",
+      "directBlockSHA256": "e972bce8b718018c376364d14a307e67218b964ce6f2a402ec07bc9adad45fb1",
+      "dependencies": [
+        "src:SettingsTree",
+        "src:CharacterSettings",
+        "src:Sandbox",
+        "src:Instructor",
+        "src:ToolPanel",
+        "src:MemoryView"
+      ]
+    },
+    {
+      "source": "src/UI/View.lua",
+      "originalSHA256": "292a01383c27586bbcade1943881082f6ce00990159f0245a07837b1c8df5dbf",
+      "directBlockSHA256": "90dc3944c3f8359609c6b80378ba57588950241d3279d063b35c97e6ffd40c41",
+      "dependencies": [
+        "src:MemoryView",
+        "src:Provider",
+        "src:Cleanup",
+        "src:Layout",
+        "src:Branding",
+        "src:Formatting",
+        "src:NativeRenderer",
+        "src:Inline",
+        "src:Icons",
+        "src:Preferences",
+        "src:History",
+        "src:SettingsView",
+        "src:HistoryView",
+        "src:MessageView",
+        "src:CharacterView",
+        "src:CharacterSettings",
+        "src:ToolPanel"
+      ]
+    },
+    {
+      "source": "src/Core/Arcsen.lua",
+      "originalSHA256": "c9b45ed7a9514e7a6d1ddc15a374a010669e967ff2db8b9c0e969847484a954d",
+      "directBlockSHA256": "e5569dc47af1fb781f0af486f1af36f07ec28f4ca234876e2b565e591e9cfa4e",
+      "dependencies": [
+        "src:MemoryView",
+        "src:State",
+        "src:View",
+        "src:Cleanup",
+        "src:Branding",
+        "src:ChatEngine",
+        "src:Attachments",
+        "src:Provider",
+        "src:Formatting",
+        "src:Icons",
+        "src:Persistence",
+        "src:History",
+        "src:MediaAssets",
+        "src:Connectivity",
+        "src:Sandbox"
+      ]
+    },
+    {
+      "source": "src/Providers/ProviderAdapters.lua",
+      "originalSHA256": "20c4aabd058b9388599404e9b74b74b474877b3fde86612a0cc0c5b1e5035558",
+      "directBlockSHA256": "22eef5f5522440254b33b4080e9bbe8aecef7f0638b1e3aca2e6374fb75d12ce",
+      "dependencies": [
+        "src:Grounding",
+        "src:StructuredOutput"
+      ]
+    },
+    {
+      "source": "src/QA/Descriptors.lua",
+      "originalSHA256": "f33211de4f7fd2b0c6ed37e5c1366f1f21a583c28b569f73e4714c62d05a32a0",
+      "directBlockSHA256": "f74ff084e026687c95caad9166b3a13c2eb18aeb104f3d01ff481ecb5158d0ed",
+      "dependencies": []
+    },
+    {
+      "source": "src/QA/FixtureProvider.lua",
+      "originalSHA256": "7a71b2a789248919dd6380d728d7f6b7d89698a594a0320df5f30bfe5aff45dd",
+      "directBlockSHA256": "4ef65bd9c95d9052baa8bf67dca06cb6ae068599a825b12c7825367456d8aa9a",
+      "dependencies": []
+    },
+    {
+      "source": "src/QA/NativeSmoke.lua",
+      "originalSHA256": "c1d908f45edabe270e49f5dc6157fd8bf38eb9aef5ffcdb9e7c57821715c71dd",
+      "directBlockSHA256": "7bc7f2f3cd4572e45a97679082ea73bb8eb0e7f3bafa9f1b99cc0f447f154f4d",
+      "dependencies": []
+    },
+    {
+      "source": "src/QA/NativeSmokeM2.lua",
+      "originalSHA256": "337deb83cd268acb9b456163934a866c2ad3608fc51a4f198ac6e9969cb02e5c",
+      "directBlockSHA256": "afa6f6069e78e6c73bd7513deb03831c99be9e20af55d95fc3de9e38d491574b",
+      "dependencies": [
+        "test:FixtureProvider"
+      ]
+    },
+    {
+      "source": "src/QA/NativeSmokeM3.lua",
+      "originalSHA256": "01b3a0064f50604dbf327a81632d4deece75cd07b117bc9a62febc5b73e7c363",
+      "directBlockSHA256": "098c265ca1440e71d1c7c6266037b583f4278aad1452858e008507c1b625ced7",
+      "dependencies": [
+        "test:FixtureProvider",
+        "test:Descriptors"
+      ]
+    },
+    {
+      "source": "src/QA/NativeSmokeM4.lua",
+      "originalSHA256": "40adaf2a14798936fa05155c652866e3ec12d8b403d211d6db85b8a7931bc667",
+      "directBlockSHA256": "e8975e0c62e14e8ec84c8606f0ed5043b067667b1b91f1a48fde574233ac40c9",
+      "dependencies": [
+        "test:FixtureProvider"
+      ]
+    },
+    {
+      "source": "src/QA/NativeSmokeM5.lua",
+      "originalSHA256": "264b0f92236a27a3d85078972e9daabd0ed8a1f526089bc8a47e3f21d0f74135",
+      "directBlockSHA256": "04c2a279b74546ed1c4b570c15ac0b0d6f7d403078515c307272388380c7aedf",
+      "dependencies": []
+    },
+    {
+      "source": "src/QA/NativeSmokeM6.lua",
+      "originalSHA256": "957f7f57731b438e2df350e45010f5c582de80eef9085b99a3d7276bbc5a47bd",
+      "directBlockSHA256": "bd712224f3ed19702684e7946497b603fbcdc02748c38264e22628b4a2e1c375",
+      "dependencies": []
+    },
+    {
+      "source": "src/QA/NativeSmokeM7.lua",
+      "originalSHA256": "b898a98bb9a07c1281311e8ab1a7e92c8644183d73c301a931dfff77edc19942",
+      "directBlockSHA256": "9f75103d7d4fc45987c81daedf0ba9740531f61e39f4816db2ac62f90056d216",
+      "dependencies": []
+    },
+    {
+      "source": "src/QA/NativeAcceptance.lua",
+      "originalSHA256": "baee6cfbeb669fe8a198563d2b6b29ecaa98651c05588bab5591abf7b3f0efff",
+      "directBlockSHA256": "9a2e8ccfb5c586a74daf07f687ae29c7957444b769b8a7375b20c426b85efe4f",
+      "dependencies": [
+        "test:Descriptors",
+        "test:NativeSmoke",
+        "test:NativeSmokeM2",
+        "test:NativeSmokeM3",
+        "test:NativeSmokeM4",
+        "test:NativeSmokeM5",
+        "test:NativeSmokeM6",
+        "test:NativeSmokeM7"
+      ]
+    },
+    {
+      "source": "src/QA/PrivateQAController.lua",
+      "originalSHA256": "35c74bdb1420496a9d2fc17a9f465a24af071549455b121946cbdc288effdb5f",
+      "directBlockSHA256": "7cfafad29132a3adf8e820896bf98fb3510c416b9a6e55ef20d5bd24f24e4553",
+      "dependencies": [
+        "test:NativeAcceptance"
+      ]
+    }
+  ]
+}

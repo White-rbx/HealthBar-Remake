@@ -1,3 +1,7 @@
+# Current distribution — original direct native LocalScript
+The root Arcsen_QA.lua is a LocalScript-only source, not a ModuleScript or a runtime module bundle. Current build: python3 tools/build_direct_original.py --write-distribution. Current test entry: ARCSEN_ORIGINAL_REFERENCE=path/to/the/pinned/Arcsen.lua bash tools/verify_direct_original.sh. See docs/DIRECT_ORIGINAL_LOCALSCRIPT.md.
+The earlier grouped source and reports below are retained as maintenance/reference and rollback evidence; they do not define the installed application's entry point. The previous build.py generates historical artifacts in dist/ only; it must not overwrite the root direct LocalScript.
+
 # Arcsen Modular Private QA
 Feature Freeze; Post-M9 integration baseline. This directory is the canonical maintenance source, not a remote loader. Existing repository files and the loadstring branch remain untouched.
 

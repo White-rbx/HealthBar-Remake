@@ -151,10 +151,10 @@ assert sha(upgradeCheckpointModel)==S['baselineHostSHA256'],'0877f63 rollback ho
 files={'Arcsen_QA.lua':new,'Arcsen_Private_QA.lua':new,'Arcsen_Private_QA_Single_File_Host.rbxmx':model}
 for name,data in files.items():(D/name).write_bytes(data)
 distribution=W.parent/'Arcsen_QA.lua'
-if '--write-distribution' in sys.argv:distribution.write_bytes(new)
+if '--write-distribution' in sys.argv:raise SystemExit('Archived bundle: use tools/build_direct_original.py --write-distribution for the current LocalScript.')
 if '--check-distribution' in sys.argv:
-    assert distribution.read_bytes()==new,'committed distribution differs from canonical build'
-    print('PASS | root Arcsen_QA.lua is byte-identical to canonical build')
+    assert (D/'Arcsen_QA.lua').read_bytes()==new,'archived bundle differs from canonical generation'
+    print('PASS | archived dist/Arcsen_QA.lua is byte-identical to archived canonical generation')
 report={**M,'bundleSHA256':sha(new),'hostSHA256':sha(model),'originalApplication':{'sha256':sha(originalApplication),'offset':new.index(originalApplication),'bytes':len(originalApplication)},'modules':{k:{**v,**loc[k]} for k,v in P.items()}}
 (D/'Arcsen_QA_Dependency_Manifest.json').write_text(json.dumps(report,indent=2)+'\n')
 oldfiles={'Arcsen_Private_QA.lua':upgradeCheckpoint,'Arcsen_Private_QA_Single_File_Host.rbxmx':upgradeCheckpointModel}
