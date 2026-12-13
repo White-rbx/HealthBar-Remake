@@ -8,42 +8,46 @@ def count(n):
 a,b=count('tests-regression.log'),count('bundle-tests-regression.log')
 assert a==b==(377,0)
 comp=read('compile.log').count('PASS | compile ')
-host=read('host-contract.log').count('PASS | ')
-assert host==13
-targeted=read('parity-targeted.log').count('PASS | ')
-bundledTargeted=read('parity-bundled.log').count('PASS | ')
-es=read('experience-host.log').count('PASS | ')
-assert targeted==bundledTargeted==8 and es==10
+counts={n:read(n+'.log').count('PASS | ') for n in ('host-contract','parity-targeted','parity-bundled','experience-host','integrated-qa','qa-identity')}
+assert counts=={'host-contract':13,'parity-targeted':8,'parity-bundled':8,'experience-host':10,'integrated-qa':14,'qa-identity':4},counts
 assert 'Ran 18 tests' in read('backend.log') and '\nOK\n' in read('backend.log')
 for n in ('visual.log','bundled-visual.log','grouped-native.log','registry.log'):assert 'PASS | ' in read(n)
-m=json.loads((D/'Arcsen_Modular_Dependency_Manifest.json').read_text())
-report=f"""Arcsen Modular Private QA — executed regression report
+m=json.loads((D/'Arcsen_QA_Dependency_Manifest.json').read_text())
+report=f"""Arcsen Integrated QA — executed regression report
 Feature Freeze active. No production deployment.
-Grouped-source historical regressions: {a[0]}/377 PASS, {a[1]} FAIL
-Generated bundle historical regressions: {b[0]}/377 PASS, {b[1]} FAIL
-Compilation: {comp}/{comp} PASS (source, tests, bundle and host test doubles)
-Backend: 18/18 PASS (synthetic mock upstream / local loopback only)
-Authorized host API-double contract: {host}/13 PASS
-Native grouped hierarchy double: 76/76 module resolutions cached; no cycles
-Previous visual test: 2/2 PASS (grouped and bundled paths)
-New visual/performance targeted: {targeted}/8 PASS grouped + {bundledTargeted}/8 PASS bundled
-ExperienceSettings host API-double contract: {es}/10 PASS
-193/193 prior logical dependencies preserved; 65 app + 11 QA modules
-56/56 unique original direct artwork IDs, 60/60 ordered refs, 16 actions
-72/76 modules unchanged from e947af6; four targeted visual modules changed; new host adapter outside module graph
-Exact e947af6 rollback Lua/RBXMX SHA-256 and earlier historical rollback reconstruction: PASS
-Generated Lua SHA256: {m['bundleSHA256']}
-Generated RBXMX SHA256: {m['hostSHA256']}
-RBXMX: prior structure unchanged; LocalScript disabled; explicit host approval
-Current actual provider requests: 0; no credentials; external provider integration not accepted
-Previous RustStudio Android evidence: 10/10 owner-reported, not re-executed
-Current RustStudio Android and official Roblox Android UAT: PENDING
+Grouped-source historical regression: {a[0]}/377 PASS, {a[1]} FAIL
+Generated bundle historical regression: {b[0]}/377 PASS, {b[1]} FAIL
+Compilation: {comp}/{comp} PASS (source, tests, bundle and host doubles)
+Backend mock tests: 18/18 PASS; 0 actual provider requests
+Prior host API-double contract: 13/13 PASS
+Prior visual/performance: 8/8 grouped + 8/8 bundled PASS; 2/2 original visual tests
+Prior ExperienceSettings API-double: 10/10 PASS
+Integrated native QA host API-double: 14/14 PASS (includes actual modular original Settings hierarchy)
+Private identity server API-double: 4/4 PASS (synthetic IDs, no real account enrollment)
+Native grouped hierarchy: 76/76 resolved; no cycles; 193/193 dependencies
+65 app + 11 QA canonical module hashes unchanged from 1378a3b
+Exact original asset registry: 56 unique IDs, 60 ordered refs, 16 actions
+Exact 1378a3b Lua/RBXMX rollback plus two earlier rollback reconstructions: PASS
+Root Arcsen_QA.lua canonical generation: {m['bundleSHA256']}
+Optional RBXMX SHA256: {m['hostSHA256']}
+RBXMX five-instance structure, disabled LocalScript and existing host approval retained
+Integrated QA is fixture-only. Server private config empty in public source; actual owner enrollment and real native host setup pending.
+Original legacy dedicated Saved Responses, complete variant/context menu and slash-command compatibility not equivalent; see feature audit.
+Previous RustStudio UAT: 10/10 owner-reported (historic); not current candidate.
+Physical Android visual, startup/FPS/memory and official Roblox Android acceptance: PENDING.
 """
-(D/'Arcsen_Modular_Regression_Report.txt').write_text(report)
-shutil.copyfile(W/'docs/Android_QA_TH.md',D/'Arcsen_Modular_Android_QA_TH.md')
-shutil.copyfile(W/'docs/CHANGE_MANIFEST.md',D/'Arcsen_Modular_Change_Manifest.md')
-shutil.copyfile(W/'docs/VISUAL_PARITY_REPORT.md',D/'Arcsen_Visual_Parity_Report.md')
-shutil.copyfile(W/'docs/EXPERIENCE_SETTINGS_HOST.md',D/'Arcsen_ExperienceSettings_Host.md')
-files=sorted(p for p in D.iterdir() if p.is_file() and p.name!='Arcsen_Modular_SHA256.txt')
-(D/'Arcsen_Modular_SHA256.txt').write_text(''.join(f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n' for p in files))
+(D/'Arcsen_QA_Regression_Report.txt').write_text(report)
+for source,target in [('QA_ANDROID_GUIDE_TH.md','Arcsen_QA_Android_Guide_TH.md'),('QA_VISUAL_PARITY_REPORT.md','Arcsen_QA_Visual_Parity_Report.md'),('QA_FEATURE_COMPATIBILITY.md','Arcsen_QA_Feature_Compatibility_Report.md'),('INTEGRATED_QA_HOST.md','Arcsen_QA_Integrated_Host.md')]:
+    shutil.copyfile(W/'docs'/source,D/target)
 print(report)
+# Reproducible content manifest for the current build; evidence is generated
+# locally from documented executed logs (GitHub publication proof added after commit).
+import zipfile
+logs=['build','compile','tests-regression','bundle-tests-regression','registry','visual','bundled-visual','grouped-native','host-contract','parity-targeted','parity-bundled','experience-host','integrated-qa','qa-identity','backend']
+evidencePaths=[E/(name+'.log') for name in logs]+[E/'actual-luau-wires.jsonl',D/'Arcsen_QA_Regression_Report.txt',D/'Arcsen_QA_Dependency_Manifest.json']
+with zipfile.ZipFile(D/'Arcsen_QA_Verification_Evidence.zip','w',zipfile.ZIP_DEFLATED) as z:
+    for f in evidencePaths:z.write(f,str(f.relative_to(W)))
+    z.writestr('SHA256.txt',''.join(f'{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.relative_to(W)}\n' for f in evidencePaths))
+shutil.copyfile(W/'host/PrivateQAConfig.example.lua',D/'PrivateQAConfig.example.lua')
+files=sorted(p for p in D.iterdir() if p.is_file() and (p.name.startswith('Arcsen_QA_') or p.name in ('Arcsen_QA.lua','Arcsen_Private_QA.lua','Arcsen_Private_QA_Single_File_Host.rbxmx','PrivateQAConfig.example.lua')) and p.name!='Arcsen_QA_SHA256.txt')
+(D/'Arcsen_QA_SHA256.txt').write_text(''.join(f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n' for p in files))

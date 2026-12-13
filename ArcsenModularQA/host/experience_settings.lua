@@ -22,9 +22,10 @@ end
 function Bundle.mountExperienceSettings(host,options)
     if type(options)~="table" or options.authorized~=true then return nil,"QA_OWNER_APPROVAL_REQUIRED" end
     for k in pairs(options) do
-        if not table.find({"authorized","topBar","palette","uiScale","openOnMount"},k) then return nil,"ES_UNSUPPORTED_OPTION" end
+        if not table.find({"authorized","topBar","palette","uiScale","openOnMount","fixtureCharacters"},k) then return nil,"ES_UNSUPPORTED_OPTION" end
     end
     if options.openOnMount~=nil and type(options.openOnMount)~="boolean" then return nil,"ES_INVALID_OPEN_OPTION" end
+    if options.fixtureCharacters~=nil and type(options.fixtureCharacters)~="boolean" then return nil,"ES_INVALID_CHARACTER_OPTION" end
     local valid,palette=esPalette(options.palette)
     if not valid then return nil,"ES_INVALID_PALETTE" end
     local scale=if options.uiScale==nil then 1 else options.uiScale
@@ -52,6 +53,7 @@ function Bundle.mountExperienceSettings(host,options)
     local scope=resolve("src:Cleanup").new()
     local branding=resolve("src:Branding")
     local stopped=false
+    local openAllowed=true
     local adapter={}
     local lastImage,originalImage
     local function finalize()
@@ -77,11 +79,19 @@ function Bundle.mountExperienceSettings(host,options)
     end
     function adapter:open()
         if not approved() then return false,"ES_SESSION_ENDED" end
+        if not openAllowed then return false,"ES_OPEN_DISABLED" end
         return controller:open()
     end
     function adapter:close()
         if not approved() then return false,"ES_SESSION_ENDED" end
         return controller:hide()
+    end
+    function adapter:setOpenAllowed(value)
+        if not approved() then return false,"ES_SESSION_ENDED" end
+        if type(value)~="boolean" then return false,"ES_INVALID_OPEN_OPTION" end
+        openAllowed=value
+        if not value then return controller:hide() end
+        return true
     end
     function adapter:isOpen() return approved() and app.opened or false end
     function adapter:capabilities()
@@ -146,6 +156,11 @@ function Bundle.mountExperienceSettings(host,options)
             app.view:refreshHistory()
         end
         assert(adapter:setTheme(palette));assert(adapter:setScale(scale))
+        -- Standalone smoke fixture keeps its historical opt-in artwork. The integrated
+        -- experience starts according to the original default-disabled preferences.
+        if options.fixtureCharacters==false then
+            assert(app:setSetting("MascotEnabled",false));assert(app:setSetting("PetEnabled",false))
+        end
         if options.openOnMount==false then assert(adapter:close()) end
         syncButton()
     end)

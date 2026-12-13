@@ -18,3 +18,12 @@ Generated artifacts in dist/: single-file Lua, single-file native RBXMX, depende
 Final parity: targeted UI/View, UI/SettingsView, History/HistoryView and Chat/MessageView visual refinements. The other 72 modules remain byte-identical to e947af6. See docs/VISUAL_PARITY_REPORT.md and docs/EXPERIENCE_SETTINGS_HOST.md for the explicit fixture-only host interface. Existing native security, memory consent, provider gateways, assets and Android host structure remain unchanged.
 
 Local Fixture remains default. Live provider mode remains gated and not authorized for testing in this package. No production deployment. See docs/Android_QA_TH.md and docs/CHANGE_MANIFEST.md.
+
+## Integrated QA / single-file GitHub distribution
+Root `Arcsen_QA.lua` is the deterministic primary distribution artifact (Fixture-only QA). Source remains canonical in `ArcsenModularQA/src/`; do not edit the generated file directly. Update one reviewed ModuleScript by instance in an authorized test experience; no runtime network loader.
+
+- `python3 tools/build.py --write-distribution` regenerates the root artifact and optional RBXMX.
+- `python3 tools/build.py --check-distribution` verifies committed root bytes against canonical source.
+- `bash tools/verify.sh` runs historical and targeted tests; compile, dependency and asset checks; generates reports/evidence.
+
+See `docs/INTEGRATED_QA_HOST.md`, `docs/QA_ANDROID_GUIDE_TH.md`, `docs/QA_FEATURE_COMPATIBILITY.md`, and `docs/QA_VISUAL_PARITY_REPORT.md`. The new host-only glue creates QA in a supplied native original Settings container and never changes production data or the legacy loader. Server-only `host/PrivateQAIdentity.lua` + empty private config template provide private tester enrollment; actual deployment/enrollment not performed. The previous 76 modules are unchanged. A source URL is not a runtime host.

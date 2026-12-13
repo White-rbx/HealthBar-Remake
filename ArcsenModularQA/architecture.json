@@ -949,5 +949,14 @@
       "src:SettingsView",
       "src:View"
     ]
+  },
+  "integratedQA": {
+    "baseCommit": "1378a3b421bd93123b6b35134b92eead537c1b07",
+    "baselineBundleSHA256": "8044b17afba201769abe2a923a0a95501a13fa67fa382dc1ac6601231e0f2254",
+    "baselineHostSHA256": "22df963cdbbb4591725cabb6a2f425f83027570ed24d63bbc3b882335480706b",
+    "unchangedModules": 76,
+    "previousExperienceGlueSHA256": "41f86e3da83ab59e3b0efe919b8842727db0bd462cec040501c530b132524fda",
+    "experienceGlueSHA256": "7138ef516a066452202e56bae46482096710b49abed27d1fae80e6f39103cef8",
+    "integratedGlueSHA256": "b625c2cd60d010e2287b664762bbb260ba8035e608e309339b6d6b341aeb3443"
   }
 }

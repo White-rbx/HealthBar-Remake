@@ -1,0 +1,29 @@
+# Original Arcsen / Mega Update compatibility audit
+Reference: complete loadstring/Arcsen.lua, 33,669 lines, blob 6d524df9d85a601eb5e77170fa274f50ada1b56f; original branch head 191d5cf25445318a9adf8cbbbc88de31f8820eaf.
+Baseline: 1378a3b. Inspection is source comparison, not execution of unsafe legacy paths. Categories enumerated from original addset definitions and corresponding modular implementation. Classification describes the supported native candidate.
+
+| Original category / workflow | Classification | Candidate behavior / boundary |
+|---|---|---|
+| Window, header, version, history, welcome, composition, original colors | Preserved / Improved | Prior final parity properties kept; responsive mobile drawer and keyboard fixes remain. Pixel fidelity pending Android. |
+| API Settings (L12201), provider/model choices | Host-dependent | Local Fixture is the integrated QA default. OpenAI adapter, discovery, moderation, rate/usage/security and approved relay retained; no billable calls. Gemini adapter and fixtures retained, live route unavailable. Legacy direct client keys/unsupported provider routes not restored. |
+| Allow AI (L13199), request generation/cancel/retry | Preserved / Improved | Per-chat ownership, bounded context, draft, explicit model capability, retry and cancellation. Provider-specific reason levels; unsupported options not simulated. |
+| Sandbox permissions (L13494) | Preserved / Host-dependent | Local validated capabilities and explicitly granted adapters only. Host Explorer, camera, asset metadata, drawing and media only where supported. No arbitrary code/wild filesystem. |
+| Allow AI File Downloads (L13915) | Host-dependent | Bounded authorized adapter contract; integrated QA disables external file transfer. |
+| Memory Summary (L28359) | Preserved / Improved | Local summaries, retrieval, review/source/destination/omission per request, isolation and revocation. Historical consent never implicit. |
+| Change Logs / Update (L28563) | Host-dependent / Unsupported | Version/commit diagnostics and documented source distribution; no legacy auto-download/execute updater. Separate legacy changelog UI not reproduced. |
+| Command category (L28607) | Unsupported / Partial | Original arbitrary command execution not copied. Supported equivalent actions exist as native controls; dedicated legacy slash-command registry not present in canonical baseline. |
+| Personalization (L28770) | Preserved / Improved | Name, welcome text, theme, message fonts/alignment/colors, mascot/pet, custom animations. Legacy dynamic welcome motion differs; fixed layout centered. |
+| Chat History (L28891) | Preserved / Improved | Search, rename, pin, sort, notification, retention, chat/draft isolation, bounded message paging; persistence requires authorized storage. Prior archive/branch-variant workflows not fully equivalent. |
+| Saved Responses (L28971) | Partial / Pending compatibility | Canonical baseline contains validated Saved Projects, original message copy and export-state interfaces, but **does not contain the legacy dedicated Saved Responses collection UI**. No claim that Saved Projects replaces it. Legacy collection migration not performed. |
+| Context and Token Usage (L29080) | Partial / Host-dependent | Context bounds and per-response actual usage/latency from approved providers; no legacy cumulative live dashboard restored. Fixture metrics are synthetic, not actual usage. |
+| Chat Settings (L29184) | Preserved / Improved | Display/retention, colors, font, My Input, read-only original content and native formatting. Legacy reveal-animation modes and complete context menu variations not established as equivalent. |
+| Intelligent and Native UI (L29338) | Preserved / Improved | Schema validation, component sibling recovery, conditional UI, state, buttons, tables/charts incl. synthetic candlestick, icon/layout imagery, native inline/display math and declarative 3D/simulations. No generated executable scripts. |
+| Original context menus, text selection, copy/paste | Improved / Host-dependent | History contextual actions, formatting, show/copy original with supported clipboard. Native selection protected; some legacy menu actions differ. Clipboard unavailable in current QA host. |
+| Attachments | Preserved / Host-dependent | Bounded validation, cancellation, credential screening, local file chooser only via authorized native adapter. No external file access or transfer in fixture. |
+| HereChat | Host-dependent | Existing supported read-only feed adapter retained; fixture unavailable. |
+| Welcome artwork / Pet positioning, actions | Preserved / Pending device verification | Exact 56 IDs, 60 ordered refs and 16 actions. Alt Idle 10%/12s threshold/3s check/6s cooldown, 3 FPS one-shot. Integrated default Mascot/Pet off; standalone smoke intentionally opts in for asset testing. |
+| QA category | Newly integrated | Cyan original-style category, private server presentation flag, fixture-only isolated lifecycle and explicit reset. No production data changes. |
+| Legacy filesystem, custom assets, executor APIs, arbitrary evaluated Lua, client direct network, privileged hooks | Unsupported | Deliberately not imported or enabled. Authorized native host only. |
+| Actual Android visual/interaction performance, physical asset load | Pending verification | Prior 10/10 owner-reported baseline is not acceptance of this build. No physical FPS/memory/startup measurements. |
+
+No canonical application/QA module changed from 1378a3b for this integration. This inventory exposes non-equivalent legacy workflows rather than asserting that every original legacy feature was restored. Feature Freeze continues. Native fixture and existing supported behavior are testable; remaining legacy gaps require separate targeted owner-approved compatibility work (not a new milestone). No actual device, server deployment or live-provider execution was performed.

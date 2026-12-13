@@ -1,21 +1,22 @@
-Arcsen Modular Private QA — executed regression report
+Arcsen Integrated QA — executed regression report
 Feature Freeze active. No production deployment.
-Grouped-source historical regressions: 377/377 PASS, 0 FAIL
-Generated bundle historical regressions: 377/377 PASS, 0 FAIL
-Compilation: 111/111 PASS (source, tests, bundle and host test doubles)
-Backend: 18/18 PASS (synthetic mock upstream / local loopback only)
-Authorized host API-double contract: 13/13 PASS
-Native grouped hierarchy double: 76/76 module resolutions cached; no cycles
-Previous visual test: 2/2 PASS (grouped and bundled paths)
-New visual/performance targeted: 8/8 PASS grouped + 8/8 PASS bundled
-ExperienceSettings host API-double contract: 10/10 PASS
-193/193 prior logical dependencies preserved; 65 app + 11 QA modules
-56/56 unique original direct artwork IDs, 60/60 ordered refs, 16 actions
-72/76 modules unchanged from e947af6; four targeted visual modules changed; new host adapter outside module graph
-Exact e947af6 rollback Lua/RBXMX SHA-256 and earlier historical rollback reconstruction: PASS
-Generated Lua SHA256: 8044b17afba201769abe2a923a0a95501a13fa67fa382dc1ac6601231e0f2254
-Generated RBXMX SHA256: 22df963cdbbb4591725cabb6a2f425f83027570ed24d63bbc3b882335480706b
-RBXMX: prior structure unchanged; LocalScript disabled; explicit host approval
-Current actual provider requests: 0; no credentials; external provider integration not accepted
-Previous RustStudio Android evidence: 10/10 owner-reported, not re-executed
-Current RustStudio Android and official Roblox Android UAT: PENDING
+Grouped-source historical regression: 377/377 PASS, 0 FAIL
+Generated bundle historical regression: 377/377 PASS, 0 FAIL
+Compilation: 118/118 PASS (source, tests, bundle and host doubles)
+Backend mock tests: 18/18 PASS; 0 actual provider requests
+Prior host API-double contract: 13/13 PASS
+Prior visual/performance: 8/8 grouped + 8/8 bundled PASS; 2/2 original visual tests
+Prior ExperienceSettings API-double: 10/10 PASS
+Integrated native QA host API-double: 14/14 PASS (includes actual modular original Settings hierarchy)
+Private identity server API-double: 4/4 PASS (synthetic IDs, no real account enrollment)
+Native grouped hierarchy: 76/76 resolved; no cycles; 193/193 dependencies
+65 app + 11 QA canonical module hashes unchanged from 1378a3b
+Exact original asset registry: 56 unique IDs, 60 ordered refs, 16 actions
+Exact 1378a3b Lua/RBXMX rollback plus two earlier rollback reconstructions: PASS
+Root Arcsen_QA.lua canonical generation: 4cae597a2c6151944c86563c1e973f4b56d78a87528cec78bb5e1ad4566ec64e
+Optional RBXMX SHA256: b5c39140c0043535d5eb581c35bd7a8d9384dc84ef66393ebec7018f8eb0598a
+RBXMX five-instance structure, disabled LocalScript and existing host approval retained
+Integrated QA is fixture-only. Server private config empty in public source; actual owner enrollment and real native host setup pending.
+Original legacy dedicated Saved Responses, complete variant/context menu and slash-command compatibility not equivalent; see feature audit.
+Previous RustStudio UAT: 10/10 owner-reported (historic); not current candidate.
+Physical Android visual, startup/FPS/memory and official Roblox Android acceptance: PENDING.

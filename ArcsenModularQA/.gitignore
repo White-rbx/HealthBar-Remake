@@ -2,3 +2,6 @@ dist/
 bundle-tests/
 evidence/
 __pycache__/
+
+# Private server-only tester config (never commit actual allowlist)
+host/PrivateQAConfig.lua

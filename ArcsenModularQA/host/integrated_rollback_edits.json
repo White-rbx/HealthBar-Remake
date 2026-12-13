@@ -1,0 +1,32 @@
+[
+  {
+    "offset": 1179,
+    "end": 1330,
+    "old": "        if not table.find({\"authorized\",\"topBar\",\"palette\",\"uiScale\",\"openOnMount\"},k) then return nil,\"ES_UNSUPPORTED_OPTION\" end\n"
+  },
+  {
+    "offset": 1456,
+    "end": 1591,
+    "old": ""
+  },
+  {
+    "offset": 2975,
+    "end": 3002,
+    "old": ""
+  },
+  {
+    "offset": 4083,
+    "end": 4151,
+    "old": ""
+  },
+  {
+    "offset": 4321,
+    "end": 4621,
+    "old": ""
+  },
+  {
+    "offset": 8132,
+    "end": 8467,
+    "old": ""
+  }
+]

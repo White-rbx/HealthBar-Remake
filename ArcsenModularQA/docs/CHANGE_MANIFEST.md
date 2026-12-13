@@ -38,3 +38,39 @@
 - tools/host_test_setup.py
 - tools/report.py
 - tools/verify.sh
+
+## Integrated QA and root distribution (base 1378a3b)
+- All 76 canonical source modules byte-identical; 193 logical dependencies unchanged. Source folder `src/` remains canonical, not moved.
+- New root `Arcsen_QA.lua`: deterministic generated one-file distribution from canonical modules and host glue.
+- host/experience_settings.lua: additive restrictive open gate and optional original-default-disabled fixture characters; historical mode unchanged.
+- host/integrated_qa.lua: native owner-injected QA category, fixture-only isolated controller, return/close/reset/revocation/capability diagnostics.
+- host/PrivateQAIdentity.lua, host/PrivateQAConfig.example.lua, host/PrivateQABootstrap.example.lua: server-only validated private allowlist, deny-all public config, no tester ID committed.
+- host/integrated_rollback_edits.json and architecture.json: verify exact 1378a3b rollback plus both older reconstruction checks.
+- tests/integrated_qa_contract.lua, tests/qa_identity_contract.lua and tools: synthetic/native doubles and reproducible distribution, reports, and evidence.
+- docs: explicit integration prerequisite, feature audit including legacy gaps, visual report, Thai Android guide. No production deployment, actual live calls or physical device evidence.
+
+The original reference branch is unchanged. Roll back private installed source to 1378a3b from the exact rollback package; do not reset shared history or delete original data.
+
+### Changed-file inventory (this continuation)
+- `Arcsen_QA.lua` (new repository-root distribution)
+- `ArcsenModularQA/.gitignore` (modified)
+- `ArcsenModularQA/README.md` (modified)
+- `ArcsenModularQA/architecture.json` (modified)
+- `ArcsenModularQA/docs/CHANGE_MANIFEST.md` (modified)
+- `ArcsenModularQA/docs/INTEGRATED_QA_HOST.md` (new)
+- `ArcsenModularQA/docs/QA_ANDROID_GUIDE_TH.md` (new)
+- `ArcsenModularQA/docs/QA_FEATURE_COMPATIBILITY.md` (new)
+- `ArcsenModularQA/docs/QA_VISUAL_PARITY_REPORT.md` (new)
+- `ArcsenModularQA/docs/REGRESSION_REPORT.txt` (modified)
+- `ArcsenModularQA/host/PrivateQABootstrap.example.lua` (new)
+- `ArcsenModularQA/host/PrivateQAConfig.example.lua` (new)
+- `ArcsenModularQA/host/PrivateQAIdentity.lua` (new)
+- `ArcsenModularQA/host/experience_settings.lua` (modified)
+- `ArcsenModularQA/host/integrated_qa.lua` (new)
+- `ArcsenModularQA/host/integrated_rollback_edits.json` (new)
+- `ArcsenModularQA/tests/integrated_qa_contract.lua` (new)
+- `ArcsenModularQA/tests/qa_identity_contract.lua` (new)
+- `ArcsenModularQA/tools/build.py` (modified)
+- `ArcsenModularQA/tools/host_test_setup.py` (modified)
+- `ArcsenModularQA/tools/report.py` (modified)
+- `ArcsenModularQA/tools/verify.sh` (modified)
