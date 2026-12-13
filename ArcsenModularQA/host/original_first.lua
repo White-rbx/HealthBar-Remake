@@ -4,20 +4,21 @@
 function Bundle.initializeOriginal(host,options)
     if type(options)~="table" or options.authorized~=true then return nil,"QA_OWNER_APPROVAL_REQUIRED" end
     for k in pairs(options) do
-        if not table.find({"authorized","topBar","palette","uiScale","openOnMount","qaParent","qaTopBar","sourceCommit"},k) then
+        if not table.find({"authorized","topBar","palette","uiScale","openOnMount","qaParent","qaTopBar","sourceCommit","adoptRoot"},k) then
             return nil,"QA_UNSUPPORTED_ORIGINAL_OPTION"
         end
     end
+    if options.adoptRoot~=nil and type(options.adoptRoot)~="boolean" then return nil,"QA_INVALID_ADOPT_OPTION" end
     if options.qaParent==nil and (options.qaTopBar~=nil or options.sourceCommit~=nil) then return nil,"QA_INTEGRATION_HOST_REQUIRED" end
     local original,why=Bundle.mountExperienceSettings(host,{
         authorized=true,topBar=options.topBar,palette=options.palette,uiScale=options.uiScale,
-        openOnMount=options.openOnMount,originalSession=true,fixtureCharacters=false
+        openOnMount=options.openOnMount,originalSession=true,fixtureCharacters=false,adoptRoot=options.adoptRoot==true
     })
     if not original then return nil,why end
     local integration
     if options.qaParent~=nil then
         local success,category,code=pcall(function()
-            local root=assert(host:FindFirstChild("Arcsen"))
+            local root=assert(options.adoptRoot and host or host:FindFirstChild("Arcsen"))
             local settings=root:FindFirstChild("Window"):FindFirstChild("InsideWindow"):FindFirstChild("SettingsPage"):FindFirstChild("Settings")
             return Bundle.mountIntegratedQA(root,{authorized=true,settingsParent=settings,qaParent=options.qaParent,
                 qaTopBar=options.qaTopBar,palette=options.palette,uiScale=options.uiScale,sourceCommit=options.sourceCommit})
@@ -55,5 +56,15 @@ function Bundle.initializeOriginal(host,options)
         original:destroy()
     end
     api.endSession=api.destroy
+    if integration and options.topBar then
+        esToggleRoutes[original]=function()
+            -- Original TopBar returns from the separate QA surface instead of
+            -- toggling a hidden original session behind that surface.
+            local qaRoot=options.qaParent:FindFirstChild("Arcsen")
+            if qaRoot and qaRoot.Visible then api:open()
+            elseif original:isOpen() then api:close()
+            else api:open() end
+        end
+    end
     return table.freeze(api)
 end

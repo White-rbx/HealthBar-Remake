@@ -112,7 +112,7 @@
     "src:Arcsen": {
       "path": "src/Core/Arcsen.lua",
       "previousSHA256": "f6ea5fa08bdb622d668199cc17840bbe032916fc2ac83b0acf67c2ca105b7741",
-      "sha256": "8621ef65688bc79856675222148c928669fc488cfc37feccbda89773f1f44b2e",
+      "sha256": "c9b45ed7a9514e7a6d1ddc15a374a010669e967ff2db8b9c0e969847484a954d",
       "dependencies": [
         "src:Attachments",
         "src:Branding",
@@ -131,7 +131,8 @@
         "src:View"
       ],
       "requireBranches": 15,
-      "previousTag": "LIVE_INTEGRATION"
+      "previousTag": "LIVE_INTEGRATION",
+      "nativeEntryPreviousSHA256": "8621ef65688bc79856675222148c928669fc488cfc37feccbda89773f1f44b2e"
     },
     "src:Attachments": {
       "path": "src/Chat/Attachments.lua",
@@ -388,7 +389,7 @@
     "src:HistoryView": {
       "path": "src/History/HistoryView.lua",
       "previousSHA256": "19d4f9687b3ec0f5a4b7875f72a6eba3761ef139f5b7d28b05967bac90240ced",
-      "sha256": "af009b8a2d988a8d87291fd6e5d8056376991dbfd90620c8362d3ca549391e56",
+      "sha256": "aa38988f7bb2acfb03dfcf0b70a38b425cbec5ccd106acc95e89e3477c08a003",
       "dependencies": [
         "src:Cleanup",
         "src:History"
@@ -396,7 +397,8 @@
       "requireBranches": 2,
       "previousTag": "PRESERVED",
       "parityPreviousSHA256": "c9b971852bba2dc4561c7510518616aba4b381e9ed5f140b74919682de826d59",
-      "originalFirstPreviousSHA256": "2dcfe3b231bb392e65ccb879ea622c12572a5c7a35c90ee8b47515fc86a81cce"
+      "originalFirstPreviousSHA256": "2dcfe3b231bb392e65ccb879ea622c12572a5c7a35c90ee8b47515fc86a81cce",
+      "nativeEntryPreviousSHA256": "af009b8a2d988a8d87291fd6e5d8056376991dbfd90620c8362d3ca549391e56"
     },
     "src:Icons": {
       "path": "src/UI/Icons.lua",
@@ -448,11 +450,12 @@
     "src:Layout": {
       "path": "src/UI/Layout.lua",
       "previousSHA256": "68991a6c610674c422a1ee56b39a4aeec1546b5fb51af2fbd0412fee8326c724",
-      "sha256": "9c4fb4bdaf4150bf3a514314323ae967b2d1a867c55c4a454d01f2f8f7bb87f8",
+      "sha256": "a5f07dca63f73a8827813a5b1c2543b0ca683eb930de246dd202c56f30db7d86",
       "dependencies": [],
       "requireBranches": 0,
       "previousTag": "PRESERVED",
-      "originalFirstPreviousSHA256": "68991a6c610674c422a1ee56b39a4aeec1546b5fb51af2fbd0412fee8326c724"
+      "originalFirstPreviousSHA256": "68991a6c610674c422a1ee56b39a4aeec1546b5fb51af2fbd0412fee8326c724",
+      "nativeEntryPreviousSHA256": "9c4fb4bdaf4150bf3a514314323ae967b2d1a867c55c4a454d01f2f8f7bb87f8"
     },
     "src:MathLayout": {
       "path": "src/NativeMath/MathLayout.lua",
@@ -798,7 +801,7 @@
     "src:View": {
       "path": "src/UI/View.lua",
       "previousSHA256": "f2dfe1741d5ce6026514eedb6b1b1c6d487272819ece59d31f92f72831b4efce",
-      "sha256": "4a6a029bbee85e9cf811d02b3cd0f8c109728214b1b5bb209e12629b43545cd2",
+      "sha256": "430f84aea9febfe1d4b557a3fe31ae9adcd22a32e0fc9f155e120ac46737b2b4",
       "dependencies": [
         "src:Branding",
         "src:CharacterSettings",
@@ -821,7 +824,8 @@
       "requireBranches": 17,
       "previousTag": "LIVE_INTEGRATION",
       "parityPreviousSHA256": "0badf91a5064628ebf17f029f9537de9dcbc08fdbe2fd669c3cf8dfd39c3506f",
-      "originalFirstPreviousSHA256": "4101fec6103b006c7f3758945a4bbd83e671bbae6617b60e31b7327b8a50d7d2"
+      "originalFirstPreviousSHA256": "4101fec6103b006c7f3758945a4bbd83e671bbae6617b60e31b7327b8a50d7d2",
+      "nativeEntryPreviousSHA256": "4a6a029bbee85e9cf811d02b3cd0f8c109728214b1b5bb209e12629b43545cd2"
     },
     "src:VisualData": {
       "path": "src/IntelligentUI/VisualData.lua",
@@ -854,7 +858,7 @@
     "test:NativeAcceptance": {
       "path": "src/QA/NativeAcceptance.lua",
       "previousSHA256": "d440edb03c6a41f5fc361d7b55aab6a7292c895a68e081d7a761f32c19c1f722",
-      "sha256": "f41b1830273dfc9e1d86d50a894a4fddd362fd14d77b0db447d81478476a330d",
+      "sha256": "baee6cfbeb669fe8a198563d2b6b29ecaa98651c05588bab5591abf7b3f0efff",
       "dependencies": [
         "test:Descriptors",
         "test:NativeSmoke",
@@ -867,7 +871,8 @@
       ],
       "requireBranches": 8,
       "previousTag": "PRESERVED",
-      "originalFirstPreviousSHA256": "d440edb03c6a41f5fc361d7b55aab6a7292c895a68e081d7a761f32c19c1f722"
+      "originalFirstPreviousSHA256": "d440edb03c6a41f5fc361d7b55aab6a7292c895a68e081d7a761f32c19c1f722",
+      "nativeEntryPreviousSHA256": "f41b1830273dfc9e1d86d50a894a4fddd362fd14d77b0db447d81478476a330d"
     },
     "test:NativeSmoke": {
       "path": "src/QA/NativeSmoke.lua",
@@ -935,13 +940,14 @@
     "test:PrivateQAController": {
       "path": "src/QA/PrivateQAController.lua",
       "previousSHA256": "03a16645581880e03ebef3da57d6fb5129db68e5efe6a14ff04280810545416f",
-      "sha256": "21bb13a41ff7a4ede1cf8ee419e564a4cfff38471dcbf27ed3e75e66af26b438",
+      "sha256": "35c74bdb1420496a9d2fc17a9f465a24af071549455b121946cbdc288effdb5f",
       "dependencies": [
         "test:NativeAcceptance"
       ],
       "requireBranches": 1,
       "previousTag": "PRESERVED",
-      "originalFirstPreviousSHA256": "03a16645581880e03ebef3da57d6fb5129db68e5efe6a14ff04280810545416f"
+      "originalFirstPreviousSHA256": "03a16645581880e03ebef3da57d6fb5129db68e5efe6a14ff04280810545416f",
+      "nativeEntryPreviousSHA256": "21bb13a41ff7a4ede1cf8ee419e564a4cfff38471dcbf27ed3e75e66af26b438"
     }
   },
   "applicationCount": 65,
@@ -1050,6 +1056,33 @@
           "sha256": "472c94a03d900aba17c9ee26ec96245afb468410a13fc4f9aba0b34ef2f12f65"
         }
       ]
+    }
+  },
+  "nativeEntry": {
+    "baseCommit": "18edf7d474cdeed9b5908cc59677250b619a413d",
+    "baselineBundleSHA256": "e8f91335e8c6f8ce4058c7d80953062641b2733eedaf1b7b06cbd597455580af",
+    "baselineHostSHA256": "220153f5bbbee58dac1fa7ecfee3e2fe7cce6a02657201db973bc27559c9753e",
+    "changedModules": [
+      "src:Arcsen",
+      "src:HistoryView",
+      "src:Layout",
+      "src:View",
+      "test:NativeAcceptance",
+      "test:PrivateQAController"
+    ],
+    "hosts": {
+      "host/launcher.lua": {
+        "oldSHA256": "4c8ed7d2caba4079b77fd1c2f3e37e58cf6ff7501d500825e85982c9f8ffa0a0",
+        "newSHA256": "f9b70b5cc430c622444d8c37e01afc371ddd5c956a03e778854ccc0f01959406"
+      },
+      "host/experience_settings.lua": {
+        "oldSHA256": "01a35e6f1ba2f9f7bb6947ac744701e20f5582a6ca87504420a0bd1c4443a80e",
+        "newSHA256": "f956e1654bf8f2a0582c49a9a289f61c3c0e2497a39ec102b5678b22829edaac"
+      },
+      "host/original_first.lua": {
+        "oldSHA256": "d94e915840c8f86102adfab18830058df3e039fc4ab168d385f98f5c98ab0336",
+        "newSHA256": "5340ef1f1356444118134e62076d9c37718130481188886247a84e292d7f8d5a"
+      }
     }
   }
 }

@@ -135,7 +135,7 @@ local function special(v,name,label,order,callback,visible)
 end
 function H.notifications(v)
     local total=History.total(v.state)
-    if v.app.topBadge then v.app.topBadge.Text=History.countText(total,9999); v.app.topBadge.Visible=total>0 end
+    if v.app.topBadge then v.app.topBadge.Text=History.countText(total,9999); v.app.topBadge.Visible=total>0 and (not v.options.adoptRoot or not v.root.Visible) end
     return total
 end
 function H.refresh(v)

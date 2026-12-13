@@ -30,3 +30,6 @@ See `docs/INTEGRATED_QA_HOST.md`, `docs/QA_ANDROID_GUIDE_TH.md`, `docs/QA_FEATUR
 
 ## Original-first native initialization
 Arcsen_QA.lua now creates supported original native chassis via Layout.mountOriginal and binds Mega Update modules to it. Bundle.initializeOriginal(ownedHost, options) starts original blank fixture session; native LocalScript entry defaults to this path. Optional integrated QA category is still separate and privately gated. See docs/ORIGINAL_FIRST_HOST.md and docs/ORIGINAL_FIRST_COMPARISON.md. Repeat source comparison with ARCSEN_ORIGINAL_REFERENCE=/path/to/pinned/Arcsen.lua bash tools/verify.sh; original source inspected as data only. No legacy privileged execution.
+
+## Automatic original native entry (continuation of 18edf7d)
+For the original-style authorized native ExperienceSettings host, install the single root Arcsen_QA.lua directly as a LocalScript under the approved ScreenGui. Its automatic entry adopts the existing empty Menu.ChatGPT frame, connects Menu.TopBar.Holder.z8_ChatGPT, and starts a blank fixture session (closed by default). ModuleScript API remains available but is not required. See docs/NATIVE_ENTRY_HOST.md and docs/NATIVE_ENTRY_COMPARISON.md; this path is fixture-only and cannot mount the legacy CoreGui host.

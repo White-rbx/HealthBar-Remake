@@ -39,3 +39,4 @@ s=s.replace('p[k]=v\n                local differs=', 'p[k]=v\n                i
 (t/'MockNativeHost.lua').write_text(s)
 identity=(w/'host/PrivateQAIdentity.lua').read_text()
 (t/'QAIdentityTest.lua').write_text('return function(game, typeof)\n'+identity+'\nend\n')
+(t/'BundleAutoHostTest.lua').write_bytes(b'return function(api, script)\nlocal warn = api.warn or function() end\n'+('local '+names+' = api.game, api.typeof, api.Instance, api.Enum, api.UDim, api.UDim2, api.Vector2, api.Vector3, api.CFrame, api.Color3, api.ColorSequence, api.task, api.TweenInfo\n').encode()+p.read_bytes()+b'\nend\n')

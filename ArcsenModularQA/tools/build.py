@@ -14,7 +14,10 @@ assert sum(k.startswith('src:') for k in P)==65
 assert set(P)==set(order)
 assert {str(p.relative_to(W)) for p in (W/'src').rglob('*.lua')}=={v['path'] for v in P.values()}
 indices={k:i for i,k in enumerate(order)}
-raw={};normalized={};priornorm={};preOriginalNorm={};edges=0
+raw={};normalized={};priornorm={};preOriginalNorm={};preNativeNorm={};edges=0
+N=M["nativeEntry"]
+nativeEdits=json.loads(read("host/native_entry_rollback_edits.json"))
+assert set(nativeEdits["modules"])==set(N["changedModules"])
 O=M['originalFirst']
 originalEdits=json.loads(read('host/original_first_rollback_edits.json'))
 assert set(originalEdits['modules'])==set(O['changedModules'])
@@ -42,6 +45,10 @@ for k,v in P.items():
     assert sorted(deps)==sorted(v['dependencies']),k
     edges+=len(deps);raw[k]=body;normalized[k]=flat
     prev=body
+    if k in nativeEdits['modules']:
+        prev=restore_edits(prev,nativeEdits['modules'][k])
+        assert sha(prev)==v['nativeEntryPreviousSHA256'],k
+    preNativeNorm[k]=flat_imports(prev)
     if k in originalEdits['modules']:
         prev=restore_edits(prev,originalEdits['modules'][k])
         assert sha(prev)==v['originalFirstPreviousSHA256'],k
@@ -54,8 +61,16 @@ for k,v in P.items():
     old=flat.replace(b'self:gradient(self.bar,C.fromRGB(85,170,255),C.fromRGB(0,85,255)).Rotation=45',b'self:gradient(self.bar,C.fromRGB(85,170,255),C.fromRGB(0,85,255))') if k=='src:View' else flat
     assert sha(old)==v['previousSHA256'],(k,'unexpected implementation change')
 assert edges==M['edgeCount']==193
-def oldhost(path):
+def preNativeHost(path):
     body=read(path)
+    if path in nativeEdits['hosts']:
+        v=nativeEdits['hosts'][path]
+        assert sha(body)==v['newSHA256']==N['hosts'][path]['newSHA256']
+        body=restore_edits(body,v['edits'])
+        assert sha(body)==v['oldSHA256']==N['hosts'][path]['oldSHA256']
+    return body
+def oldhost(path):
+    body=preNativeHost(path)
     if path in originalEdits['hosts']:
         v=originalEdits['hosts'][path]
         assert sha(body)==v['newSHA256']==O['hosts'][path]['newSHA256']
@@ -74,25 +89,28 @@ prevExperience=restore_edits(experience,json.loads(read('host/integrated_rollbac
 assert sha(prevExperience)==I['previousExperienceGlueSHA256']
 previousGlue=glue.replace(b'table.freeze(Bundle)',prevExperience+b'\n'+b'table.freeze(Bundle)')
 baselineGlue=glue.replace(b'table.freeze(Bundle)',experience+b'\n'+integrated+b'\n'+b'table.freeze(Bundle)')
-initializer=read('host/original_first.lua');assert sha(initializer)==O['initializerSHA256']
+initializer=preNativeHost('host/original_first.lua');assert sha(initializer)==O['initializerSHA256']
+checkpointGlue=b''.join(preNativeHost('host/'+p) for p in parts).replace(b'table.freeze(Bundle)',preNativeHost('host/experience_settings.lua')+b'\n'+integrated+b'\n'+initializer+b'\n'+b'table.freeze(Bundle)')
+initializer=read('host/original_first.lua')
 newglue=currentGlue.replace(b'table.freeze(Bundle)',read('host/experience_settings.lua')+b'\n'+integrated+b'\n'+initializer+b'\n'+b'table.freeze(Bundle)')
 header=b'-- Arcsen modular Private QA (generated from src/). Local Fixture default.\n-- Authorized native host only; static local module resolution.\n-- See docs/Android_QA_TH.md. Do not edit this generated artifact.\nlocal factories = {}\n\n'
-def bundle(rollback=False,parityRollback=False,integrationRollback=False,originalRollback=False):
+def bundle(rollback=False,parityRollback=False,integrationRollback=False,originalRollback=False,nativeRollback=False):
     out=bytearray(read('host/rollback_header.lua') if rollback else header);locations={}
     for k,v in P.items():
-        body=priornorm[k] if rollback or parityRollback else preOriginalNorm[k] if integrationRollback or originalRollback else normalized[k]
+        body=priornorm[k] if rollback or parityRollback else preOriginalNorm[k] if integrationRollback or originalRollback else preNativeNorm[k] if nativeRollback else normalized[k]
         if rollback and k=='src:View':body=body.replace(b'self:gradient(self.bar,C.fromRGB(85,170,255),C.fromRGB(0,85,255)).Rotation=45',b'self:gradient(self.bar,C.fromRGB(85,170,255),C.fromRGB(0,85,255))')
         tag=v['previousTag'] if rollback else 'MODULAR'
         out.extend(f'-- BEGIN {tag} {k} SHA256 {sha(body)}\nfactories["{k}"] = function(require, script)\n'.encode())
         locations[k]={'offset':len(out),'bytes':len(body),'bundledSHA256':sha(body)}
         out.extend(body);out.extend(f'end\n-- END ORIGINAL {k}\n\n'.encode())
-    out.extend(glue if rollback or parityRollback else previousGlue if integrationRollback else baselineGlue if originalRollback else newglue)
+    out.extend(glue if rollback or parityRollback else previousGlue if integrationRollback else baselineGlue if originalRollback else checkpointGlue if nativeRollback else newglue)
     return bytes(out),locations
-new,loc=bundle();prior,_=bundle(True);previous,_=bundle(parityRollback=True);immediate,_=bundle(integrationRollback=True);checkpoint,_=bundle(originalRollback=True)
+new,loc=bundle();prior,_=bundle(True);previous,_=bundle(parityRollback=True);immediate,_=bundle(integrationRollback=True);checkpoint,_=bundle(originalRollback=True);nativeCheckpoint,_=bundle(nativeRollback=True)
 assert sha(prior)==M['baselineBundleSHA256'],'historical rollback Lua mismatch'
 assert sha(previous)==M['parity']['baselineBundleSHA256'],'e947af6 rollback Lua mismatch'
 assert sha(immediate)==I['baselineBundleSHA256'],'1378a3b rollback Lua mismatch'
 assert sha(checkpoint)==O['baselineBundleSHA256'],'613a317 rollback Lua mismatch'
+assert sha(nativeCheckpoint)==N['baselineBundleSHA256'],'18edf7d rollback Lua mismatch'
 for k,v in loc.items():assert sha(new[v['offset']:v['offset']+v['bytes']])==v['bundledSHA256']
 template=read('host/qa_host_template.rbxmx')
 def host(source):
@@ -103,11 +121,12 @@ def host(source):
     assert [(i.get('class'),i.find('Properties/string[@name="Name"]').text) for i in tree.iter('Item')]==[('ScreenGui','ArcsenPrivateQA'),('Frame','Host'),('TextButton','OpenQA'),('TextLabel','QAStatus'),('LocalScript','Arcsen_Private_QA')]
     assert tree.find('.//Item[@class="LocalScript"]/Properties/bool[@name="Disabled"]').text=='true'
     return xml
-model=host(new);oldmodel=host(prior);previousModel=host(previous);immediateModel=host(immediate);checkpointModel=host(checkpoint)
+model=host(new);oldmodel=host(prior);previousModel=host(previous);immediateModel=host(immediate);checkpointModel=host(checkpoint);nativeCheckpointModel=host(nativeCheckpoint)
 assert sha(oldmodel)==M['baselineHostSHA256'],'historical rollback host mismatch'
 assert sha(previousModel)==M['parity']['baselineHostSHA256'],'e947af6 rollback host mismatch'
 assert sha(immediateModel)==I['baselineHostSHA256'],'1378a3b rollback host mismatch'
 assert sha(checkpointModel)==O['baselineHostSHA256'],'613a317 rollback host mismatch'
+assert sha(nativeCheckpointModel)==N['baselineHostSHA256'],'18edf7d rollback host mismatch'
 files={'Arcsen_QA.lua':new,'Arcsen_Private_QA.lua':new,'Arcsen_Private_QA_Single_File_Host.rbxmx':model}
 for name,data in files.items():(D/name).write_bytes(data)
 distribution=W.parent/'Arcsen_QA.lua'
@@ -117,13 +136,13 @@ if '--check-distribution' in sys.argv:
     print('PASS | root Arcsen_QA.lua is byte-identical to canonical build')
 report={**M,'bundleSHA256':sha(new),'hostSHA256':sha(model),'modules':{k:{**v,**loc[k]} for k,v in P.items()}}
 (D/'Arcsen_QA_Dependency_Manifest.json').write_text(json.dumps(report,indent=2)+'\n')
-oldfiles={'Arcsen_Private_QA.lua':checkpoint,'Arcsen_Private_QA_Single_File_Host.rbxmx':checkpointModel}
+oldfiles={'Arcsen_Private_QA.lua':nativeCheckpoint,'Arcsen_Private_QA_Single_File_Host.rbxmx':nativeCheckpointModel}
 def zip_entry(z,name,data):
     info=zipfile.ZipInfo(name,(1980,1,1,0,0,0));info.compress_type=zipfile.ZIP_DEFLATED;info.external_attr=0o644<<16;z.writestr(info,data)
 with zipfile.ZipFile(D/'Arcsen_QA_Rollback.zip','w') as z:
     for name,data in oldfiles.items():zip_entry(z,name,data)
     zip_entry(z,'SHA256.txt',''.join(f'{sha(data)}  {name}\n' for name,data in oldfiles.items()).encode())
-    zip_entry(z,'README.txt',b'Exact 613a317 modular QA client and disabled native host, verified against the frozen prior hashes. Stop the current play test before importing the previous host. Keep Fixture mode.\n')
+    zip_entry(z,'README.txt',b'Exact 18edf7d original-first QA client and disabled native host, verified against the frozen prior hashes. Stop the current play test before importing the previous host. Keep Fixture mode.\n')
 print('PASS | 65 application + 11 QA modules; 193 dual-branch dependencies unchanged; topological order valid')
 print('PASS | original-first constructor, workflow and initialization module hashes verified; exact prior checkpoints reconstructed')
 print('PASS | 76 bundle slices individually hash verified, exact prior rollback, identical host XML structure')

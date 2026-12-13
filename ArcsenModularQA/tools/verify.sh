@@ -12,7 +12,7 @@ fi
 python3 tools/prepare_tests.py
 python3 tools/host_test_setup.py
 # Host fragments are composed into the two compiled artifacts, not standalone sources.
-(find src tests -name '*.lua' -type f; printf '%s\n' dist/Arcsen_Private_QA.lua dist/Arcsen_QA.lua host/Arcsen_Private_QA_Server.lua host/PrivateQAIdentity.lua host/PrivateQAConfig.example.lua host/PrivateQABootstrap.example.lua bundle-tests/QAIdentityTest.lua bundle-tests/NativeGroupedTest.lua bundle-tests/BundleHostTest.lua bundle-tests/BundleTest.lua bundle-tests/MockNativeHost.lua) | sort | while read -r f; do
+(find src tests -name '*.lua' -type f; printf '%s\n' dist/Arcsen_Private_QA.lua dist/Arcsen_QA.lua host/Arcsen_Private_QA_Server.lua host/PrivateQAIdentity.lua host/PrivateQAConfig.example.lua host/PrivateQABootstrap.example.lua bundle-tests/QAIdentityTest.lua bundle-tests/NativeGroupedTest.lua bundle-tests/BundleHostTest.lua bundle-tests/BundleAutoHostTest.lua bundle-tests/BundleTest.lua bundle-tests/MockNativeHost.lua) | sort | while read -r f; do
     "$LUAU_COMPILE" "$f" >/dev/null
     printf 'PASS | compile %s\n' "$f"
 done | tee evidence/compile.log
@@ -37,6 +37,7 @@ python3 tests/verify_registry.py | tee evidence/registry.log
 "$LUAU" tests/run_original_first.lua | tee evidence/original-first-modular.log
 "$LUAU" bundle-tests/run_original_first.lua | tee evidence/original-first-bundled.log
 "$LUAU" bundle-tests/original_first_host.lua | tee evidence/original-first-host.log
+"$LUAU" bundle-tests/native_original_entry.lua | tee evidence/native-original-entry.log
 if [[ -n "${ARCSEN_ORIGINAL_REFERENCE:-}" ]]; then
     python3 tools/verify_original.py "$ARCSEN_ORIGINAL_REFERENCE" | tee evidence/original-source.log
 else

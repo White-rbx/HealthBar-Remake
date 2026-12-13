@@ -20,7 +20,7 @@ local View = {}
 View.__index = View
 
 function View.new(env, parent, app, options)
-    local self = setmetatable({env=env, app=app, state=app.state, parent=parent,
+    local self = setmetatable({env=env, app=app, state=app.state, parent=options.adoptRoot==true and parent.Parent or parent,
         cleanup=Cleanup.new(), historyCleanup=Cleanup.new(), messageCleanup=Cleanup.new(), attachmentCleanup=Cleanup.new(),
         historyLimit=10, messagePage=0, historyOpen=false, settingsOpen=false, inputOpen=false,
         syncing=false, opened=false, destroyed=false, settingsGroups={}, options=options}, View)
@@ -41,6 +41,7 @@ function View.new(env, parent, app, options)
             if kind=="TextLabel" or kind=="TextBox" or kind=="TextButton" then pcall(function() obj.TextDirection=E.TextDirection.Auto end) end
         end)
         if not ok then obj:Destroy(); error("Native UI initialization failed: "..name) end
+        if self.adoptedRoot and owner==self.root then table.insert(self.adoptedRoot.children,obj) end
         return obj
     end
     function self:corner(obj, n)
@@ -245,7 +246,7 @@ function View.new(env, parent, app, options)
                 self:updatePreview(); self:applyLayout()
             end
         end)
-        self.cleanup:connect(parent:GetPropertyChangedSignal("AbsoluteSize"),function() self:applyLayout() end)
+        self.cleanup:connect(self.parent:GetPropertyChangedSignal("AbsoluteSize"),function() self:applyLayout() end)
         self.cleanup:connect(self.hostScale:GetPropertyChangedSignal("Scale"),function() self:applyLayout() end)
         self.cleanup:connect(self.chat:GetPropertyChangedSignal("AbsoluteSize"),function() self:applyComposer(); self:queueVisualResize() end)
         self.cleanup:connect(self.editorScroll:GetPropertyChangedSignal("AbsoluteSize"),function() self:applyComposer() end)
@@ -259,7 +260,11 @@ function View.new(env, parent, app, options)
         self:applyTheme()
         self:refresh()
     end)
-    if not ok then self:destroy(); error("Arcsen native view could not be mounted.") end
+    if not ok then
+        pcall(function() self:destroy() end)
+        self:releaseAdoptedRoot(false)
+        error("Arcsen native view could not be mounted.")
+    end
     return self
 end
 
@@ -773,6 +778,22 @@ function View:close()
     self.state:setVisibleChat(nil); HistoryView.stopTweens(self); self.closing=false
     self.visualCleanup:destroy(); self.previewCleanup:destroy(); self.iconOpen=false; self:refreshIconLibrary()
 end
+-- A host-owned root is borrowed, never destroyed. Remove the application's
+-- own direct descendants only and restore the original slot's properties.
+function View:releaseAdoptedRoot(rootAlreadyDestroying)
+    local ownership=self.adoptedRoot
+    if not ownership then return false end
+    self.adoptedRoot=nil
+    if not rootAlreadyDestroying then
+        for i=#ownership.children,1,-1 do
+            local o=ownership.children[i]
+            pcall(function() if o.Parent==self.root then o:Destroy() end end)
+        end
+        for _,p in ipairs(ownership.properties) do pcall(function() self.root[p.key]=p.value end) end
+        pcall(function() self.root:SetAttribute("ArcsenStructure",ownership.attribute) end)
+    end
+    return true
+end
 function View:destroy(rootAlreadyDestroying)
     if self.destroyed then return end
     MemoryView.close(self);MemoryView.clearReview(self)
@@ -783,6 +804,7 @@ function View:destroy(rootAlreadyDestroying)
     table.clear(self.viewports); table.clear(self.displayExpanded)
     self.visualCleanup:destroy(); self.previewCleanup:destroy(); self.iconCleanup:destroy()
     self.historyCleanup:destroy(); self.messageCleanup:destroy(); self.attachmentCleanup:destroy(); self.cleanup:destroy()
-    if self.root and not rootAlreadyDestroying then self.root:Destroy() end
+    local adopted=self:releaseAdoptedRoot(rootAlreadyDestroying)
+    if self.root and not adopted and not rootAlreadyDestroying then self.root:Destroy() end
 end
 return View

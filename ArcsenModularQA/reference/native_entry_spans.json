@@ -1,0 +1,50 @@
+{
+  "referenceCommit": "191d5cf25445318a9adf8cbbbc88de31f8820eaf",
+  "referenceBlob": "6d524df9d85a601eb5e77170fa274f50ada1b56f",
+  "sourceSHA256": "928f409b78445b76d0b795e125ae50c0dd650251eb593ae15c779385d37d4cce",
+  "sourceBytes": 1915664,
+  "sourceLines": 33668,
+  "baselineCommit": "18edf7d474cdeed9b5908cc59677250b619a413d",
+  "baselineBlob": "8af0504d97c1c0c357956c9246132c69814fa923",
+  "baselineSHA256": "e8f91335e8c6f8ce4058c7d80953062641b2733eedaf1b7b06cbd597455580af",
+  "baselineBytes": 716547,
+  "baselineLines": 11644,
+  "spans": [
+    {
+      "start": 550,
+      "end": 555,
+      "role": "Original host lookup and existing slot identity",
+      "sha256": "eba7c57b390a3de3e7c25df0ab034e8015528b3cb9f169c8fa34a2daeb6e7365"
+    },
+    {
+      "start": 557,
+      "end": 642,
+      "role": "Unread counter and open transition",
+      "sha256": "14b595cdff1c211214cc9f1d406531425de44e2735a42da4c96690b63f7da25c"
+    },
+    {
+      "start": 750,
+      "end": 756,
+      "role": "In-place root rename and construction",
+      "sha256": "33afa334044cc5900932e1ab4a58b47e99f787c92d6924e6a1c11711bfbca23f"
+    },
+    {
+      "start": 2313,
+      "end": 2332,
+      "role": "SettingsPage and Settings ownership",
+      "sha256": "82c326aa78bd441af472cb6805b5e893885bb52447c7e092e3ed8a09cad17fd1"
+    },
+    {
+      "start": 2997,
+      "end": 3067,
+      "role": "Settings category constructor",
+      "sha256": "84c00babe014aaed652492d279ffa1e8f87a4da073cf5831a61044132a80edff"
+    },
+    {
+      "start": 33643,
+      "end": 33668,
+      "role": "Original signed policy lifecycle boundary (not executed)",
+      "sha256": "39bc610e7801eaaee8cfebd1812d87bfa8bdc776d1fd2e17cc71e2b7ae90bf24"
+    }
+  ]
+}

@@ -24,11 +24,25 @@ end
 function Layout.mountOriginal(v,parent,branding)
     local U,D,C,E=v.env.UDim2,v.env.UDim,v.env.Color3,v.env.Enum
     local white,black=C.fromRGB(255,255,255),C.fromRGB(0,0,0)
-    local gpt=v:make("Frame","Arcsen",parent,{
+    local props={
         BackgroundColor3=black,BackgroundTransparency=.2,Size=U.new(.8,0,.8,0),
         Position=U.new(.5,0,.5,0),AnchorPoint=v.env.Vector2.new(.5,.5),
-        BorderMode=E.BorderMode.Inset,BorderSizePixel=5,ClipsDescendants=true,Visible=false})
-    v.root=gpt;v:corner(gpt,8)
+        BorderMode=E.BorderMode.Inset,BorderSizePixel=5,ClipsDescendants=true,Visible=false}
+    local gpt
+    if v.options.adoptRoot==true then
+        -- Original L550–555 / L750: the designated ChatGPT object IS gpt,
+        -- renamed in place. Only an empty, explicitly approved native slot.
+        assert(parent:IsA("Frame") and parent.Name=="ChatGPT" and #parent:GetChildren()==0)
+        assert(parent.Parent and parent.Parent.Name=="Menu" and not parent.Parent:FindFirstChild("Arcsen"))
+        gpt=parent;v.root=gpt;v.adoptedRoot={properties={},children={},attribute=gpt:GetAttribute("ArcsenStructure")}
+        for k in pairs(props) do table.insert(v.adoptedRoot.properties,{key=k,value=gpt[k]}) end
+        table.insert(v.adoptedRoot.properties,{key="Name",value=gpt.Name})
+        for k,value in pairs(props) do gpt[k]=value end
+        gpt.Name="Arcsen"
+    else
+        gpt=v:make("Frame","Arcsen",parent,props);v.root=gpt
+    end
+    v:corner(gpt,8)
     v.hostScale=v:make("UIScale","ArcsenHostScale",gpt,{Scale=1})
     local f1=v:make("Frame","List",gpt,{Active=false,ClipsDescendants=true,Size=U.new(.3,0,1,0),
         BackgroundColor3=C.fromRGB(89,89,89),BorderMode=gpt.BorderMode,BorderSizePixel=5})

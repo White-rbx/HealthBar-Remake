@@ -202,7 +202,7 @@ return table.freeze(Registry)
 end
 -- END ORIGINAL src:AnimationRegistry
 
--- BEGIN MODULAR src:Arcsen SHA256 f6ea5fa08bdb622d668199cc17840bbe032916fc2ac83b0acf67c2ca105b7741
+-- BEGIN MODULAR src:Arcsen SHA256 5e2d9c900691ea848480a052f56ed3f1cd4a6f4f8edbea37e62ef03cbd4ae418
 factories["src:Arcsen"] = function(require, script)
 -- Milestone 2: native application and transport-independent request lifecycle.
 -- No executor, direct network, remote code, filesystem, or credentials.
@@ -382,6 +382,15 @@ function Arcsen.mount(parent, seedOrOptions, options)
     local playerGui=player and player:FindFirstChildOfClass("PlayerGui")
     if not playerGui or typeof(parent)~="Instance" or not parent:IsA("GuiObject")
         or not parent:IsDescendantOf(playerGui) then return nil,"An authorized local PlayerGui GuiObject is required." end
+    if options.adoptRoot==true then
+        local screen=parent:FindFirstAncestorOfClass("ScreenGui")
+        local menu=parent.Parent
+        if not screen or screen.Name~="ExperienceSettings" or screen:GetAttribute("PrivateQAApproved")~=true
+            or screen:GetAttribute("NativeArcsenHost")~=true or screen:GetAttribute("ProviderMode")=="Live"
+            or not menu or menu.Name~="Menu" or menu.Parent~=screen
+            or not parent:IsA("Frame") or parent.Name~="ChatGPT" or #parent:GetChildren()~=0
+            or menu:FindFirstChild("Arcsen") then return nil,"Authorized empty native ChatGPT slot required." end
+    end
     if parent:FindFirstChild("Arcsen") then return nil,"An Arcsen root already exists; it was not changed." end
     if options.topBar and (typeof(options.topBar)~="Instance" or not options.topBar:IsA("GuiButton")
         or not options.topBar:IsDescendantOf(playerGui)) then return nil,"Invalid host TopBar button." end
@@ -3778,7 +3787,7 @@ return H
 end
 -- END ORIGINAL src:History
 
--- BEGIN MODULAR src:HistoryView SHA256 126cb61416966f3b5caf45f6d9123df7d0cd2fd76120c2767398e8ea51a4de06
+-- BEGIN MODULAR src:HistoryView SHA256 847ea32647aa1a8425de05f79083e3b154a590f091c562497e1c12ed0e3f1394
 factories["src:HistoryView"] = function(require, script)
 -- Targeted native history rows, bounded pinned paging, actual generation tweens.
 local History=if script then require(script.Parent.History) else require("./History")
@@ -3917,7 +3926,7 @@ local function special(v,name,label,order,callback,visible)
 end
 function H.notifications(v)
     local total=History.total(v.state)
-    if v.app.topBadge then v.app.topBadge.Text=History.countText(total,9999); v.app.topBadge.Visible=total>0 end
+    if v.app.topBadge then v.app.topBadge.Text=History.countText(total,9999); v.app.topBadge.Visible=total>0 and (not v.options.adoptRoot or not v.root.Visible) end
     return total
 end
 function H.refresh(v)
@@ -4474,7 +4483,7 @@ return Json
 end
 -- END ORIGINAL src:Json
 
--- BEGIN MODULAR src:Layout SHA256 9c4fb4bdaf4150bf3a514314323ae967b2d1a867c55c4a454d01f2f8f7bb87f8
+-- BEGIN MODULAR src:Layout SHA256 a5f07dca63f73a8827813a5b1c2543b0ca683eb930de246dd202c56f30db7d86
 factories["src:Layout"] = function(require, script)
 -- Logical dimensions; native view supplies actual scaled measurements.
 local Layout = {}
@@ -4502,11 +4511,25 @@ end
 function Layout.mountOriginal(v,parent,branding)
     local U,D,C,E=v.env.UDim2,v.env.UDim,v.env.Color3,v.env.Enum
     local white,black=C.fromRGB(255,255,255),C.fromRGB(0,0,0)
-    local gpt=v:make("Frame","Arcsen",parent,{
+    local props={
         BackgroundColor3=black,BackgroundTransparency=.2,Size=U.new(.8,0,.8,0),
         Position=U.new(.5,0,.5,0),AnchorPoint=v.env.Vector2.new(.5,.5),
-        BorderMode=E.BorderMode.Inset,BorderSizePixel=5,ClipsDescendants=true,Visible=false})
-    v.root=gpt;v:corner(gpt,8)
+        BorderMode=E.BorderMode.Inset,BorderSizePixel=5,ClipsDescendants=true,Visible=false}
+    local gpt
+    if v.options.adoptRoot==true then
+        -- Original L550–555 / L750: the designated ChatGPT object IS gpt,
+        -- renamed in place. Only an empty, explicitly approved native slot.
+        assert(parent:IsA("Frame") and parent.Name=="ChatGPT" and #parent:GetChildren()==0)
+        assert(parent.Parent and parent.Parent.Name=="Menu" and not parent.Parent:FindFirstChild("Arcsen"))
+        gpt=parent;v.root=gpt;v.adoptedRoot={properties={},children={},attribute=gpt:GetAttribute("ArcsenStructure")}
+        for k in pairs(props) do table.insert(v.adoptedRoot.properties,{key=k,value=gpt[k]}) end
+        table.insert(v.adoptedRoot.properties,{key="Name",value=gpt.Name})
+        for k,value in pairs(props) do gpt[k]=value end
+        gpt.Name="Arcsen"
+    else
+        gpt=v:make("Frame","Arcsen",parent,props);v.root=gpt
+    end
+    v:corner(gpt,8)
     v.hostScale=v:make("UIScale","ArcsenHostScale",gpt,{Scale=1})
     local f1=v:make("Frame","List",gpt,{Active=false,ClipsDescendants=true,Size=U.new(.3,0,1,0),
         BackgroundColor3=C.fromRGB(89,89,89),BorderMode=gpt.BorderMode,BorderSizePixel=5})
@@ -9380,7 +9403,7 @@ return T
 end
 -- END ORIGINAL src:ToolPanel
 
--- BEGIN MODULAR src:View SHA256 e30497c3e42bde08587db68e2ffaab68eb433993b0e29d0771c77d292c4f8a1d
+-- BEGIN MODULAR src:View SHA256 8b9d95aeebef08861f53bf811c2c99227c47774900f373a98fbb76222f2f0a8a
 factories["src:View"] = function(require, script)
 local MemoryView=if script then require(script.Parent.MemoryView) else require("./MemoryView")
 local MemoryProvider=if script then require(script.Parent.Provider) else require("./Provider")
@@ -9404,7 +9427,7 @@ local View = {}
 View.__index = View
 
 function View.new(env, parent, app, options)
-    local self = setmetatable({env=env, app=app, state=app.state, parent=parent,
+    local self = setmetatable({env=env, app=app, state=app.state, parent=options.adoptRoot==true and parent.Parent or parent,
         cleanup=Cleanup.new(), historyCleanup=Cleanup.new(), messageCleanup=Cleanup.new(), attachmentCleanup=Cleanup.new(),
         historyLimit=10, messagePage=0, historyOpen=false, settingsOpen=false, inputOpen=false,
         syncing=false, opened=false, destroyed=false, settingsGroups={}, options=options}, View)
@@ -9425,6 +9448,7 @@ function View.new(env, parent, app, options)
             if kind=="TextLabel" or kind=="TextBox" or kind=="TextButton" then pcall(function() obj.TextDirection=E.TextDirection.Auto end) end
         end)
         if not ok then obj:Destroy(); error("Native UI initialization failed: "..name) end
+        if self.adoptedRoot and owner==self.root then table.insert(self.adoptedRoot.children,obj) end
         return obj
     end
     function self:corner(obj, n)
@@ -9629,7 +9653,7 @@ function View.new(env, parent, app, options)
                 self:updatePreview(); self:applyLayout()
             end
         end)
-        self.cleanup:connect(parent:GetPropertyChangedSignal("AbsoluteSize"),function() self:applyLayout() end)
+        self.cleanup:connect(self.parent:GetPropertyChangedSignal("AbsoluteSize"),function() self:applyLayout() end)
         self.cleanup:connect(self.hostScale:GetPropertyChangedSignal("Scale"),function() self:applyLayout() end)
         self.cleanup:connect(self.chat:GetPropertyChangedSignal("AbsoluteSize"),function() self:applyComposer(); self:queueVisualResize() end)
         self.cleanup:connect(self.editorScroll:GetPropertyChangedSignal("AbsoluteSize"),function() self:applyComposer() end)
@@ -9643,7 +9667,11 @@ function View.new(env, parent, app, options)
         self:applyTheme()
         self:refresh()
     end)
-    if not ok then self:destroy(); error("Arcsen native view could not be mounted.") end
+    if not ok then
+        pcall(function() self:destroy() end)
+        self:releaseAdoptedRoot(false)
+        error("Arcsen native view could not be mounted.")
+    end
     return self
 end
 
@@ -10157,6 +10185,22 @@ function View:close()
     self.state:setVisibleChat(nil); HistoryView.stopTweens(self); self.closing=false
     self.visualCleanup:destroy(); self.previewCleanup:destroy(); self.iconOpen=false; self:refreshIconLibrary()
 end
+-- A host-owned root is borrowed, never destroyed. Remove the application's
+-- own direct descendants only and restore the original slot's properties.
+function View:releaseAdoptedRoot(rootAlreadyDestroying)
+    local ownership=self.adoptedRoot
+    if not ownership then return false end
+    self.adoptedRoot=nil
+    if not rootAlreadyDestroying then
+        for i=#ownership.children,1,-1 do
+            local o=ownership.children[i]
+            pcall(function() if o.Parent==self.root then o:Destroy() end end)
+        end
+        for _,p in ipairs(ownership.properties) do pcall(function() self.root[p.key]=p.value end) end
+        pcall(function() self.root:SetAttribute("ArcsenStructure",ownership.attribute) end)
+    end
+    return true
+end
 function View:destroy(rootAlreadyDestroying)
     if self.destroyed then return end
     MemoryView.close(self);MemoryView.clearReview(self)
@@ -10167,7 +10211,8 @@ function View:destroy(rootAlreadyDestroying)
     table.clear(self.viewports); table.clear(self.displayExpanded)
     self.visualCleanup:destroy(); self.previewCleanup:destroy(); self.iconCleanup:destroy()
     self.historyCleanup:destroy(); self.messageCleanup:destroy(); self.attachmentCleanup:destroy(); self.cleanup:destroy()
-    if self.root and not rootAlreadyDestroying then self.root:Destroy() end
+    local adopted=self:releaseAdoptedRoot(rootAlreadyDestroying)
+    if self.root and not adopted and not rootAlreadyDestroying then self.root:Destroy() end
 end
 return View
 end
@@ -10424,7 +10469,7 @@ return Fixture
 end
 -- END ORIGINAL test:FixtureProvider
 
--- BEGIN MODULAR test:NativeAcceptance SHA256 f41b1830273dfc9e1d86d50a894a4fddd362fd14d77b0db447d81478476a330d
+-- BEGIN MODULAR test:NativeAcceptance SHA256 baee6cfbeb669fe8a198563d2b6b29ecaa98651c05588bab5591abf7b3f0efff
 factories["test:NativeAcceptance"] = function(require, script)
 -- Owner-controlled Roblox LocalScript host only. No credentials, network,
 -- executor/injection or automatic environment discovery. Native tests remain
@@ -10475,8 +10520,8 @@ local function fixtureConfig(delay)
             return function() alive=false;if type(cancel)=="function" then cancel() end end
         end}}
 end
-function H.mountOriginal(Arcsen,host,delay)
-    local app,why=Arcsen.mount(host,nil,{provider=fixtureConfig(delay)})
+function H.mountOriginal(Arcsen,host,delay,adoptRoot)
+    local app,why=Arcsen.mount(host,nil,{provider=fixtureConfig(delay),adoptRoot=adoptRoot==true})
     if not app then return nil,why end
     if not app:open() then app:destroy();return nil,"Original initialization failed." end
     return app
@@ -10747,7 +10792,7 @@ end
 end
 -- END ORIGINAL test:NativeSmokeM7
 
--- BEGIN MODULAR test:PrivateQAController SHA256 21bb13a41ff7a4ede1cf8ee419e564a4cfff38471dcbf27ed3e75e66af26b438
+-- BEGIN MODULAR test:PrivateQAController SHA256 35c74bdb1420496a9d2fc17a9f465a24af071549455b121946cbdc288effdb5f
 factories["test:PrivateQAController"] = function(require, script)
 -- Test-host wrapper only. No changes to the Arcsen application or its UI.
 -- The owner supplies an empty authorized local PlayerGui GuiObject.
@@ -10791,9 +10836,9 @@ function C.start(Arcsen,host,Registry,runSmokeFirst,delay)
     return setmetatable({app=app,closed=false},C),nil,results
 end
 -- Original-first startup: no sample chats/projects or pre-enabled artwork.
-function C.startOriginal(Arcsen,host,delay)
+function C.startOriginal(Arcsen,host,delay,adoptRoot)
     if not host or not host:IsA("GuiObject") or #host:GetChildren()~=0 then return nil,"QA_HOST_NOT_EMPTY_OR_INVALID",{} end
-    local ok,app=pcall(Acceptance.mountOriginal,Arcsen,host,delay)
+    local ok,app=pcall(Acceptance.mountOriginal,Arcsen,host,delay,adoptRoot)
     if not ok or not app then return nil,"ORIGINAL_MOUNT_FAILED",{} end
     local valid,isolated=pcall(C.fixtureOnly,app)
     if not valid or not isolated then pcall(app.destroy,app);return nil,"FIXTURE_ISOLATION_FAILED",{} end
@@ -10986,15 +11031,17 @@ local function preflight(host, options)
         return "QA_OWNER_APPROVAL_REQUIRED"
     end
     for k, v in pairs(options) do
-        if k ~= "authorized" and k ~= "runSmokeFirst" and k ~= "mode" and k ~= "originalSession" then
+        if k ~= "authorized" and k ~= "runSmokeFirst" and k ~= "mode" and k ~= "originalSession" and k ~= "adoptRoot" then
             return "QA_UNSUPPORTED_OPTION"
         end
+        if k=="adoptRoot" and type(v)~="boolean" then return "QA_INVALID_ADOPT_OPTION" end
         if k=="originalSession" and type(v)~="boolean" then return "QA_INVALID_ORIGINAL_OPTION" end
         if k == "mode" and v ~= "Fixture" and v ~= "Live" then return "QA_INVALID_PROVIDER_MODE" end
         if k == "runSmokeFirst" and type(v) ~= "boolean" then
             return "QA_INVALID_SMOKE_OPTION"
         end
     end
+    if options.adoptRoot and not options.originalSession then return "QA_ADOPT_ORIGINAL_ONLY" end
     if options.originalSession and (options.mode=="Live" or options.runSmokeFirst) then return "QA_ORIGINAL_FIXTURE_ONLY" end
     if game == nil then return "QA_NATIVE_HOST_UNAVAILABLE" end
     local ok, reason = pcall(function()
@@ -11008,6 +11055,12 @@ local function preflight(host, options)
         local screen = host:FindFirstAncestorOfClass("ScreenGui")
         if not screen or screen:GetAttribute("PrivateQAApproved") ~= true then
             return "QA_SCREEN_APPROVAL_REQUIRED"
+        end
+        if options.adoptRoot then
+            local menu=host.Parent
+            if screen.Name~="ExperienceSettings" or screen:GetAttribute("NativeArcsenHost")~=true or not menu
+                or menu.Name~="Menu" or menu.Parent~=screen or not host:IsA("Frame") or host.Name~="ChatGPT"
+                or menu:FindFirstChild("Arcsen") then return "QA_NATIVE_SLOT_REQUIRED" end
         end
         if options.mode=="Live" then
             if screen:GetAttribute("ProviderMode")~="Live" or screen:GetAttribute("PrivateQALiveApproved")~=true then return "QA_LIVE_APPROVAL_REQUIRED" end
@@ -11044,7 +11097,7 @@ function Bundle.mount(host, options)
     if options.mode=="Live" then
         success, controller, code, records=pcall(startLive,Arcsen,Controller,host,host:FindFirstAncestorOfClass("ScreenGui"))
     elseif options.originalSession then
-        success, controller, code, records=pcall(Controller.startOriginal,Arcsen,host)
+        success, controller, code, records=pcall(Controller.startOriginal,Arcsen,host,nil,options.adoptRoot==true)
     else
         success, controller, code, records=pcall(Controller.start,Arcsen,host,Registry,options.runSmokeFirst==true)
     end
@@ -11056,6 +11109,7 @@ end
 -- A trusted LocalScript in its own experience supplies the instances;
 -- no discovery, global hooks, privileged API, external adapter or credentials.
 local esHosts,esButtons=setmetatable({}, {__mode="k"}),setmetatable({}, {__mode="k"})
+local esToggleRoutes=setmetatable({}, {__mode="k"})
 local esPaletteKeys={background=true,panel=true,text=true,user=true,assistant=true}
 local function esPalette(value)
     if value==nil then return true,nil end
@@ -11076,30 +11130,39 @@ end
 function Bundle.mountExperienceSettings(host,options)
     if type(options)~="table" or options.authorized~=true then return nil,"QA_OWNER_APPROVAL_REQUIRED" end
     for k in pairs(options) do
-        if not table.find({"authorized","topBar","palette","uiScale","openOnMount","fixtureCharacters","originalSession"},k) then return nil,"ES_UNSUPPORTED_OPTION" end
+        if not table.find({"authorized","topBar","palette","uiScale","openOnMount","fixtureCharacters","originalSession","adoptRoot"},k) then return nil,"ES_UNSUPPORTED_OPTION" end
     end
     if options.openOnMount~=nil and type(options.openOnMount)~="boolean" then return nil,"ES_INVALID_OPEN_OPTION" end
+    if options.adoptRoot~=nil and type(options.adoptRoot)~="boolean" then return nil,"QA_INVALID_ADOPT_OPTION" end
+    if options.adoptRoot and options.originalSession~=true then return nil,"QA_ADOPT_ORIGINAL_ONLY" end
     if options.originalSession~=nil and type(options.originalSession)~="boolean" then return nil,"QA_INVALID_ORIGINAL_OPTION" end
     if options.fixtureCharacters~=nil and type(options.fixtureCharacters)~="boolean" then return nil,"ES_INVALID_CHARACTER_OPTION" end
     local valid,palette=esPalette(options.palette)
     if not valid then return nil,"ES_INVALID_PALETTE" end
     local scale=if options.uiScale==nil then 1 else options.uiScale
     if not esScale(scale) then return nil,"ES_INVALID_SCALE" end
-    local reason=preflight(host,{authorized=true,mode="Fixture"})
+    local reason=preflight(host,{authorized=true,mode="Fixture",originalSession=options.originalSession==true,adoptRoot=options.adoptRoot==true})
     if reason then return nil,reason end
     if esHosts[host] then return nil,"ES_ALREADY_MOUNTED" end
     local button=options.topBar
     local playerGui=game:GetService("Players").LocalPlayer:FindFirstChildOfClass("PlayerGui")
     if button~=nil then
         if typeof(button)~="Instance" or not button:IsA("GuiButton") or not button:IsDescendantOf(playerGui)
-            or button==host or button:IsDescendantOf(host) or host:IsDescendantOf(button) or esButtons[button] or button:FindFirstChild("ArcsenUnreadBadge") then
+            or button==host or button:IsDescendantOf(host) or host:IsDescendantOf(button) or esButtons[button] or button:FindFirstChild("ArcsenUnreadBadge") or options.adoptRoot and button:FindFirstChild("Counter") then
             return nil,"ES_INVALID_TOPBAR"
         end
     end
     local screen=host:FindFirstAncestorOfClass("ScreenGui")
+    local nativeMenu=options.adoptRoot and host.Parent or nil
+    local nativeButtonParent=nativeMenu and button and button.Parent or nil
+    if nativeMenu then
+        local top=nativeMenu:FindFirstChild("TopBar")
+        local holder=top and top:FindFirstChild("Holder")
+        if not holder or not button or holder:FindFirstChild("z8_ChatGPT")~=button then return nil,"ES_NATIVE_TOPBAR_REQUIRED" end
+    end
     local lease={}
     esHosts[host]=lease;if button then esButtons[button]=lease end
-    local controller,why=Bundle.mount(host,{authorized=true,mode="Fixture",originalSession=options.originalSession==true})
+    local controller,why=Bundle.mount(host,{authorized=true,mode="Fixture",originalSession=options.originalSession==true,adoptRoot=options.adoptRoot==true})
     if not controller then
         esHosts[host]=nil;if button then esButtons[button]=nil end
         return nil,why
@@ -11113,7 +11176,7 @@ function Bundle.mountExperienceSettings(host,options)
     local lastImage,originalImage
     local function finalize()
         if stopped then return end
-        stopped=true;scope:destroy()
+        stopped=true;esToggleRoutes[adapter]=nil;scope:destroy()
         if esHosts[host]==lease then esHosts[host]=nil end
         if button and esButtons[button]==lease then esButtons[button]=nil end
     end
@@ -11127,7 +11190,8 @@ function Bundle.mountExperienceSettings(host,options)
         local ok,result=pcall(function()
             return host:IsDescendantOf(playerGui) and host:FindFirstAncestorOfClass("ScreenGui")==screen
                 and screen:GetAttribute("PrivateQAApproved")==true and screen:GetAttribute("ProviderMode")~="Live"
-                and (not button or button:IsDescendantOf(playerGui))
+                and (not nativeMenu or screen:GetAttribute("NativeArcsenHost")==true and host.Parent==nativeMenu and nativeMenu.Parent==screen)
+                and (not button or button:IsDescendantOf(playerGui) and (not nativeButtonParent or button.Parent==nativeButtonParent and button:IsDescendantOf(nativeMenu)))
         end)
         if not ok or not result then adapter:destroy();return false end
         return true
@@ -11185,6 +11249,7 @@ function Bundle.mountExperienceSettings(host,options)
             local image=app.view.root.Visible and branding.openImage or branding.closedImage
             button.Image=image;lastImage=image
         end
+        if nativeMenu and app.topBadge then app.topBadge.Visible=not app.view.root.Visible and app:getNotifications().total>0 end
     end
     -- Ensure cleanup also happens if the application root is destroyed directly.
     app.cleanup:add(finalize)
@@ -11195,6 +11260,7 @@ function Bundle.mountExperienceSettings(host,options)
         scope:connect(screen.AncestryChanged,function() approved() end)
         scope:connect(screen:GetAttributeChangedSignal("PrivateQAApproved"),function() approved() end)
         scope:connect(screen:GetAttributeChangedSignal("ProviderMode"),function() approved() end)
+        if nativeMenu then scope:connect(screen:GetAttributeChangedSignal("NativeArcsenHost"),function() approved() end) end
         if button then
             if button:IsA("ImageButton") then
                 originalImage=button.Image
@@ -11202,12 +11268,17 @@ function Bundle.mountExperienceSettings(host,options)
             end
             scope:connect(button.Destroying,function() adapter:destroy() end)
             scope:connect(button.AncestryChanged,function() approved() end)
-            scope:connect(button.Activated,function() if adapter:isOpen() then adapter:close() else adapter:open() end end)
+            scope:connect(button.Activated,function()
+                local route=esToggleRoutes[adapter]
+                if route then route()
+                elseif adapter:isOpen() then adapter:close() else adapter:open() end
+            end)
             scope:connect(app.view.root:GetPropertyChangedSignal("Visible"),syncButton)
-            local badge=app.view:label("ArcsenUnreadBadge",button,"",UDim2.fromOffset(42,18),UDim2.new(1,-42,0,0),12)
+            local badge=app.view:label(nativeMenu and "Counter" or "ArcsenUnreadBadge",button,"",nativeMenu and UDim2.fromOffset(30,30) or UDim2.fromOffset(42,18),nativeMenu and UDim2.fromOffset(15,20) or UDim2.new(1,-42,0,0),nativeMenu and 10 or 12)
             scope:add(function() app.topBadge=nil;badge:Destroy() end)
-            badge.BackgroundTransparency=0;badge.BackgroundColor3=Color3.fromRGB(190,45,65);badge.ZIndex=10;badge.Visible=false
-            app.view:corner(badge,6);app.topBadge=badge
+            badge.BackgroundTransparency=0;badge.BackgroundColor3=nativeMenu and Color3.fromRGB(0,85,255) or Color3.fromRGB(190,45,65);badge.ZIndex=10;badge.Visible=false
+            if nativeMenu then badge.BorderMode=Enum.BorderMode.Inset;badge.BorderSizePixel=5;badge.AutomaticSize=Enum.AutomaticSize.X end
+            app.view:corner(badge,nativeMenu and 1 or 6);app.topBadge=badge
             app.view:refreshHistory()
         end
         assert(adapter:setTheme(palette));assert(adapter:setScale(scale))
@@ -11513,20 +11584,21 @@ end
 function Bundle.initializeOriginal(host,options)
     if type(options)~="table" or options.authorized~=true then return nil,"QA_OWNER_APPROVAL_REQUIRED" end
     for k in pairs(options) do
-        if not table.find({"authorized","topBar","palette","uiScale","openOnMount","qaParent","qaTopBar","sourceCommit"},k) then
+        if not table.find({"authorized","topBar","palette","uiScale","openOnMount","qaParent","qaTopBar","sourceCommit","adoptRoot"},k) then
             return nil,"QA_UNSUPPORTED_ORIGINAL_OPTION"
         end
     end
+    if options.adoptRoot~=nil and type(options.adoptRoot)~="boolean" then return nil,"QA_INVALID_ADOPT_OPTION" end
     if options.qaParent==nil and (options.qaTopBar~=nil or options.sourceCommit~=nil) then return nil,"QA_INTEGRATION_HOST_REQUIRED" end
     local original,why=Bundle.mountExperienceSettings(host,{
         authorized=true,topBar=options.topBar,palette=options.palette,uiScale=options.uiScale,
-        openOnMount=options.openOnMount,originalSession=true,fixtureCharacters=false
+        openOnMount=options.openOnMount,originalSession=true,fixtureCharacters=false,adoptRoot=options.adoptRoot==true
     })
     if not original then return nil,why end
     local integration
     if options.qaParent~=nil then
         local success,category,code=pcall(function()
-            local root=assert(host:FindFirstChild("Arcsen"))
+            local root=assert(options.adoptRoot and host or host:FindFirstChild("Arcsen"))
             local settings=root:FindFirstChild("Window"):FindFirstChild("InsideWindow"):FindFirstChild("SettingsPage"):FindFirstChild("Settings")
             return Bundle.mountIntegratedQA(root,{authorized=true,settingsParent=settings,qaParent=options.qaParent,
                 qaTopBar=options.qaTopBar,palette=options.palette,uiScale=options.uiScale,sourceCommit=options.sourceCommit})
@@ -11564,16 +11636,83 @@ function Bundle.initializeOriginal(host,options)
         original:destroy()
     end
     api.endSession=api.destroy
+    if integration and options.topBar then
+        esToggleRoutes[original]=function()
+            -- Original TopBar returns from the separate QA surface instead of
+            -- toggling a hidden original session behind that surface.
+            local qaRoot=options.qaParent:FindFirstChild("Arcsen")
+            if qaRoot and qaRoot.Visible then api:open()
+            elseif original:isOpen() then api:close()
+            else api:open() end
+        end
+    end
     return table.freeze(api)
 end
 
 table.freeze(Bundle)
 
--- Optional single-LocalScript entrypoint, matching the previous QA launcher.
+-- Native counterpart of the original ExperienceSettings entry (L550–555).
+-- Only inspect named descendants of the script's own approved ScreenGui.
+-- No global discovery, CoreGui access, remote loading or privileged bridge.
+local function launchNativeExperience(entry)
+    local screen=entry.Parent
+    if not screen or not screen:IsA("ScreenGui") or screen.Name~="ExperienceSettings" then
+        warn("Arcsen native: QA_NATIVE_SCREEN_APPROVAL_REQUIRED");return nil,"QA_NATIVE_SCREEN_APPROVAL_REQUIRED"
+    end
+    local status=screen:FindFirstChild("QAStatus")
+    local function setStatus(message)
+        if status and status:IsA("TextLabel") then status.Text=message end
+    end
+    local function failure(code)
+        setStatus("Arcsen unavailable: "..code);warn("Arcsen native: "..code);return nil,code
+    end
+    if screen:GetAttribute("NativeArcsenHost")~=true or screen:GetAttribute("PrivateQAApproved")~=true then return failure("QA_NATIVE_SCREEN_APPROVAL_REQUIRED") end
+    if screen:GetAttribute("ProviderMode")=="Live" then return failure("QA_ORIGINAL_FIXTURE_ONLY") end
+    local menu=screen:FindFirstChild("Menu")
+    local top=menu and menu:FindFirstChild("TopBar")
+    local holder=top and top:FindFirstChild("Holder")
+    local button=holder and holder:FindFirstChild("z8_ChatGPT")
+    local slot=menu and menu:FindFirstChild("ChatGPT")
+    if not menu or not menu:IsA("GuiObject") or not slot or not slot:IsA("Frame")
+        or not button or not button:IsA("GuiButton") then return failure("QA_NATIVE_HIERARCHY_REQUIRED") end
+    local qaParent=menu:FindFirstChild("QAHost")
+    local qaButton=qaParent and holder:FindFirstChild("ArcsenQA") or nil
+    local controller,code=Bundle.initializeOriginal(slot,{
+        authorized=true,adoptRoot=true,topBar=button,openOnMount=screen:GetAttribute("ArcsenOpenOnMount")==true,
+        qaParent=qaParent,qaTopBar=qaButton,sourceCommit=qaParent and screen:GetAttribute("ReviewedSourceCommit") or nil
+    })
+    if not controller then return failure(code or "QA_NATIVE_INITIALIZATION_FAILED") end
+    local scope=resolve("src:Cleanup").new()
+    local disposed=false
+    local function dispose()
+        if disposed then return end;disposed=true;scope:destroy();controller:endSession()
+    end
+    local function verify()
+        if not controller:capabilities().active then dispose();setStatus("Arcsen unavailable: QA_SESSION_ENDED") end
+    end
+    local wired=pcall(function()
+        scope:connect(entry.Destroying,dispose)
+        scope:connect(screen.Destroying,dispose)
+        scope:connect(screen:GetAttributeChangedSignal("PrivateQAApproved"),verify)
+        scope:connect(screen:GetAttributeChangedSignal("NativeArcsenHost"),verify)
+        scope:connect(screen:GetAttributeChangedSignal("ProviderMode"),verify)
+        scope:connect(slot.Destroying,dispose)
+        scope:connect(slot.AncestryChanged,verify)
+        scope:connect(entry.AncestryChanged,function() if entry.Parent~=screen then dispose() end end)
+        scope:connect(button.Destroying,dispose)
+        scope:connect(button.AncestryChanged,verify)
+    end)
+    if not wired then dispose();return failure("QA_NATIVE_WIRING_FAILED") end
+    setStatus("Arcsen Original Native • LOCAL TEST FIXTURE")
+    return controller
+end
+
+-- Optional standalone single-LocalScript entrypoint, matching the previous QA launcher.
 -- The owner must explicitly supply this isolated ScreenGui and its controls.
 -- No search for other experiences, interfaces, or script-created host.
 local function launchOwnedLocalScript(entry)
     local root = entry.Parent
+    if root and root.Name=="ExperienceSettings" then return launchNativeExperience(entry) end
     if not root or not root:IsA("ScreenGui") or root:GetAttribute("PrivateQAApproved") ~= true then
         warn("Arcsen Private QA: QA_SCREEN_APPROVAL_REQUIRED")
         return nil, "QA_SCREEN_APPROVAL_REQUIRED"
@@ -11624,6 +11763,14 @@ local function launchOwnedLocalScript(entry)
         table.insert(connections, controller.app.view.root:GetPropertyChangedSignal("Visible"):Connect(updateLauncher))
         table.insert(connections, root.Destroying:Connect(dispose))
         table.insert(connections, entry.Destroying:Connect(dispose))
+        table.insert(connections,root:GetAttributeChangedSignal("PrivateQAApproved"):Connect(function()
+            if root:GetAttribute("PrivateQAApproved")~=true then dispose();setStatus("QA unavailable: QA_SESSION_ENDED") end
+        end))
+        table.insert(connections,root:GetAttributeChangedSignal("ProviderMode"):Connect(function()
+            if (root:GetAttribute("ProviderMode") or "Fixture")~=mode then dispose();setStatus("QA unavailable: QA_SESSION_ENDED") end
+        end))
+        table.insert(connections,host.AncestryChanged:Connect(function() if host.Parent~=root then dispose() end end))
+        table.insert(connections,entry.AncestryChanged:Connect(function() if entry.Parent~=root then dispose() end end))
         updateLauncher()
     end)
     if not wired then

@@ -1,0 +1,236 @@
+{
+  "modules": {
+    "src:Arcsen": [
+      {
+        "offset": 10390,
+        "end": 11025,
+        "old": ""
+      }
+    ],
+    "src:HistoryView": [
+      {
+        "offset": 8843,
+        "end": 9008,
+        "old": "    if v.app.topBadge then v.app.topBadge.Text=History.countText(total,9999); v.app.topBadge.Visible=total>0 end\n"
+      }
+    ],
+    "src:Layout": [
+      {
+        "offset": 1605,
+        "end": 1623,
+        "old": "    local gpt=v:make(\"Frame\",\"Arcsen\",parent,{\n"
+      },
+      {
+        "offset": 1775,
+        "end": 2744,
+        "old": "        BorderMode=E.BorderMode.Inset,BorderSizePixel=5,ClipsDescendants=true,Visible=false})\n    v.root=gpt;v:corner(gpt,8)\n"
+      }
+    ],
+    "src:View": [
+      {
+        "offset": 2087,
+        "end": 2213,
+        "old": "    local self = setmetatable({env=env, app=app, state=app.state, parent=parent,\n"
+      },
+      {
+        "offset": 3562,
+        "end": 3664,
+        "old": ""
+      },
+      {
+        "offset": 17463,
+        "end": 17580,
+        "old": "        self.cleanup:connect(parent:GetPropertyChangedSignal(\"AbsoluteSize\"),function() self:applyLayout() end)\n"
+      },
+      {
+        "offset": 18669,
+        "end": 18838,
+        "old": "    if not ok then self:destroy(); error(\"Arcsen native view could not be mounted.\") end\n"
+      },
+      {
+        "offset": 50594,
+        "end": 51340,
+        "old": ""
+      },
+      {
+        "offset": 51998,
+        "end": 52155,
+        "old": "    if self.root and not rootAlreadyDestroying then self.root:Destroy() end\n"
+      }
+    ],
+    "test:NativeAcceptance": [
+      {
+        "offset": 3703,
+        "end": 3856,
+        "old": "function H.mountOriginal(Arcsen,host,delay)\n    local app,why=Arcsen.mount(host,nil,{provider=fixtureConfig(delay)})\n"
+      }
+    ],
+    "test:PrivateQAController": [
+      {
+        "offset": 2713,
+        "end": 2767,
+        "old": "function C.startOriginal(Arcsen,host,delay)\n"
+      },
+      {
+        "offset": 2892,
+        "end": 2969,
+        "old": "    local ok,app=pcall(Acceptance.mountOriginal,Arcsen,host,delay)\n"
+      }
+    ]
+  },
+  "hosts": {
+    "host/launcher.lua": {
+      "oldSHA256": "4c8ed7d2caba4079b77fd1c2f3e37e58cf6ff7501d500825e85982c9f8ffa0a0",
+      "newSHA256": "f9b70b5cc430c622444d8c37e01afc371ddd5c956a03e778854ccc0f01959406",
+      "edits": [
+        {
+          "offset": 194,
+          "end": 317,
+          "old": "        if k ~= \"authorized\" and k ~= \"runSmokeFirst\" and k ~= \"mode\" and k ~= \"originalSession\" then\n"
+        },
+        {
+          "offset": 372,
+          "end": 463,
+          "old": ""
+        },
+        {
+          "offset": 791,
+          "end": 889,
+          "old": ""
+        },
+        {
+          "offset": 1713,
+          "end": 2104,
+          "old": ""
+        },
+        {
+          "offset": 3976,
+          "end": 4091,
+          "old": "        success, controller, code, records=pcall(Controller.startOriginal,Arcsen,host)\n"
+        },
+        {
+          "offset": 4380,
+          "end": 7739,
+          "old": "-- Optional single-LocalScript entrypoint, matching the previous QA launcher.\n"
+        },
+        {
+          "offset": 7964,
+          "end": 8058,
+          "old": ""
+        },
+        {
+          "offset": 10627,
+          "end": 11358,
+          "old": ""
+        }
+      ]
+    },
+    "host/experience_settings.lua": {
+      "oldSHA256": "01a35e6f1ba2f9f7bb6947ac744701e20f5582a6ca87504420a0bd1c4443a80e",
+      "newSHA256": "f956e1654bf8f2a0582c49a9a289f61c3c0e2497a39ec102b5678b22829edaac",
+      "edits": [
+        {
+          "offset": 304,
+          "end": 356,
+          "old": ""
+        },
+        {
+          "offset": 1231,
+          "end": 1412,
+          "old": "        if not table.find({\"authorized\",\"topBar\",\"palette\",\"uiScale\",\"openOnMount\",\"fixtureCharacters\",\"originalSession\"},k) then return nil,\"ES_UNSUPPORTED_OPTION\" end\n"
+        },
+        {
+          "offset": 1538,
+          "end": 1757,
+          "old": ""
+        },
+        {
+          "offset": 2264,
+          "end": 2410,
+          "old": "    local reason=preflight(host,{authorized=true,mode=\"Fixture\"})\n"
+        },
+        {
+          "offset": 2772,
+          "end": 2992,
+          "old": "            or button==host or button:IsDescendantOf(host) or host:IsDescendantOf(button) or esButtons[button] or button:FindFirstChild(\"ArcsenUnreadBadge\") then\n"
+        },
+        {
+          "offset": 3115,
+          "end": 3527,
+          "old": ""
+        },
+        {
+          "offset": 3613,
+          "end": 3770,
+          "old": "    local controller,why=Bundle.mount(host,{authorized=true,mode=\"Fixture\",originalSession=options.originalSession==true})\n"
+        },
+        {
+          "offset": 4183,
+          "end": 4248,
+          "old": "        stopped=true;scope:destroy()\n"
+        },
+        {
+          "offset": 4895,
+          "end": 5212,
+          "old": "                and (not button or button:IsDescendantOf(playerGui))\n"
+        },
+        {
+          "offset": 7713,
+          "end": 7843,
+          "old": ""
+        },
+        {
+          "offset": 8485,
+          "end": 8610,
+          "old": ""
+        },
+        {
+          "offset": 9015,
+          "end": 9261,
+          "old": "            scope:connect(button.Activated,function() if adapter:isOpen() then adapter:close() else adapter:open() end end)\n"
+        },
+        {
+          "offset": 9349,
+          "end": 9600,
+          "old": "            local badge=app.view:label(\"ArcsenUnreadBadge\",button,\"\",UDim2.fromOffset(42,18),UDim2.new(1,-42,0,0),12)\n"
+        },
+        {
+          "offset": 9671,
+          "end": 10057,
+          "old": "            badge.BackgroundTransparency=0;badge.BackgroundColor3=Color3.fromRGB(190,45,65);badge.ZIndex=10;badge.Visible=false\n            app.view:corner(badge,6);app.topBadge=badge\n"
+        }
+      ]
+    },
+    "host/original_first.lua": {
+      "oldSHA256": "d94e915840c8f86102adfab18830058df3e039fc4ab168d385f98f5c98ab0336",
+      "newSHA256": "5340ef1f1356444118134e62076d9c37718130481188886247a84e292d7f8d5a",
+      "edits": [
+        {
+          "offset": 415,
+          "end": 556,
+          "old": "        if not table.find({\"authorized\",\"topBar\",\"palette\",\"uiScale\",\"openOnMount\",\"qaParent\",\"qaTopBar\",\"sourceCommit\"},k) then\n"
+        },
+        {
+          "offset": 632,
+          "end": 747,
+          "old": ""
+        },
+        {
+          "offset": 1040,
+          "end": 1159,
+          "old": "        openOnMount=options.openOnMount,originalSession=true,fixtureCharacters=false\n"
+        },
+        {
+          "offset": 1319,
+          "end": 1410,
+          "old": "            local root=assert(host:FindFirstChild(\"Arcsen\"))\n"
+        },
+        {
+          "offset": 3155,
+          "end": 3622,
+          "old": ""
+        }
+      ]
+    }
+  }
+}

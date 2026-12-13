@@ -2,6 +2,7 @@
 -- A trusted LocalScript in its own experience supplies the instances;
 -- no discovery, global hooks, privileged API, external adapter or credentials.
 local esHosts,esButtons=setmetatable({}, {__mode="k"}),setmetatable({}, {__mode="k"})
+local esToggleRoutes=setmetatable({}, {__mode="k"})
 local esPaletteKeys={background=true,panel=true,text=true,user=true,assistant=true}
 local function esPalette(value)
     if value==nil then return true,nil end
@@ -22,30 +23,39 @@ end
 function Bundle.mountExperienceSettings(host,options)
     if type(options)~="table" or options.authorized~=true then return nil,"QA_OWNER_APPROVAL_REQUIRED" end
     for k in pairs(options) do
-        if not table.find({"authorized","topBar","palette","uiScale","openOnMount","fixtureCharacters","originalSession"},k) then return nil,"ES_UNSUPPORTED_OPTION" end
+        if not table.find({"authorized","topBar","palette","uiScale","openOnMount","fixtureCharacters","originalSession","adoptRoot"},k) then return nil,"ES_UNSUPPORTED_OPTION" end
     end
     if options.openOnMount~=nil and type(options.openOnMount)~="boolean" then return nil,"ES_INVALID_OPEN_OPTION" end
+    if options.adoptRoot~=nil and type(options.adoptRoot)~="boolean" then return nil,"QA_INVALID_ADOPT_OPTION" end
+    if options.adoptRoot and options.originalSession~=true then return nil,"QA_ADOPT_ORIGINAL_ONLY" end
     if options.originalSession~=nil and type(options.originalSession)~="boolean" then return nil,"QA_INVALID_ORIGINAL_OPTION" end
     if options.fixtureCharacters~=nil and type(options.fixtureCharacters)~="boolean" then return nil,"ES_INVALID_CHARACTER_OPTION" end
     local valid,palette=esPalette(options.palette)
     if not valid then return nil,"ES_INVALID_PALETTE" end
     local scale=if options.uiScale==nil then 1 else options.uiScale
     if not esScale(scale) then return nil,"ES_INVALID_SCALE" end
-    local reason=preflight(host,{authorized=true,mode="Fixture"})
+    local reason=preflight(host,{authorized=true,mode="Fixture",originalSession=options.originalSession==true,adoptRoot=options.adoptRoot==true})
     if reason then return nil,reason end
     if esHosts[host] then return nil,"ES_ALREADY_MOUNTED" end
     local button=options.topBar
     local playerGui=game:GetService("Players").LocalPlayer:FindFirstChildOfClass("PlayerGui")
     if button~=nil then
         if typeof(button)~="Instance" or not button:IsA("GuiButton") or not button:IsDescendantOf(playerGui)
-            or button==host or button:IsDescendantOf(host) or host:IsDescendantOf(button) or esButtons[button] or button:FindFirstChild("ArcsenUnreadBadge") then
+            or button==host or button:IsDescendantOf(host) or host:IsDescendantOf(button) or esButtons[button] or button:FindFirstChild("ArcsenUnreadBadge") or options.adoptRoot and button:FindFirstChild("Counter") then
             return nil,"ES_INVALID_TOPBAR"
         end
     end
     local screen=host:FindFirstAncestorOfClass("ScreenGui")
+    local nativeMenu=options.adoptRoot and host.Parent or nil
+    local nativeButtonParent=nativeMenu and button and button.Parent or nil
+    if nativeMenu then
+        local top=nativeMenu:FindFirstChild("TopBar")
+        local holder=top and top:FindFirstChild("Holder")
+        if not holder or not button or holder:FindFirstChild("z8_ChatGPT")~=button then return nil,"ES_NATIVE_TOPBAR_REQUIRED" end
+    end
     local lease={}
     esHosts[host]=lease;if button then esButtons[button]=lease end
-    local controller,why=Bundle.mount(host,{authorized=true,mode="Fixture",originalSession=options.originalSession==true})
+    local controller,why=Bundle.mount(host,{authorized=true,mode="Fixture",originalSession=options.originalSession==true,adoptRoot=options.adoptRoot==true})
     if not controller then
         esHosts[host]=nil;if button then esButtons[button]=nil end
         return nil,why
@@ -59,7 +69,7 @@ function Bundle.mountExperienceSettings(host,options)
     local lastImage,originalImage
     local function finalize()
         if stopped then return end
-        stopped=true;scope:destroy()
+        stopped=true;esToggleRoutes[adapter]=nil;scope:destroy()
         if esHosts[host]==lease then esHosts[host]=nil end
         if button and esButtons[button]==lease then esButtons[button]=nil end
     end
@@ -73,7 +83,8 @@ function Bundle.mountExperienceSettings(host,options)
         local ok,result=pcall(function()
             return host:IsDescendantOf(playerGui) and host:FindFirstAncestorOfClass("ScreenGui")==screen
                 and screen:GetAttribute("PrivateQAApproved")==true and screen:GetAttribute("ProviderMode")~="Live"
-                and (not button or button:IsDescendantOf(playerGui))
+                and (not nativeMenu or screen:GetAttribute("NativeArcsenHost")==true and host.Parent==nativeMenu and nativeMenu.Parent==screen)
+                and (not button or button:IsDescendantOf(playerGui) and (not nativeButtonParent or button.Parent==nativeButtonParent and button:IsDescendantOf(nativeMenu)))
         end)
         if not ok or not result then adapter:destroy();return false end
         return true
@@ -131,6 +142,7 @@ function Bundle.mountExperienceSettings(host,options)
             local image=app.view.root.Visible and branding.openImage or branding.closedImage
             button.Image=image;lastImage=image
         end
+        if nativeMenu and app.topBadge then app.topBadge.Visible=not app.view.root.Visible and app:getNotifications().total>0 end
     end
     -- Ensure cleanup also happens if the application root is destroyed directly.
     app.cleanup:add(finalize)
@@ -141,6 +153,7 @@ function Bundle.mountExperienceSettings(host,options)
         scope:connect(screen.AncestryChanged,function() approved() end)
         scope:connect(screen:GetAttributeChangedSignal("PrivateQAApproved"),function() approved() end)
         scope:connect(screen:GetAttributeChangedSignal("ProviderMode"),function() approved() end)
+        if nativeMenu then scope:connect(screen:GetAttributeChangedSignal("NativeArcsenHost"),function() approved() end) end
         if button then
             if button:IsA("ImageButton") then
                 originalImage=button.Image
@@ -148,12 +161,17 @@ function Bundle.mountExperienceSettings(host,options)
             end
             scope:connect(button.Destroying,function() adapter:destroy() end)
             scope:connect(button.AncestryChanged,function() approved() end)
-            scope:connect(button.Activated,function() if adapter:isOpen() then adapter:close() else adapter:open() end end)
+            scope:connect(button.Activated,function()
+                local route=esToggleRoutes[adapter]
+                if route then route()
+                elseif adapter:isOpen() then adapter:close() else adapter:open() end
+            end)
             scope:connect(app.view.root:GetPropertyChangedSignal("Visible"),syncButton)
-            local badge=app.view:label("ArcsenUnreadBadge",button,"",UDim2.fromOffset(42,18),UDim2.new(1,-42,0,0),12)
+            local badge=app.view:label(nativeMenu and "Counter" or "ArcsenUnreadBadge",button,"",nativeMenu and UDim2.fromOffset(30,30) or UDim2.fromOffset(42,18),nativeMenu and UDim2.fromOffset(15,20) or UDim2.new(1,-42,0,0),nativeMenu and 10 or 12)
             scope:add(function() app.topBadge=nil;badge:Destroy() end)
-            badge.BackgroundTransparency=0;badge.BackgroundColor3=Color3.fromRGB(190,45,65);badge.ZIndex=10;badge.Visible=false
-            app.view:corner(badge,6);app.topBadge=badge
+            badge.BackgroundTransparency=0;badge.BackgroundColor3=nativeMenu and Color3.fromRGB(0,85,255) or Color3.fromRGB(190,45,65);badge.ZIndex=10;badge.Visible=false
+            if nativeMenu then badge.BorderMode=Enum.BorderMode.Inset;badge.BorderSizePixel=5;badge.AutomaticSize=Enum.AutomaticSize.X end
+            app.view:corner(badge,nativeMenu and 1 or 6);app.topBadge=badge
             app.view:refreshHistory()
         end
         assert(adapter:setTheme(palette));assert(adapter:setScale(scale))

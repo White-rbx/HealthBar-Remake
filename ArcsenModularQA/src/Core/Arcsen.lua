@@ -176,6 +176,15 @@ function Arcsen.mount(parent, seedOrOptions, options)
     local playerGui=player and player:FindFirstChildOfClass("PlayerGui")
     if not playerGui or typeof(parent)~="Instance" or not parent:IsA("GuiObject")
         or not parent:IsDescendantOf(playerGui) then return nil,"An authorized local PlayerGui GuiObject is required." end
+    if options.adoptRoot==true then
+        local screen=parent:FindFirstAncestorOfClass("ScreenGui")
+        local menu=parent.Parent
+        if not screen or screen.Name~="ExperienceSettings" or screen:GetAttribute("PrivateQAApproved")~=true
+            or screen:GetAttribute("NativeArcsenHost")~=true or screen:GetAttribute("ProviderMode")=="Live"
+            or not menu or menu.Name~="Menu" or menu.Parent~=screen
+            or not parent:IsA("Frame") or parent.Name~="ChatGPT" or #parent:GetChildren()~=0
+            or menu:FindFirstChild("Arcsen") then return nil,"Authorized empty native ChatGPT slot required." end
+    end
     if parent:FindFirstChild("Arcsen") then return nil,"An Arcsen root already exists; it was not changed." end
     if options.topBar and (typeof(options.topBar)~="Instance" or not options.topBar:IsA("GuiButton")
         or not options.topBar:IsDescendantOf(playerGui)) then return nil,"Invalid host TopBar button." end

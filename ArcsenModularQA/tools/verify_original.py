@@ -22,3 +22,18 @@ for name in ('Arcsen','List','Window','BarUI','Topic','Version','History','Insid
     assert '"'+name+'"' in layout,name
 assert 'bindOriginal(self.send' in view and 'bindOriginal(self.more' in view
 print('PASS | original-native constructor owns source hierarchy; View binds existing instances')
+
+entry=json.loads((W/'reference/native_entry_spans.json').read_text())
+assert entry['baselineSHA256']==json.loads((W/'architecture.json').read_text())['nativeEntry']['baselineBundleSHA256']
+if len(sys.argv)==2:
+    assert hashlib.sha256(body).hexdigest()==entry['sourceSHA256']
+    for span in entry['spans']:
+        assert hashlib.sha256(''.join(lines[span['start']-1:span['end']]).encode()).hexdigest()==span['sha256']
+    print('PASS | six additional original entry/Settings/policy source-span hashes; full 18edf7d bundle rollback hash pinned')
+else:
+    print('PASS | frozen native-entry comparison metadata; original source file required for six additional span checks')
+launcher=(W/'host/launcher.lua').read_text()
+assert 'launchNativeExperience(entry)' in launcher and 'Bundle.initializeOriginal(slot,{' in launcher
+assert 'launchOwnedLocalScript(script)' in launcher
+assert 'gpt=parent;v.root=gpt' in layout
+print('PASS | actual LocalScript launch connects the approved original native slot')

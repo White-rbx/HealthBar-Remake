@@ -107,3 +107,10 @@ New primary source constructor and connected initializer, original category/hist
 - tools/verify.sh (modified)
 - tools/verify_original.py (new)
 - docs/CHANGE_MANIFEST.md (modified)
+
+## Native original-entry continuation from 18edf7d
+- Adopt approved empty native Menu.ChatGPT in place; preserve host-owned root and restore it on destruction.
+- Connect the original TopBar and Counter, optional separately gated Settings QA, and automatic LocalScript initialization.
+- Six canonical modules changed; 70 byte-identical; 193 edges unchanged.
+- New native API-double startup tests run actual generated LocalScript body. Full original comparison pinned, exact 18edf7d rollback retained; Android retest pending.
+- Distribution: single reviewed Arcsen_QA.lua, no production/loadstring edits.

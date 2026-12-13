@@ -47,8 +47,8 @@ local function fixtureConfig(delay)
             return function() alive=false;if type(cancel)=="function" then cancel() end end
         end}}
 end
-function H.mountOriginal(Arcsen,host,delay)
-    local app,why=Arcsen.mount(host,nil,{provider=fixtureConfig(delay)})
+function H.mountOriginal(Arcsen,host,delay,adoptRoot)
+    local app,why=Arcsen.mount(host,nil,{provider=fixtureConfig(delay),adoptRoot=adoptRoot==true})
     if not app then return nil,why end
     if not app:open() then app:destroy();return nil,"Original initialization failed." end
     return app

@@ -40,9 +40,9 @@ function C.start(Arcsen,host,Registry,runSmokeFirst,delay)
     return setmetatable({app=app,closed=false},C),nil,results
 end
 -- Original-first startup: no sample chats/projects or pre-enabled artwork.
-function C.startOriginal(Arcsen,host,delay)
+function C.startOriginal(Arcsen,host,delay,adoptRoot)
     if not host or not host:IsA("GuiObject") or #host:GetChildren()~=0 then return nil,"QA_HOST_NOT_EMPTY_OR_INVALID",{} end
-    local ok,app=pcall(Acceptance.mountOriginal,Arcsen,host,delay)
+    local ok,app=pcall(Acceptance.mountOriginal,Arcsen,host,delay,adoptRoot)
     if not ok or not app then return nil,"ORIGINAL_MOUNT_FAILED",{} end
     local valid,isolated=pcall(C.fixtureOnly,app)
     if not valid or not isolated then pcall(app.destroy,app);return nil,"FIXTURE_ISOLATION_FAILED",{} end

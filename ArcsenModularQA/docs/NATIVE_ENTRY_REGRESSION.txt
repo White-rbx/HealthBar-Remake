@@ -1,0 +1,29 @@
+Arcsen Original Native Entry — executed regression report
+Feature Freeze active. No production deployment.
+Grouped-source historical regression: 377/377 PASS, 0 FAIL
+Generated bundle historical regression: 377/377 PASS, 0 FAIL
+Compilation: 122/122 PASS (source, tests, bundle and host doubles)
+Backend mock tests: 18/18 PASS; 0 actual provider requests
+Prior host API-double contract: 13/13 PASS
+Prior visual/performance: 8/8 grouped + 8/8 bundled PASS; 2/2 original visual tests
+Prior ExperienceSettings API-double: 10/10 PASS
+Integrated native QA host API-double: 14/14 PASS (includes actual modular original Settings hierarchy)
+Private identity server API-double: 4/4 PASS (synthetic IDs, no real account enrollment)
+Native grouped hierarchy: 76/76 resolved; no cycles; 193/193 dependencies
+65 app + 11 QA modules; 6 changed (4 application, 2 QA); 70 unchanged from 18edf7d
+Exact original asset registry: 56 unique IDs, 60 ordered refs, 16 actions
+Exact 18edf7d Lua/RBXMX rollback plus earlier rollback reconstructions: PASS
+Root Arcsen_QA.lua canonical generation: 9dcca6fa6b225888615b1ee36b982f2030b1102fdc8e498146f26fe86f6775bc
+Optional RBXMX SHA256: c68a13b1083ef36cacf0b3f1319e8a8a1eab67dc3046b6bb2dd79ff93e515fc6
+RBXMX five-instance structure, disabled LocalScript and existing host approval retained
+Integrated QA is fixture-only. Server private config empty in public source; actual owner enrollment and real native host setup pending.
+Original-first workflow tests: 6/6 modular + 6/6 bundled PASS
+Prior connected initialization tests: 3/3 PASS
+New automatic LocalScript/native original slot tests: 7/7 PASS (native API double)
+Original source verification: PASS | complete original Git blob + source SHA-256 + all eight source span hashes
+PASS | original-native constructor owns source hierarchy; View binds existing instances
+PASS | six additional original entry/Settings/policy source-span hashes; full 18edf7d bundle rollback hash pinned
+PASS | actual LocalScript launch connects the approved original native slot
+Saved Responses restored as privacy-preserving message bookmarks with source search, open, remove and authorized snapshot support. Complete legacy variant/context menu and arbitrary slash-command execution are not reproduced; see source comparison.
+Previous RustStudio UAT: 10/10 owner-reported (historic); not current candidate.
+Physical Android visual, startup/FPS/memory and official Roblox Android acceptance: PENDING.
