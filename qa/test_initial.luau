@@ -288,4 +288,33 @@ check("cleanup after populated history cancels original UI work",function()
     assert(entry:GetAttribute("ArcsenQAStartupState")=="Stopped")
     assert(#slot:GetChildren()==0 and m:timerCount()==0 and m:count()==0,tostring(m:count()))
 end)
+check("offline image intent denies retrieval without substituting art or changing chat ownership",function()
+    local m,p,root,slot,btn,entry=boot()
+    btn.Activated:Fire()
+    local box=find(slot,"ChatTextBox")
+    local function submit(text)
+        box.Text=text
+        find(slot,"ChatSend").Activated:Fire()
+        m:drain()
+    end
+    local function last()
+        local messages={}
+        for _,child in ipairs(find(slot,"CurrentChat"):GetDescendants()) do
+            if child.Name=="Message" then table.insert(messages,child.Text) end
+        end
+        return messages[#messages],#messages
+    end
+    submit("Show me a photo of a mountain sunset from the internet")
+    local reply,count=last()
+    assert(count==2 and reply:find("No image search was performed",1,true) and not find(slot,"NativeIllustration"))
+    submit("ช่วยส่งรูปภาพแมว")
+    reply,count=last()
+    assert(count==4 and reply:find("Image retrieval is unavailable",1,true))
+    submit("Draw and show an illustration using shapes")
+    reply,count=last()
+    assert(count==6 and reply:find("Message received",1,true) and not find(slot,"NativeIllustration"))
+    submit("QA:ping")
+    reply,count=last()
+    assert(count==8 and reply=="[Local Fixture] PONG" and not find(slot,"2"))
+end)
 print("RESULT "..passed.."/"..passed.." PASS")

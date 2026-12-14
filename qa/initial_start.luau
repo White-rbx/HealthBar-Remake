@@ -2,7 +2,7 @@
 -- Source: 825b7ad2dbebd0ee17bf06c2ff32d20b9737a753, blob 6d524df9d85a601eb5e77170fa274f50ada1b56f.
 -- Install under the approved ExperienceSettings ScreenGui in an owned test experience.
 -- Server provisions the QA grant. This script only consumes it; it never grants access.
-local ver={sion=" UIs 7.3.52-rc.1.2.3 · QA2 ",channel="Private QA"}
+local ver={sion=" UIs 7.3.52-rc.1.2.3 · QA2.1 ",channel="Private QA"}
 local entry=script
 local s={Players=game:GetService("Players"),TweenService=game:GetService("TweenService"),
     TextService=game:GetService("TextService"),UserInputService=game:GetService("UserInputService"),RunService=game:GetService("RunService")}

@@ -2,7 +2,7 @@
 -- Source: 825b7ad2dbebd0ee17bf06c2ff32d20b9737a753, blob 6d524df9d85a601eb5e77170fa274f50ada1b56f.
 -- Install under the approved ExperienceSettings ScreenGui in an owned test experience.
 -- Server provisions the QA grant. This script only consumes it; it never grants access.
-local ver={sion=" UIs 7.3.52-rc.1.2.3 · QA2 ",channel="Private QA"}
+local ver={sion=" UIs 7.3.52-rc.1.2.3 · QA2.1 ",channel="Private QA"}
 local entry=script
 local s={Players=game:GetService("Players"),TweenService=game:GetService("TweenService"),
     TextService=game:GetService("TextService"),UserInputService=game:GetService("UserInputService"),RunService=game:GetService("RunService")}
@@ -3693,6 +3693,56 @@ loc.API.UpdateSendButton = function()
     c_b_send.AutoButtonColor = enabled
 end
 
+loc.API.ShouldSearchImages = function(userText)
+    loc.API.ImageIntentText = tostring(userText or ""):lower()
+    -- Illustration instructions and explicit no-retrieval requests must never
+    -- accidentally trigger the existing external-search path. This is a
+    -- restrictive guard only, not a new search trigger or transport.
+    local intent=loc.API.ImageIntentText
+    for _,phrase in ipairs({"image by layout","using shapes","with shapes","do not search","don't search",
+        "no internet images","not from the internet","without internet images","ไม่ใช้ภาพจากอินเทอร์เน็ต",
+        "ไม่ใช้รูปจากอินเทอร์เน็ต","ไม่เอารูปจากอินเทอร์เน็ต","ไม่ต้องค้นหารูป","วาดภาพ","วาดรูป"}) do
+        if intent:find(phrase,1,true) then return false end
+    end
+    if intent:match("^%s*how%s+to%f[%W]") or intent:match("^%s*how%s+do%s+i%f[%W]")
+        or intent:match("^%s*explain%f[%W]") or intent:match("^%s*draw%f[%W]") then return false end
+    loc.API.HasImageTarget = loc.API.ImageIntentText:match("%f[%a]images?%f[%A]")
+        or loc.API.ImageIntentText:match("%f[%a]pictures?%f[%A]")
+        or loc.API.ImageIntentText:match("%f[%a]photos?%f[%A]")
+        or loc.API.ImageIntentText:match("%f[%a]logos?%f[%A]")
+        or loc.API.ImageIntentText:match("%f[%a]wallpapers?%f[%A]")
+        or loc.API.ImageIntentText:match("%f[%a]illustrations?%f[%A]")
+        or loc.API.ImageIntentText:match("%f[%a]icons?%f[%A]")
+        or loc.API.ImageIntentText:match("%f[%a]diagrams?%f[%A]")
+        or loc.API.ImageIntentText:find("รูปภาพ", 1, true)
+        or loc.API.ImageIntentText:find("หารูป", 1, true)
+        or loc.API.ImageIntentText:find("ส่งรูป", 1, true)
+        or loc.API.ImageIntentText:find("ส่งภาพ", 1, true)
+        or loc.API.ImageIntentText:find("ขอรูป", 1, true)
+        or loc.API.ImageIntentText:find("ขอภาพ", 1, true)
+        or loc.API.ImageIntentText:find("โลโก้", 1, true)
+    if not loc.API.HasImageTarget then return false end
+    loc.API.HasImageAction = loc.API.ImageIntentText:match("%f[%a]send%f[%A]")
+        or loc.API.ImageIntentText:match("%f[%a]show%f[%A]")
+        or loc.API.ImageIntentText:match("%f[%a]find%f[%A]")
+        or loc.API.ImageIntentText:match("%f[%a]search%f[%A]")
+        or loc.API.ImageIntentText:match("%f[%a]get%f[%A]")
+        or loc.API.ImageIntentText:match("%f[%a]provide%f[%A]")
+        or loc.API.ImageIntentText:match("%f[%a]give%f[%A]")
+        or loc.API.ImageIntentText:match("%f[%a]display%f[%A]")
+        or loc.API.ImageIntentText:match("%f[%a]share%f[%A]")
+        or loc.API.ImageIntentText:match("%f[%a]fetch%f[%A]")
+        or loc.API.ImageIntentText:match("%f[%a]download%f[%A]")
+        or loc.API.ImageIntentText:find("where is", 1, true)
+        or loc.API.ImageIntentText:find("can you send", 1, true)
+        or loc.API.ImageIntentText:find("can you show", 1, true)
+        or loc.API.ImageIntentText:find("ช่วยหา", 1, true)
+        or loc.API.ImageIntentText:find("ช่วยส่ง", 1, true)
+        or loc.API.ImageIntentText:find("แสดงรูป", 1, true)
+        or loc.API.ImageIntentText:find("ค้นหารูป", 1, true)
+    return loc.API.HasImageAction ~= nil and loc.API.HasImageAction ~= false
+end
+
 loc.API.GenerateResponse = function(chatID, userIndex, workspaceRetry, manualRetry)
     chatID = tostring(chatID)
     local chat = loc.API.ChatData[chatID]
@@ -3704,7 +3754,14 @@ loc.API.GenerateResponse = function(chatID, userIndex, workspaceRetry, manualRet
         if not user or user.role~="user" or userIndex~=#chat.Messages then return false end
         chat.RequestGenerationId=(tonumber(chat.RequestGenerationId) or 0)+1
         chat.Busy=true
-        local ok,text=pcall(loc.API.NativeFixture.reply,user.text)
+        local ok,text=pcall(function()
+            -- Authorized offline host: identify image requests without reaching
+            -- the legacy retrieval worker or substituting generated artwork.
+            if loc.API.ShouldSearchImages and loc.API.ShouldSearchImages(user.text) then
+                return "[Local Fixture] Image retrieval is unavailable in this offline QA session. No image search was performed."
+            end
+            return loc.API.NativeFixture.reply(user.text)
+        end)
         if not ok or type(text)~="string" then
             chat.Busy=false
             user.canRetry=true

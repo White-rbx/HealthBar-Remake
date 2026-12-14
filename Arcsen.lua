@@ -6458,7 +6458,7 @@ do
         local names={}
         for name in pairs(shapeTypes) do names[#names+1]=name end
         table.sort(names)
-        return "\nIMAGE BY LAYOUT: Embed an illustration leaf in interactive-panel.layout (states:[] for static art). Fields: type, label (description), viewBox:[width,height], shapes:[...], optional when/style. Coordinates share viewBox units, x right/y down; use 0–1000 and stay in bounds. Shape types: "..table.concat(names,", ")..". Boxes/groups require x,y,width,height; optional rotation, scale, opacity, layer. Shape-specific fields: fill/stroke RGB and strokeWidth on solid boxes; rounded-rectangle radius; gradient fill and endColor; text text/textSize/fill; icon icon/fill; image digit-only assetId/fill. group/layer use children and optional clip at zero rotation. line needs two points, triangle exactly three, polygon 3–12, polyline/path 2–12; points are [x,y]. These support stroke/strokeWidth; fills on triangles, polygons and closed paths only, using coarse scan strips. Paths use straight segments, no SVG. Max depth 3, 48 shapes, 220 geometry units per illustration and 440 per response. No scripts or external image generation.\n"
+        return "\nIMAGE BY LAYOUT: Embed an illustration leaf in interactive-panel.layout (states:[] for static art). Fields: type, label (description), viewBox:[width,height], shapes:[...], optional when/style. Coordinates share viewBox units, x right/y down; use 0–1000 and stay in bounds. Shape types: "..table.concat(names,", ")..". Boxes/groups require x,y,width,height; optional rotation, scale, opacity, layer. Shape-specific fields: fill/stroke RGB and strokeWidth on solid boxes; rounded-rectangle radius; gradient fill and endColor; text text/textSize/fill; icon icon/fill; image digit-only assetId/fill. group/layer use children and optional clip at zero rotation. line needs two points, triangle exactly three, polygon 3–12, polyline/path 2–12; points are [x,y]. These support stroke/strokeWidth; fills on triangles, polygons and closed paths only, using coarse scan strips. Paths use straight segments, no SVG. Max depth 3, 48 shapes, 220 geometry units per illustration and 440 per response. Make one clear subject with margins, a limited palette and layered depth; simplify costly shapes. The client opens artwork lazily. No scripts or external image generation.\n"
     end
     function art.render(host,descriptor,font,color,connect,watch,read,colors,activate)
         local canvas=Instance.new("Frame")
@@ -25505,7 +25505,14 @@ loc.API.GenerateResponse = function(chatID, userIndex, workspaceRetry, manualRet
         if not user or user.role~="user" or userIndex~=#chat.Messages then return false end
         chat.RequestGenerationId=(tonumber(chat.RequestGenerationId) or 0)+1
         chat.Busy=true
-        local ok,text=pcall(loc.API.NativeFixture.reply,user.text)
+        local ok,text=pcall(function()
+            -- Authorized offline host: identify image requests without reaching
+            -- the legacy retrieval worker or substituting generated artwork.
+            if loc.API.ShouldSearchImages and loc.API.ShouldSearchImages(user.text) then
+                return "[Local Fixture] Image retrieval is unavailable in this offline QA session. No image search was performed."
+            end
+            return loc.API.NativeFixture.reply(user.text)
+        end)
         if not ok or type(text)~="string" then
             chat.Busy=false
             user.canRetry=true

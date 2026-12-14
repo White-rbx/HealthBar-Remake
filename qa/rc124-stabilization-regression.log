@@ -1,0 +1,1082 @@
+RC.1.2.4 stabilization consolidated verification (actual execution)
+
+=== pre27-33.log ===
+PASS	calculation add 1.25,2
+PASS	calculation subtract 1,3
+PASS	calculation multiply 4,0.5
+PASS	calculation divide 1,4
+PASS	calculation modulo 7,4
+PASS	calculation percentage 12,48
+PASS	calculation min 2,-2
+PASS	calculation max 2,-2
+PASS	calculation clamp 11,2,10
+PASS	calculation round -2.5
+PASS	calculation abs -2.75
+PASS	calculation divide 1,0
+PASS	calculation modulo 1,0
+PASS	calculation percentage 1,0
+PASS	calculation clamp 3,5,0
+PASS	calculation multiply 1000000000000,1000000000000
+PASS	dependency order, independent values and reset
+PASS	reject cycle
+PASS	reject unknown ref
+PASS	reject non-numeric ref
+PASS	reject infinite input
+PASS	reject extra expression fields
+PASS	reject expression depth
+PASS	reject read-only slider
+PASS	reject read-only reset
+PASS	preserve Pre.26 reactive types and plain fallback
+PASS	condition eq
+PASS	condition ne
+PASS	condition gt
+PASS	condition lt
+PASS	condition ge
+PASS	condition le
+PASS	conditional enabling, visibility, text, colors and derived change
+PASS	reject invalid or excessively deep conditions
+PASS	invalid derived state does not enable a negated comparison
+PASS	nested tab, stack, columns, card, grid, collapse and inline icon
+PASS	narrow and wide grid capacity
+PASS	reject duplicate tabs, mixed wire modes, excess depth and controls
+PASS	reactive schema and plain fallback for bar
+PASS	reactive schema and plain fallback for horizontal-bar
+PASS	reactive schema and plain fallback for line
+PASS	reactive schema and plain fallback for pie
+PASS	reactive schema and plain fallback for scatter
+PASS	reactive schema and plain fallback for candlestick
+PASS	zero-total pie, sparse samples and invalid reactive OHLC
+PASS	reject invalid scatter, extra chart properties and excessive charts
+PASS	stable mixed scalar sort, case-insensitive search and exact filter
+PASS	pagination metadata including zero results
+PASS	table bounds and unknown fields
+PASS	all concrete core wire examples decode and validate
+PASS	QA.24.1 missing-close recovery and protected prose
+PASS	invalid or truncated component preserves explicit siblings and prose
+PASS	mixed prose and icons, bounded wire and partial JSON
+PASS	routing and prompts with Native ON/OFF and both permissions disabled
+PASS	dashboard renders all sections, isolates panels and coalesces chart redraw
+PASS	standalone table controls, page reuse, highlighting, resize and cleanup
+PASS	response animation preserves interactive state, text and visibility
+PASS	all six existing static chart renderers and the fixed numeric demo
+PASS	1 Calculated UI valid wire
+PASS	1 Calculated UI invalid wire and safe diagnostic
+PASS	2 Advanced Mathematics valid wire
+PASS	2 Advanced Mathematics invalid wire and safe diagnostic
+PASS	3 Conditional UI valid wire
+PASS	3 Conditional UI invalid wire and safe diagnostic
+PASS	4 Advanced Layout valid wire
+PASS	4 Advanced Layout invalid wire and safe diagnostic
+PASS	5 Reactive Pie Chart valid wire
+PASS	5 Reactive Pie Chart invalid wire and safe diagnostic
+PASS	6 Reactive Scatter Plot valid wire
+PASS	6 Reactive Scatter Plot invalid wire and safe diagnostic
+PASS	7 Reactive Candlestick valid wire
+PASS	7 Reactive Candlestick invalid wire and safe diagnostic
+PASS	8 Interactive Data Table valid wire
+PASS	8 Interactive Data Table invalid wire and safe diagnostic
+PASS	9 Independent State & Reset valid wire
+PASS	9 Independent State & Reset invalid wire and safe diagnostic
+PASS	10 Intelligent UI Mega Test valid wire
+PASS	10 Intelligent UI Mega Test invalid wire and safe diagnostic
+PASS	invalid derived literal, forward chains, cycle and bounds
+PASS	missing-close invalid schema preserves prose and sibling marker
+PASS	RichText sanitation applies only to prose
+PASS	advanced route selects full guide and keeps tutorials in Standard
+PASS	division and chained result recover on valid input and reset
+PASS	initially invalid candle recovers in place and resets to unavailable
+PASS	invalid renderer input has a bounded diagnostic without raw fields
+PASS	Pre.33 preference defaults on, persists off and preserves other options
+PASS	Pre.33 1 Inline arithmetic valid
+PASS	Pre.33 1 Inline arithmetic invalid
+PASS	Pre.33 2 Fractions valid
+PASS	Pre.33 2 Fractions invalid
+PASS	Pre.33 3 Nested fractions valid
+PASS	Pre.33 3 Nested fractions invalid
+PASS	Pre.33 4 Superscripts and subscripts valid
+PASS	Pre.33 4 Superscripts and subscripts invalid
+PASS	Pre.33 5 Square and indexed roots valid
+PASS	Pre.33 5 Square and indexed roots invalid
+PASS	Pre.33 6 Quadratic formula valid
+PASS	Pre.33 6 Quadratic formula invalid
+PASS	Pre.33 7 Summation and products valid
+PASS	Pre.33 7 Summation and products invalid
+PASS	Pre.33 8 Integrals and limits valid
+PASS	Pre.33 8 Integrals and limits invalid
+PASS	Pre.33 9 Matrices valid
+PASS	Pre.33 9 Matrices invalid
+PASS	Pre.33 10 Piecewise functions valid
+PASS	Pre.33 10 Piecewise functions invalid
+PASS	Pre.33 11 Aligned equations valid
+PASS	Pre.33 11 Aligned equations invalid
+PASS	Pre.33 12 Mixed math and prose valid
+PASS	Pre.33 12 Mixed math and prose invalid
+PASS	Pre.33 13 Currency and escaped delimiters valid
+PASS	Pre.33 13 Currency and escaped delimiters invalid
+PASS	Pre.33 14 Code and RichText isolation valid
+PASS	Pre.33 14 Code and RichText isolation invalid
+PASS	Pre.33 15 Unsupported commands valid
+PASS	Pre.33 15 Unsupported commands invalid
+PASS	Pre.33 16 Malformed expressions valid
+PASS	Pre.33 16 Malformed expressions invalid
+PASS	Pre.33 17 Resource limits valid
+PASS	Pre.33 17 Resource limits invalid
+PASS	Pre.33 18 Theme and text size valid
+PASS	Pre.33 18 Theme and text size invalid
+PASS	Pre.33 19 History and Retry valid
+PASS	Pre.33 19 History and Retry invalid
+PASS	Pre.33 20 Copy preserves original LaTeX valid
+PASS	Pre.33 20 Copy preserves original LaTeX invalid
+PASS	Pre.31.2 supplied fixture 2
+PASS	Pre.31.2 supplied fixture 3
+PASS	Pre.31.2 supplied fixture 7
+PASS	Pre.31.2 supplied fixture 10
+PASS	Pre.32 marker canonical
+PASS	Pre.32 marker paired-authorized
+PASS	Pre.32 marker paired-not-authorized
+PASS	Pre.32 marker spaced-colon
+PASS	Pre.32 marker paired-truncated
+PASS	Pre.32 marker partial-prefix
+PASS	Pre.32 marker paired-no-close
+PASS	Pre.32 marker duplicate
+PASS	Pre.32 marker mismatched-json
+PASS	Pre.32 route retry-after-ack
+PASS	Pre.32 route topic-barrier
+PASS	Pre.32 route native-retry
+PASS	standard math runs with all optional permissions disabled, also for user messages
+PASS	math Off preserves raw delimiters
+PASS	history replay and Retry use intact source and keep math around Generative UI
+PASS	Native chart and mathematical prose share rendering without touching chart state
+PASS	Native off keeps fallback prose mathematical without mounting panel controls
+PASS	copy preserves LaTeX escapes and entities while removing prose RichText
+PASS	fractions, radical bars and scripts use spatial positioning
+PASS	matrix rows, aligned equation columns and display limits share coordinates
+PASS	narrow widths use source fallback and reflow allocates no new instances
+PASS	live font, size and color updates preserve chart controls and clean connections
+PASS	expression, token, message and matrix budgets preserve raw content
+PASS	cache keys include font, text size and display style and evict bounded history
+PASS	fences, indentation and quoted wire payloads do not consume surrounding math
+PASS	Math Rendering prompt flag and existing route are independent
+TOTAL	156
+
+=== qa2.log ===
+Wrote 174470 bytes 4065 lines
+[Arcsen] Failed · QA_SCREEN_APPROVAL_REQUIRED
+PASS | identity and host diagnostics independent
+[Arcsen] Failed · QA_TESTER_NOT_AUTHORIZED
+PASS | server tester denial fails closed with compatible host
+[Arcsen] Failed · QA_ORIGINAL_FIXTURE_ONLY
+PASS | live route denied
+[Arcsen] Failed · QA_NATIVE_HIERARCHY_REQUIRED
+PASS | missing UI fails bounded
+[Arcsen] QA_READY (Local Fixture)
+PASS | native mount with original UI and TopBar
+[Arcsen] QA_READY (Local Fixture)
+PASS | fixture submission and UTF-8 content
+[Arcsen] QA_READY (Local Fixture)
+PASS | draft survives close/open and history switching
+[Arcsen] QA_READY (Local Fixture)
+PASS | settings navigation with original addset
+[Arcsen] QA_READY (Local Fixture)
+[Arcsen] Stopped · QA_TESTER_NOT_AUTHORIZED
+PASS | revocation cleans owned UI and preserves host
+[Arcsen] Failed · QA_IDENTITY_SERVER_UNAVAILABLE
+PASS | pending server decision times out in two seconds
+[Arcsen] Failed · QA_NATIVE_FRAME_NOT_EMPTY
+PASS | nonempty application host is not overwritten
+[Arcsen] QA_READY (Local Fixture)
+PASS | empty input and over-limit text create no conversation
+[Arcsen] QA_READY (Local Fixture)
+PASS | long accepted message and fixture retain exact content
+[Arcsen] QA_READY (Local Fixture)
+PASS | history tab deletion restores welcome without leaking draft
+[Arcsen] QA_READY (Local Fixture)
+PASS | repeated open and close do not recreate host or message instances
+[Arcsen] QA_READY (Local Fixture)
+[Arcsen] Stopped · QA_SCREEN_APPROVAL_REQUIRED
+PASS | host authorization revoked without deleting unrelated host children
+[Arcsen] QA_READY (Local Fixture)
+PASS | native settings search filters and resets
+[Arcsen] QA_READY (Local Fixture)
+PASS | original My Input preview, formatting and clipboard fallback
+[Arcsen] QA_READY (Local Fixture)
+PASS | original My Input remains anchored under UIScale changes in native double
+[Arcsen] QA_READY (Local Fixture)
+PASS | original row reservation and promotion mount exactly once
+[Arcsen] QA_READY (Local Fixture)
+PASS | rejected text stays in original draft through navigation
+[Arcsen] QA_READY (Local Fixture)
+[Arcsen] Stopped · QA_TESTER_NOT_AUTHORIZED
+PASS | cleanup after populated history cancels original UI work
+[Arcsen] QA_READY (Local Fixture)
+PASS | offline image intent denies retrieval without substituting art or changing chat ownership
+RESULT 23/23 PASS
+PASS	stable baseline subtracts 50, 5 and top attachment offset exactly once
+PASS	30% cap leaves at least 70% of the attachment-adjusted chat
+PASS	very small window produces nonnegative attachment and chat dimensions
+PASS	keyboard overlap uses the chat rectangle and avoids double deduction
+PASS	floating keyboard away from the composer does not shrink the chat
+PASS	a partial floating keyboard at the bottom gets bounded lift
+PASS	a full-width keyboard away from the screen bottom is not treated as docked
+PASS	keyboards outside the chat horizontally leave its height unchanged
+PASS	viewport already ending at docked keyboard stays at platform size
+PASS	welcome uses user nickname and configured copy
+PASS	device-time periods and DisplayName fallback
+PASS	migration keeps old drafts and accepted conversations
+[Arcsen] QA_READY (Local Fixture)
+Historical excerpt complete
+
+=== run-arcsen-pre43.log ===
+PASS	prompt wire validates and keeps surrounding prose: Bar chart
+PASS	prompt wire validates and keeps surrounding prose: Counter
+PASS	prompt wire validates and keeps surrounding prose: Moving tile
+PASS	expression in binding
+PASS	action state ref in binding
+PASS	non-object binding
+PASS	protected property
+PASS	redacted identifier and value
+PASS	root action rejected
+PASS	mount the prompt's motion descriptor
+PASS	motion coordinates reach actual Position conversion
+PASS	motion root destruction disconnects Heartbeat
+PASS	mount original local obstacle game
+PASS	protected root and one handler
+PASS	touch starts the game
+PASS	gravity and obstacles advance via Heartbeat
+PASS	touch sets jump velocity
+PASS	hidden chat does not advance
+PASS	another active chat does not advance
+PASS	score increments once while clearing an obstacle
+PASS	obstacle overlap triggers game over
+PASS	game-over freezes motion
+PASS	restart resets score, phase and positions
+PASS	template safely inserts percent signs
+PASS	falling past the bottom triggers game over
+PASS	destroy disconnects touch and heartbeat
+PASS	failed mount after connecting events also cleans Heartbeat
+PASS	synthetic model condition rejected with schema reason
+PASS	nested compound If matches exact comparator wire
+PASS	If cannot accept multiple selectors
+PASS	If cannot accept an expression in place of a leaf
+PASS	missing action discriminator reports nested handler and index
+PASS	non-string action discriminator is invalid
+PASS	safe unsupported action name included
+PASS	unsafe action text redacted
+PASS	nested then rejects a keyed action object
+
+=== run-arcsen-pre44.log ===
+PASS	pre-open creates no 3D and no heartbeat
+PASS	free title label
+PASS	build after explicit open
+PASS	static uses no Heartbeat
+PASS	one scene at a time and exact FOV
+PASS	auto motion while visible
+PASS	off-screen motion is suspended
+PASS	close removes camera and disconnects animation
+PASS	reopen from stored descriptor
+PASS	owner destruction removes mounted scene
+PASS	negative dimensions rejected
+PASS	cannot reparent model into Workspace
+PASS	script nodes rejected
+PASS	boolean camera rejected
+PASS	hybrid executable sidecar rejected
+PASS	mobile budget strict and Unlimited stays bounded
+PASS	integrated panel schema validates
+PASS	mounted Native panel and state bridge
+PASS	production Native button updates part dimensions
+PASS	scene property updates production Native state and label
+PASS	camera reset notifies the Native panel without recursion
+PASS	Native controls and subscriptions released on close
+PASS	scene-local lightweight state persists across reopen
+PASS	revoked Chat UI permission blocks reopen
+PASS	cross-scene binding is rejected
+PASS	camera and object motion share one heartbeat
+PASS	declared motion pauses without an idle heartbeat
+PASS	touch gesture orbits and claims parent scrolling
+PASS	touch release restores manual chat scroll
+PASS	closing during a gesture restores scrolling and disconnects globals
+PASS	interrupted batched build does not leave a visible or active viewport
+PASS	executable scene requests fail closed even with existing Lua mode enabled
+PASS	clients cannot simulate parts as Workspace physics
+PASS	arbitrary content URI rejected
+PASS prompt wire: House
+PASS prompt wire: Model editor
+PASS prompt wire: Cube
+PASS prompt wire: Free-camera room
+PASS prompt wire: Solar system (illustrative)
+PASS prompt wire: Wave surface
+PASS prompt wire: Permission-gated inspection
+PASS prompt wire: First-person inspection
+PASS prompt wire: Camera controls
+PASS prompt wire: Wireframe mountain (illustrative)
+PASS prompt wire: Cube geometry
+PASS prompt wire: Projected monitor control
+PASS prompt wire: World label and HUD
+PASS 3 route checks
+PROMPT_BYTES	8003	16061
+PASS	fresh exact UAT 1
+PASS	fresh exact UAT 2
+PASS	fresh exact UAT 3
+PASS	existing exact UAT 1
+PASS	existing exact UAT 2
+PASS	existing exact UAT 3
+PASS	exact Castle request · fresh
+PASS	exact Castle request · failed
+PASS	exact Castle request · success
+PASS	exact Castle request · discussion
+PASS	natural creation: สร้างบ้านให้หน่อย
+PASS	natural creation: ทำเมืองเล็กๆ
+PASS	natural creation: สร้างโลกจำลอง
+PASS	natural creation: Create a castle
+PASS	natural creation: Make a little city
+PASS	natural creation: Build a solar system
+PASS	natural creation: Show me an interactive cube
+PASS	no unsolicited scene: Explain how a 3D cube works
+PASS	no unsolicited scene: How do I build a solar system?
+PASS	no unsolicited scene: Compare 3D castle models
+PASS	no unsolicited scene: Write a story about a castle
+PASS	no unsolicited scene: What is a ViewportFrame?
+PASS	no unsolicited scene: เขียนโค้ดสร้างบ้าน
+PASS	no unsolicited scene: Show a 2D floor plan for a house
+PASS	follow-up sees successful and failed scene turns
+PASS	fresh unrelated adjustment does not infer scene
+PASS	mixed Thai/English bridge and animation
+PASS	integrated motion scene passes output gate
+PASS	example measures six faces
+PASS	plain response cannot satisfy scene
+PASS	standalone Native response rejected
+PASS	valid geometry without bridge is incomplete
+PASS	valid bridge without motion is incomplete
+PASS	truncated scene cannot commit
+PASS	missing close is retryable
+PASS	invented castle marker and descriptor rejected
+PASS	fabricated scene fields rejected
+PASS	literal marker preserved
+PASS	literal marker preserved
+PASS	literal marker preserved
+PASS	literal marker preserved
+PASS	established chat can retry a rejected output after commit phase began
+PASS	stale failure cannot overwrite current diagnostic
+PASS	no automatic Retry sent
+PASS	manual Retry sends once and preserves the user turn
+PASS	failure leaves successful variant untouched
+CORE_AND_GUIDE_BYTES	12864	18766
+PASS	unrelated Native bindings do not satisfy requested two-way FOV
+PASS	unsupported explicit asset import diagnosed
+PASS	disabled Chat UI Generator prevents scene creation
+PASS	disabled Native controls fail visibly instead of dropping the bridge
+PASS	retry options persist no credential and reapply original sampling config
+PASS	retry never crosses providers with current credentials
+PASS	quoted supported marker stays ordinary prose
+PASS 8 responsive composition checks
+PASS RC124 illustration opens lazily, closes and recreates bounded geometry without stale connections
+PASS 6 illustration checks
+PASS RC124 reopened illustration restores current shared panel values and releases old events
+PASS 9 local binding and animation checks
+PASS RC124 illustration-only animation stops while collapsed and cancels on teardown
+PASS 4 Native and scene execution denial checks
+PASS 6 responsive scene bridge checks
+PASS 10 camera input and ownership checks
+PASS 8 projected spatial and cleanup checks
+PASS	advanced math fixture 1
+PASS	advanced math fixture 2
+PASS	advanced math fixture 3
+PASS	advanced math fixture 4
+PASS	advanced math fixture 5
+PASS	advanced math fixture 6
+PASS	advanced math fixture 7
+PASS	advanced math fixture 8
+PASS	advanced math fixture 9
+PASS	advanced math fixture 10
+PASS	unsupported command reports confirmed byte without dropping source
+PASS	malformed expression falls back independently of valid neighboring math
+PASS	matrix shape errors are identified
+PASS Markdown six compact heading levels
+PASS Markdown lists, paragraphs, task, quote and divider
+PASS Markdown nested emphasis and escaping
+PASS Markdown safe readable links, malformed fallback and block budget
+PASS Markdown fence protection and unclosed fence fallback
+PASS Markdown projection preserves Native blocks and inline math
+PASS Markdown preserves inline and multiline LaTeX source even when literal fallback is needed
+PASS preview schema, defaults, plaintext export and bounded UTF-8 content
+PASS preview pages reassemble exact mixed Unicode source and preserve fence line endings
+PASS content fences and inline literals never create native icons
+PASS Roblox mock preview opens paginated content and copies the exact full source
+PASS high-confidence offline detection across twelve representative code formats
+PASS manual priority, explicit plain text, declared modes, aliases and ambiguity fallback
+PASS stateful lexer handles embedded languages, multiline literals, Rust and C directives
+PASS themes escape markup, preserve Unicode and respect tokenizer limits
+PASS remaining declared grammar families, YAML and shell signals, and invalid JSON literal fallback
+PASS	natural request · สร้างปราสาทให้หน่อย
+PASS	natural request · วาดภาพพระอาทิตย์ตก
+PASS	Native illustration uses only Native reference
+PASS	natural request · ทำเครื่องคิดเลขแบบสวยๆ
+PASS	natural request · สร้างเมืองสามมิติที่เดินสำรวจได้
+PASS	natural request · Make a dashboard
+PASS	natural request · Draw a sunset using shapes
+PASS	Native illustration uses only Native reference
+PASS	natural request · Create a responsive calculator
+PASS	natural request · Build an interactive 3D room
+PASS	natural request · Animate a shape editor with a slider
+PASS	animation guide selects a working example
+PASS	natural request · Create a Layout With Script
+PASS	natural request · Explain how shape animations work
+PASS	Thai controls follow-up uses displayed scene
+PASS	monitor placement keeps a local scene anchor
+PASS	joystick follow-up requires scene-local movement
+PASS	static table color cell validates and copies as readable HEX
+PASS	interactive table can filter a color frame by HEX
+PASS	gradient stop validation rejects repeated or missing endpoints
+PASS	Cartesian log and linear scale transform coordinates accurately
+PASS	polar uses radians, a centered origin and upward-positive Y
+PASS	offscreen segments clip to exact plot edges
+PASS	polar phrases request the declarative graph example
+PASS	a rational pole between samples breaks the line
+PASS	interval validation catches two denominator crossings between adjacent samples
+PASS	logarithms, nonfinite exponential and exact tangent singularities are unavailable
+PASS	plot sampling does not change numeric evaluation of the same parameter and X
+PASS	invalid operators and undeclared variables fail the expression validator
+PASS	Thai function plot requests select the plotting schema
+PASS	endothermic fixture exactly matches energy differences and activation barriers
+PASS	exothermic fixture preserves endpoints and bounds catalyst reduction
+PASS	scientific intent selects the scientific guide
+PASS	color picker selects the Native guide
+PASS	function example renders a complete sampled quadratic path
+PASS Native prompt example render	Quadratic explorer	462
+PASS Native prompt example render	Details	319
+PASS Native prompt example render	Development Plan	130
+PASS	validated mounted example · Illustrative vector visualization
+PASS Native prompt example render	Illustrative vector visualization	333
+PASS Native prompt example render	Animated shape editor	915
+PASS	validated mounted example · Illustrative exothermic profile
+PASS Native prompt example render	Illustrative exothermic profile	335
+PASS	validated mounted example · Illustrative titration curve
+PASS Native prompt example render	Illustrative titration curve	386
+PASS	validated mounted example · Illustrative wave visualization
+PASS Native prompt example render	Illustrative wave visualization	361
+PASS	validated mounted example · Illustrative concentration–time graph
+PASS Native prompt example render	Illustrative concentration–time graph	554
+PASS	validated mounted example · Illustrative histogram
+PASS Native prompt example render	Illustrative histogram	269
+PASS Native prompt example render	Signal icon	377
+PASS	graph shows a responsive equally scaled square, grid, arrows and annotation
+PASS	graph resizing reuses its geometry and retains equal units
+PASS Native prompt example render	Wind vectors	378
+PASS Native prompt example render	Endothermic energy profile (illustrative)	527
+PASS	validated mounted example · Illustrative Maxwell–Boltzmann shape
+PASS Native prompt example render	Illustrative Maxwell–Boltzmann shape	603
+PASS Native prompt example render	Responsive dashboard	370
+PASS	validated mounted example · Illustrative waterfall
+PASS Native prompt example render	Illustrative waterfall	434
+PASS	validated mounted example · Illustrative heating curve
+PASS Native prompt example render	Illustrative heating curve	369
+PASS Native prompt example render	Example	111
+PASS Native prompt example render	Sunset	535
+PASS	validated mounted example · Illustrative reaction rate graph
+PASS Native prompt example render	Illustrative reaction rate graph	377
+PASS	validated mounted example · Illustrative polar plot
+PASS Native prompt example render	Illustrative polar plot	306
+PASS	validated mounted example · Illustrative dot plot
+PASS Native prompt example render	Illustrative dot plot	263
+PASS Native prompt example render	Project status	439
+PASS	validated mounted example · Illustrative radar chart
+PASS Native prompt example render	Illustrative radar chart	351
+PASS	validated mounted example · Illustrative heatmap
+PASS Native prompt example render	Illustrative heatmap	459
+PASS	color example mounts picker, shared swatch and gradient
+PASS	a HEX edit updates the mounted reactive swatch
+PASS	an RGB edit round-trips through HEX and updates the shared state
+PASS	invalid channel inputs leave the previous color in place
+PASS	clipboard-free RGB copy exposes a readable value
+PASS Native prompt example render	Accent color	337
+PASS Native prompt example render	Area calculator	536
+PASS	validated mounted example · Illustrative box plot
+PASS Native prompt example render	Illustrative box plot	365
+PASS Native prompt example render	Quadratic coefficients	832
+PASS scene prompt example render	House	444
+PASS scene prompt example render	Model editor	828
+PASS scene prompt example render	Cube	146
+PASS scene prompt example render	Free-camera room	379
+PASS scene prompt example render	Solar system (illustrative)	694
+PASS scene prompt example render	Wave surface	313
+PASS scene prompt example render	Permission-gated inspection	509
+PASS scene prompt example render	First-person inspection	473
+PASS scene prompt example render	Camera controls	481
+PASS scene prompt example render	Wireframe mountain (illustrative)	453
+PASS scene prompt example render	Cube geometry	1198
+PASS scene prompt example render	Projected monitor control	559
+PASS scene prompt example render	World label and HUD	587
+PASS	3D graph intent is explicit and no longer matches the plain Native preset
+PASS	scene graph references validated panel state and counts its shared geometry budget
+PASS	an unopened reactive plot owns no 3D parts
+PASS	3D plot mounts a bounded mark and projected axis labels
+PASS	updating a parameter moves the same 3D mark
+PASS	closing a graph destroys the mark and the camera
+PASS	illustration output contract accepts the requested feature
+PASS	illustration output contract preserves manual Retry for missing layout
+PASS	literal Native marker stays quoted prose
+PASS	permission denies requested art with actionable explanation
+PRE45_PROMPT_SYSTEM_BYTES	21694	13977
+PASS	default Auto retains Medium presentation with a Balanced renderer budget
+PASS	Auto ignores a short slow window
+PASS	Auto ignores a short slow window
+PASS	Auto lowers quality after three slow windows
+PASS	Auto requires six fast windows before restoring Medium
+PASS	Custom presentation fits the selected resource budget
+PASS	strict presets reject unknown properties, NaN and oversized budgets
+PASS	preset loading deduplicates names and rejects unknown versions
+PASS	benchmark stop releases the current workload and the sole subscription
+PASS	benchmark halts automatically on three slow callbacks
+PASS	exact Thai input reproduces the old split UTF-8 boundary
+PASS	production task summary leaves Thai UTF-8 intact
+PASS	exact A routes to a valid UTF-8 Native illustration after 458-fresh
+PASS	exact A accepts a validated synthetic illustration 458-fresh
+PASS	exact A routes to a valid UTF-8 Native illustration after 458-follow
+PASS	exact A accepts a validated synthetic illustration 458-follow
+PASS	exact scene UAT accepts matching synthetic descriptor 1
+PASS	exact B selects defaults and requested movement flags
+PASS	exact scene fixture mounts and cleans up 1
+PASS	exact scene UAT accepts matching synthetic descriptor 2
+PASS	exact C captures responsive placement and two-way FOV
+PASS	exact scene fixture mounts and cleans up 2
+PASS	exact scene UAT accepts matching synthetic descriptor 3
+PASS	exact D captures projection, labels and movement
+PASS	exact scene fixture mounts and cleans up 3
+PASS	exact scene UAT accepts matching synthetic descriptor 4
+PASS	exact E captures fixed HUD and movement
+PASS	exact scene fixture mounts and cleans up 4
+PASS	unsupported combined spatial placements are explicitly identified
+PASS	camera gives numeric value and exact path
+PASS	camera issue has expected range and correction
+PASS	camera value mode
+PASS	camera value position
+PASS	camera value focus
+PASS	camera value fieldOfView
+PASS	camera value sensitivity
+PASS	camera value joystickSize
+PASS	camera value keybinds.forward
+PASS	camera value bounds.max[1]
+PASS	unsupported joystick object identifies field
+PASS	keybind collision identifies custom key
+PASS	static camera disallows movement
+PASS	bridge reports actual state type
+PASS	bridge reports declared and received types
+PASS	bridge BINDING_STATE
+PASS	bridge BINDING_TARGET
+PASS	bridge BINDING_PROPERTY
+PASS	bridge BINDING_DIRECTION
+PASS	bridge BINDING_PALETTE
+PASS	bridge BINDING_RANGE
+PASS	two Size property writers rejected
+PASS	two readers of one state rejected
+PASS	HUD anchor combination rejected
+PASS	anchor must name scene-local object
+PASS	placement must be singular
+PASS	position writer cannot share motion
+PASS	derived reference failure keeps nested Native path
+PASS	resolver keeps typed camera issue
+PASS	optional local descriptor inspection is one-shot and redacted
+PASS	failure retains original user turn and sanitized Retry feedback
+PASS	local serialization problems do not become provider retry prompts
+PASS	diagnostics stay within the local ring budget
+PASS	automatic recovery is disabled by default and only accepts 1–5
+PASS	Disabled does not issue a provider request
+PASS	repeat of the same diagnostic halts even with unused attempts
+PASS	a changing failure cannot exceed the selected attempt cap
+PASS	permission and executable failures never trigger correction
+PASS	cancellation before admission sends nothing
+PASS	cancellation while the transport is running discards late data
+PASS	recovery stops after the first validated descriptor
+PASS	production Native recovery keeps preceding and following prose and inserts one block
+PASS	multiple native candidates are left for manual repair
+PASS	the replacement envelope rejects prose, extra action markers and multiple blocks
+PASS	unreadable scientific data leaves correction to manual Retry
+PASS	production scene recovery preserves original prose and returns a validated scene
+PASS	revoked UI permission rejects new recovery
+PASS submitted binary transport uses validated metadata for extensionless and unknown-extension files
+PASS provider limitations still apply to content-sniffed media
+PASS media is revalidated for signature and path ownership before payload construction
+PASS response marker masking keeps byte offsets and original source
+PASS production legacy parsing preserves literal markers and URL examples
+PASS one response projection preserves order, math and literal user prose
+PASS fenced JSON stays a preview while permitted whole bare objects retain compatibility
+PASS routing distinguishes explicit 3D, 2D, camera orbit and object motion in Thai and English
+PASS sanitized stable classifications for all eight HTTP statuses
+PASS unsupported scene motion target reports exact local field
+PASS JSON inspector distinguishes byte offsets from Unicode columns and masks all values
+PASS JSON inspector gives precise supported errors and leaves valid input alone
+PASS production marker extraction supplies structured syntax detail without default excerpts
+PASS	strict request succeeds after dashboard using OpenAI
+PASS	OpenAI projects history to JSON text only
+PASS	OpenAI formats following text/attachment
+PASS	strict request succeeds after dashboard using DeepSeek
+PASS	DeepSeek projects history to JSON text only
+PASS	DeepSeek formats following text/attachment
+PASS	strict request succeeds after dashboard using Claude
+PASS	Claude projects history to JSON text only
+PASS	Claude formats following text/attachment
+PASS	strict request succeeds after dashboard using Gemini
+PASS	Gemini keeps history and explicit inline part
+PASS	one encode and one transport call per successful inference
+PASS	old Thai boundary fails locally at the actual Gemini system path
+PASS	bounded payload rejects JSON_NON_FINITE
+PASS	bounded payload rejects JSON_CYCLE
+PASS	bounded payload rejects JSON_VALUE_TYPE
+PASS	bounded payload rejects JSON_SPARSE
+PASS	bounded payload rejects JSON_MIXED
+PASS	bounded payload rejects JSON_RUNTIME_TABLE
+PASS	bounded payload rejects JSON_VALUE_TYPE
+PASS	bounded payload rejects JSON_KEY
+PASS	malformed attachment collection stops before transport
+PASS	Gemini transport failure does not auto-resend
+PASS	provider response decoding is distinct from request encoding
+PASS	native encoder errors are sanitized and never sent
+PRE4527_SYSTEM_BYTES	Explain aleph-null	13913	12864	0	0
+PRE4527_SYSTEM_BYTES	Draw a sunset using shapes	21730	12864	7793	0
+PRE4527_SYSTEM_BYTES	Build a 3D model with orbit controls	30129	12864	0	16061
+PRE4527_SYSTEM_BYTES	Show a titled content preview for this plan	16644	12864	2677	0
+PRE4527_SYSTEM_BYTES	เขียนโค้ด HTML ใส่กล่องโค้ด	13964	12864	0	0
+PASS response prompt contracts for natural Thai/English preview, math, illustration and orbit
+PASS a structured JSON issue remains eligible for explicitly enabled bounded recovery
+PASS Markdown request with a UI negation remains ordinary even when recovery is enabled
+PASS recovery separately retains the original diagnostic, replacement failure and attempt cap
+PASS combined graph lesson selects function guide and reports an unsupported nested field
+PASS a malformed embedded graph retains neighboring lesson sections and diagnostics
+PASS legacy RichText flag, plain-safe tags, Markdown headings, emphasis and math mount together
+PASS untagged fence reaches auto detection · luau
+PASS untagged fence reaches auto detection · rust
+PASS untagged fence reaches auto detection · javascript
+PASS untagged fence reaches auto detection · html
+PASS untagged fence reaches auto detection · cpp
+PASS untagged fence reaches auto detection · css
+PASS exact opening-fence titles never remove title-like code lines or change CRLF
+PASS stationary mountain validates a graph surface, camera controls and strict recovery replacement
+PASS unsupported math preserves original source and gives an independent warning
+PASS full quadratic lesson mounts with three working sliders, reset, preview and cleanup
+PASS stored response compatibility for Native/Markdown/Math mask 0
+PASS stored response compatibility for Native/Markdown/Math mask 1
+PASS stored response compatibility for Native/Markdown/Math mask 2
+PASS stored response compatibility for Native/Markdown/Math mask 3
+PASS stored response compatibility for Native/Markdown/Math mask 4
+PASS stored response compatibility for Native/Markdown/Math mask 5
+PASS stored response compatibility for Native/Markdown/Math mask 6
+PASS stored response compatibility for Native/Markdown/Math mask 7
+PASS default and legacy preference migrations preserve the existing opt-in boundaries
+PASS thirty bounded mock mounts release their owned roots and keep archived source across theme changes
+PASS display-only examples cannot acquire a recovery job or contaminate the next response
+PASS RC.1 retains both detailed and Simple Native error rendering
+PASS older Retry records recover missing scene flags from inferred intent and preserve explicit values
+PASS ordinary response has no descriptor guide · Hi
+RC12_PROMPT_BYTES	Hi	13897	Standard
+PASS ordinary response has no descriptor guide · 🔥🔥
+RC12_PROMPT_BYTES	🔥🔥	13903	Standard
+PASS ordinary response has no descriptor guide · What is 8+2?
+RC12_PROMPT_BYTES	What is 8+2?	13907	Standard
+PASS ordinary response has no descriptor guide · 8 + 2
+RC12_PROMPT_BYTES	8 + 2	13900	Standard
+PASS ordinary response has no descriptor guide · อธิบาย Native UI
+RC12_PROMPT_BYTES	อธิบาย Native UI	13923	Standard
+PASS ordinary response has no descriptor guide · Create an interactive table, plain text only.
+RC12_PROMPT_BYTES	Create an interactive table, plain text only.	13940	Standard
+PASS equivalent intent selects the same Native route and schema · Calculator
+RC12_PROMPT_BYTES	Calculator	24314	Calculated Panels
+PASS equivalent intent selects the same Native route and schema · Make a calculator
+RC12_PROMPT_BYTES	Make a calculator	24321	Calculated Panels
+PASS equivalent intent selects the same Native route and schema · Make a calculator with two numeric inputs and local arithmetic
+RC12_PROMPT_BYTES	Make a calculator with two numeric inputs and local arithmetic	24366	Calculated Panels
+PASS equivalent intent selects the same Native route and schema · เครื่องคิดเลข
+RC12_PROMPT_BYTES	เครื่องคิดเลข	24343	Calculated Panels
+PASS equivalent intent selects the same Native route and schema · Pie chart
+RC12_PROMPT_BYTES	Pie chart	19246	Static Displays
+PASS equivalent intent selects the same Native route and schema · Make a pie chart using A=2 and B=3
+RC12_PROMPT_BYTES	Make a pie chart using A=2 and B=3	19271	Static Displays
+PASS equivalent intent selects the same Native route and schema · สร้างกราฟวงกลม
+RC12_PROMPT_BYTES	สร้างกราฟวงกลม	19279	Static Displays
+PASS equivalent intent selects the same Native route and schema · Native UI
+RC12_PROMPT_BYTES	Native UI	30259	Combined
+PASS equivalent intent selects the same Native route and schema · Build a Native UI for monitoring project status
+RC12_PROMPT_BYTES	Build a Native UI for monitoring project status	30297	Combined
+PASS equivalent intent selects the same Native route and schema · สร้าง native ui
+RC12_PROMPT_BYTES	สร้าง native ui	30275	Combined
+PASS equivalent intent selects the same Native route and schema · Interactive table
+RC12_PROMPT_BYTES	Interactive table	19697	Interactive Tables
+PASS equivalent intent selects the same Native route and schema · Build an interactive table with local search
+RC12_PROMPT_BYTES	Build an interactive table with local search	19724	Interactive Tables
+PASS equivalent intent selects the same Native route and schema · ตารางโต้ตอบ
+RC12_PROMPT_BYTES	ตารางโต้ตอบ	19713	Interactive Tables
+PASS contextual revision retains its Native component; acknowledgement and unrelated add requests do not
+PASS provider finish adapters distinguish normal completion, truncation and refusal
+PASS truncated Native answer keeps validated components and prose without accepting a partial Generative descriptor
+PASS a malformed-only Native response still fails
+PASS prose after a broken component survives as display-only text
+PASS an independent renderer exception leaves surrounding prose and a sanitized diagnostic
+PASS 7 scroll controller checks
+PASS viewport resizing preserves reader ownership after a native clamp
+PASS viewport resizing preserves bottom-follow
+PASS stale viewport resize cannot scroll a switched conversation
+PASS scale reflow keeps the visible message anchor through the existing cancellable scroll owner
+PASS	same index replacement retires the pending old root
+PASS	same row mount reuses its committed instance
+PASS	canvas extent held through transient reconstruction
+PASS	final layout measured after render commit
+PASS	90 rapid updates preserve x and at most one scroll owner
+PASS	local diagnostics include aliases, sizes and overlap audit
+PASS	local diagnostics exclude chat and message content
+PASS	diagnostic buffer stays at 100 records
+PASS	a synchronous success frees its physical slot
+PASS	host errors free slots and omit underlying private errors
+PASS	preparation failure releases the reservation before sending
+PASS	two genuinely pending calls occupy exactly two slots
+PASS	physical admission failure does not run quota or HTTP preparation
+PASS	cancellation only stops waiting and retains physical ownership
+PASS	manual same-chat retry is blocked until its detached call returns
+PASS	a timeout while outstanding distinguishes the physical state
+PASS	late results release slots without modifying the abandoned result
+PASS	a fresh manual attempt after late completion succeeds
+PASS	completed late responses are distinguished from still-pending work
+PASS	a worker launch failure cannot leave a stale reservation
+PASS	a superseded generation stops waiting without cancelling native work
+PASS	completion after a generation switch releases exactly its own slot
+
+=== run-arcsen-pre4520.log ===
+PASS	Search Settings stays above the list and shares the original settings page
+PASS	default priority is stable
+PASS	known names resolve to trusted 16 px icons
+PASS	unknown, omitted and non-settings options preserve the icon-free layout
+PASS	the optional final argument also works on an existing non-settings caller
+PASS	dynamic mappings cover nested, account and selector rows
+PASS	icon tint follows theme text color without altering control dimensions
+PASS	narrow combined rows stack the controls with distinct bounds
+PASS	normal width restores original control sizes and locations
+PASS	explicit boolean state renders check and readable On
+PASS	programmatic Off updates the indicator without depending on caption text
+PASS	selector uses neutral drop marker
+PASS	multiple case-insensitive partial terms return only matching rows and categories
+PASS	matching a subsection row reveals its necessary heading and hides unrelated decoration
+PASS	a category-name match expands the category and includes eligible rows
+PASS	nested match expands only the path and retains the parent row chrome
+PASS	a different result closes temporary nested expansion
+PASS	private text and hidden content are excluded from the index
+PASS	query syntax is matched literally
+PASS	query processing limits long UTF-8 strings
+PASS	aliases resolve without reading input values
+PASS	dynamic display captions refresh the index
+PASS	Clear restores original expansion, scroll, typed values, and existing listeners
+PASS	account-only detail is not searchable
+PASS	account category matches by safe alias without initiating expansion
+PASS	account result remains reachable through explicit user expansion
+PASS	unavailable row stays hidden despite a matching query
+PASS	current availability changes refresh results
+PASS	clearing search does not restore stale availability
+PASS	selector stays operable during filtering and opens upward near the viewport bottom
+PASS	filtering closes the hidden row's selector
+PASS	a hidden option cannot execute its selection callback
+PASS	rejected clicks, search and programmatic refresh do not persist usage
+PASS	one accepted change counts once even if its callback marks it twice
+PASS	current ordering stays fixed during interactions and search
+PASS	closing settings clears the local query and focus
+PASS	reopening promotes the most used category
+PASS	known integer counters persist with bounded values and default order breaks ties
+PASS	unrecognized versions are ignored
+PASS	dynamically added rows enter the existing index
+PASS	destroyed rows leave the index
+PASS	the real rendering category builds all 46 icon rows under eight compact subsections
+PASS	real settings search hides entire irrelevant subsections
+PASS	real Custom setting accepts a bounded changed value
+PASS	switching quality keeps the Custom value while disabling the input
+PASS	preview controls are searchable without exposing unrelated settings
+PASS	selecting a syntax theme updates the canonical preview preference
+PASS	error detail level is searchable in Reliability
+PASS	selecting developer diagnostics persists a local preference
+PASS	retired Beta Features has no Settings search result
+PASS	all five diagnostic actions appear once under Reliability with their original semantic icons
+PASS	Search Settings finds Generation Debug Mode in Reliability
+PASS	both session-only debugging modes start OFF
+PASS	descriptor capture requires debug mode
+PASS	relocated generation capture and copy preserve redaction, limits and RC version
+PASS	Search Settings finds Ghosting Diagnostics in Reliability
+PASS	relocated Ghosting export preserves its bounded scroll trace, audit and RC version
+PASS	existing diagnostics vocabulary remains searchable
+PASS	old category counters are discarded without changing surviving usage counters
+PASS	the relocated switches count usage only in their canonical category
+PASS	saving older rendering preferences persists user choices with no debug flags or capture data
+PASS	history storage keeps the stationary mountain retry requirements in a bounded allowlist
+PASS	reopening saved settings restores History and rendering choices without turning on session debug modes
+PASS	Restore Rendering Defaults preserves saved conversations and other preferences
+PASS	Restore Preview Defaults resets preview preferences without deleting History
+PASS	destroying Settings disconnects search listener
+PASS retired category has no production registration, icon or discovery entry
+PASS shared Welcome window version and About changelog identify the release candidate
+
+=== run-arcsen-rc12-attachments.log ===
+PASS	Core Prompt bytes match the verified RC.1.2 source
+PASS	Picker media code adds no network, write, execution or quota call
+PASS	root uses only listfiles on an empty Workspace path and sorts folders first
+PASS	protected directories, traversal and nonchildren are filtered from listing
+PASS	relative leaf directory results normalize under their parent and empty folders load
+PASS	legacy directory metadata honors its 1,500-entry budget
+PASS	stale directory owners never invoke the host listing
+PASS	listing unavailable has a Manual Path fallback
+PASS	an inaccessible folder retains a readable error without scanning a broader path
+PASS	protected and escaping paths never reach host reads
+PASS	Manual Path can attach multiple paths without listing and uses the same ingestion validation
+PASS	exact attach rejects duplicate, invalid signature, oversized, deleted and credential-bearing files
+PASS	remaining capacity is shared with manual attachments
+PASS	picker mounts at Workspace without reading files or charging quota
+PASS	short viewports can scroll to the confirmation actions and tall viewports fill the chat
+PASS	folder search is case-insensitive, local and does not re-list Workspace
+PASS	Text filter leaves folder navigation available and hides image and PDF entries
+PASS	selection spans folders while keeping the shared capacity and delaying reads
+PASS	deselecting a file releases one selection slot without removing pending files
+PASS	Refresh lists only the current folder and retains its selection
+PASS	Cancel releases the picker without deleting pending attachments
+PASS	large browser folders render one bounded page
+PASS	changing page keeps the live row count bounded
+PASS	explicit Attach updates the same pending array without making a provider request
+PASS	stale picker cannot attach to a different chat even if a callback arrives late
+PASS	a newer navigation replaces a stale in-flight listing
+PASS	mixed relative formats, separators, spaces, Unicode and sparse host results are enumerable
+PASS	both case spellings are preserved in stable order
+PASS	extensionless, unknown and uppercase filenames use presentation types without reading
+PASS	archives, audio and video remain discoverable and recognizable
+PASS	ordinary word prefixes are visible while sensitive names, keys and app storage stay protected
+PASS	failed folder metadata keeps authorized entries visible and reports incompleteness
+PASS	browser enumerates entries beyond 1,500 and keeps them sorted
+PASS	extreme host results have an explicit incomplete status and a bounded manifest
+PASS	Manual Path content validation attaches UTF-8 with unknown or missing extensions
+PASS	unsupported archive binary gets an explanation and does not enter the composer
+PASS	invalid UTF-8 and a misleading PDF suffix are rejected with separate diagnostics
+PASS	supported image and PDF kinds are detected from content
+PASS	truncated text retains its context notice while binary after the prefix is rejected
+PASS	explicitly enumerated case-distinct files may both be attached
+PASS	a case alias absent from the listing cannot duplicate an attachment
+PASS	FileRow keeps an empty hit target, centered icon and text outside the leading and trailing regions
+PASS	root, empty selection and one-page pagination have disabled controls
+PASS	empty Selected Files footer reserves only the navigation and actions
+PASS	extensionless row selection keeps the same Instances and scroll anchor
+PASS	selection spans searches and expands to three rows
+PASS	short viewport includes header, scrolling file region, and dynamic confirmation footer
+PASS	wide viewport fills available space and presents separate controls
+PASS	compact threshold uses logical layout units under UIScale
+PASS	partial confirmation adds valid text and keeps the unsupported file selected with a diagnostic
+PASS	an attached file row has an explicit attached state
+PASS	last page reaches all 1,515 entries with a disabled Next action
+PASS	local search includes entries beyond the old directory cutoff
+PASS	local search includes ordinary names with credential-related word prefixes
+PASS	a presentation filter temporarily hides unrelated file types
+PASS	returning to All Files restores the original unmodified manifest
+PASS	an edit-session change invalidates picker activation
+PASS	closing releases the viewport, rows and row activation connection
+PASS	reopening starts at Workspace with the confirmed attachments retained
+PASS	Manual Path closes File List and focuses its existing input
+PASS	picker has no thumbnail toggle and does not read any images before visible layout
+PASS	preview action is a sibling with a disjoint hit area
+PASS	initial image icon remains visible until the automatic thumbnail finishes loading
+PASS	thumbnail worker loads only rows in the visible clipped region
+PASS	loaded thumbnail fits its bounds and keeps the filename region unobstructed
+PASS	selection leaves the existing thumbnail, scroll and local asset call count intact
+PASS	scrolling back to a settled row avoids duplicate conversion
+PASS	non-image rows retain their type icon and ordinary selection
+PASS	explicit preview dismisses the keyboard and shows loading
+PASS	preview displays a fit image with the existing panel theme
+PASS	enlargement revalidates current bytes and reuses an unchanged thumbnail asset
+PASS	preview closes to the same folder, page, search, filter, selection and both canvas positions
+PASS	preview never adds a pending attachment or charges the attachment quota
+PASS	a valid image with changed contents is reconverted before enlargement
+PASS	missing local asset loader gives an explicit fallback
+PASS	local preview rejects asset loader result: error
+PASS	local preview rejects asset loader result: remote
+PASS	local preview rejects asset loader result: assetid
+PASS	local preview rejects asset loader result: invalid
+PASS	invalid image signature keeps filename and uses a generic icon fallback
+PASS	an unloaded or unavailable fallback icon leaves readable text
+PASS	oversized preview is declined before local conversion
+PASS	deleted image leaves an actionable preview fallback
+PASS	protected image cannot be discovered or read even by the local image guard
+PASS	image load timeout leaves a local icon and concise status
+PASS	explicit preview has a deadline even while the host loader remains busy
+PASS	a conversion arriving after the preview deadline cannot paint the image
+PASS	closing an in-flight preview removes its overlay and queues the newest preview in one slot
+PASS	stale result cannot replace the latest preview
+PASS	pagination and search invalidate stale automatic work without a second concurrent host call
+PASS	rapid directory navigation discards stale thumbnail results
+PASS	picker cleanup disconnects geometry signals and leaves pending data and notifications intact
+PASS	refresh invalidates the cached image and revalidates the current file
+PASS	a changed image falls back to its icon without a notification or conversion
+PASS	remounting recent images reuses cached thumbnails without a duplicate conversion
+PASS	thumbnail cache evicts old handles at its 24-entry limit
+PASS	Preview safely reconverts if content fingerprinting is unavailable
+PASS	local image validation also supports JPEG and WebP signatures
+PASS	GIF remains in the picker manifest without gaining preview format support
+
+=== run-arcsen-rc124-continuity.log ===
+PASS first turn remains new despite independent memory summary
+PASS existing history is recognized without repeating user identity
+PASS omitted prior turn still signals continuity before trimming
+PASS Retry uses original target and never future turns
+PASS unanswered or malformed history is unknown, not falsely new
+PASS independent chat records never share a continuity signal
+PASS bounded scan cannot imply remembered contents from older omitted turns
+PASS production generation consumes local session hint
+
+=== run-arcsen-rc124-image-grounding.log ===
+PASS omitted marker never promotes first result
+PASS exact selected candidate retained with source metadata
+PASS invented source page and changed URL rejected
+PASS duplicate marker across multiple messages retained only once
+PASS empty retrieved result list rejects all image markers
+PASS malformed candidate and non-HTTPS location ignored
+PASS candidate budget limits selection to five returned entries
+PASS explicit illustration and negative retrieval cannot trigger external search
+PASS existing retrieval detection remains unchanged for ordinary explicit requests
+PASS production generation uses exact filter and removes first-result fallback
+
+=== run-arcsen-workspace-pre40-42.log ===
+PASS	action auto-width and inset
+PASS	variant unavailable without layout removal
+PASS	mobile menu flips and fits
+PASS	offscreen menu rejected
+PASS	overflow cleanup idempotent
+PASS	production opens one in-bounds menu
+PASS	second menu disposes the first
+PASS	outside touch removes temporary listeners
+PASS	invalidated message cannot trigger an action
+PASS	message destruction removes the menu
+PASS	English and Thai title matching
+PASS	draft remains provisional after Send
+PASS	no assistant means no promotion
+PASS	failed request preserves the sent turn and files for manual Retry
+PASS	retry avoids recharging the same attachments
+PASS	resubmit replaces first message
+PASS	cancel provisional request
+PASS	successful draft promotes once
+PASS	selected tab follows promotion
+PASS	selection changes old and new tab together
+PASS	inactive restored draft can retry without replacing active composer
+PASS	welcome uses user nickname and configured copy
+PASS	device-time periods and DisplayName fallback
+PASS	migration keeps old drafts and accepted conversations
+PASS	new chat clears composer without creating a tab
+PASS	welcome renders outside chat history and appears locally
+PASS	Welcome frame and both labels use ZIndex 1 and follow the chat scroller as siblings
+PASS	opening existing History switches to conversation view
+PASS	welcome resets default view on reopening
+PASS	local greeting pools include 38 distinct pairs
+PASS	the next Welcome cannot repeat the greeting or subtitle
+PASS	legacy default subtitle is dynamic while explicit identical wording remains custom
+PASS	Welcome serialization preserves saved settings and defaults
+PASS	nickname and custom subtitle are escaped before RichText
+PASS	viewport offset, sizing and typing leave the same greeting and animation
+PASS	all eight Welcome animation styles release owned callbacks
+PASS	changing animation settings settles without choosing a new greeting
+PASS	closing Arcsen cancels animation and hides the welcome
+PASS	destroying Welcome releases scheduled work
+PASS	original-sized Edit control is present alongside the composer
+PASS	Edit opens compact menu without provider or clipboard actions
+PASS	copy uses the captured Unicode selection after focus loss
+PASS	Bold Italic and Underline combine with escaped literal markup
+PASS	toggling Bold off leaves Italic and Underline intact
+PASS	Heading1 applies to the paragraph
+PASS	Heading2 replaces Heading1
+PASS	Heading3 is exclusive and semantic in provider text
+PASS	provider output uses semantic text and preserves editable source
+PASS	editor snapshot restores original draft styles and selection
+PASS	copy without selection copies entire source
+PASS	reverse selection handles UTF-8 byte positions
+PASS	explicit paste replaces selected emoji and restores cursor
+PASS	formatting at an empty caret applies to subsequently typed text
+PASS	RichText off keeps the provider source plain and indicates unavailable controls
+PASS	clipboard fallback keeps input and points to native Paste
+PASS	invalid and overlapping persisted ranges are rejected
+PASS	new empty session clears temporary styles
+PASS	Edit has the inset border and an explicitly centered noninteractive 18 px icon
+PASS	Send, Edit and More occupy consecutive slots in that order
+PASS	panel is direct, follows the chat and composer siblings, and has no fullscreen overlay
+PASS	panel, categories, controls and preview use ZIndex 1
+PASS	category and formatting titles align left with the state in a separate right-hand control
+PASS	empty input shows a small passive sent-message preview outside CurrentChat
+PASS	forward selection while panel is already open updates the separate state icon
+PASS	reverse mixed selection reports an indeterminate state without changing input
+PASS	toolbar focus loss preserves reverse selection and formats its Thai and combining text
+PASS	passive preview reuses the user color and escapes input markup
+PASS	intentional collapsed native selection replaces the cache while the panel is open
+PASS	typing keeps the panel mounted and bounds the Unicode preview
+PASS	More coexists with the panel without covering it on a narrow chat
+PASS	attachments and resizing preserve the panel and composer source
+PASS	keyboard updates reposition the same panel
+PASS	short viewport hides but does not destroy the panel
+PASS	panel is visible again and the textbox persists after keyboard and viewport recovery
+PASS	context reset refreshes the same panel with the new source and styles
+PASS	the production range model expands a byte selection to the full reported grapheme
+PASS	formatting remains applied if the native IME cannot restore focus or selection
+PASS	read-only policy suppresses the panel and clipboard actions
+PASS	Close explicitly disposes of the panel and its controls
+PASS	pressing Edit again is an explicit close
+PASS	closing the Arcsen window disposes of the editor through the real position handler
+PASS	opening Arcsen does not automatically reopen the editor
+PASS	My Input stays four layout units above composer at scale 1
+PASS	open My Input anchors after live scale change to 0.5
+PASS	open My Input anchors after live scale change to 0.75
+PASS	open My Input anchors after live scale change to 1.25
+PASS	open My Input anchors after live scale change to 1
+PASS	nested scale uses both ancestor and local factors
+PASS	window movement and landscape resize remain contained
+PASS	wide Options and My Input have a five-unit horizontal gap
+PASS	narrow windows stack both visible menus without overlap
+PASS	short compact view keeps My Input usable when there is no room for two menus
+PASS	closing My Input restores Options in the short compact view
+PASS	pending attachment strip changes the available menu height but keeps its anchor
+PASS	keyboard invalidation moves My Input with the composer
+PASS	repositioning preserves the draft, formatting, cursor and selection
+PASS	composer auto-resize also moves My Input without rebuilding it
+PASS	destroying the TextBox disposes of the editor and cancels its focus subscription
+PASS	Clear Input in My Input clears unsent text and marks while retaining attachments, draft and history
+PASS	stable baseline subtracts 50, 5 and top attachment offset exactly once
+PASS	30% cap leaves at least 70% of the attachment-adjusted chat
+PASS	very small window produces nonnegative attachment and chat dimensions
+PASS	keyboard overlap uses the chat rectangle and avoids double deduction
+PASS	Auto Resize defaults on for old preferences and persists an explicit off value
+PASS	one line keeps 50 pixels and same native TextBox
+PASS	empty placeholder and one line center vertically in the original 50 px viewport
+PASS	explicit lines expand the composer with native top alignment and padding
+PASS	wrapping uses the width left for the composer tools
+PASS	overflow caps the outer height and scrolls inside
+PASS	focused overflow follows the composer caret without moving chat scroll
+PASS	adding one attachment keeps the strip at top and recalculates the cap
+PASS	three attachments use the same top strip height
+PASS	More is bounded to remaining chat space
+PASS	More closes without a conflicting size writer
+PASS	removing attachments restores available space
+PASS	disabling Auto Resize immediately restores 50 pixels with native overflow
+PASS	reenabling Auto Resize restores the capped height
+PASS	repeated resizing has no progressive shrink or scroll mutation
+PASS	narrow width wraps more than wide width
+PASS	keyboard reduces the usable baseline while keeping the composer above it
+PASS	keyboard closing restores the unexpanded baseline
+PASS	clearing input shrinks without remounting the TextBox
+PASS	floating keyboard away from the composer does not shrink the chat
+PASS	a partial floating keyboard at the bottom gets bounded lift
+PASS	a full-width keyboard away from the screen bottom is not treated as docked
+PASS	keyboards outside the chat horizontally leave its height unchanged
+PASS	viewport already ending at docked keyboard stays at platform size
+PASS	a valid internal scroll position survives layout work
+PASS	a still-overflowing shortened message clamps a stale canvas position to its content
+PASS	matching native TextBounds can grow the textbox to fit the actual content
+PASS	bounds measured at an obsolete width do not inflate composer geometry
+PASS	moving a floating keyboard upward restores composer placement without mutating selection
+PASS	input size migration preserves 22 and rejects noninteger or unsafe values
+PASS	long mixed text uses native vertical sizing with explicit width and scrolling
+PASS	changing input size reflows the same TextBox without touching content or selection
+PASS	canvas encompasses native content taller than the TextService estimate
+PASS	a report of clipped native text adds bounded headroom in the internal editor
+PASS	new font size also applies with Auto Resize off, preserving the 50 px base and overflow
+PASS	deleting long text clears native auto sizing and the previous scroll offset
+PASS	existing nested UIScale factors are composed once and chats retain the full logical region
+PASS	preview shares message tree and alignments
+PASS	preview adopts live color, rich text, names and Native presentation
+PASS	preview has no chat frame, calls or action controls
+PASS	dashboard rounds average and splits input/output
+PASS	dashboard accounts each system byte once
+PASS	dashboard handles absent fields and formats thousands
+PASS	saved source resolves exact stable message
+PASS	deleted source retains original snapshot
