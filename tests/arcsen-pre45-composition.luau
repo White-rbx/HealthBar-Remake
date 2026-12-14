@@ -77,13 +77,31 @@ do
             if nested then return nested end
         end
     end
+    assert(not find(root,"NativeIllustration"),"RC124: collapsed illustration must not allocate geometry")
+    local open=find(root,"NativeIllustrationToggle")
+    assert(open and open.Text=="Open Moonlit mountain Image by Layout")
+    open.Activated:Fire()
     local sky=find(root,"Illustration_gradient")
     local moon=find(root,"Illustration_circle")
     local canvas=find(root,"NativeIllustration")
     assert(sky and moon and moon.ZIndex>sky.ZIndex and canvas.ClipsDescendants)
     canvas.AbsoluteSize=Vector2.new(240,120)
     assert(canvas.Size.Y.Offset==120 and moon.Size.X.Offset==18)
+    assert(open.Text=="Close Moonlit mountain Image by Layout")
+    local resized=canvas:GetPropertyChangedSignal("AbsoluteSize")
+    for _=1,4 do
+        open.Activated:Fire()
+        assert(not find(root,"NativeIllustration") and resized:Count()==0)
+        assert(open.Text=="Open Moonlit mountain Image by Layout")
+        open.Activated:Fire()
+        canvas=find(root,"NativeIllustration")
+        assert(canvas and find(root,"Illustration_circle"))
+        resized=canvas:GetPropertyChangedSignal("AbsoluteSize")
+        assert(resized:Count()==1)
+    end
     parent:Destroy()
+    assert(resized:Count()==0)
+    print("PASS RC124 illustration opens lazily, closes and recreates bounded geometry without stale connections")
     print("PASS 6 illustration checks")
 end
 do
@@ -111,12 +129,24 @@ do
             if nested then return nested end
         end
     end
+    local open=find(panel,"NativeIllustrationToggle")
+    assert(open and not find(panel,"NativeIllustration"))
+    open.Activated:Fire()
     local canvas=find(panel,"NativeIllustration")
     local rectangle=find(panel,"Illustration_rectangle")
     assert(canvas and rectangle and rectangle.ClassName=="TextButton")
     canvas.AbsoluteSize=Vector2.new(200,100)
     rectangle.Activated:Fire()
     assert(bridgeValue==30 and rectangle.Size.X.Offset==30)
+    open.Activated:Fire()
+    assert(not find(panel,"NativeIllustration") and rectangle.Activated:Count()==0)
+    bridge.receive("size",40)
+    open.Activated:Fire()
+    canvas=find(panel,"NativeIllustration")
+    rectangle=find(panel,"Illustration_rectangle")
+    canvas.AbsoluteSize=Vector2.new(200,100)
+    assert(rectangle.Size.X.Offset==40)
+    print("PASS RC124 reopened illustration restores current shared panel values and releases old events")
     local queuedBefore=taskCount()
     bridge.receive("play",true)
     assert(taskCount()==queuedBefore+1)
@@ -127,6 +157,33 @@ do
     host:Destroy()
     assert(not bridge.receive and taskCount()==queuedBefore and rectangle.Activated:Count()==0)
     print("PASS 9 local binding and animation checks")
+end
+do
+    -- A private illustration-only track remains dormant until its geometry is opened.
+    local doc={type="interactive-panel",states={{id="size",kind="number",value=20,min=10,max=120,step=10},
+        {id="play",kind="boolean",value=false}},
+        animations={{bind="size",playBind="play",from=20,to=100,duration=2,loop=true,easing="smooth"}},
+        layout={type="group",children={{type="checkbox",bind="play"},
+            {type="illustration",label="Local animation",viewBox={200,100},shapes={
+                {type="rectangle",x=0,y=0,width=20,height=30,bindings={width="size"}}}}}}}
+    local host=Instance.new("Frame")
+    local root=loc.API.RenderNativeResponse(host,{{kind="block",data=doc}},Color3.fromRGB(255,255,255),14,Enum.Font.SourceSans)
+    local function named(n)
+        return findAll(root,function(node) return node.Name==n end)[1]
+    end
+    local base=taskCount()
+    local toggle=named("NativeIllustrationToggle")
+    named("NativePanelCheckbox").Activated:Fire()
+    assert(taskCount()==base and not named("NativeIllustration"))
+    toggle.Activated:Fire()
+    assert(taskCount()==base+1 and named("NativeIllustration"))
+    toggle.Activated:Fire()
+    assert(taskCount()==base and not named("NativeIllustration"))
+    toggle.Activated:Fire()
+    assert(taskCount()==base+1)
+    host:Destroy()
+    assert(taskCount()==base)
+    print("PASS RC124 illustration-only animation stops while collapsed and cancels on teardown")
 end
 do
     local sceneDocument={title="Never executes",scene3d={nodes={{id="cube",class="Part"}}}}

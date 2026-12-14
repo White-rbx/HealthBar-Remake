@@ -9851,6 +9851,8 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             end
         end
         local watchers,connections,cleanups,tableResets={},{},{},{}
+        local illustrationViews={}
+        local hasIllustration=false
         local resetAnimation
         local destroyed=false
         local dragInput,dragMouse,dragRail,dragId,dragAllowed=nil,false,nil,nil,nil
@@ -9860,7 +9862,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             dragInput=nil; dragMouse=false; dragRail=nil; dragId=nil; dragAllowed=nil
             for _,conn in ipairs(connections) do conn:Disconnect() end
             for _,cleanup in ipairs(cleanups) do cleanup() end
-            table.clear(connections); table.clear(watchers); table.clear(cleanups); table.clear(tableResets)
+            table.clear(connections); table.clear(watchers); table.clear(cleanups); table.clear(tableResets); table.clear(illustrationViews)
         end)
         local function update()
             if destroyed then return end
@@ -10216,13 +10218,75 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                     end
                 end
             elseif c.type=="illustration" and policy and not policy.enabled("Illustrations") then
+                hasIllustration=true
                 label(host,c.label or "Illustration",detailSize)
             elseif c.type=="illustration" then
-                loc.API.NativeIllustration.render(host,c,font,color,connect,watch,function(id) return values[id] end,colors,function(action)
-                    if not canAct() then return end
-                    local id=action.bind
-                    if action.op=="toggle" then set(id,not values[id])
-                    else set(id,values[id]+defs[id].step*(action.op=="increment" and 1 or -1)) end
+                -- RC.1.2.4: retain the validated descriptor, not hidden geometry.
+                -- The panel owns the values; each illustration owns its temporary view.
+                hasIllustration=true
+                local title=c.label or "Illustration"
+                local toggle=control(host,"NativeIllustrationToggle","Open "..title.." Image by Layout")
+                toggle.AutomaticSize=Enum.AutomaticSize.Y
+                local body,notice
+                local artConnections,artUpdates={},{}
+                local changing=false
+                local function visible()
+                    local ancestor=host
+                    while ancestor and ancestor~=p do
+                        if not ancestor.Visible then return false end
+                        ancestor=ancestor.Parent
+                    end
+                    return body~=nil and ancestor==p and not destroyed
+                end
+                local function release()
+                    for _,connection in ipairs(artConnections) do connection:Disconnect() end
+                    table.clear(artConnections); table.clear(artUpdates)
+                    local previous=body; body=nil
+                    if previous then previous:Destroy() end
+                    if notice then notice:Destroy(); notice=nil end
+                end
+                illustrationViews[#illustrationViews+1]={visible=visible,descriptor=c}
+                cleanups[#cleanups+1]=release
+                watch(function()
+                    styleButton(toggle,enabled())
+                    if visible() then for _,refresh in ipairs(artUpdates) do refresh() end end
+                end)
+                connect(toggle.Activated,function()
+                    if changing or not canAct() then return end
+                    changing=true
+                    local wasOpen=body~=nil
+                    release()
+                    toggle.Text="Open "..title.." Image by Layout"
+                    if not wasOpen then
+                        -- Recheck the panel's existing aggregate geometry/state limits.
+                        local valid=loc.API.ValidateNativeInteractivePanel(d)
+                        if valid and (not policy or policy.enabled("Illustrations")) then
+                            body=frame(host,1,0,nil)
+                            body.AutomaticSize=Enum.AutomaticSize.Y
+                            ListLayout(body,0,0,"HLeft","VTop","SLayout","FillV")
+                            local mounted=body
+                            local function ownsMount()
+                                return not destroyed and body==mounted and mounted.Parent==host
+                            end
+                            local ok=pcall(loc.API.NativeIllustration.render,mounted,c,font,color,
+                                function(signal,fn)
+                                    artConnections[#artConnections+1]=signal:Connect(function(...)
+                                        if ownsMount() then fn(...) end
+                                    end)
+                                end,
+                                function(fn) artUpdates[#artUpdates+1]=fn end,
+                                function(id) return values[id] end,colors,function(action)
+                                    if not ownsMount() or not canAct() then return end
+                                    local id=action.bind
+                                    if action.op=="toggle" then set(id,not values[id])
+                                    else set(id,values[id]+defs[id].step*(action.op=="increment" and 1 or -1)) end
+                                end)
+                            if ok then toggle.Text="Close "..title.." Image by Layout"
+                            else release(); notice=label(host,"Image by Layout unavailable. Retry Open.",detailSize) end
+                        else notice=label(host,"Image by Layout unavailable within rendering limits.",detailSize) end
+                    end
+                    changing=false
+                    update()
                 end)
             elseif c.type=="interactive-table" then
                 tableResets[#tableResets+1]=interactiveTable(host,c)
@@ -10608,6 +10672,26 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
         if d.animations then
             local elapsed,ended={},{}
             local pending,lastTime
+            -- Panel tracks that drive other controls/derived values must continue.
+            -- A track used only by closed illustration views needs no hidden clock.
+            local shared={}
+            local function references(value,id,includeArt)
+                if type(value)=="string" then return value==id end
+                if type(value)~="table" or (not includeArt and value.type=="illustration") then return false end
+                for _,child in pairs(value) do if references(child,id,includeArt) then return true end end
+                return false
+            end
+            for i,track in ipairs(d.animations) do
+                shared[i]=bridge~=nil or not hasIllustration or d.derived~=nil
+                    or references(d.layout or d.rows,track.bind,false)
+            end
+            local function trackVisible(i)
+                if shared[i] then return true end
+                for _,view in ipairs(illustrationViews) do
+                    if view.visible() and references(view.descriptor,d.animations[i].bind,true) then return true end
+                end
+                return false
+            end
             local function inView()
                 if destroyed or not p.Parent then return false end
                 local owner=p
@@ -10635,7 +10719,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                 lastTime=now
                 local changed=false
                 for i,track in ipairs(d.animations) do
-                    if values[track.playBind] and not ended[i] then
+                    if values[track.playBind] and not ended[i] and trackVisible(i) then
                         local current=(elapsed[i] or 0)+dt
                         if current>=track.duration then
                             if track.loop then current%=track.duration else current=track.duration; ended[i]=true end
@@ -10655,7 +10739,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                 for i,track in ipairs(d.animations) do
                     if not values[track.playBind] then
                         if ended[i] then elapsed[i]=nil; ended[i]=nil end
-                    elseif not ended[i] then playing=true end
+                    elseif not ended[i] and trackVisible(i) then playing=true end
                 end
                 if not playing or not inView() or (policy and not policy.enabled("Animations")) then stop(); return end
                 if not pending then
