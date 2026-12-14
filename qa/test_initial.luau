@@ -317,4 +317,27 @@ check("offline image intent denies retrieval without substituting art or changin
     reply,count=last()
     assert(count==8 and reply=="[Local Fixture] PONG" and not find(slot,"2"))
 end)
+check("offline Thai retrieval and corrections stay within the current conversation",function()
+    local m,p,root,slot,btn=boot()
+    btn.Activated:Fire()
+    local box=find(slot,"ChatTextBox")
+    local function submit(text)
+        box.Text=text
+        find(slot,"ChatSend").Activated:Fire()
+        m:drain()
+        local messages={}
+        for _,child in ipairs(find(slot,"CurrentChat"):GetDescendants()) do
+            if child.Name=="Message" then table.insert(messages,child.Text) end
+        end
+        return messages[#messages]
+    end
+    assert(submit("ขอรูปแมว"):find("Image retrieval is unavailable",1,true))
+    local reply=submit("ขออีกรูป")
+    assert(reply:find("Image retrieval is unavailable",1,true) and not reply:find("specify",1,true))
+    assert(submit("QA:ping")=="[Local Fixture] PONG")
+    assert(submit("ขออีกรูป"):find("Please specify",1,true))
+    find(slot,"new").Activated:Fire()
+    assert(submit("เอารูปจริง"):find("Please specify",1,true))
+    assert(not find(slot,"NativeIllustration"))
+end)
 print("RESULT "..passed.."/"..passed.." PASS")

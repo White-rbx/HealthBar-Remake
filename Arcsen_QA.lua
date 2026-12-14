@@ -2,7 +2,7 @@
 -- Source: 825b7ad2dbebd0ee17bf06c2ff32d20b9737a753, blob 6d524df9d85a601eb5e77170fa274f50ada1b56f.
 -- Install under the approved ExperienceSettings ScreenGui in an owned test experience.
 -- Server provisions the QA grant. This script only consumes it; it never grants access.
-local ver={sion=" UIs 7.3.52-rc.1.2.3 · QA2.1 ",channel="Private QA"}
+local ver={sion=" UIs 7.3.52-rc.1.2.3 · QA2.2 ",channel="Private QA"}
 local entry=script
 local s={Players=game:GetService("Players"),TweenService=game:GetService("TweenService"),
     TextService=game:GetService("TextService"),UserInputService=game:GetService("UserInputService"),RunService=game:GetService("RunService")}
@@ -3693,54 +3693,201 @@ loc.API.UpdateSendButton = function()
     c_b_send.AutoButtonColor = enabled
 end
 
+loc.API.IsImageCorrection=function(text)
+    local known={["wrong image"]=true,["find another one"]=true,["show me a different angle"]=true,
+        ["i meant a real photo"]=true,["not an illustration"]=true,["ขออีกรูป"]=true,["เอารูปจริง"]=true,
+        ["หาภาพอีกอัน"]=true,["รูปนี้ไม่ตรง"]=true,["รูปไม่ตรง"]=true,["ขอภาพแบบอื่น"]=true,
+        ["ขอภาพจริง ไม่เอาภาพวาด"]=true}
+    return known[text]==true
+end
+loc.API.BuildImageQueryIntent=function(raw)
+    if type(raw)~="string" or #raw>8192 or not utf8.len(raw) then return nil,"invalid-input" end
+    local workspace=loc.API.Workspace
+    if workspace.redact(raw)~=raw then return nil,"private-input" end
+    raw=workspace.clean(raw,8192,true)
+    if not raw or raw=="" then return nil,"invalid-input" end
+    local text=raw:gsub("[%c]"," "):gsub("%s+"," "):gsub("^%s+",""):gsub("[%s%.!%?]+$","")
+    local function trim()
+        text=text:gsub("^%s+",""):gsub("%s+$","")
+    end
+    local function lead(phrase,thai)
+        local lower=text:lower()
+        if lower==phrase or (lower:sub(1,#phrase)==phrase
+            and (thai or lower:sub(#phrase+1,#phrase+1)==" ")) then
+            text=text:sub(#phrase+1); trim(); return true
+        end
+        return false
+    end
+    local function tail(phrase,thai)
+        local lower=text:lower()
+        if lower==phrase or (#lower>#phrase and lower:sub(-#phrase)==phrase
+            and (thai or lower:sub(-#phrase-1,-#phrase-1)==" ")) then
+            text=text:sub(1,#text-#phrase); trim(); return true
+        end
+        return false
+    end
+    if loc.API.IsImageCorrection(text:lower()) then return nil,"subject-required" end
+    for _=1,4 do
+        local removed=false
+        for _,phrase in ipairs({"please","could you","can you","would you","send me","show me","give me","get me",
+            "find me","search for","look for","find","show","send","provide","fetch","display"}) do
+            if lead(phrase,false) then removed=true; break end
+        end
+        if not removed then
+            for _,phrase in ipairs({"ช่วย","ขอดูรูปภาพ","ขอดูภาพ","ขอดูรูป","ขอรูปภาพ","ขอรูป","ขอภาพ",
+                "ส่งรูปภาพ","ส่งรูป","ส่งภาพ","ค้นหารูปภาพ","ค้นหารูป","ค้นหาภาพ","หารูปภาพ","หารูป","หาภาพ"}) do
+                if lead(phrase,true) then removed=true; break end
+            end
+        end
+        if not removed then break end
+    end
+    local excludeDrawings=false
+    for _=1,4 do
+        local removed=false
+        for _,phrase in ipairs({"not an illustration","not a drawing","no illustrations","not a cartoon"}) do
+            if tail(phrase,false) then excludeDrawings=true; removed=true; break end
+        end
+        if not removed then
+            for _,phrase in ipairs({"ไม่เอาภาพวาด","ไม่ใช่ภาพวาด","ไม่เอาภาพ illustration"}) do
+                if tail(phrase,true) then excludeDrawings=true; removed=true; break end
+            end
+        end
+        if not removed then
+            for _,phrase in ipairs({"from the internet","from online","please"}) do
+                if tail(phrase,false) then removed=true; break end
+            end
+        end
+        if not removed then
+            for _,phrase in ipairs({"จากอินเทอร์เน็ต","จากเน็ต","มาให้หน่อย","หน่อย"}) do
+                if tail(phrase,true) then removed=true; break end
+            end
+        end
+        if not removed then break end
+        text=text:gsub("[%s,;]+$","")
+    end
+    local kind
+    for _,entry in ipairs({
+        {"a real photograph of","photo",true},{"a real photo of","photo",true},{"real photograph of","photo",true},{"real photo of","photo",true},
+        {"a photograph of","photo"},{"a photo of","photo"},{"photograph of","photo"},{"photo of","photo"},
+        {"a picture of"},{"an image of"},{"picture of"},{"image of"},{"the logo of","logo"},{"a logo of","logo"},
+    }) do
+        if lead(entry[1],false) then kind=entry[2]; excludeDrawings=excludeDrawings or entry[3]==true; break end
+    end
+    trim()
+    local generic={["photo"]=true,["image"]=true,["picture"]=true,["photograph"]=true,["a photo"]=true,
+        ["an image"]=true,["a picture"]=true,["a photograph"]=true,["รูปภาพ"]=true,["ภาพ"]=true,["รูป"]=true}
+    if #text<2 or generic[text:lower()] then return nil,"subject-required" end
+    local subject=workspace.prefix(text,180):gsub("%s+$","")
+    local query=workspace.prefix(subject..(kind and " "..kind or "")..(excludeDrawings and " not an illustration" or ""),180)
+    if #subject<2 or not utf8.len(query) then return nil,"subject-required" end
+    return {subject=subject,query=query,kind=kind,excludeDrawings=excludeDrawings}
+end
+
+loc.API.ClassifyImageIntent=function(raw)
+    if type(raw)~="string" or #raw>8192 or not utf8.len(raw) then return "none" end
+    local t=raw:lower():gsub("^%s+",""):gsub("[%s%.!%?]+$","")
+    local function any(phrases)
+        for _,phrase in ipairs(phrases) do if t:find(phrase,1,true) then return true end end
+        return false
+    end
+    local function word(w)
+        return t:match("%f[%w]"..w.."%f[%W]")~=nil
+    end
+    if any({"attached image","attached photo","this attachment","ภาพที่แนบ","รูปที่แนบ","รูปที่ส่งมา"})
+        and (word("analyze") or word("analyse") or word("describe") or word("explain") or any({"วิเคราะห์","อธิบาย"})) then
+        return "analysis"
+    end
+    if t:match("^how%s") or t:match("^explain%f[%W]") or t:match("^what%s") or t:match("^why%s")
+        or t:find("อธิบาย",1,true) or t:find("วิธีค้นหา",1,true) then return "explanation" end
+    if any({"plain text only","text only","prose only","ข้อความอย่างเดียว","ตอบเป็นข้อความ"}) then return "none" end
+    if loc.API.IsImageCorrection(t) then return "correction" end
+    local noRetrieval=any({"do not search","don't search","no internet images","not from the internet","without internet images",
+        "ไม่ใช้ภาพจากอินเทอร์เน็ต","ไม่ใช้รูปจากอินเทอร์เน็ต","ไม่เอารูปจากอินเทอร์เน็ต","ไม่ต้องค้นหารูป"})
+    local noDrawing=any({"not an illustration","not a drawing","no image by layout","not image by layout","ไม่เอาภาพวาด","ไม่ใช่ภาพวาด"})
+    local procedural=any({"using shapes","with shapes","image by layout","native ui shapes","using native ui","with native ui","ด้วย native ui","วาดภาพ","วาดรูป","ด้วยรูปทรง","สร้างภาพด้วย"})
+        or t:match("^%s*draw%f[%W]") or t:match("^please%s+draw%f[%W]")
+    local image=word("photo") or word("photos") or word("photograph") or word("image") or word("images")
+        or word("picture") or word("pictures") or word("illustration") or word("logo") or word("wallpaper")
+    local retrieve=image and (word("show") or word("send") or word("find") or word("search") or word("get")
+        or word("provide") or word("give") or word("fetch") or word("download"))
+    retrieve=retrieve or any({"ขอรูป","ขอดูรูป","ขอภาพ","ขอดูภาพ","ส่งรูป","ส่งภาพ","หารูป","หาภาพ","ค้นหารูป","ค้นหาภาพ","เอารูปจาก"})
+    if noRetrieval then return procedural and "illustration" or "none" end
+    if procedural and not noDrawing then return "illustration" end
+    if retrieve then return "retrieval" end
+    if image and (word("draw") or word("create") or word("make") or word("generate") or word("design")) then return "illustration" end
+    return "none"
+end
+
+-- A short correction can use only the immediately related current-chat subject.
+-- Do not retrieve anything here; the caller still owns all permission decisions.
+loc.API.ResolveImageRequest=function(chat,userIndex,text)
+    local intent=loc.API.ClassifyImageIntent(text)
+    if intent=="retrieval" then return intent,loc.API.BuildImageQueryIntent(text) end
+    if intent~="correction" then return intent,nil end
+    local messages=type(chat)=="table" and chat.Messages
+    if type(messages)~="table" or type(userIndex)~="number" or userIndex%1~=0 then return intent,nil end
+    for i=math.min(userIndex-1,#messages),math.max(1,userIndex-12),-1 do
+        local message=messages[i]
+        if type(message)=="table" and message.role=="user" then
+            local prior=loc.API.ClassifyImageIntent(message.text)
+            if prior=="retrieval" then return intent,loc.API.BuildImageQueryIntent(message.text) end
+            if prior~="correction" then break end
+        end
+    end
+    return intent,nil
+end
+
+-- Public image search using Wikimedia Commons' MediaWiki API.
+-- Search results contain direct thumbnail URLs returned by the API, never guessed URLs.
 loc.API.ShouldSearchImages = function(userText)
-    loc.API.ImageIntentText = tostring(userText or ""):lower()
+    local intent=tostring(userText or ""):lower()
+    local mode=loc.API.ClassifyImageIntent(userText)
+    if mode=="illustration" or mode=="analysis" or mode=="explanation" or mode=="correction" then return false end
     -- Illustration instructions and explicit no-retrieval requests must never
     -- accidentally trigger the existing external-search path. This is a
     -- restrictive guard only, not a new search trigger or transport.
-    local intent=loc.API.ImageIntentText
     for _,phrase in ipairs({"image by layout","using shapes","with shapes","do not search","don't search",
-        "no internet images","not from the internet","without internet images","ไม่ใช้ภาพจากอินเทอร์เน็ต",
+        "no internet images","not from the internet","without internet images","plain text only","text only","prose only","ข้อความอย่างเดียว","ตอบเป็นข้อความ","ไม่ใช้ภาพจากอินเทอร์เน็ต",
         "ไม่ใช้รูปจากอินเทอร์เน็ต","ไม่เอารูปจากอินเทอร์เน็ต","ไม่ต้องค้นหารูป","วาดภาพ","วาดรูป"}) do
         if intent:find(phrase,1,true) then return false end
     end
     if intent:match("^%s*how%s+to%f[%W]") or intent:match("^%s*how%s+do%s+i%f[%W]")
         or intent:match("^%s*explain%f[%W]") or intent:match("^%s*draw%f[%W]") then return false end
-    loc.API.HasImageTarget = loc.API.ImageIntentText:match("%f[%a]images?%f[%A]")
-        or loc.API.ImageIntentText:match("%f[%a]pictures?%f[%A]")
-        or loc.API.ImageIntentText:match("%f[%a]photos?%f[%A]")
-        or loc.API.ImageIntentText:match("%f[%a]logos?%f[%A]")
-        or loc.API.ImageIntentText:match("%f[%a]wallpapers?%f[%A]")
-        or loc.API.ImageIntentText:match("%f[%a]illustrations?%f[%A]")
-        or loc.API.ImageIntentText:match("%f[%a]icons?%f[%A]")
-        or loc.API.ImageIntentText:match("%f[%a]diagrams?%f[%A]")
-        or loc.API.ImageIntentText:find("รูปภาพ", 1, true)
-        or loc.API.ImageIntentText:find("หารูป", 1, true)
-        or loc.API.ImageIntentText:find("ส่งรูป", 1, true)
-        or loc.API.ImageIntentText:find("ส่งภาพ", 1, true)
-        or loc.API.ImageIntentText:find("ขอรูป", 1, true)
-        or loc.API.ImageIntentText:find("ขอภาพ", 1, true)
-        or loc.API.ImageIntentText:find("โลโก้", 1, true)
-    if not loc.API.HasImageTarget then return false end
-    loc.API.HasImageAction = loc.API.ImageIntentText:match("%f[%a]send%f[%A]")
-        or loc.API.ImageIntentText:match("%f[%a]show%f[%A]")
-        or loc.API.ImageIntentText:match("%f[%a]find%f[%A]")
-        or loc.API.ImageIntentText:match("%f[%a]search%f[%A]")
-        or loc.API.ImageIntentText:match("%f[%a]get%f[%A]")
-        or loc.API.ImageIntentText:match("%f[%a]provide%f[%A]")
-        or loc.API.ImageIntentText:match("%f[%a]give%f[%A]")
-        or loc.API.ImageIntentText:match("%f[%a]display%f[%A]")
-        or loc.API.ImageIntentText:match("%f[%a]share%f[%A]")
-        or loc.API.ImageIntentText:match("%f[%a]fetch%f[%A]")
-        or loc.API.ImageIntentText:match("%f[%a]download%f[%A]")
-        or loc.API.ImageIntentText:find("where is", 1, true)
-        or loc.API.ImageIntentText:find("can you send", 1, true)
-        or loc.API.ImageIntentText:find("can you show", 1, true)
-        or loc.API.ImageIntentText:find("ช่วยหา", 1, true)
-        or loc.API.ImageIntentText:find("ช่วยส่ง", 1, true)
-        or loc.API.ImageIntentText:find("แสดงรูป", 1, true)
-        or loc.API.ImageIntentText:find("ค้นหารูป", 1, true)
-    return loc.API.HasImageAction ~= nil and loc.API.HasImageAction ~= false
+    local hasImageTarget = intent:match("%f[%a]images?%f[%A]")
+        or intent:match("%f[%a]pictures?%f[%A]")
+        or intent:match("%f[%a]photos?%f[%A]")
+        or intent:match("%f[%a]logos?%f[%A]")
+        or intent:match("%f[%a]wallpapers?%f[%A]")
+        or intent:match("%f[%a]illustrations?%f[%A]")
+        or intent:match("%f[%a]icons?%f[%A]")
+        or intent:match("%f[%a]diagrams?%f[%A]")
+        or intent:find("รูปภาพ", 1, true)
+        or intent:find("หารูป", 1, true)
+        or intent:find("ส่งรูป", 1, true)
+        or intent:find("ส่งภาพ", 1, true)
+        or intent:find("ขอรูป", 1, true)
+        or intent:find("ขอภาพ", 1, true)
+        or intent:find("โลโก้", 1, true)
+    if not hasImageTarget then return false end
+    local hasImageAction = intent:match("%f[%a]send%f[%A]")
+        or intent:match("%f[%a]show%f[%A]")
+        or intent:match("%f[%a]find%f[%A]")
+        or intent:match("%f[%a]search%f[%A]")
+        or intent:match("%f[%a]get%f[%A]")
+        or intent:match("%f[%a]provide%f[%A]")
+        or intent:match("%f[%a]give%f[%A]")
+        or intent:match("%f[%a]display%f[%A]")
+        or intent:match("%f[%a]share%f[%A]")
+        or intent:match("%f[%a]fetch%f[%A]")
+        or intent:match("%f[%a]download%f[%A]")
+        or intent:find("where is", 1, true)
+        or intent:find("can you send", 1, true)
+        or intent:find("can you show", 1, true)
+        or intent:find("ช่วยหา", 1, true)
+        or intent:find("ช่วยส่ง", 1, true)
+        or intent:find("แสดงรูป", 1, true)
+        or intent:find("ค้นหารูป", 1, true)
+    return hasImageAction ~= nil and hasImageAction ~= false
 end
 
 loc.API.GenerateResponse = function(chatID, userIndex, workspaceRetry, manualRetry)
@@ -3757,7 +3904,11 @@ loc.API.GenerateResponse = function(chatID, userIndex, workspaceRetry, manualRet
         local ok,text=pcall(function()
             -- Authorized offline host: identify image requests without reaching
             -- the legacy retrieval worker or substituting generated artwork.
-            if loc.API.ShouldSearchImages and loc.API.ShouldSearchImages(user.text) then
+            local intent,subject=loc.API.ResolveImageRequest(chat,userIndex,user.text)
+            if intent=="correction" and not subject then
+                return "[Local Fixture] Please specify the image subject. Image retrieval is unavailable in this offline QA session. No image search was performed."
+            end
+            if intent=="retrieval" or intent=="correction" or (intent=="none" and loc.API.ShouldSearchImages(user.text)) then
                 return "[Local Fixture] Image retrieval is unavailable in this offline QA session. No image search was performed."
             end
             return loc.API.NativeFixture.reply(user.text)

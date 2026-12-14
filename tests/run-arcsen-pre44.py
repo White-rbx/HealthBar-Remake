@@ -41,6 +41,7 @@ for marker in re.finditer(r"\[\[ARCSEN_UI:(?=\{)", production):
 assert examples, "Viewport prompt must include complete examples"
 fixture += "\n" + clip("loc.API.RepairChatUIJSONSyntax =", "-- Explicit, permitted UI turns")
 fixture += "\n" + clip("loc.API.ValidateChatUIComponent =", "loc.API.ChatUIApplyBinding =")
+fixture += "\n" + clip("loc.API.IsImageCorrection=function", "loc.API.PerformImageSearch = function")
 fixture += "\n" + clip("loc.API.IsChatUICreationRequest =", "-- Scan only a single JSON object.")
 fixture += "\n" + clip("loc.API.ExtractChatUIMarker =", "-- Repair only unambiguous JSON")
 fixture += "\n" + clip("loc.API.GetProviderTruncationDiagnostic =", "loc.API.PerformRequest =")
@@ -61,6 +62,25 @@ loc.API.ChatPreferences={NewAIResponse=true}
 assert(loc.API.GetResponseRoute("A","Create a Native chart")=="Native")
 loc.API.ChatPreferences=prefs
 print("PASS 3 route checks")
+do
+loc.API.ChatPreferences={NewAIResponse=true}
+local legacy=loc.API.GetResponseRouteCore("A","Show me a sunset photo")
+assert(legacy=="Native","fixture must exercise the previous false Native route")
+local r,expects,guide,scene,native,blocked=loc.API.GetResponseRoute("A","Show me a sunset photo")
+assert(r=="Standard" and not expects and not guide and not scene and not native and blocked==true)
+print("PASS RC124 explicit photo request is no longer routed to generated art or a newly enabled search")
+r,expects,guide,scene,native,blocked=loc.API.GetResponseRoute("A","Find a photo of a cat")
+assert(r=="Standard" and not blocked and loc.API.ShouldSearchImages("Find a photo of a cat"))
+print("PASS RC124 existing eligible standard route remains unchanged")
+r,expects,guide,scene,native,blocked=loc.API.GetResponseRoute("A","ขอรูปแมว")
+assert(r=="Standard" and blocked==true)
+print("PASS RC124 newly recognized Thai retrieval fails closed without activating transport")
+assert(loc.API.GetResponseRoute("A","Draw a sunset using shapes")=="Native")
+assert(loc.API.GetResponseRoute("A","Explain how image search works")=="Standard")
+assert(not loc.API.ShouldSearchImages("Find a photo of a cat, plain text only"))
+print("PASS RC124 explicit drawing, ordinary explanation and text-only instruction remain distinct")
+loc.API.ChatPreferences=prefs
+end
 print("PROMPT_BYTES",#scene.prompt(false),#scene.prompt(true))
 """
 fixture += "\n" + clip("loc.API.ExtractChatUIPlainJSON =", "loc.API.ChatUIAllowedClasses =")

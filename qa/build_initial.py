@@ -110,7 +110,8 @@ clip("loc.API.RenderChat = function", "loc.API.TitleChat ="),
 clip("loc.API.DraftChatTitle = function","-- Animation is presentation-only"),
 create,
 clip("loc.API.UpdateSendButton = function","-- Context-sensitive chat-tip"),
-clip("loc.API.ShouldSearchImages = function", "loc.API.PerformImageSearch = function"),
+clip("loc.API.IsImageCorrection=function", "-- A title match is only metadata evidence"),
+clip("loc.API.ClassifyImageIntent=function", "loc.API.PerformImageSearch = function"),
 generate,send,suffix]
 out=''.join(parts)
 out='\n'.join(line.rstrip() for line in out.splitlines())+'\n'
