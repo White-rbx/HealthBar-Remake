@@ -4422,10 +4422,37 @@ do
     w.contextSetting=function(value)
         return type(value)=="string" and w.contextLimits[value] and value or "48 KB"
     end
+    -- BF-02: inspect only the target conversation, before context trimming.
+    -- Never infer a first turn from an empty budget, a retry, or Global Memory.
+    w.sessionContinuity=function(chat,userIndex)
+        local list=type(chat)=="table" and chat.Messages
+        if type(list)~="table" or type(userIndex)~="number" or userIndex%1~=0
+            or userIndex<1 or type(list[userIndex])~="table" or list[userIndex].role~="user" then return "unknown" end
+        if userIndex==1 then return "new" end
+        local assistant=false
+        for i=userIndex-1,math.max(1,userIndex-200),-1 do
+            local message=list[i]
+            if type(message)=="table" then
+                if message.role=="assistant" then assistant=true
+                elseif message.role=="user" and assistant then return "existing" end
+            end
+        end
+        -- An incomplete/damaged history is not evidence of a new conversation.
+        return "unknown"
+    end
+    w.continuityHint=function(status)
+        if status=="new" then
+            return "\n\nSESSION CONTINUITY: This is the first turn of this chat. Greet naturally if appropriate; answer direct requests directly."
+        elseif status=="existing" then
+            return "\n\nSESSION CONTINUITY: This chat has prior turns. Respond directly without repeated greetings, introductions or unnecessary name repetition. Respond naturally to an explicit greeting. Do not invent omitted history."
+        end
+        return "\n\nSESSION CONTINUITY: Prior context is uncertain. Respond directly without assuming this is a new chat or inventing history."
+    end
     w.context=function(chat,userIndex,compose)
+        local continuity=w.sessionContinuity(chat,userIndex)
         local list=chat.Messages
         local current=list[userIndex]
-        if not current or current.role~="user" then return {},0,0 end
+        if not current or current.role~="user" then return {},0,0,continuity end
         local function pack(message)
             local text=tostring(compose(message) or "")
             return {role=message.role,content=text,attachments=message.attachments},#text
@@ -4455,7 +4482,7 @@ do
             for _,message in ipairs(groups[i]) do result[#result+1]=message end
         end
         result[#result+1]=entry
-        return result,used,endIndex
+        return result,used,endIndex,continuity
     end
     local function contains(text,phrases)
         for _,phrase in ipairs(phrases) do if text:find(phrase,1,true) then return true end end
@@ -24902,10 +24929,13 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
     if not preparing() then return false end
     loc.API.SetChatState(chatID, "Normal")
     if not preparing() then return false end
-    local outbound,contextBytes,omitted=loc.API.Workspace.context(startingChat,userIndex,loc.API.ComposeUserContent)
+    local outbound,contextBytes,omitted,continuity=loc.API.Workspace.context(startingChat,userIndex,loc.API.ComposeUserContent)
     startingChat.MessagesToSend=outbound
     startingChat.ContextOmitted=omitted
     sections.Context=contextBytes
+    local continuityHint=loc.API.Workspace.continuityHint(continuity)
+    startingChat.RequestSystemPrompt..=continuityHint
+    sections.SessionContinuity=#continuityHint
     if omitted>0 then
         startingChat.RequestSystemPrompt ..= "\n\nSome earlier turns were omitted for the local context budget. Do not assume their contents."
     end
