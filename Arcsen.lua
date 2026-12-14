@@ -4755,10 +4755,48 @@ loc.API.ClearThinkingStatus = function(delaySeconds)
     end)
 end
 
+-- A retrieved candidate is never automatically selected. This data-only filter
+-- accepts exact URLs from the current result set and preserves surrounding prose.
+-- It does not search, fetch, or authorize any image.
+loc.API.FilterRetrievedImageSources=function(messages,results)
+    local permitted,seen,selected,urls={},{},{},{}
+    for i=1,math.min(5,#results) do
+        local item=results[i]
+        local url=type(item)=="table" and item.url
+        if type(url)=="string" and #url<=2048 and url:match("^https://") and not url:find("[%c%s]")
+            and not permitted[url] then permitted[url]=item end
+    end
+    for _,message in ipairs(messages) do
+        local retained={}
+        for _,url in ipairs(type(message.imageSources)=="table" and message.imageSources or {}) do
+            local candidate=type(url)=="string" and permitted[url]
+            if candidate and not seen[url] then
+                seen[url]=true
+                retained[#retained+1]=url
+                urls[#urls+1]=url
+                selected[#selected+1]={message=message,result=candidate}
+            end
+        end
+        message.imageSources=retained
+    end
+    return selected,urls
+end
+
 -- Public image search using Wikimedia Commons' MediaWiki API.
 -- Search results contain direct thumbnail URLs returned by the API, never guessed URLs.
 loc.API.ShouldSearchImages = function(userText)
     loc.API.ImageIntentText = tostring(userText or ""):lower()
+    -- Illustration instructions and explicit no-retrieval requests must never
+    -- accidentally trigger the existing external-search path. This is a
+    -- restrictive guard only, not a new search trigger or transport.
+    local intent=loc.API.ImageIntentText
+    for _,phrase in ipairs({"image by layout","using shapes","with shapes","do not search","don't search",
+        "no internet images","not from the internet","without internet images","ไม่ใช้ภาพจากอินเทอร์เน็ต",
+        "ไม่ใช้รูปจากอินเทอร์เน็ต","ไม่เอารูปจากอินเทอร์เน็ต","ไม่ต้องค้นหารูป","วาดภาพ","วาดรูป"}) do
+        if intent:find(phrase,1,true) then return false end
+    end
+    if intent:match("^%s*how%s+to%f[%W]") or intent:match("^%s*how%s+do%s+i%f[%W]")
+        or intent:match("^%s*explain%f[%W]") or intent:match("^%s*draw%f[%W]") then return false end
     loc.API.HasImageTarget = loc.API.ImageIntentText:match("%f[%a]images?%f[%A]")
         or loc.API.ImageIntentText:match("%f[%a]pictures?%f[%A]")
         or loc.API.ImageIntentText:match("%f[%a]photos?%f[%A]")
@@ -25296,67 +25334,31 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         end
         local parsedState, parsedStateBG, parsedStateText = loc.API.ParsedState, loc.API.ParsedStateBackground, loc.API.ParsedStateText
         local liked, disliked = loc.API.ParsedLikeLastUser, loc.API.ParsedDislikeLastUser
-        -- Ensure an explicitly requested image is rendered even if the model omits
-        -- the marker, and credit Commons when the selected image came from these results.
-        if not isUIResponse and type(requestMeta) == "table" and type(requestMeta.ImageSearchResults) == "table"
-            and #requestMeta.ImageSearchResults > 0 then
-            loc.API.ImageSourceMetadataByURL = loc.API.ImageSourceMetadataByURL or {}
-            for _, imageResult in ipairs(requestMeta.ImageSearchResults) do
-                if type(imageResult) == "table" and type(imageResult.url) == "string" then
-                    loc.API.ImageSourceMetadataByURL[imageResult.url] = {
-                        title = tostring(imageResult.title or ""),
-                        sourcePage = tostring(imageResult.source or imageResult.source_page or ""),
-                        creator = tostring(imageResult.creator or imageResult.author or ""),
-                        license = tostring(imageResult.license or imageResult.license_name or ""),
-                        attribution = tostring(imageResult.attribution or imageResult.title or "")
-                    }
+        -- Ground displayed images in this request's returned candidates only.
+        -- No omitted, unrelated or invented marker may promote the first result.
+        if not isUIResponse and type(requestMeta) == "table" and type(requestMeta.ImageSearchResults) == "table" then
+            local selected,urls=loc.API.FilterRetrievedImageSources(parsedMessages,requestMeta.ImageSearchResults)
+            loc.API.ParsedImageSources=urls
+            loc.API.ImageSourceMetadataByURL=loc.API.ImageSourceMetadataByURL or {}
+            for _,selection in ipairs(selected) do
+                local result,message=selection.result,selection.message
+                local title=tostring(result.title or "Wikimedia Commons image")
+                local source=type(result.source)=="string" and result.source or ""
+                loc.API.ImageSourceMetadataByURL[result.url]={
+                    title=title,sourcePage=source,
+                    creator=tostring(result.creator or result.author or ""),
+                    license=tostring(result.license or result.license_name or ""),
+                    attribution=tostring(result.attribution or result.title or "")
+                }
+                if message.richText and type(loc.API.EscapeRichText)=="function" then
+                    title=loc.API.EscapeRichText(title)
+                    source=loc.API.EscapeRichText(source)
                 end
+                message.text=tostring(message.text or "").."\n\nImage source: "..title..(source~="" and "\n"..source or "")
             end
-            loc.API.SelectedImageSearchResult = nil
-            loc.API.SelectedImageMessage = nil
-            if #(loc.API.ParsedImageSources or {}) == 0 then
-                loc.API.SelectedImageSearchResult = requestMeta.ImageSearchResults[1]
-                loc.API.SelectedImageMessage = parsedMessages[1]
-                if loc.API.SelectedImageMessage then
-                    loc.API.SelectedImageMessage.imageSources = {tostring(loc.API.SelectedImageSearchResult.url or "")}
-                end
-                loc.API.ParsedImageSources = {tostring(loc.API.SelectedImageSearchResult.url or "")}
-            else
-                for _, searchResult in ipairs(requestMeta.ImageSearchResults) do
-                    for _, parsedImageURL in ipairs(loc.API.ParsedImageSources) do
-                        if tostring(parsedImageURL) == tostring(searchResult.url) then
-                            loc.API.SelectedImageSearchResult = searchResult
-                            break
-                        end
-                    end
-                    if loc.API.SelectedImageSearchResult then break end
-                end
-                if loc.API.SelectedImageSearchResult then
-                    for _, parsedSegment in ipairs(parsedMessages) do
-                        for _, parsedURL in ipairs(parsedSegment.imageSources or {}) do
-                            if tostring(parsedURL) == tostring(loc.API.SelectedImageSearchResult.url) then
-                                loc.API.SelectedImageMessage = parsedSegment
-                                break
-                            end
-                        end
-                        if loc.API.SelectedImageMessage then break end
-                    end
-                end
-            end
-            if loc.API.SelectedImageSearchResult then
-                loc.API.SelectedImageMessage = loc.API.SelectedImageMessage or parsedMessages[1]
-                loc.API.ImageSourceTitle = tostring(loc.API.SelectedImageSearchResult.title or "Wikimedia Commons image")
-                loc.API.ImageSourcePage = tostring(loc.API.SelectedImageSearchResult.source or "https://commons.wikimedia.org/")
-                if loc.API.SelectedImageMessage and loc.API.SelectedImageMessage.richText
-                    and type(loc.API.EscapeRichText) == "function" then
-                    loc.API.ImageSourceTitle = loc.API.EscapeRichText(loc.API.ImageSourceTitle)
-                    loc.API.ImageSourcePage = loc.API.EscapeRichText(loc.API.ImageSourcePage)
-                end
-                if loc.API.SelectedImageMessage then
-                    loc.API.SelectedImageMessage.text = tostring(loc.API.SelectedImageMessage.text or "")
-                        .. "\n\nImage source: " .. loc.API.ImageSourceTitle
-                        .. "\n" .. loc.API.ImageSourcePage
-                end
+            if #selected==0 and parsedMessages[1] then
+                parsedMessages[1].text=tostring(parsedMessages[1].text or "")
+                    .."\n\nNo retrieved image was verified and selected for this response."
             end
         end
         if liked or disliked then
