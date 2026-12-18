@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.1.1 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.2.1 ",
 	channel = "Development",
 	logs = [[
+(Pre: 18/12/2026) Pre.2.1: add a UI-only User message text alignment preference (Left / Right); preserve bubble placement and HereChat. Android acceptance and earlier HTTP/attachment issues remain pending.
 (Pre: 18/12/2026) Pre.1.1: use owner-provided header logo; leave TopBar branding to Function.lua; distinguish missing HTTP status from a provider rejection. Runtime verification pending.
 (Pre: 18/12/2026) Pre.1: Think Harder moved to My Input with one-shot reasoning levels, retained quota, and model-specific request options. Android acceptance pending.",
 "(Pre: 18/12/2026) Pre.1: nested Native UI Settings, independent expansion, path search and sibling usage order. Android acceptance pending.",
@@ -1406,6 +1407,17 @@ loc.OpenWorkspaceMenu=function(anchor,body,controls,color)
     move()
 end
 
+-- Text alignment is separate from the message bubble placement.
+loc.NormalizeUserMessageTextAlignment = function(value)
+    return value == "Left" and "Left" or "Right"
+end
+loc.ResolveMessageTextDirection = function(direction, options, system, prefs)
+    if not system and options.SpeakerType == "user" and options.CommandChat ~= true then
+        return loc.NormalizeUserMessageTextAlignment(prefs and prefs.UserMessageTextAlignment)
+    end
+    return direction
+end
+
 -- meg() message rendering uses native Roblox AutomaticSize.XY.
 -- Keep TextBounds-based anchoring isolated to Generated UI; do not use it to size chat messages.
 local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOptions)
@@ -1416,6 +1428,7 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
   end
   local dir = tostring(direction or "Left")
   local align = Enum.TextXAlignment[dir] or Enum.TextXAlignment.Left
+  local textDir = loc.ResolveMessageTextDirection(dir, messageOptions, system, loc.API and loc.API.ChatPreferences)
 
   local b_body = Instance.new("Frame")
   b_body.Name = "Body"
@@ -1503,7 +1516,7 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
   messageOptions.RichText = messageOptions.RichText == true
   main.RichText = messageOptions.RichText or messageOptions.IsSyn
   main.TextWrapped = true
-  main.TextXAlignment = align
+  main.TextXAlignment = Enum.TextXAlignment[textDir] or align
   main.TextYAlignment = Enum.TextYAlignment.Top
   main.Active = false
   main.MultiLine = true
@@ -1560,7 +1573,7 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
       local flows={}
       local function render()
         return loc.API.RenderNativeResponse(meg1,view.parts,main.TextColor3,main.TextSize,main.Font,{
-          scope=(view.math or view.markdown) and mathEngine.newRenderScope(),rich=view.rich,right=dir=="Right",flows=flows,markdown=view.markdown,
+          scope=(view.math or view.markdown) and mathEngine.newRenderScope(),rich=view.rich,right=textDir=="Right",flows=flows,markdown=view.markdown,
         })
       end
       local ok,rendered=pcall(render)
@@ -2452,6 +2465,7 @@ do
     local rowAliases={
         ["Put API here"]="api key provider credential",["Token limit"]="output tokens",
         ["Adjust Input Text Size"]="composer font size",["Restore Default Input Text Size"]="reset composer font",
+        ["User message text alignment"]="user text alignment left right",
         ["Auto Resize Input"]="composer height",["Check JSON Structure After Failed Response"]="json recovery retry",
         ["Intelligent UI (New AI Response)"]="native response",["Image by Layout"]="illustration",
         ["Native 3D Rendering"]="viewport",["Rendering Quality"]="resolution graphics quality",
@@ -2465,6 +2479,7 @@ do
         ["Personality"]="file-sliders",
         ["Style Type"]="file-sliders",
         ["Chat Style"]="file-sliders",
+        ["User message text alignment"]="file-sliders",
         ["Export Format"]="file-sliders",
         ["Sort"]="file-sliders",
         ["Rendering Quality"]="file-sliders",
@@ -25641,7 +25656,7 @@ loc.API.RetryFrom = function(chatID,assistantIndex)
 end
 
 -- Chat preferences are UI-only and contain no API credentials.
-loc.API.ChatPreferences = {Style = "Instant", StyleType = "Normal", UserRichText = false, CopyRichText = false, NewAIResponse = false, MathRendering = true, MarkdownRendering = true, AutoResizeInput = true, InputTextSize = 22}
+loc.API.ChatPreferences = {Style = "Instant", StyleType = "Normal", UserRichText = false, CopyRichText = false, NewAIResponse = false, MathRendering = true, MarkdownRendering = true, AutoResizeInput = true, InputTextSize = 22, UserMessageTextAlignment = "Right"}
 loc.API.NormalizeInputTextSize = function(value)
     if type(value)=="number" and value%1==0 and value>=12 and value<=32 then return value end
     return 22
@@ -25667,7 +25682,8 @@ loc.API.NormalizeChatPreferences = function(value)
         Preview=loc.API.ContentPreview.normalize(v.Preview),
         ErrorDetail=(v.ErrorDetail=="Simple" or v.ErrorDetail=="Developer") and v.ErrorDetail or "Standard",
         CopyRichText=v.CopyRichText == true, NewAIResponse=v.NewAIResponse == true, MathRendering=v.MathRendering~=false, MarkdownRendering=v.MarkdownRendering~=false,
-        AutoResizeInput=v.AutoResizeInput~=false, InputTextSize=loc.API.NormalizeInputTextSize(v.InputTextSize), AssistantColor=rgb(v.AssistantColor), UserColor=rgb(v.UserColor)}
+        AutoResizeInput=v.AutoResizeInput~=false, InputTextSize=loc.API.NormalizeInputTextSize(v.InputTextSize), AssistantColor=rgb(v.AssistantColor), UserColor=rgb(v.UserColor),
+        UserMessageTextAlignment=loc.NormalizeUserMessageTextAlignment(v.UserMessageTextAlignment)}
 end
 
 -- Accept either HEX or RGB; the stored color remains an RGB triplet.
@@ -28914,7 +28930,7 @@ loc.API.Workspace.buildPreview=function(parent)
     padding.PaddingLeft=UDim.new(0,6)
     padding.PaddingRight=UDim.new(0,6)
     padding.Parent=preview
-    local _,user=meg("<b>Hello</b>, Arcsen!","User","Right",false,100,180,255,nil,
+    local _,user=meg("<b>Hello</b>, Arcsen!\nText alignment preview.","User","Right",false,100,180,255,nil,
         {PresentationParent=preview,PresentationOrder=1,SpeakerType="user"})
     local _,assistant=meg("<b>Hello!</b> How can I help?\nThis is a local preview.","Arcsen","Left",false,210,210,255,nil,
         {PresentationParent=preview,PresentationOrder=2,SpeakerType="ai",RichText=true})
@@ -28943,6 +28959,7 @@ loc.API.Workspace.buildPreview=function(parent)
         preview.BackgroundColor3=c_scr.BackgroundColor3
         preview.BackgroundTransparency=c_scr.BackgroundTransparency
         apply(user,personal.UserNickname,p.UserColor or {100,180,255},p.UserRichText==true,false)
+        user.Message.TextXAlignment=Enum.TextXAlignment[loc.NormalizeUserMessageTextAlignment(p.UserMessageTextAlignment)]
         apply(assistant,personal.AINickname,p.AssistantColor or {210,210,255},true,p.NewAIResponse==true)
     end
     return preview,refresh,assistant.Message
@@ -29449,6 +29466,19 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     end
     rows.AssistantColor = color("AssistantColor", "Arcsen message color")
     rows.UserColor = color("UserColor", "User message color")
+    rows.UserMessageTextAlignment = o(frame,nil,"User message text alignment",false,false,"Right",true,false,nil,
+        function(ui)
+            ui.AddSelect("Left")
+            ui.AddSelect("Right")
+        end,
+        function(value,source,ui)
+            if source~="select" or (value~="Left" and value~="Right") or loc.API.ChatPreferences.UserMessageTextAlignment==value then return end
+            loc.API.ChatPreferences.UserMessageTextAlignment=value
+            ui.MarkUsed()
+            saved()
+            local active=loc.API.ChatData[tostring(loc.API.ActiveChatID or "")]
+            if active and not active.IsHereChat and not active.Busy and not loc.API.EditingMessage then loc.API.RenderChat(active.ID) end
+        end)
     colorHelp = Instance.new("TextLabel")
     colorHelp.Name = "MessageColorHelp"
     colorHelp.Size = UDim2.new(1,0,0,0)
@@ -29516,6 +29546,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
         rows.StyleType.Button.TextTransparency=instant and 0.35 or 0
         rows.StyleType.Button.Text=instant and "Unavailable in Instant" or (p.StyleType or "Normal")
         if instant then rows.StyleType.CloseSelect() end
+        rows.UserMessageTextAlignment.Button.Text=loc.NormalizeUserMessageTextAlignment(p.UserMessageTextAlignment)
         rows.UserRichText.SetToggle(p.UserRichText)
         if loc.API.ComposerEditor then loc.API.ComposerEditor.refresh() end
         rows.CopyRichText.SetToggle(p.CopyRichText)
