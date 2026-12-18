@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.2.7 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.3.1 ",
 	channel = "Development",
 	logs = [[
 (Pre: 18/12/2026) Pre.2.4: preserve validated user formatting spans when rendering registered inline icons in New Look; retain raw message source and bounded fallback. Android acceptance pending.
@@ -4501,6 +4501,47 @@ do
     w.titleMatches=function(chat,needle)
         return needle=="" or (w.clean(chat.Title,160) or "New Chat"):lower():find(needle,1,true)~=nil
     end
+    -- Display ordering uses actual conversation timestamps, not metadata
+    -- changes such as rename or opening a tab. Missing timestamps stay unknown.
+    local function displayDate(value)
+        local n=tonumber(value)
+        return n and n>0 and n<math.huge and n or 0
+    end
+    w.historyItem=function(id,chat)
+        local messages=chat.Messages or {}
+        local created=displayDate(chat.CreatedAt)
+        if created==0 and messages[1] then created=displayDate(messages[1].timestamp) end
+        local activity=created
+        for position=#messages,math.max(1,#messages-199),-1 do
+            local message=messages[position]
+            if type(message)=="table" and (message.role=="user" or message.role=="assistant") then
+                activity=math.max(activity,displayDate(message.timestamp))
+            end
+        end
+        return {id=id,chat=chat,created=created,activity=activity,
+            name=(w.clean(chat.Title,160) or "New Chat"):lower()}
+    end
+    w.sortHistory=function(items,sortBy)
+        local created=sortBy=="Creation Date" or sortBy=="Newest Created" or sortBy=="Oldest Created"
+        local oldest=sortBy=="Oldest Activity" or sortBy=="Oldest Created"
+        local nameSort=sortBy=="Name (A–Z)" or sortBy=="Name (Z–A)"
+        for _,item in ipairs(items) do item.date=created and item.created or item.activity end
+        table.sort(items,function(a,b)
+            if (a.chat.Pinned==true)~=(b.chat.Pinned==true) then return a.chat.Pinned==true end
+            if nameSort and a.name~=b.name then
+                if sortBy=="Name (Z–A)" then return a.name>b.name end
+                return a.name<b.name
+            end
+            if a.date~=b.date then
+                if a.date==0 then return false end
+                if b.date==0 then return true end
+                if oldest then return a.date<b.date end
+                return a.date>b.date
+            end
+            return tostring(a.id)<tostring(b.id)
+        end)
+        return items
+    end
     w.history=function(chats,query,sortBy,step)
         local ordered={}
         local loaded=0
@@ -4509,15 +4550,10 @@ do
             if loaded>1000 then break end
             if step and loaded%40==0 and not step() then return nil end
             if not chat.IsHereChat and not chat.IsOpenChat and not chat.IsDraft then
-                local created,updated=w.dates(chat)
-                ordered[#ordered+1]={id=id,chat=chat,date=sortBy=="Creation Date" and created or updated}
+                ordered[#ordered+1]=w.historyItem(id,chat)
             end
         end
-        table.sort(ordered,function(a,b)
-            if (a.chat.Pinned==true)~=(b.chat.Pinned==true) then return a.chat.Pinned==true end
-            if a.date~=b.date then return a.date>b.date end
-            return a.id<b.id
-        end)
+        w.sortHistory(ordered,sortBy)
         local results,scanned={},0
         local needle=(w.clean(query,160) or ""):lower()
         for i,item in ipairs(ordered) do
@@ -14534,6 +14570,16 @@ do
             local needle=(w.clean(input.Text,120) or ""):lower()
             clear.Visible=needle~=""
             local found=false
+            local ordered,ranks={},{}
+            for index,tab in ipairs(loc.API.ChatList) do
+                if index%64==0 then task.wait(); if revision~=token or not scr.Parent then return end end
+                local chat=loc.API.ChatData[tab.Name]
+                if chat and not chat.IsHereChat and not chat.IsOpenChat and not chat.IsDraft then
+                    ordered[#ordered+1]=w.historyItem(tab.Name,chat)
+                end
+            end
+            w.sortHistory(ordered,"Recent Activity")
+            for index,item in ipairs(ordered) do ranks[item.id]=index end
             for index,tab in ipairs(loc.API.ChatList) do
                 if index%64==0 then task.wait(); if revision~=token or not scr.Parent then return end end
                 local id=tab.Name
@@ -14541,7 +14587,8 @@ do
                 if chat then
                     local matches=w.titleMatches(chat,needle)
                     tab.Visible=matches or chat.IsHereChat==true or id==loc.API.ActiveChatID
-                    tab.LayoutOrder=chat.IsHereChat and -1900000000 or (chat.Pinned and -1000000+index or index)
+                    local rank=ranks[id] or (#ordered+index)
+                    tab.LayoutOrder=chat.IsHereChat and -1900000000 or (chat.Pinned and -1000000+rank or rank)
                     found=found or (matches and not chat.IsHereChat)
                 end
             end
@@ -29544,7 +29591,7 @@ loc.API.WorkspaceHistoryFrame=addset("WorkspaceHistory","Chat History",130,190,2
         if source=="button" then query=""; search.Input.Text=""; refresh() end
     end)
     o(frame,nil,"Sort",false,false,sortBy,true,false,nil,function(ui)
-        ui.AddSelect("Recent Activity"); ui.AddSelect("Creation Date")
+        for _,choice in ipairs({"Recent Activity","Oldest Activity","Newest Created","Oldest Created","Name (A–Z)","Name (Z–A)"}) do ui.AddSelect(choice) end
     end,function(value,source,ui)
         if source=="select" and sortBy~=value then sortBy=value; ui.MarkUsed(); refresh() end
     end)
