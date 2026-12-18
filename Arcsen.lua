@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.2.5 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.2.6 ",
 	channel = "Development",
 	logs = [[
 (Pre: 18/12/2026) Pre.2.4: preserve validated user formatting spans when rendering registered inline icons in New Look; retain raw message source and bounded fallback. Android acceptance pending.
@@ -8806,10 +8806,10 @@ do
                 legacyRich=legacyRich and not markdown
             end
         end
-        -- The existing math preprocessing does not carry formatting ranges.
-        -- Preserve formatted+icon messages rather than letting it discard spans.
-        if not userStyled and engine and (assistant or options.EditableUser) and engine.enabled(preferences) then
-            segments,hasMath,mathIssue=engine.prepare(segments,native and legacyRich)
+        -- Math preprocessing carries validated user text spans; formula glyphs
+        -- retain native math styling, independent of the composer's prose styles.
+        if engine and (assistant or options.EditableUser) and engine.enabled(preferences) then
+            segments,hasMath,mathIssue=engine.prepare(segments,native and legacyRich,userStyled)
         elseif native and options.RichText and engine then
             for _,part in ipairs(segments) do
                 if part.kind=="text" then part.text=engine.stripProse(part.text) end
@@ -9313,13 +9313,16 @@ do
 
     api.enabled=function(prefs) return not prefs or prefs.MathRendering~=false end
     api.newRenderScope=function() return {paint=maxPaint,words=260} end
-    api.prepare=function(parts,stripRichText)
+    api.prepare=function(parts,stripRichText,userStyled)
         local result,count,budget={},0,maxMessage
         local firstIssue
-        local function text(value,atomic,plain)
-            if value=="" then return end
-            if stripRichText and not plain then value=loc.API.StripRichText(value) end
-            result[#result+1]={kind="text",text=value,atomic=atomic,plain=plain}
+        local formatting=userStyled and loc.API.InputFormatting or nil
+        local function text(part,first,last,atomic,plain)
+            if first>=last then return end
+            local value=part.text:sub(first,last-1)
+            if stripRichText and not plain and not formatting then value=loc.API.StripRichText(value) end
+            result[#result+1]={kind="text",text=value,atomic=atomic,plain=plain,
+                runs=formatting and formatting.sliceRuns(part.runs,first,last) or nil}
         end
         for _,part in ipairs(parts) do
             if part.kind~="text" then result[#result+1]=part
@@ -9327,7 +9330,7 @@ do
                 local source,first=part.text,1
                 budget-=#source
                 if budget>=0 then scan(source,function(a,b,formula,display,protected)
-                    text(source:sub(first,a-1))
+                    text(part,first,a)
                     local raw=source:sub(a,b)
                     local ast,issue
                     if formula and count<maxExpressions then ast,issue=api.parse(formula) end
@@ -9339,10 +9342,10 @@ do
                     if ast then
                         count+=1
                         result[#result+1]={kind="math",raw=raw,source=formula,display=display,ast=ast}
-                    else text(raw,protected or formula~=nil,formula~=nil) end
+                    else text(part,a,b+1,protected or formula~=nil,formula~=nil) end
                     first=b+1
                 end) end
-                text(source:sub(first))
+                text(part,first,#source+1)
             end
         end
         return result,count>0,firstIssue
@@ -9675,6 +9678,20 @@ do
         return table.concat(out)
     end
     api.fallbackText=fallbackText
+    function api.styledFallback(items)
+        local output={}
+        local formatting=loc.API.InputFormatting
+        for _,item in ipairs(items) do
+            if item.kind=="text" then output[#output+1]=formatting.render(item.text,item.runs,false)
+            else output[#output+1]=loc.API.EscapeRichText(item.kind=="math" and item.raw or "["..item.name.."]") end
+        end
+        return table.concat(output)
+    end
+    function api.styledWord(value,runs,size)
+        local formatting=loc.API.InputFormatting
+        local measureSize,factor=formatting.inlineMetrics(runs,size)
+        return {text=formatting.render(value,runs,false),plain=value,rich=true,measureSize=measureSize,widthFactor=factor}
+    end
 
     -- Wrap between math atoms and prose words. Resize only repositions existing
     -- objects; a formula that cannot fit at readable scale shows its source.
@@ -9683,6 +9700,7 @@ do
         if not scope then return false end
         local size=math.clamp(math.floor(fontSize+0.5),8,48)
         local tokens,pendingGap,required={},false,0
+        local formatting=options.userStyled and loc.API.InputFormatting or nil
         local function add(token)
             token.gap=pendingGap
             pendingGap=false
@@ -9696,12 +9714,14 @@ do
             elseif item.kind=="icon" then
                 add({icon=item})
             elseif item.atomic then
-                add({text=item.text,rich=item.formatted or (options.rich and not item.plain)})
+                add(formatting and api.styledWord(item.text,item.runs,size)
+                    or {text=item.text,rich=item.formatted or (options.rich and not item.plain)})
             else
                 local cursor=1
                 for a,word,e in item.text:gmatch("()(%S+)()") do
                     pendingGap=pendingGap or a>cursor
-                    add({text=word,rich=options.rich and not item.plain})
+                    add(formatting and api.styledWord(word,formatting.sliceRuns(item.runs,a,e),size)
+                        or {text=word,rich=options.rich and not item.plain})
                     cursor=e
                     if #tokens>math.min(160,scope.words) then return false end
                 end
@@ -9732,8 +9752,10 @@ do
                 token.object=icon
             else
                 token.object=makeLabel(host,token.text,color,size,font,token.rich)
-                token.plain=token.rich and loc.API.StripRichText(token.text) or token.text
-                token.width=sizeOf(token.plain,size,font).w+(token.rich and 2 or 0)
+                token.plain=token.plain or (token.rich and loc.API.StripRichText(token.text) or token.text)
+                local bounds=sizeOf(token.plain,token.measureSize or size,font)
+                token.width=math.ceil(bounds.w*(token.widthFactor or 1))+(token.rich and 2 or 0)
+                token.height=math.max(standard.h,bounds.h)
             end
             token.object.LayoutOrder=i
         end
@@ -9755,8 +9777,9 @@ do
                 x,asc,desc=0,baseline,standard.h-baseline
                 table.clear(row)
             end
-            local function wrappedHeight(value,w)
-                local dim=s.TextService:GetTextSize(value,size,font,Vector2.new(math.max(1,w-2),100000))
+            local function wrappedHeight(value,w,measureSize,widthFactor)
+                local available=math.max(1,math.floor((w-2)/(widthFactor or 1)))
+                local dim=s.TextService:GetTextSize(value,measureSize or size,font,Vector2.new(available,100000))
                 return math.max(standard.h,math.ceil(dim.Y)+2)
             end
             for _,token in ipairs(tokens) do
@@ -9778,11 +9801,12 @@ do
                     w=math.min(width,size+2); a=w; d=0
                 else
                     w=math.min(width,math.max(1,token.width))
-                    a=baseline
+                    local height=token.height or standard.h
+                    a=math.ceil(height*0.76)
                     local wrap=token.width>width or token.plain:find("\n",1,true)~=nil
                     token.object.TextWrapped=wrap
                     if wrap then w=width end
-                    d=(wrap and wrappedHeight(token.plain,w) or standard.h)-a
+                    d=(wrap and math.max(height,wrappedHeight(token.plain,w,token.measureSize,token.widthFactor)) or height)-a
                 end
                 local pad=x>0 and token.gap and space or 0
                 if x>0 and x+pad+w>width then finish(); pad=0 end
@@ -11289,14 +11313,15 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             if disconnect then disconnect(); disconnect=nil end
             for _,child in ipairs(host:GetChildren()) do child:Destroy() end
             size+= (baseSize or textSize)-textSize
-            local options={scope=budget,rich=mathOptions.rich,right=mathOptions.right}
+            local options={scope=budget,rich=mathOptions.rich,right=mathOptions.right,userStyled=mathOptions.userStyled}
             disconnect=engine.renderFlow(host,prepared,tint,size,useFont,options,display)
             if not disconnect then
                 host.AutomaticSize=Enum.AutomaticSize.Y
                 host.Size=UDim2.new(1,0,0,0)
                 local plain=engine.fallbackText(items)
-                local fallback=label(host,mathOptions.markdown and loc.API.Markdown.inline(plain,true) or plain,size)
-                fallback.RichText=mathOptions.markdown==true
+                local fallback=label(host,mathOptions.userStyled and engine.styledFallback(items)
+                    or mathOptions.markdown and loc.API.Markdown.inline(plain,true) or plain,size)
+                fallback.RichText=mathOptions.userStyled==true or mathOptions.markdown==true
                 fallback.Font=useFont; fallback.TextColor3=tint
                 fallback.TextXAlignment=display and Enum.TextXAlignment.Center
                     or (options.right and Enum.TextXAlignment.Right or Enum.TextXAlignment.Left)
@@ -11579,7 +11604,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                 local segment=part.text:sub(first,e and e-1 or #part.text)
                 if segment~="" then
                     local runs=mathOptions.userStyled and loc.API.InputFormatting.sliceRuns(part.runs,first,e or #part.text+1) or nil
-                    paragraph[#paragraph+1]={kind="text",text=segment,runs=runs}
+                    paragraph[#paragraph+1]={kind="text",text=segment,runs=runs,plain=part.plain}
                 end
                 if not e then break end
                 flushParagraph(); first=e+1
