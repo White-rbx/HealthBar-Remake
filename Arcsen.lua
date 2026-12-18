@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.5.3 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.5.4 ",
 	channel = "Development",
 	logs = [[
 (Pre: 18/12/2026) Pre.2.4: preserve validated user formatting spans when rendering registered inline icons in New Look; retain raw message source and bounded fallback. Android acceptance pending.
@@ -1512,6 +1512,33 @@ Registry.Pet={
         if not id or #id>20 or not id:match("[1-9]") or id:sub(1,1)=="0" then return nil end
         return id
     end
+    function art.frameSlots(frames)
+        return math.min(10,#frames+1)
+    end
+    local function validFrameIndex(frames,index,allowNew)
+        return type(index)=="number" and index%1==0 and index>=1
+            and index<=math.min(10,#frames+(allowNew and 1 or 0))
+    end
+    function art.setFrame(frames,index,value)
+        local id=art.assetID(value)
+        if not id or not validFrameIndex(frames,index,true) then return false end
+        frames[index]=id
+        return true
+    end
+    function art.removeFrame(frames,index)
+        if not validFrameIndex(frames,index,false) then return false end
+        table.remove(frames,index)
+        return true
+    end
+    function art.moveFrame(frames,index,direction)
+        if direction~=-1 and direction~=1 then return false end
+        if not validFrameIndex(frames,index,false) or not validFrameIndex(frames,index+direction,false) then return false end
+        frames[index],frames[index+direction]=frames[index+direction],frames[index]
+        return true
+    end
+    function art.gridColumns(width)
+        return type(width)=="number" and width>=420 and 4 or 3
+    end
     local function validAction(character,action)
         return Registry[character] and Registry[character][action]~=nil
     end
@@ -1668,23 +1695,30 @@ Registry.Pet={
         local record=art.preloadState.records[source]
         return record and record.state or "unrequested"
     end
-    function art.preload(source)
+    function art.preload(source,retry)
         if type(source)~="string" or not art.assetID(source:match("^rbxassetid://(%d+)$")) then return false end
         local cache=art.preloadState
-        if cache.records[source] then return true end
-        if #cache.queue>=64 then return false end
-        if cache.count>=128 then
-            local oldest,age=nil,math.huge
-            for key,item in pairs(cache.records) do
-                if (item.state=="ready" or item.state=="failed") and item.serial<age then
-                    oldest=key; age=item.serial
+        local existing=cache.records[source]
+        if existing then
+            if not retry then return true end
+            -- Explicit retry only, never an automatic failure loop.
+            if (existing.state~="ready" and existing.state~="failed") or existing.attempts>=2 or #cache.queue>=64 then return false end
+            existing.state="queued"; existing.attempts+=1
+        else
+            if #cache.queue>=64 then return false end
+            if cache.count>=128 then
+                local oldest,age=nil,math.huge
+                for key,item in pairs(cache.records) do
+                    if (item.state=="ready" or item.state=="failed") and item.serial<age then
+                        oldest=key; age=item.serial
+                    end
                 end
+                if not oldest then return false end
+                cache.records[oldest]=nil; cache.count-=1
             end
-            if not oldest then return false end
-            cache.records[oldest]=nil; cache.count-=1
+            cache.serial+=1; cache.count+=1
+            cache.records[source]={state="queued",serial=cache.serial,attempts=1}
         end
-        cache.serial+=1; cache.count+=1
-        cache.records[source]={state="queued",serial=cache.serial}
         cache.queue[#cache.queue+1]=source
         if cache.running then return true end
         cache.running=true
@@ -1708,6 +1742,15 @@ Registry.Pet={
             cache.running=false
         end)
         return true
+    end
+    function art.imageStatus(image,source,timedOut)
+        if not source or source=="" then return "Empty" end
+        if image.Image==source and image.IsLoaded then return "Loaded" end
+        local state=art.assetStatus(source)
+        if state=="failed" then return "Unavailable" end
+        if timedOut then return "Not ready" end
+        if state=="ready" then return "Waiting for image" end
+        return "Loading"
     end
     function art.prefetchAction(character,action,variant,index)
         if variant==art.LUCIDE then return end
@@ -1795,18 +1838,45 @@ Registry.Pet={
         local front,pending,pendingSource,pendingSince
         local identity,actionKey
         local destroyed=false
+        local pendingRevision=0
+        local function clearPending()
+            pending=nil; pendingSource=nil; pendingRevision+=1
+        end
         local function refresh()
             if destroyed then return end
             if not useIcon and pending and buffers[pending].Image==pendingSource and buffers[pending].IsLoaded then
-                front=pending; pending=nil; pendingSource=nil
+                front=pending; clearPending()
             end
             for i,image in ipairs(buffers) do
                 image.Visible=not useIcon and (i==front or i==pending)
-                image.ImageTransparency=not useIcon and i==front and 0 or 1
+                -- On the first frame there is no previous image to protect.
+                -- Let the native ImageLabel render immediately as it loads.
+                local visibleFrame=front==i or (front==nil and pending==i)
+                image.ImageTransparency=not useIcon and visibleFrame and 0 or 1
             end
             local needsFallback=useIcon or front==nil
             fallback.Visible=needsFallback
             letter.Visible=needsFallback and not fallback.IsLoaded
+        end
+        local function watchPending()
+            if not pending or destroyed then return end
+            local ticket=pendingRevision
+            local checks=0
+            local function check()
+                if destroyed or pendingRevision~=ticket or not pending then return end
+                checks+=1; refresh()
+                if pending and pendingRevision==ticket and checks<40 then task.delay(0.15,check) end
+            end
+            task.delay(0.15,check)
+        end
+        local function stage(source,force)
+            local nextIndex=front==1 and 2 or 1
+            pendingRevision+=1; pending=nextIndex; pendingSource=source; pendingSince=os.clock()
+            local nextImage=buffers[nextIndex]
+            nextImage.ImageTransparency=front and 1 or 0; nextImage.Visible=true
+            if force then nextImage.Image="" end
+            if nextImage.Image~=source then nextImage.Image=source end
+            refresh(); watchPending()
         end
         local connections={}
         for _,image in ipairs(buffers) do
@@ -1814,7 +1884,7 @@ Registry.Pet={
         end
         connections[#connections+1]=fallback:GetPropertyChangedSignal("IsLoaded"):Connect(refresh)
         surface.Destroying:Connect(function()
-            destroyed=true
+            destroyed=true; clearPending()
             art.stopIdle(surface)
             for _,connection in ipairs(connections) do connection:Disconnect() end
         end)
@@ -1824,13 +1894,13 @@ Registry.Pet={
             local spec=art.frameSpec(character,action,variant,index)
             if not spec then return end
             local key=character.."|"..variant
-            if identity~=key then front=nil; pending=nil; pendingSource=nil; identity=key end
-            if actionKey~=action then pending=nil; pendingSource=nil; actionKey=action end
+            if identity~=key then front=nil; clearPending(); identity=key end
+            if actionKey~=action then clearPending(); actionKey=action end
             useIcon=spec.icon==true
             fallback.ImageColor3=color; letter.TextColor3=color
             fallback.Rotation=useIcon and (rotation or 0) or 0
             if useIcon then
-                pending=nil; pendingSource=nil
+                clearPending()
                 art.preload(fallback.Image)
                 refresh(); return spec
             end
@@ -1838,20 +1908,22 @@ Registry.Pet={
             art.prefetchAction(character,action,variant,spec.index)
             refresh()
             if front and buffers[front].Image==source then
-                pending=nil; pendingSource=nil
+                if pending then clearPending() end
             elseif pending and pendingSource==source then
                 -- Keep loading the existing request without restarting it.
             elseif not pending or art.assetStatus(pendingSource)=="failed" or os.clock()-(pendingSince or 0)>=1.5 then
-                local nextIndex=front==1 and 2 or 1
-                pending=nextIndex; pendingSource=source; pendingSince=os.clock()
-                local nextImage=buffers[nextIndex]
-                nextImage.ImageTransparency=1; nextImage.Visible=true
-                if nextImage.Image~=source then nextImage.Image=source end
+                stage(source,false)
             end
             refresh()
             return spec
         end
-        return surface,draw
+        local function retry(source)
+            if destroyed or useIcon or not pending or pendingSource~=source then return false end
+            if not art.preload(source,true) then return false end
+            stage(source,true)
+            return true
+        end
+        return surface,draw,retry
     end
 end
 
@@ -30281,7 +30353,7 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
     panel.Name="CharacterPreview"
     panel.Size=UDim2.new(1,0,0,132)
     panel.BackgroundTransparency=1; panel.Parent=frame
-    local surface,drawCharacter=art.mount(panel,"PreviewArt",UDim2.fromOffset(150,108),UDim2.fromScale(0.5,0),Vector2.new(0.5,0))
+    local surface,drawCharacter,retryPreview=art.mount(panel,"PreviewArt",UDim2.fromOffset(150,108),UDim2.fromScale(0.5,0),Vector2.new(0.5,0))
     local label=Instance.new("TextLabel")
     label.Name="FrameStatus"; label.BackgroundTransparency=1
     label.Size=UDim2.new(1,0,0,20); label.Position=UDim2.fromOffset(0,110)
@@ -30364,16 +30436,189 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
     editTitle.BackgroundTransparency=1; editTitle.TextSize=15
     editTitle.Font=Enum.Font.SourceSansBold; editTitle.TextColor3=Color3.fromRGB(220,228,249)
     editTitle.Text="Custom Animation Editor (session)"; editTitle.Parent=frame
-    local frameInput=w.settingsText(frame,"TextBox",UDim2.new(1,-8,0,76),Color3.fromRGB(54,60,76))
-    frameInput.MultiLine=true; frameInput.ClearTextOnFocus=false
-    frameInput.PlaceholderText="Numeric Image Asset IDs, one per line (max 10)"
+    -- Native frame tiles: a selected frame, its real image status, and one
+    -- explicit add slot. The editor's unsaved order is distinct from live art.
+    local editorFrames={}
+    local selectedFrame=1
+    local tiles={}
+    local tileConnections={}
+    local tileEpoch=0
+    local grid=Instance.new("Frame")
+    grid.Name="AnimationFrameGrid"; grid.BackgroundTransparency=1
+    grid.Size=UDim2.new(1,-8,0,96); grid.Parent=frame
+    local gridLayout=Instance.new("UIGridLayout")
+    gridLayout.SortOrder=Enum.SortOrder.LayoutOrder
+    gridLayout.CellPadding=UDim2.fromOffset(6,6)
+    gridLayout.Parent=grid
+    -- Compare the avatar frames against the existing, owner-confirmed logo
+    -- using the same ordinary native ImageLabel, not the animation buffer.
+    local reference=Instance.new("Frame")
+    reference.Name="ReferenceAssetCheck"; reference.BackgroundTransparency=1
+    reference.Size=UDim2.new(1,-8,0,32); reference.Parent=frame
+    local referenceImage=Instance.new("ImageLabel")
+    referenceImage.Name="ReferenceLogo"; referenceImage.BackgroundTransparency=1
+    referenceImage.ImageTransparency=0; referenceImage.ScaleType=Enum.ScaleType.Fit
+    referenceImage.Size=UDim2.fromOffset(28,28); referenceImage.Position=UDim2.fromOffset(2,2)
+    local referenceSource="rbxassetid://102724716852923"
+    referenceImage.Image=referenceSource; referenceImage.Parent=reference
+    local referenceLabel=Instance.new("TextLabel")
+    referenceLabel.Name="ReferenceStatus"; referenceLabel.BackgroundTransparency=1
+    referenceLabel.Size=UDim2.new(1,-38,1,0); referenceLabel.Position=UDim2.fromOffset(36,0)
+    referenceLabel.TextSize=12; referenceLabel.TextColor3=Color3.fromRGB(204,214,233)
+    referenceLabel.TextXAlignment=Enum.TextXAlignment.Left; referenceLabel.Parent=reference
+    local referenceDeadline=nil
+    local function refStatus()
+        local status=art.imageStatus(referenceImage,referenceSource,referenceDeadline~=nil and os.clock()>=referenceDeadline)
+        local value="Reference logo: "..status
+        if referenceLabel.Text~=value then referenceLabel.Text=value end
+        return status=="Loaded" or (referenceDeadline~=nil and os.clock()>=referenceDeadline)
+    end
+    tileConnections[#tileConnections+1]=referenceImage:GetPropertyChangedSignal("IsLoaded"):Connect(refStatus)
+    local frameInput=w.settingsText(frame,"TextBox",UDim2.new(1,-8,0,34),Color3.fromRGB(54,60,76))
+    frameInput.MultiLine=false; frameInput.ClearTextOnFocus=false
+    frameInput.PlaceholderText="Selected frame Image Asset ID"
     frameInput.PlaceholderColor3=Color3.fromRGB(181,189,211)
+    local renderGrid
+    local function tileStatus(tile)
+        if not tile.source then return end
+        local status=art.imageStatus(tile.image,tile.source,os.clock()>=tile.deadline)
+        if tile.lastStatus~=status then
+            tile.lastStatus=status
+            tile.status.Text=status
+            tile.status.TextColor3=status=="Loaded" and Color3.fromRGB(128,230,168)
+                or status=="Unavailable" and Color3.fromRGB(255,158,148)
+                or Color3.fromRGB(204,214,233)
+        end
+        -- A failed preload is not proof that the live label cannot load.
+        return status=="Loaded" or os.clock()>=tile.deadline
+    end
+    local function watchGrid()
+        tileEpoch+=1
+        local ticket=tileEpoch
+        local checks=0
+        local function check()
+            if dead or tileEpoch~=ticket or not canPreview() then return end
+            local complete=refStatus()
+            for _,tile in ipairs(tiles) do
+                if tile.source and not tileStatus(tile) then complete=false end
+            end
+            checks+=1
+            if not complete and checks<41 then task.delay(0.15,check) end
+        end
+        check()
+    end
+    local currentColumns=0
+    local function layoutGrid()
+        local columns=art.gridColumns(loc.API.LayoutUnits.width(grid))
+        if columns~=currentColumns then
+            currentColumns=columns
+            gridLayout.FillDirectionMaxCells=columns
+            gridLayout.CellSize=UDim2.new(1/columns,-6,0,96)
+        end
+        local rows=math.ceil(art.frameSlots(editorFrames)/columns)
+        local height=rows*96+math.max(0,rows-1)*6
+        if grid.Size.Y.Offset~=height then grid.Size=UDim2.new(1,-8,0,height) end
+    end
+    for i=1,10 do
+        local button=Instance.new("TextButton")
+        button.Name="FrameSlot"..i; button.LayoutOrder=i
+        button.Text=""; button.BorderSizePixel=0
+        button.BackgroundColor3=Color3.fromRGB(42,48,62)
+        button.ClipsDescendants=true; button.Visible=false; button.Parent=grid
+        Corner(0,6,button)
+        local header=Instance.new("TextLabel")
+        header.Name="SlotTitle"; header.Size=UDim2.new(1,0,0,20)
+        header.BackgroundTransparency=1; header.TextSize=12
+        header.TextColor3=Color3.fromRGB(225,232,245); header.Parent=button
+        local image=Instance.new("ImageLabel")
+        image.Name="Thumbnail"; image.BackgroundTransparency=1
+        image.ImageTransparency=0; image.ScaleType=Enum.ScaleType.Fit
+        image.AnchorPoint=Vector2.new(0.5,0); image.Position=UDim2.new(0.5,0,0,21)
+        image.Size=UDim2.new(1,-10,0,52); image.Visible=false
+        image.ZIndex=button.ZIndex+1; image.Parent=button
+        local status=Instance.new("TextLabel")
+        status.Name="LoadStatus"; status.BackgroundTransparency=1
+        status.Size=UDim2.new(1,-4,0,20); status.Position=UDim2.new(0,2,0,74)
+        status.TextSize=11; status.TextScaled=true; status.Parent=button
+        local limit=Instance.new("UITextSizeConstraint")
+        limit.MinTextSize=9; limit.MaxTextSize=12; limit.Parent=status
+        local tile={button=button,header=header,image=image,status=status,deadline=0}
+        tiles[i]=tile
+        tileConnections[#tileConnections+1]=image:GetPropertyChangedSignal("IsLoaded"):Connect(function() tileStatus(tile) end)
+        tileConnections[#tileConnections+1]=button.Activated:Connect(function()
+            if i>art.frameSlots(editorFrames) then return end
+            selectedFrame=i
+            renderGrid()
+        end)
+    end
+    tileConnections[#tileConnections+1]=grid:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutGrid)
+    renderGrid=function()
+        local slots=art.frameSlots(editorFrames)
+        selectedFrame=math.clamp(selectedFrame,1,slots)
+        for i,tile in ipairs(tiles) do
+            local id=editorFrames[i]
+            local source=id and ("rbxassetid://"..id) or nil
+            tile.button.Visible=i<=slots
+            tile.button.BackgroundColor3=i==selectedFrame and Color3.fromRGB(42,92,142) or Color3.fromRGB(42,48,62)
+            tile.header.Text=id and string.format("Frame %02d",i) or "+ Add frame"
+            if source~=tile.source then
+                tile.source=source; tile.deadline=os.clock()+6; tile.lastStatus=nil
+                tile.image.Image=source or ""
+            end
+            tile.image.Visible=source~=nil
+            if source then
+                if canPreview() then art.preload(source) end
+                tileStatus(tile)
+            else
+                tile.status.Text=i==selectedFrame and "Enter Asset ID" or "Empty"
+                tile.status.TextColor3=Color3.fromRGB(204,214,233)
+            end
+        end
+        frameInput.Text=editorFrames[selectedFrame] or ""
+        editTitle.Text="Custom "..selectedCharacter.." / "..selectedAction.." · "..#editorFrames.."/10 frames"
+        if canPreview() then
+            referenceDeadline=referenceDeadline or (os.clock()+6)
+            art.preload(referenceSource)
+        end
+        refStatus(); layoutGrid(); watchGrid()
+    end
     local fpsRow=o(frame,nil,"Frame rate (0–10 FPS)",false,false,"",false,true,"FPS",function(ui)
         ui.Input.Text="3"; ui.Input.ClearTextOnFocus=false
     end)
     local loopValue=false
     local loopRow=o(frame,nil,"Loop custom action",false,true,"Off",false,false,nil,nil,function(_,source,ui)
         if source=="button" then loopValue=not loopValue; ui.SetToggle(loopValue) end
+    end)
+    o(frame,nil,"Set selected frame",false,true,"Set",false,false,nil,nil,function(_,source)
+        if source~="button" then return end
+        if not art.setFrame(editorFrames,selectedFrame,frameInput.Text) then
+            ding("Enter a valid numeric Roblox Image Asset ID.",3,255,190,80); return
+        end
+        if #editorFrames>1 and tonumber(fpsRow.Input.Text)==0 then
+            fpsRow.Input.Text=(selectedAction=="When Click" or selectedAction=="When Hold") and "10" or "3"
+        end
+        renderGrid()
+    end)
+    o(frame,nil,"Remove selected frame",false,true,"Remove",false,false,nil,nil,function(_,source)
+        if source=="button" and art.removeFrame(editorFrames,selectedFrame) then
+            selectedFrame=math.min(selectedFrame,math.max(1,#editorFrames)); renderGrid()
+        end
+    end)
+    o(frame,nil,"Move frame earlier",false,true,"←",false,false,nil,nil,function(_,source)
+        if source=="button" and art.moveFrame(editorFrames,selectedFrame,-1) then selectedFrame-=1; renderGrid() end
+    end)
+    o(frame,nil,"Move frame later",false,true,"→",false,false,nil,nil,function(_,source)
+        if source=="button" and art.moveFrame(editorFrames,selectedFrame,1) then selectedFrame+=1; renderGrid() end
+    end)
+    o(frame,nil,"Retry selected image",false,true,"Retry",false,false,nil,nil,function(_,source)
+        if source~="button" then return end
+        local tile=tiles[selectedFrame]
+        if not tile.source or tile.image.IsLoaded then return end
+        if not (retryPreview(tile.source) or art.preload(tile.source,true)) then
+            ding("Image is still queued/loading or its retry was already used.",3,255,190,80); return
+        end
+        tile.image.Image=""; tile.image.Image=tile.source; tile.deadline=os.clock()+6
+        watchGrid()
     end)
     local customRow
     local function applyVisuals()
@@ -30393,15 +30638,27 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
     end)
     syncCharacterEditor=function()
         local spec=art.getAction(selectedCharacter,selectedAction,true)
-        frameInput.Text=table.concat(spec.frames,"\n")
+        editorFrames={}
+        for i,id in ipairs(spec.frames) do editorFrames[i]=id end
+        selectedFrame=1
         fpsRow.Input.Text=tostring(spec.fps)
         loopValue=spec.loop; loopRow.SetToggle(loopValue)
         customRow.SetToggle(art.session.enabled[selectedCharacter])
-        editTitle.Text="Custom "..selectedCharacter.." / "..selectedAction.." (session)"
+        renderGrid()
     end
     o(frame,nil,"Apply custom action",false,true,"Apply",false,false,nil,nil,function(_,source)
         if source~="button" then return end
-        local spec,problem=art.setCustom(selectedCharacter,selectedAction,frameInput.Text,fpsRow.Input.Text,loopValue)
+        local typed=frameInput.Text
+        if typed:match("%S") and typed~=(editorFrames[selectedFrame] or "") then
+            if not art.setFrame(editorFrames,selectedFrame,typed) then
+                ding("Enter a valid numeric Roblox Image Asset ID.",3,255,190,80); return
+            end
+            if #editorFrames>1 and tonumber(fpsRow.Input.Text)==0 then
+                fpsRow.Input.Text=(selectedAction=="When Click" or selectedAction=="When Hold") and "10" or "3"
+            end
+            renderGrid()
+        end
+        local spec,problem=art.setCustom(selectedCharacter,selectedAction,table.concat(editorFrames,"\n"),fpsRow.Input.Text,loopValue)
         if not spec then ding(problem,4,255,190,80); return end
         syncCharacterEditor(); applyVisuals()
         ding("Custom action applied for this session.",3,120,220,180)
@@ -30447,8 +30704,14 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
     o(frame,nil,"Delete session pack",false,true,"Delete",false,false,nil,nil,function(_,source)
         if source=="button" and art.deletePack(packSlot) then syncPack() end
     end)
-    frame.Destroying:Connect(function() dead=true; generation+=1 end)
-    frame:GetPropertyChangedSignal("Visible"):Connect(refreshCharacterPreview)
+    frame.Destroying:Connect(function()
+        dead=true; generation+=1; tileEpoch+=1
+        for _,connection in ipairs(tileConnections) do connection:Disconnect() end
+    end)
+    frame:GetPropertyChangedSignal("Visible"):Connect(function()
+        refreshCharacterPreview()
+        if frame.Visible then renderGrid() else tileEpoch+=1 end
+    end)
     syncCharacterEditor(); syncPack(); refreshCharacterPreview()
     local _,updatePreview=w.buildPreview(frame)
     w.personalPreview=updatePreview
