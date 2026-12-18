@@ -2,7 +2,8 @@ local ver = {
 	sion = " UIs 7.3.52-rc.1.3-pre.1 ",
 	channel = "Development",
 	logs = [[
-(Pre: 18/12/2026) Pre.1: initial cyan sparkle branding in the original header and existing button. Source-only development; Android acceptance pending.
+(Pre: 18/12/2026) Pre.1: nested Native UI Settings, independent expansion, path search and sibling usage order. Android acceptance pending.",
+"(Pre: 18/12/2026) Pre.1: initial cyan sparkle branding in the original header and existing button. Source-only development; Android acceptance pending.
 (QA: 05/12/2026) RC.1.2.3: show automatic local image thumbnails and anchor My Input during UIScale changes. Development only.
 (QA: 05/12/2026) RC.1.2.2: add optional local image thumbnails and image preview to Attachment File List. Development only.
 (QA: 05/12/2026) RC.1.2.1: improve Attachment File List layout, directory discovery, and content-based compatibility. Development only.
@@ -2589,7 +2590,8 @@ do
         return optionIcons[caption] or (category.id=="Commands" and "command")
             or (category.id=="ArcScriptCenter" and "shield-check")
     end
-    local categories,byBody,records,containers={},{},{},{}
+    local categories,roots,byBody,byId,records,containers={},{},{},{},{},{}
+    local serial=0
     local counts={}
     local active,query=false,""
     local words={}
@@ -2626,13 +2628,19 @@ do
         return out
     end
     function index.order()
-        local ordered=table.clone(categories)
-        table.sort(ordered,function(a,b)
-            local left,right=counts[a.id] or 0,counts[b.id] or 0
-            if left~=right then return left>right end
-            return a.order<b.order
-        end)
-        for order,category in ipairs(ordered) do category.body.LayoutOrder=order end
+        local function sortSiblings(siblings)
+            local ordered=table.clone(siblings)
+            table.sort(ordered,function(a,b)
+                local left,right=counts[a.id] or 0,counts[b.id] or 0
+                if left~=right then return left>right end
+                return a.order<b.order
+            end)
+            for order,category in ipairs(ordered) do
+                category.body.LayoutOrder=order
+                sortSiblings(category.children)
+            end
+        end
+        sortSiblings(roots)
     end
     local function storeUsage()
         local workspace=loc.API and loc.API.Workspace
@@ -2645,7 +2653,12 @@ do
     end
     function index.used(category)
         if not active or not category or not known[category.id] then return end
-        counts[category.id]=math.min(1000000,(counts[category.id] or 0)+1)
+        while category do
+            if known[category.id] then
+                counts[category.id]=math.min(1000000,(counts[category.id] or 0)+1)
+            end
+            category=category.parent
+        end
         if saveJob then return end
         saveJob=task.delay(0.4,function()
             saveJob=nil
@@ -2735,15 +2748,37 @@ do
             parent=parent.Parent
         end
     end
-    function index.category(id,body,inside,caption)
-        local category={id=id,body=body,inside=inside,options={},order=known[id] or #defaultOrder+#categories+1,
-            manual=id=="ArcScriptCenter"}
+    function index.prepareCategory(name,parentInside)
+        local id=tostring(name or "UnknownGroup")
+        local parent
+        if parentInside~=nil then
+            assert(typeof(parentInside)=="Instance","Invalid Settings parent")
+            parent=index.categoryFor(parentInside)
+            assert(parent and parent.inside==parentInside and not parent.manual
+                and parent.depth<3 and parentInside:IsDescendantOf(settings),"Invalid Settings parent")
+            assert(#id>0 and #id<=80 and not id:find("/",1,true),"Invalid subcategory id")
+        end
+        local key=parent and (parent.id.."/"..id) or id
+        assert(not byId[key],"Duplicate Settings category: "..key)
+        return id,key,parent
+    end
+    function index.category(id,body,inside,caption,key,parent)
+        serial=serial+1
+        local category={id=key,body=body,inside=inside,options={},children={},parent=parent,
+            depth=parent and parent.depth+1 or 1,order=parent and serial or (known[id] or #defaultOrder+serial),
+            manual=not parent and id=="ArcScriptCenter"}
         byBody[body]=category
+        byId[key]=category
+        local siblings=parent and parent.children or roots
+        siblings[#siblings+1]=category
         categories[#categories+1]=category
+        if parent then known[key]=serial end
         body.LayoutOrder=category.order
         category.record=observe(body)
+        category.record.categoryBody=true
         local content=observe(inside)
         content.expandable=true
+        content.categoryContent=true
         category.content=content
         if not category.manual then observeChildren(inside) end
         local function readCaption()
@@ -2755,7 +2790,11 @@ do
         body.Destroying:Connect(function()
             local at=table.find(categories,category)
             if at then table.remove(categories,at) end
+            at=table.find(siblings,category)
+            if at then table.remove(siblings,at) end
             byBody[body]=nil
+            byId[key]=nil
+            if parent then known[key]=nil end
         end)
         return category
     end
@@ -2801,39 +2840,64 @@ do
         local reached={}
         local resultCount=0
         local searching=#words>0
-        if searching then
-            for _,category in ipairs(categories) do
-                if not category.record.available then continue end
-                local matched=matches(category.caption)
-                if category.manual then
-                    if matched then allow[category.body]=true; resultCount+=1 end
-                    continue
-                end
-                reached[category.inside]=matched
-                for _,row in ipairs(category.options) do
-                    if not row.available or not (matched or matches(row.caption)) then continue end
-                    local eligible=true
-                    for _,ancestor in ipairs(row.path) do
-                        if not ancestor.available and not ancestor.expandable then eligible=false; break end
-                    end
-                    if not eligible then continue end
-                    resultCount+=1
-                    allow[category.body]=true
-                    allow[row.object]=true
-                    for _,ancestor in ipairs(row.path) do
-                        allow[ancestor.object]=true
-                        reached[ancestor.object]=matched
-                    end
-                end
-                if matched and #category.options==0 then
-                    allow[category.body]=true
-                    resultCount+=1
-                end
-                if allow[category.body] then allow[category.inside]=true end
+        local function availableChain(category)
+            while category do
+                if not category.record.available then return false end
+                category=category.parent
+            end
+            return true
+        end
+        local function captionPath(category)
+            local result=category.caption
+            while category.parent do
+                category=category.parent
+                result=category.caption.." "..result
+            end
+            return result
+        end
+        local function reveal(category)
+            while category do
+                allow[category.body]=true
+                if not category.manual then allow[category.inside]=true end
+                category=category.parent
             end
         end
-        -- Visibility of the actual row remains the application's source of truth.
-        -- Search may temporarily expand container records only; it cannot enable rows.
+        if searching then
+            for _,category in ipairs(categories) do
+                if availableChain(category) then
+                    local path=captionPath(category)
+                    local matched=matches(path)
+                    if category.manual then
+                        if matched then reveal(category); resultCount=resultCount+1 end
+                    else
+                        reached[category.inside]=matched
+                        for _,row in ipairs(category.options) do
+                            local eligible=row.available and (matched or matches(row.caption)
+                                or (category.parent and matches(path.." "..row.caption)))
+                            if eligible then
+                                for _,ancestor in ipairs(row.path) do
+                                    if not ancestor.available and not ancestor.expandable then eligible=false; break end
+                                end
+                            end
+                            if eligible then
+                                resultCount=resultCount+1
+                                reveal(category)
+                                allow[row.object]=true
+                                for _,ancestor in ipairs(row.path) do
+                                    allow[ancestor.object]=true
+                                    reached[ancestor.object]=matched
+                                end
+                            end
+                        end
+                        if matched and #category.options==0 and #category.children==0 then
+                            reveal(category)
+                            resultCount=resultCount+1
+                        end
+                    end
+                end
+            end
+        end
+        -- Search expands matched paths, but never changes saved expansion or availability.
         for _,category in ipairs(categories) do
             setVisible(category.record,category.record.available and (not searching or allow[category.body]==true))
             if not category.manual then
@@ -2842,12 +2906,14 @@ do
         end
         for parent,list in pairs(containers) do
             for object,record in pairs(list.children) do
-                local included=allow[object]==true or record.heading and allow[parent]==true
-                    or (reached[parent]==true and not record.category)
-                local visible
-                if record.expandable then visible=searching and included or (not searching and record.available)
-                else visible=record.available and (not searching or included) end
-                setVisible(record,visible)
+                if not record.categoryBody and not record.categoryContent then
+                    local included=allow[object]==true or (record.heading==true and allow[parent]==true)
+                        or (reached[parent]==true and not record.category)
+                    local visible
+                    if record.expandable then visible=searching and included or (not searching and record.available)
+                    else visible=record.available and (not searching or included) end
+                    setVisible(record,visible)
+                end
             end
         end
         local selected=loc.ActiveSelectUI
@@ -3029,18 +3095,20 @@ do
     index.window=function(open) index.lifecycle(open and oset) end
 end
 
-local function addset(name, gname, r, g, b, uiandfunction)
+local function addset(name, gname, r, g, b, uiandfunction, parentInside)
+  local index=loc.SettingsIndex
+  local id,key,parentCategory=index.prepareCategory(name,parentInside)
   
   local Body_s = Instance.new("Frame")
-  Body_s.Name = tostring(name or "UnknownGroup")
+  Body_s.Name = id
   Body_s.AutomaticSize = Enum.AutomaticSize.Y
   Body_s.BackgroundColor3 = Color3.fromRGB(r or 255, g or 255, b or 255)
   Body_s.Size = UDim2.new(1,0,0,0)
   Body_s.BorderMode = Enum.BorderMode.Inset
-  Body_s.BorderSizePixel = 5
-  Body_s.BackgroundTransparency = 0.75
+  Body_s.BorderSizePixel = parentCategory and 2 or 5
+  Body_s.BackgroundTransparency = parentCategory and 0.85 or 0.75
   Body_s.Active = false
-  Body_s.Parent = settings
+  Body_s.Parent = parentInside or settings
   Corner(0,5,Body_s)
   Stroke(Body_s, ASMBorder, r or 255,g or 255,b or 255, LJMRound, 1, 0)
   Gradient(Body_s, 90,0,0, {Color3.fromRGB(r or 255, g or 255, b or 255), Color3.new(1,1,1)}, {0,1})
@@ -3059,7 +3127,7 @@ local function addset(name, gname, r, g, b, uiandfunction)
       AllowAIFileDownloads="folder", Memory="brain", Updates="history",
       Commands="command", ChatSettings="messages-square", NativeRendering="layout-grid", ArcScriptCenter="shield-check",
       Personalization="user", WorkspaceHistory="history", SavedResponses="save", WorkspaceUsage="line-chart"}
-  local iconAsset = loc.ResolveArcsenIcon(iconNames[name])
+  local iconAsset = loc.ResolveArcsenIcon(parentCategory and "layout-grid" or iconNames[name])
   if iconAsset then
     local icon = Instance.new("ImageLabel")
     icon.Name = "CategoryIcon"
@@ -3094,14 +3162,15 @@ local function addset(name, gname, r, g, b, uiandfunction)
   fm.Visible = false
   fm.Parent = Body_s
 
-  local index=loc.SettingsIndex
-  index.category(tostring(name),Body_s,fm,tp)
+  index.category(id,Body_s,fm,tp,key,parentCategory)
   local function updateArrow()
     btn_s.Image=fm.Visible and "rbxassetid://76063966669126" or "rbxassetid://106910450665586"
   end
   fm:GetPropertyChangedSignal("Visible"):Connect(updateArrow)
   btn_s.MouseButton1Click:Connect(function()
-    if not index.hasQuery() or name=="ArcScriptCenter" then index.setAvailable(fm,not fm.Visible) end
+    if (not parentCategory or index.isVisible(Body_s)) and (not index.hasQuery() or name=="ArcScriptCenter") then
+      index.setAvailable(fm,not fm.Visible)
+    end
   end)
 
   if type(uiandfunction) == "function" then
@@ -29375,28 +29444,9 @@ loc.API.NativeRenderingFrame=addset("NativeRendering","Intelligent and Native UI
     local policy=loc.API.RenderPolicy
     local rows={}
     local page=frame
-    local sectionOrder=0
     local function section(title)
-        sectionOrder+=1
-        frame=Instance.new("Frame")
-        frame.Name=title
-        frame.LayoutOrder=sectionOrder
-        frame.Size=UDim2.fromScale(1,0)
-        frame.AutomaticSize=Enum.AutomaticSize.Y
-        frame.BackgroundTransparency=1
-        frame.Parent=page
+        frame=addset(title,title,169,209,247,nil,page)
         ListLayout(frame,0,4,"HLeft","VTop","SLayout","FillV")
-        local heading=Instance.new("TextLabel")
-        heading.Size=UDim2.new(1,-4,0,19)
-        heading.LayoutOrder=-1
-        heading.BackgroundTransparency=1
-        heading.TextXAlignment=Enum.TextXAlignment.Left
-        heading.TextColor3=Color3.fromRGB(169,209,247)
-        heading.TextSize=14
-        heading.Font=Enum.Font.SourceSansSemibold
-        heading.Text=title
-        heading.Parent=frame
-        loc.SettingsIndex.heading(heading)
     end
     local function preferences()
         local p=loc.API.ChatPreferences
@@ -29756,10 +29806,18 @@ loc.API.NativeRenderingFrame=addset("NativeRendering","Intelligent and Native UI
     o(frame,nil,"Stop Benchmark",false,true,"Stop",false,false,nil,nil,function(_,source)
         if source=="button" and policy.stopBenchmark then policy.stopBenchmark("Stopped") end
     end)
+    local benchmarkPage,benchmarkBody=frame,frame.Parent
+    benchmarkPage:GetPropertyChangedSignal("Visible"):Connect(function()
+        if not benchmarkPage.Visible and policy.stopBenchmark then policy.stopBenchmark("Closed") end
+    end)
+    benchmarkBody:GetPropertyChangedSignal("Visible"):Connect(function()
+        if not benchmarkBody.Visible and policy.stopBenchmark then policy.stopBenchmark("Closed") end
+    end)
     page:GetPropertyChangedSignal("Visible"):Connect(function()
         if page.Visible then refresh()
         elseif policy.stopBenchmark then policy.stopBenchmark("Closed") end
     end)
+    benchmarkPage.Destroying:Connect(function() if policy.stopBenchmark then policy.stopBenchmark("Closed") end end)
     page.Destroying:Connect(function() if policy.stopBenchmark then policy.stopBenchmark("Closed") end end)
     loc.API.RefreshNativeResponsePreference=refresh
     refresh()
