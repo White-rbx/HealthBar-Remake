@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.5.7 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.5.8 ",
 	channel = "Development",
 	logs = [[
+(Pre: 19/12/2026) Pre.5.8: Pet response-status projection and owned gradient, opt-in character action sounds; Android acceptance pending.
 (Pre: 19/12/2026) Pre.5.7: Heartbeat-based character playback independent of texture readiness, native Activated fallback, layered image candidates and local runtime diagnostics. Android acceptance pending.
 (Pre: 19/12/2026) Pre.5.6: native character playback and touch interaction, compact Custom editor, equal History controls, and targeted sibling-layer cleanup. Android acceptance pending.
 (Pre: 19/12/2026) Pre.5.5: independent Custom Mascot/Pet variant menus, lazy native frame editors, per-character session packs and asset diagnostics; Android acceptance pending.
@@ -1770,6 +1771,92 @@ Registry.Pet={
         return ready,failed,total
     end
     -- One owned visual controller per live native character surface.
+    -- Session-only character SFX. No bundled/guessed audio IDs, no external URLs.
+    local audio={enabled=false,volume=0.2,ids={Mascot={},Pet={}},connections={}}
+    art.audio=audio
+    function audio.setID(character,action,value)
+        local actions=audio.ids[character]
+        if not actions or not art.getAction(character,action,false) or type(value)~="string" then return false end
+        if not value:match("%S") then actions[action]=nil; return true end
+        local id=art.assetID(value)
+        if not id then return false end
+        actions[action]=id
+        return true
+    end
+    function audio.stop(owner)
+        if owner and audio.owner~=owner then return end
+        audio.owner=nil
+        for _,connection in ipairs(audio.connections) do connection:Disconnect() end
+        audio.connections={}
+        if audio.sound then
+            pcall(function() audio.sound:Stop(); audio.sound.Parent=nil end)
+        end
+    end
+    function audio.setEnabled(value)
+        audio.enabled=value==true
+        if not audio.enabled then audio.stop() end
+    end
+    function audio.setVolume(value)
+        local percent=tonumber(value)
+        if not percent or percent~=percent or percent<0 or percent>50 then return false end
+        audio.volume=percent/100
+        if audio.sound then pcall(function() audio.sound.Volume=audio.volume end) end
+        return true
+    end
+    function audio.play(owner,character,action)
+        -- Only action transitions call this. Muting or switching action ends the previous sound.
+        local id=audio.ids[character] and audio.ids[character][action]
+        if not audio.enabled or not id or not art.visibleTree(owner) then audio.stop(owner); return false end
+        audio.stop()
+        if not audio.sound then
+            local sound=Instance.new("Sound")
+            sound.Name="ArcsenCharacterSFX"; sound.Looped=false
+            audio.sound=sound
+            sound.Ended:Connect(function() if audio.sound==sound then audio.stop() end end)
+            sound.Destroying:Connect(function()
+                if audio.sound==sound then audio.sound=nil; audio.stop() end
+            end)
+        end
+        local sound=audio.sound
+        audio.owner=owner
+        local function watch(signal)
+            audio.connections[#audio.connections+1]=signal:Connect(function()
+                if audio.owner==owner and not art.visibleTree(owner) then audio.stop(owner) end
+            end)
+        end
+        local node=owner
+        while node do
+            if node:IsA("GuiObject") then watch(node:GetPropertyChangedSignal("Visible"))
+            elseif node:IsA("LayerCollector") then watch(node:GetPropertyChangedSignal("Enabled")) end
+            node=node.Parent
+        end
+        audio.connections[#audio.connections+1]=owner.Destroying:Connect(function() audio.stop(owner) end)
+        local ok=pcall(function()
+            sound.SoundId="rbxassetid://"..id; sound.Volume=audio.volume
+            sound.Looped=false; sound.Parent=s.SoundService; sound.TimePosition=0
+            sound:Play()
+        end)
+        if not ok then audio.stop(owner) end
+        return ok
+    end
+    -- Display projection only: no inference, web, provider or request-stage changes.
+    function art.responseStatus(stage,busy)
+        local text=type(stage)=="string" and stage or "Thinking..."
+        local terminal=text:match("^Completed") or text:match("^Partial response")
+            or text=="Request failed" or text=="Cancelled" or text=="Recovery Failed"
+            or text=="Recovery Cancelled" or text=="Action blocked" or text=="Action not executed"
+            or text=="File action handled" or text=="Character action processed"
+        if not busy or terminal then return text,nil end
+        if text=="Generating a response…" or text=="Generating a response..." or text=="Thinking..." or text=="Thinking…" then
+            return "Thinking...", "Thinking"
+        elseif text=="Analyzing the request…" then return "Analyzing request...", "Thinking"
+        elseif text=="Preparing the API request…" then return "Preparing request...", "Working"
+        elseif text=="Searching for images…" then return "Searching for images...", "Working"
+        elseif text=="Searching the live web…" then return "Searching the web...", "Working"
+        elseif text=="Reading web results…" then return "Reading results...", "Preview"
+        elseif text=="Finishing response…" then return "Finishing response...", "Working" end
+        return text,"Working"
+    end
     art.idleRuns={}
     art.runtime={
         Mascot={steps=0,begins=0,activations=0,clicks=0,holds=0},
@@ -1798,7 +1885,7 @@ Registry.Pet={
         local run=art.idleRuns[surface]
         if not run then return end
         art.idleRuns[surface]=nil
-        clearPress(run); stopBeat(run)
+        clearPress(run); stopBeat(run); audio.stop(surface)
         run.visible=false; run.info.visible=false
         for _,connection in ipairs(run.connections) do connection:Disconnect() end
     end
@@ -1819,10 +1906,11 @@ Registry.Pet={
         end
         return table.concat(keys,"|")
     end
-    function art.showIdle(surface,draw,character,variant,enabled,color)
+    function art.showIdle(surface,draw,character,variant,enabled,color,activity)
         if not art.registry.order[character] then return end
         local info=art.runtime[character]
-        local signature=animationSignature(character,variant,enabled)
+        activity=activity and art.getAction(character,activity,variant==art.CUSTOM) and activity or nil
+        local signature=animationSignature(character,variant,enabled).."|"..(activity or "")
         local run=art.idleRuns[surface]
         if run and run.signature==signature then
             run.color=color
@@ -1854,6 +1942,7 @@ Registry.Pet={
             if action=="When Click" then info.clicks+=1 elseif action=="When Hold" then info.holds+=1 end
             art.prefetchAction(character,action,variant,1)
             render()
+            if run.enabled then pcall(audio.play,surface,character,action) end
         end
         local function beat(dt)
             if not current() or not run.enabled then return end
@@ -1876,6 +1965,7 @@ Registry.Pet={
             local spec=run.spec
             if not spec then return end
             if spec.fps==0 or #spec.frames<2 then
+                if activity then return end
                 if run.action=="Idle" then
                     if run.elapsed>=5 and not run.press then play("Alt Idle") end
                 elseif run.action=="When Click" then
@@ -1891,9 +1981,9 @@ Registry.Pet={
             -- One new candidate per update; do not burst through missed frames.
             run.elapsed=math.min(period,math.max(0,run.elapsed-period))
             if run.index>=#spec.frames then
-                if spec.loop and (run.action=="Idle" or run.action=="When Hold") then
+                if spec.loop and (activity or run.action=="Idle" or run.action=="When Hold") then
                     run.index=1
-                elseif run.action=="Idle" or (run.action=="When Hold" and run.press) then
+                elseif activity or run.action=="Idle" or (run.action=="When Hold" and run.press) then
                     return
                 else
                     play("Idle"); return
@@ -1908,11 +1998,11 @@ Registry.Pet={
             local visible=art.visibleTree(surface)
             if visible==run.visible then return end
             run.visible=visible; info.visible=visible
-            clearPress(run); stopBeat(run)
+            clearPress(run); stopBeat(run); audio.stop(surface)
             if visible then
-                play("Idle")
+                play(activity or "Idle")
                 if run.enabled then
-                    if variant~=art.LUCIDE then
+                    if variant~=art.LUCIDE and not activity then
                         art.prefetchAction(character,"Alt Idle",variant,1)
                         if character=="Mascot" then
                             art.prefetchAction(character,"When Click",variant,1)
@@ -2118,6 +2208,97 @@ Registry.Pet={
         end
         return surface,draw,retry
     end
+    -- A status Body is transient, never serialized as a chat message.
+    function art.hideMessagePet(hidden)
+        local slot=art.activePet
+        if slot and slot.Parent then slot.Visible=not hidden end
+    end
+    function art.createResponseStatus(parent,color,order)
+        local body=Instance.new("Frame")
+        body.Name="Body"; body.AutomaticSize=Enum.AutomaticSize.Y
+        body.Size=UDim2.new(1,0,0,0); body.BackgroundTransparency=1
+        body.LayoutOrder=order; body.Parent=parent
+        ListLayout(body,0,0,"HLeft","VTop","SLayout","FillH")
+        local direction=Instance.new("Frame")
+        direction.Name="Direction"; direction.AutomaticSize=Enum.AutomaticSize.Y
+        direction.Size=UDim2.new(0.9,0,0,0); direction.BackgroundTransparency=1
+        direction.LayoutOrder=1; direction.Parent=body
+        local out=Instance.new("Frame")
+        out.Name="MessageOut"; out.AutomaticSize=Enum.AutomaticSize.Y
+        out.Size=UDim2.new(1,0,0,0); out.BackgroundTransparency=1; out.Parent=direction
+        ListLayout(out,0,3,"HLeft","VTop","SLayout","FillV")
+        local label=Instance.new("TextLabel")
+        label.Name="Message"; label.AutomaticSize=Enum.AutomaticSize.Y
+        label.Size=UDim2.new(1,0,0,24); label.BackgroundTransparency=1
+        label.Font=Enum.Font.SourceSansSemibold; label.TextSize=14
+        label.TextWrapped=true; label.TextXAlignment=Enum.TextXAlignment.Left
+        label.TextYAlignment=Enum.TextYAlignment.Center; label.TextColor3=color
+        label.Active=false; label.Interactable=false; label.RichText=false
+        label.LayoutOrder=1; label.Parent=out
+        local gradient=Instance.new("UIGradient")
+        gradient.Color=ColorSequence.new({
+            ColorSequenceKeypoint.new(0,Color3.fromRGB(126,145,170)),
+            ColorSequenceKeypoint.new(0.5,Color3.fromRGB(225,248,255)),
+            ColorSequenceKeypoint.new(1,Color3.fromRGB(105,175,205))
+        })
+        gradient.Offset=Vector2.new(-1,0); gradient.Enabled=false; gradient.Parent=label
+        local view={frame=body,direction=direction,label=label,gradient=gradient,color=color,connections={}}
+        art.activeStatus=view
+        local function stopGradient()
+            if view.tween then view.tween:Cancel(); view.tween=nil end
+            gradient.Enabled=false; label.TextColor3=color
+        end
+        local function visible()
+            local active=view.action~=nil and view.motion and art.visibleTree(body)
+            if not active then stopGradient(); return end
+            if view.tween then return end
+            gradient.Offset=Vector2.new(-1,0); gradient.Enabled=true
+            label.TextColor3=Color3.new(1,1,1)
+            view.tween=s.TweenService:Create(gradient,TweenInfo.new(1.35,Enum.EasingStyle.Linear,Enum.EasingDirection.InOut,-1,false),{Offset=Vector2.new(1,0)})
+            view.tween:Play()
+        end
+        view.refreshMotion=visible
+        local node=body
+        while node do
+            local signal=node:IsA("GuiObject") and node:GetPropertyChangedSignal("Visible")
+                or (node:IsA("LayerCollector") and node:GetPropertyChangedSignal("Enabled"))
+            if signal then view.connections[#view.connections+1]=signal:Connect(visible) end
+            node=node.Parent
+        end
+        body.Destroying:Connect(function()
+            stopGradient()
+            for _,connection in ipairs(view.connections) do connection:Disconnect() end
+            if art.activeStatus==view then art.activeStatus=nil; art.hideMessagePet(false) end
+        end)
+        return view
+    end
+    function art.updateResponseStatus(view,text,action,prefs,motion,width)
+        if not view or not view.frame.Parent then return end
+        view.label.Text=text
+        view.action=action; view.motion=motion==true and prefs.CharacterAnimation~=false
+        view.refreshMotion()
+        local layout=action and prefs.PetVisible~=false and art.petLayout(width)
+        if layout then
+            if not view.slot then
+                local slot=Instance.new("Frame")
+                slot.Name="ArcsenStatusPetSlot"; slot.BackgroundTransparency=1
+                slot.LayoutOrder=0; slot.Parent=view.frame
+                view.slot=slot
+                view.pet,view.draw=art.mount(slot,"ArcsenPet",UDim2.fromOffset(layout.size,layout.size),UDim2.fromOffset(0,0),Vector2.new(0,0))
+            end
+            -- Hide the previous reply's pet before starting the transient one.
+            art.hideMessagePet(true)
+            view.slot.Size=UDim2.fromOffset(layout.offset,layout.size)
+            view.pet.Size=UDim2.fromOffset(layout.size,layout.size)
+            view.direction.Size=UDim2.new(0.9,-layout.offset,0,0)
+            art.showIdle(view.pet,view.draw,"Pet",art.currentVariant("Pet",prefs),view.motion,view.color,action)
+        else
+            if view.slot then view.slot:Destroy(); view.slot=nil; view.pet=nil; view.draw=nil end
+            view.direction.Size=UDim2.new(0.9,0,0,0)
+            art.hideMessagePet(action~=nil)
+        end
+    end
+
 end
 
 -- meg() message rendering uses native Roblox AutomaticSize.XY.
@@ -2193,11 +2374,15 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
         RL.Size=UDim2.new(0.9,-layout.offset,0,0)
         slot.Parent=b_body
         art.activePet=slot
+        slot:GetPropertyChangedSignal("Visible"):Connect(function()
+          if RL.Parent==b_body then RL.Size=UDim2.new(0.9,slot.Visible and -layout.offset or 0,0,0) end
+        end)
         slot.Destroying:Connect(function()
           if art.activePet==slot then art.activePet=nil end
           if RL.Parent==b_body then RL.Size=UDim2.new(0.9,0,0,0) end
         end)
         local pet,draw=art.mount(slot,"ArcsenPet",UDim2.fromOffset(layout.size,layout.size),UDim2.fromOffset(0,0),Vector2.new(0,0))
+        if art.activeStatus and art.activeStatus.action then slot.Visible=false end
         art.showIdle(pet,draw,"Pet",art.currentVariant("Pet",workspace.personal),workspace.personal.CharacterAnimation~=false,b_body.BackgroundColor3)
       end
     end
@@ -5741,19 +5926,30 @@ loc.API.RefreshThinkingStatus = function(chatID)
     loc.API.ThinkingChatKey = tostring(chatID or "")
     loc.API.ThinkingChatData = loc.API.ChatData[loc.API.ThinkingChatKey]
     if not loc.API.ThinkingChatData or tostring(loc.API.ActiveChatID or "") ~= loc.API.ThinkingChatKey then return end
-    loc.API.ThinkingDisplay = tostring(loc.API.ThinkingChatData.ThinkingStage or "Thinking...")
-    if loc.API.ThinkingChatData.Busy and tonumber(loc.API.ThinkingChatData.ThinkingStartedAt) then
-        loc.API.ThinkingElapsed = math.max(0, os.clock() - loc.API.ThinkingChatData.ThinkingStartedAt)
-        loc.API.ThinkingDisplay = loc.API.ThinkingDisplay .. " · " .. tostring(math.floor(loc.API.ThinkingElapsed)) .. "s"
+    local chat=loc.API.ThinkingChatData
+    local stage=tostring(chat.ThinkingStage or "Thinking...")
+    local display,action=loc.CharacterArt.responseStatus(stage,chat.Busy==true)
+    loc.API.ThinkingDisplay=stage
+    if chat.Busy and tonumber(chat.ThinkingStartedAt) then
+        loc.API.ThinkingElapsed=math.max(0,os.clock()-chat.ThinkingStartedAt)
+        local suffix=" · "..tostring(math.floor(loc.API.ThinkingElapsed)).."s"
+        loc.API.ThinkingDisplay=stage..suffix
+        display=display..suffix
     end
-    loc.API.ThinkingStatus = loc.API.ThinkingDisplay
-    if not loc.API.ThinkingFrame or not loc.API.ThinkingFrame.Parent then
-        loc.API.ThinkingFrame = meg(loc.API.ThinkingStatus, "Arcsen · Working", "Left", false, 170, 150, 255, nil, {
-            SpeakerType = "status", IsStatus = true, RichText = false, IsSyn = false
-        })
-    else
-        loc.API.UpdateMegText(loc.API.ThinkingFrame, loc.API.ThinkingStatus, {RichText = false, IsSyn = false})
+    loc.API.ThinkingStatus=loc.API.ThinkingDisplay
+    local art=loc.CharacterArt
+    local view=art.activeStatus
+    if not view or view.frame~=loc.API.ThinkingFrame or not view.frame.Parent then
+        if loc.API.ThinkingFrame and loc.API.ThinkingFrame.Parent then loc.API.ThinkingFrame:Destroy() end
+        loc.ChatRenderLayoutIndex=(tonumber(loc.ChatRenderLayoutIndex) or 0)+1
+        view=art.createResponseStatus(c_scr,Color3.fromRGB(170,150,255),loc.ChatRenderLayoutIndex)
+        loc.API.ThinkingFrame=view.frame
+        view.frame:SetAttribute("ArcsenViewEpoch",tonumber(loc.API.Workspace.renderEpoch) or 0)
+        view.frame:SetAttribute("ArcsenViewChat",loc.API.ThinkingChatKey)
     end
+    local prefs=loc.API.Workspace.personal or {}
+    local motion=not loc.API.RenderPolicy or loc.API.RenderPolicy.enabled("Animations")
+    art.updateResponseStatus(view,display,action,prefs,motion,loc.API.LayoutUnits.width(c_scr))
 end
 
 loc.API.SetThinkingStatus = function(chatID, statusText)
@@ -30987,6 +31183,65 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
             index.setAvailable(customFrame,true)
         end
     end
+    local sounds=addset("CharacterSounds","Character Sounds",145,185,255,function(soundFrame)
+        ListLayout(soundFrame,0,5,"HLeft","VTop","SLayout","FillV")
+        local audio=art.audio
+        local character,action="Mascot","Idle"
+        local choices={}
+        local labels={}
+        for _,kind in ipairs({"Mascot","Pet"}) do
+            for _,name in ipairs(art.registry.order[kind]) do
+                local label=kind.." / "..name
+                choices[label]={kind,name}; labels[#labels+1]=label
+            end
+        end
+        local idRow,volumeRow
+        local function syncSound()
+            idRow.Input.Text=audio.ids[character][action] or ""
+            volumeRow.Input.Text=tostring(math.floor(audio.volume*100+0.5))
+        end
+        local enabledRow=o(soundFrame,nil,"Character sound",false,true,"Off",false,false,nil,nil,function(_,source,ui)
+            if source=="button" then audio.setEnabled(not audio.enabled); ui.SetToggle(audio.enabled) end
+        end)
+        enabledRow.SetToggle(audio.enabled)
+        o(soundFrame,nil,"Sound action",false,false,"Mascot / Idle",true,false,nil,function(ui)
+            for _,label in ipairs(labels) do ui.AddSelect(label) end
+        end,function(value,source,ui)
+            if source=="select" and choices[value] then
+                character,action=choices[value][1],choices[value][2]
+                ui.Button.Text=value; syncSound(); ui.MarkUsed()
+            end
+        end)
+        idRow=o(soundFrame,nil,"Sound Asset ID",false,false,"",false,true,"Numeric ID",function(ui)
+            ui.Input.ClearTextOnFocus=false
+        end)
+        volumeRow=o(soundFrame,nil,"Volume (0–50%)",false,false,"",false,true,"%",function(ui)
+            ui.Input.ClearTextOnFocus=false
+        end)
+        o(soundFrame,nil,"Apply sound settings",false,true,"Apply",false,false,nil,nil,function(_,source)
+            if source~="button" then return end
+            local raw=idRow.Input.Text
+            local percent=tonumber(volumeRow.Input.Text)
+            if not percent or percent~=percent or percent<0 or percent>50 or (raw:match("%S") and not art.assetID(raw)) then
+                ding("Enter a valid Sound Asset ID (or leave blank), and volume from 0 to 50%.",4); return
+            end
+            audio.stop()
+            if audio.setID(character,action,raw) and audio.setVolume(percent) then
+                syncSound(); ding("Sound settings applied for this session.",3)
+            end
+        end)
+        o(soundFrame,nil,"Test sound",false,true,"Play",false,false,nil,nil,function(_,source)
+            if source~="button" then return end
+            if audio.play(soundFrame,character,action) then
+                ding("Sound requested. Asset access may affect playback.",3)
+            else ding("Enable character sound and apply a valid Sound Asset ID first.",4) end
+        end)
+        o(soundFrame,nil,"Stop sound",false,true,"Stop",false,false,nil,nil,function(_,source)
+            if source=="button" then audio.stop(soundFrame) end
+        end)
+        syncSound()
+    end,frame)
+    sounds.Parent.LayoutOrder=1006
     -- Available even for stock variants, so UAT can check the last Welcome run
     -- without switching to Custom or collecting external telemetry.
     local runtimeStatus=Instance.new("TextLabel")
