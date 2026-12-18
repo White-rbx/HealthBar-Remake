@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.3.5 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.4.1 ",
 	channel = "Development",
 	logs = [[
 (Pre: 18/12/2026) Pre.2.4: preserve validated user formatting spans when rendering registered inline icons in New Look; retain raw message source and bounded fallback. Android acceptance pending.
@@ -1467,6 +1467,95 @@ loc.ResolveNewLookRoles = function(prefs,options,system)
 end
 loc.NewLookUserBackgroundTransparency=0.85
 
+-- Original owner-supplied artwork, recovered from AnimationRegistry.lua in
+-- arcsen-modular-qa. Direct image IDs only; no custom loader or asset discovery.
+loc.CharacterArt={}
+do
+    local art=loc.CharacterArt
+-- Appendix A: exact owner-supplied direct Roblox Image Asset IDs (strings).
+    local Registry={}
+Registry.order={}
+Registry.order.Mascot={"Idle","Alt Idle","Working","Preview","Thinking","Happy","Sad","When Click","When Hold"}
+Registry.Mascot={
+    ["Idle"]={fps=0,loop=false,frames={"84964528579252"}},
+    ["Alt Idle"]={fps=3,loop=true,frames={"108930815310112","119225443874200","84964528579252"}},
+    ["Working"]={fps=3,loop=true,frames={"88351231382864","91777812161878","138104961834844"}},
+    ["Preview"]={fps=3,loop=true,frames={"102608777339802","110889167136376","139848457956103"}},
+    ["Thinking"]={fps=3,loop=true,frames={"132067659456992","132726738068777","122449391315147"}},
+    ["Happy"]={fps=3,loop=true,frames={"105004269259047","122956715225036","140363041324609","122956715225036"}},
+    ["Sad"]={fps=3,loop=true,frames={"115691743499473","91502220991794","97821976331358"}},
+    ["When Click"]={fps=10,loop=false,frames={"73548893117219","116396152896757","110299853572278","84487617575628","87989075787832","115220131022954","130692768937144","122731201338157","132968604182556","132387525929273"}},
+    ["When Hold"]={fps=10,loop=true,frames={"139050064532917","139934644641398","124244884633938","81232823079065","87056506519415","116481371211853","94431225074990","99987480522673","115111696356845","106638151192407"}},
+}
+Registry.order.Pet={"Idle","Alt Idle","Working","Preview","Thinking","Happy","Sad"}
+Registry.Pet={
+    ["Idle"]={fps=0,loop=false,frames={"139885275801258"}},
+    ["Alt Idle"]={fps=3,loop=true,frames={"123644253061043","132481478627936","139885275801258"}},
+    ["Working"]={fps=3,loop=true,frames={"108189248375326","107454653344285","102969341726870","107454653344285"}},
+    ["Preview"]={fps=3,loop=true,frames={"124924157554276","74351685085567","86502406457234"}},
+    ["Thinking"]={fps=3,loop=true,frames={"76460098389692","103924262206095","110936884074593"}},
+    ["Happy"]={fps=3,loop=true,frames={"98593983632087","133500685055909","86802429161868"}},
+    ["Sad"]={fps=3,loop=true,frames={"85427103484993","126401541743746","139782036750026"}},
+}
+
+    art.registry=Registry
+    art.FURSUIT="Arcsen (Fursuit)"
+    art.LUCIDE="Arcsen (Lucide icon + Rotation)"
+    art.variant=function(value) return value==art.LUCIDE and art.LUCIDE or art.FURSUIT end
+    function art.frameSpec(character,action,variant,index)
+        local spec=Registry[character] and Registry[character][action]
+        if not spec then return nil end
+        if art.variant(variant)==art.LUCIDE then return {icon=true,index=1,count=1,fps=0,loop=false} end
+        index=tonumber(index) or 1
+        if index~=index or math.abs(index)==math.huge then index=1 end
+        index=math.clamp(math.floor(index),1,#spec.frames)
+        return {image="rbxassetid://"..spec.frames[index],index=index,count=#spec.frames,fps=spec.fps,loop=spec.loop}
+    end
+    function art.welcomeSize(width,height)
+        if type(width)~="number" or type(height)~="number" or width~=width or height~=height or width<=0 or height<=0 then return nil end
+        local h=math.floor(math.min(140,height/2-60,(width-24)/1.65))
+        if h<42 then return nil end
+        return math.floor(h*1.65),h
+    end
+    function art.isLatestAssistant(messages,index)
+        for i=#messages,1,-1 do
+            if type(messages[i])=="table" and messages[i].role=="assistant" then return i==index end
+        end
+        return false
+    end
+    function art.mount(parent,name,size,position,anchor)
+        local surface=Instance.new("Frame")
+        surface.Name=name; surface.BackgroundTransparency=1; surface.Size=size
+        surface.Position=position; surface.AnchorPoint=anchor; surface.Parent=parent
+        local fallback=Instance.new("ImageLabel")
+        fallback.Name="FallbackIcon"; fallback.BackgroundTransparency=1
+        fallback.Size=UDim2.fromScale(1,1); fallback.ScaleType=Enum.ScaleType.Fit
+        fallback.Parent=surface
+        local image=Instance.new("ImageLabel")
+        image.Name="CharacterImage"; image.BackgroundTransparency=1
+        image.Size=UDim2.fromScale(1,1); image.ScaleType=Enum.ScaleType.Fit
+        image.ZIndex=fallback.ZIndex+1; image.Parent=surface
+        local useIcon=true
+        local function refresh()
+            image.Visible=not useIcon and image.IsLoaded
+            fallback.Visible=useIcon or not image.IsLoaded
+        end
+        local connection=image:GetPropertyChangedSignal("IsLoaded"):Connect(refresh)
+        surface.Destroying:Connect(function() connection:Disconnect() end)
+        local function draw(character,action,variant,index,color)
+            local spec=art.frameSpec(character,action,variant,index)
+            if not spec then return end
+            useIcon=spec.icon==true
+            fallback.Image=loc.ResolveArcsenIcon("bot") or loc.ResolveArcsenIcon("info") or ""
+            fallback.ImageColor3=color
+            image.Image=spec.image or ""
+            refresh()
+            return spec
+        end
+        return surface,draw
+    end
+end
+
 -- meg() message rendering uses native Roblox AutomaticSize.XY.
 -- Keep TextBounds-based anchoring isolated to Generated UI; do not use it to size chat messages.
 local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOptions)
@@ -1520,6 +1609,18 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
   RL.Parent = b_body
   Corner(0,8,RL)
   ListLayout(RL, 0,0, "H"..dir, "VTop", "SLayout", "FillH")
+
+  -- One decorative head-only surface beside the latest assistant message.
+  if not system and not presentationParent and messageOptions.CommandChat~=true
+    and messageOptions.SpeakerType=="ai" and messageOptions.IsLatestAssistant
+    and workspace and workspace.personal and workspace.personal.PetVisible~=false then
+    local art=loc.CharacterArt
+    if art.activePet and art.activePet.Parent then art.activePet:Destroy() end
+    local pet,draw=art.mount(b_body,"ArcsenPet",UDim2.new(0.10,0,0,32),UDim2.fromOffset(0,0),Vector2.new(0,0))
+    art.activePet=pet
+    pet.Destroying:Connect(function() if art.activePet==pet then art.activePet=nil end end)
+    draw("Pet","Idle",workspace.personal.PetVariant,1,b_body.BackgroundColor3)
+  end
 
   local meg1 = Instance.new("Frame")
   meg1.Name = "MessageOut"
@@ -4309,7 +4410,8 @@ do
     w.personalDefaults=function()
         return {Version=1,AINickname="Arcsen",UserNickname=w.clean(loc.API.Default.UserNickname,120) or "User",
             CustomInstructions="",WelcomePrompt="What's on your list?",WelcomePromptCustom=false,
-            DynamicGreeting=true,DynamicSubtitle=true,WelcomeAnimation=true,WelcomeAnimationStyle="Smooth Reveal",Personality="Default",ResponseLength="Auto",EmojiUsage="Auto",ResponseLanguage="Auto"}
+            DynamicGreeting=true,DynamicSubtitle=true,WelcomeAnimation=true,WelcomeAnimationStyle="Smooth Reveal",Personality="Default",ResponseLength="Auto",EmojiUsage="Auto",ResponseLanguage="Auto",
+             MascotVisible=true,PetVisible=true,CharacterAnimation=true,MascotVariant=loc.CharacterArt.FURSUIT,PetVariant=loc.CharacterArt.FURSUIT}
     end
     w.personalize=function(raw)
         local p=w.personalDefaults()
@@ -4322,7 +4424,9 @@ do
         local subtitle=w.clean(raw.WelcomePrompt,120)
         p.WelcomePromptCustom=subtitle~=nil and subtitle~="" and (raw.WelcomePromptCustom==true
             or (raw.WelcomePromptCustom==nil and subtitle~=w.personalDefaults().WelcomePrompt))
-        for _,key in ipairs({"DynamicGreeting","DynamicSubtitle","WelcomeAnimation"}) do p[key]=raw[key]~=false end
+        for _,key in ipairs({"DynamicGreeting","DynamicSubtitle","WelcomeAnimation","MascotVisible","PetVisible","CharacterAnimation"}) do p[key]=raw[key]~=false end
+        p.MascotVariant=loc.CharacterArt.variant(raw.MascotVariant)
+        p.PetVariant=loc.CharacterArt.variant(raw.PetVariant)
         if table.find(w.welcomeStyles,raw.WelcomeAnimationStyle) then p.WelcomeAnimationStyle=raw.WelcomeAnimationStyle end
         for key,choices in pairs(w.choices) do
             if table.find(choices,raw[key]) then p[key]=raw[key] end
@@ -21313,6 +21417,8 @@ loc.API.DrawMessageCore = function(chatID, index, message, mount)
             AnimateReply = message.AnimateReply == true,
             Attachments = message.attachments,
             IsLatest = isLatestMessage == true,
+             IsLatestAssistant = message.role=="assistant" and loc.API.DrawChatForMessage~=nil
+                and loc.CharacterArt.isLatestAssistant(loc.API.DrawChatForMessage.Messages or {},index),
             CanRetry = isLatestMessage == true and message.canRetry == true,
             CanRetryAI = isLatestMessage == true and message.role == "assistant",
             LuaScriptStatus = message.luaScriptStatus,
@@ -22609,6 +22715,18 @@ do
     end
     local title=line("Greeting",-52,55,25,Enum.Font.SourceSansSemibold)
     local subtitle=line("WelcomePrompt",3,48,18,Enum.Font.SourceSans)
+    local mascot,drawMascot=loc.CharacterArt.mount(frame,"ArcsenMascot",UDim2.fromOffset(1,1),UDim2.fromScale(0.5,0.5),Vector2.new(0.5,0.5))
+    mascot.Visible=false
+    local function refreshMascot()
+        local prefs=w.personal or {}
+        local scale=loc.API.LayoutUnits.scale(frame)
+        local width,height=loc.CharacterArt.welcomeSize(frame.AbsoluteSize.X/scale,frame.AbsoluteSize.Y/scale)
+        mascot.Visible=frame.Visible and prefs.MascotVisible~=false and width~=nil
+        if not mascot.Visible then return end
+        mascot.Size=UDim2.fromOffset(width,height)
+        mascot.Position=UDim2.new(0.5,0,0.5,-60-height/2)
+        drawMascot("Mascot","Idle",prefs.MascotVariant,1,title.TextColor3)
+    end
     local labels={title,subtitle}
     local targets={0,0.20}
     local positions={title.Position,subtitle.Position}
@@ -22716,6 +22834,7 @@ do
         if not visible then
             if frame.Visible or playing then stop() end
             frame.Visible=false
+            mascot.Visible=false
             selected=nil
             return
         end
@@ -22733,6 +22852,7 @@ do
         subtitle.Text=loc.API.EscapeRichText(caption)
         title.TextColor3=c_box.TextColor3
         subtitle.TextColor3=c_box.TextColor3
+        refreshMascot()
         local prefs=w.personal or {}
         local motion=not loc.API.RenderPolicy or loc.API.RenderPolicy.enabled("Animations")
         local nextStyle=(prefs.WelcomeAnimation==false or not motion) and "Instant" or prefs.WelcomeAnimationStyle or "Smooth Reveal"
@@ -22745,6 +22865,7 @@ do
         connections[#connections+1]=c_scr:GetPropertyChangedSignal(property):Connect(w.refreshWelcome)
     end
     connections[#connections+1]=c_box:GetPropertyChangedSignal("TextColor3"):Connect(w.refreshWelcome)
+    connections[#connections+1]=frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(refreshMascot)
     frame.Destroying:Connect(function()
         destroyed=true
         stop()
@@ -29745,7 +29866,7 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         end)
     end
     local welcomeChoices={}
-    for _,entry in ipairs({{"DynamicGreeting","Dynamic Greeting Messages"},{"DynamicSubtitle","Dynamic Subtitle Messages"},{"WelcomeAnimation","Welcome Animation"}}) do
+    for _,entry in ipairs({{"DynamicGreeting","Dynamic Greeting Messages"},{"DynamicSubtitle","Dynamic Subtitle Messages"},{"WelcomeAnimation","Welcome Animation"},{"MascotVisible","Mascot"},{"PetVisible","Pet"},{"CharacterAnimation","Character Animation"}}) do
         local key,caption=entry[1],entry[2]
         welcomeChoices[key]=o(frame,nil,caption,false,true,draft[key] and "On" or "Off",false,false,nil,nil,function(_,source,ui)
             if source=="button" then
@@ -29763,6 +29884,18 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
             draft.WelcomeAnimationStyle=value; ui.MarkUsed()
         end
     end)
+    local variants={}
+    for _,entry in ipairs({{"MascotVariant","Mascot Variant"},{"PetVariant","Pet Variant"}}) do
+        local key,label=entry[1],entry[2]
+        variants[key]=o(frame,nil,label,false,false,draft[key],true,false,nil,function(ui)
+            ui.AddSelect(loc.CharacterArt.FURSUIT); ui.AddSelect(loc.CharacterArt.LUCIDE)
+        end,function(value,source,ui)
+            if source=="select" then
+                draft[key]=loc.CharacterArt.variant(value)
+                ui.Button.Text=draft[key]; ui.MarkUsed()
+            end
+        end)
+    end
     local _,updatePreview=w.buildPreview(frame)
     w.personalPreview=updatePreview
     w.refreshPersonalPreview=refresh
@@ -29774,6 +29907,7 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         end
         for key,row in pairs(welcomeChoices) do row.SetToggle(draft[key]) end
         animation.Button.Text=draft.WelcomeAnimationStyle
+        for key,row in pairs(variants) do row.Button.Text=draft[key] end
         syncing=false
         refresh()
     end
