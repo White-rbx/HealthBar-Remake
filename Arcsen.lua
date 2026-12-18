@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.2.3 ",
-	channel = "Release Candidate",
+	sion = " UIs 7.3.52-rc.1.3-pre.1 ",
+	channel = "Development",
 	logs = [[
+(Pre: 18/12/2026) Pre.1: initial cyan sparkle branding in the original header and existing button. Source-only development; Android acceptance pending.
 (QA: 05/12/2026) RC.1.2.3: show automatic local image thumbnails and anchor My Input during UIScale changes. Development only.
 (QA: 05/12/2026) RC.1.2.2: add optional local image thumbnails and image preview to Attachment File List. Development only.
 (QA: 05/12/2026) RC.1.2.1: improve Attachment File List layout, directory discovery, and content-based compatibility. Development only.
@@ -801,8 +802,42 @@ topic.TextWrapped = true
 topic.RichText = true
 topic.TextXAlignment = Enum.TextXAlignment.Left
 topic.TextColor3 = Color3.new(1,1,1)
-topic.Text = '<u><b><stroke color="rgb(0,255,255)" thickness="1">Arcsen</stroke></b></u>'
+topic.Text = '<font color="rgb(88,235,255)">✦</font> <u><b><stroke color="rgb(0,255,255)" thickness="1">Arcsen</stroke></b></u>'
 topic.Parent = bar
+
+-- Pre.1 branding: a local, non-interactive mark; retain the existing button,
+-- unread counter and event connections. No remote asset or transport needed.
+do
+    if vAI:IsA("ImageButton") or vAI:IsA("TextButton") then
+        local mark=vAI:FindFirstChild("ArcsenBrandMark")
+        if not mark then
+            mark=Instance.new("TextLabel")
+            mark.Name="ArcsenBrandMark"
+            mark.Parent=vAI
+        end
+        if mark:IsA("TextLabel") then
+            mark.BackgroundTransparency=1
+            mark.BorderSizePixel=0
+            mark.Active=false
+            mark.Selectable=false
+            mark.Text="✦"
+            mark.RichText=false
+            mark.TextScaled=true
+            mark.Font=Enum.Font.GothamBold
+            mark.TextColor3=Color3.fromRGB(88,235,255)
+            mark.TextTransparency=0
+            mark.AnchorPoint=Vector2.new(0.5,0.5)
+            mark.Position=UDim2.fromScale(0.5,0.5)
+            mark.Size=UDim2.fromScale(0.78,0.78)
+            mark.ZIndex=vAI.ZIndex+1
+            if vAI:IsA("ImageButton") then
+                vAI.ImageTransparency=1
+            else
+                vAI.TextTransparency=1
+            end
+        end
+    end
+end
 
 local vers = Instance.new("TextLabel")
 vers.Name = "Version"
