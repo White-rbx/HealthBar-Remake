@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.1 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.1.1 ",
 	channel = "Development",
 	logs = [[
+(Pre: 18/12/2026) Pre.1.1: use owner-provided header logo; leave TopBar branding to Function.lua; distinguish missing HTTP status from a provider rejection. Runtime verification pending.
 (Pre: 18/12/2026) Pre.1: Think Harder moved to My Input with one-shot reasoning levels, retained quota, and model-specific request options. Android acceptance pending.",
 "(Pre: 18/12/2026) Pre.1: nested Native UI Settings, independent expansion, path search and sibling usage order. Android acceptance pending.",
 "(Pre: 18/12/2026) Pre.1: initial cyan sparkle branding in the original header and existing button. Source-only development; Android acceptance pending.
@@ -795,7 +796,8 @@ Gradient(bar, 45, 0,0, {Color3.fromRGB(85,170,255), Color3.fromRGB(0,85,255)})
 
 local topic = Instance.new("TextLabel")
 topic.Name = "Topic"
-topic.Size = UDim2.new(0.5,0,1,0)
+topic.Position = UDim2.fromScale(0.15,0)
+topic.Size = UDim2.new(0.35,0,1,0)
 topic.BackgroundTransparency = 1
 topic.BackgroundColor3 = Color3.fromRGB(0,85,255)
 topic.TextSize = 16
@@ -804,41 +806,24 @@ topic.TextWrapped = true
 topic.RichText = true
 topic.TextXAlignment = Enum.TextXAlignment.Left
 topic.TextColor3 = Color3.new(1,1,1)
-topic.Text = '<font color="rgb(88,235,255)">✦</font> <u><b><stroke color="rgb(0,255,255)" thickness="1">Arcsen</stroke></b></u>'
+topic.Text = '<u><b><stroke color="rgb(0,255,255)" thickness="1">Arcsen</stroke></b></u>'
 topic.Parent = bar
 
--- Pre.1 branding: a local, non-interactive mark; retain the existing button,
--- unread counter and event connections. No remote asset or transport needed.
+-- The logo belongs to the Arcsen window header only. TopBar is owned by Function.lua.
 do
-    if vAI:IsA("ImageButton") or vAI:IsA("TextButton") then
-        local mark=vAI:FindFirstChild("ArcsenBrandMark")
-        if not mark then
-            mark=Instance.new("TextLabel")
-            mark.Name="ArcsenBrandMark"
-            mark.Parent=vAI
-        end
-        if mark:IsA("TextLabel") then
-            mark.BackgroundTransparency=1
-            mark.BorderSizePixel=0
-            mark.Active=false
-            mark.Selectable=false
-            mark.Text="✦"
-            mark.RichText=false
-            mark.TextScaled=true
-            mark.Font=Enum.Font.GothamBold
-            mark.TextColor3=Color3.fromRGB(88,235,255)
-            mark.TextTransparency=0
-            mark.AnchorPoint=Vector2.new(0.5,0.5)
-            mark.Position=UDim2.fromScale(0.5,0.5)
-            mark.Size=UDim2.fromScale(0.78,0.78)
-            mark.ZIndex=vAI.ZIndex+1
-            if vAI:IsA("ImageButton") then
-                vAI.ImageTransparency=1
-            else
-                vAI.TextTransparency=1
-            end
-        end
-    end
+    local logo=Instance.new("ImageLabel")
+    logo.Name="ArcsenLogo"
+    logo.AnchorPoint=Vector2.new(0,0.5)
+    logo.Position=UDim2.fromScale(0.01,0.5)
+    logo.Size=UDim2.fromScale(0.13,0.65)
+    logo.BackgroundTransparency=1
+    logo.BorderSizePixel=0
+    logo.ScaleType=Enum.ScaleType.Fit
+    logo.Image="rbxassetid://102724716852923"
+    logo.Active=false
+    logo.Interactable=false
+    logo.Selectable=false
+    logo.Parent=bar
 end
 
 local vers = Instance.new("TextLabel")
@@ -15176,6 +15161,7 @@ end
 -- generic "resource exhausted" wording; unknown limits fail closed.
 loc.API.ProviderHTTPFailure=function(status)
     local statusText={
+        [0]={"TRANSPORT_NO_STATUS","No HTTP status was reported. Delivery is unconfirmed. Check the authorized runtime connection before retrying manually."},
         [400]={"INVALID_REQUEST","The provider rejected the request. Review the selected model and attachments."},
         [401]={"AUTHENTICATION_FAILED","The provider rejected authentication. Check the configured credential."},
         [403]={"ACCESS_DENIED","The provider denied access. Check the account and model permissions."},
