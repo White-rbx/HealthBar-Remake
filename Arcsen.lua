@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.3.1 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.3.2 ",
 	channel = "Development",
 	logs = [[
 (Pre: 18/12/2026) Pre.2.4: preserve validated user formatting spans when rendering registered inline icons in New Look; retain raw message source and bounded fallback. Android acceptance pending.
@@ -939,6 +939,7 @@ local c_scr = Instance.new("ScrollingFrame")
 c_scr.Name = "CurrentChat"
 c_scr.Size = UDim2.new(1,0,1,0)
 c_scr.BackgroundColor3 = Color3.fromRGB(0,0,0)
+c_scr.BackgroundTransparency = 0
 c_scr.ScrollBarThickness = 0
 c_scr.AutomaticCanvasSize = Enum.AutomaticSize.None
 c_scr.ScrollingDirection = Enum.ScrollingDirection.Y
@@ -26115,7 +26116,15 @@ loc.API.RetryFrom = function(chatID,assistantIndex)
 end
 
 -- Chat preferences are UI-only and contain no API credentials.
-loc.API.ChatPreferences = {Style = "Instant", StyleType = "Normal", UserRichText = false, CopyRichText = false, NewLookResponse = false, NewAIResponse = false, MathRendering = true, MarkdownRendering = true, AutoResizeInput = true, InputTextSize = 22, UserMessageTextAlignment = "Right"}
+loc.API.ChatPreferences = {Style = "Instant", StyleType = "Normal", UserRichText = false, CopyRichText = false, NewLookResponse = false, NewAIResponse = false, MathRendering = true, MarkdownRendering = true, AutoResizeInput = true, InputTextSize = 22, UserMessageTextAlignment = "Right", ChatBackgroundTransparency = 0}
+loc.API.NormalizeChatBackgroundTransparency = function(value)
+    if type(value)~="number" or value~=value or math.abs(value)==math.huge then return 0 end
+    return math.floor(math.clamp(value,0,1)*20+0.5)/20
+end
+loc.API.ApplyChatBackgroundTransparency = function(value)
+    -- Only the scrolling surface background, never its children or group opacity.
+    c_scr.BackgroundTransparency=loc.API.NormalizeChatBackgroundTransparency(value)
+end
 loc.API.NormalizeInputTextSize = function(value)
     if type(value)=="number" and value%1==0 and value>=12 and value<=32 then return value end
     return 22
@@ -26143,7 +26152,8 @@ loc.API.NormalizeChatPreferences = function(value)
         ErrorDetail=(v.ErrorDetail=="Simple" or v.ErrorDetail=="Developer") and v.ErrorDetail or "Standard",
         CopyRichText=v.CopyRichText == true, NewLookResponse=newLook, NewAIResponse=newLook, MathRendering=v.MathRendering~=false, MarkdownRendering=v.MarkdownRendering~=false,
         AutoResizeInput=v.AutoResizeInput~=false, InputTextSize=loc.API.NormalizeInputTextSize(v.InputTextSize), AssistantColor=rgb(v.AssistantColor), UserColor=rgb(v.UserColor),
-        UserMessageTextAlignment=loc.NormalizeUserMessageTextAlignment(v.UserMessageTextAlignment)}
+        UserMessageTextAlignment=loc.NormalizeUserMessageTextAlignment(v.UserMessageTextAlignment),
+        ChatBackgroundTransparency=loc.API.NormalizeChatBackgroundTransparency(v.ChatBackgroundTransparency)}
 end
 
 -- Accept either HEX or RGB; the stored color remains an RGB triplet.
@@ -27014,6 +27024,7 @@ loc.API.LoadChats = function()
         if loc.API.Rows.Temperature then loc.API.Rows.Temperature.Label.Text = loc.API.GetTemperatureLabel(savedModel) end
     end
     loc.API.ChatPreferences = loc.API.NormalizeChatPreferences(loc.API.LoadData.ChatPreferences)
+    loc.API.ApplyChatBackgroundTransparency(loc.API.ChatPreferences.ChatBackgroundTransparency)
     if type(loc.API.RefreshNativeResponsePreference) == "function" then loc.API.RefreshNativeResponsePreference() end
     if type(loc.API.RefreshChatPreferencesUI) == "function" then loc.API.RefreshChatPreferencesUI() end
     loc.API.ChatUILimit = loc.API.LoadData.ChatUILimit == "Unlimited" and "Unlimited" or "Limit"
@@ -29928,6 +29939,27 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
                 if active and not active.IsHereChat and not active.Busy and not loc.API.EditingMessage then loc.API.RenderChat(active.ID) end
             end)
     end
+    rows.ChatBackgroundTransparency=o(frame,nil,"Chat Background Transparency",false,true,"Set",false,true,"0–1",nil,
+        function(_,source,ui)
+            if source~="button" then return end
+            local value=tonumber(ui.Input.Text)
+            if not value or value~=value or math.abs(value)==math.huge or value<0 or value>1 then
+                ding("Enter a number from 0 to 1.",3,255,190,100)
+                return
+            end
+            value=loc.API.NormalizeChatBackgroundTransparency(value)
+            if loc.API.ChatPreferences.ChatBackgroundTransparency~=value then ui.MarkUsed() end
+            loc.API.ChatPreferences.ChatBackgroundTransparency=value
+            loc.API.ApplyChatBackgroundTransparency(value)
+            saved()
+        end)
+    o(frame,nil,"Restore Default Chat Background",false,true,"Restore",false,false,nil,nil,function(_,source,ui)
+        if source~="button" then return end
+        if loc.API.ChatPreferences.ChatBackgroundTransparency~=0 then ui.MarkUsed() end
+        loc.API.ChatPreferences.ChatBackgroundTransparency=0
+        loc.API.ApplyChatBackgroundTransparency(0)
+        saved()
+    end)
     rows.AssistantColor = color("AssistantColor", "Arcsen message color")
     rows.UserColor = color("UserColor", "User message color")
     rows.UserMessageTextAlignment = o(frame,nil,"User message text alignment",false,false,"Right",true,false,nil,
@@ -30011,6 +30043,8 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
         rows.StyleType.Button.Text=instant and "Unavailable in Instant" or (p.StyleType or "Normal")
         if instant then rows.StyleType.CloseSelect() end
         rows.UserMessageTextAlignment.Button.Text=loc.NormalizeUserMessageTextAlignment(p.UserMessageTextAlignment)
+        rows.ChatBackgroundTransparency.Input.Text=tostring(loc.API.NormalizeChatBackgroundTransparency(p.ChatBackgroundTransparency))
+        loc.API.ApplyChatBackgroundTransparency(p.ChatBackgroundTransparency)
         rows.UserRichText.SetToggle(p.UserRichText)
         if loc.API.ComposerEditor then loc.API.ComposerEditor.refresh() end
         rows.CopyRichText.SetToggle(p.CopyRichText)
