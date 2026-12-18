@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.3.2 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.3.3 ",
 	channel = "Development",
 	logs = [[
 (Pre: 18/12/2026) Pre.2.4: preserve validated user formatting spans when rendering registered inline icons in New Look; retain raw message source and bounded fallback. Android acceptance pending.
@@ -565,6 +565,34 @@ local notif = Menu:WaitForChild("Notification")
 -- Unread Message Counter: only count new user/assistant messages, never history redraws.
 do
     loc.UnreadMessageCount = 0
+    -- UI-session unread counts are isolated by stable ChatID. No message bodies
+    -- or provider state are stored; existing non-tab notification path remains.
+    loc.TabUnread={counts={},last={}}
+    do
+        local unread=loc.TabUnread
+        function unread.count(id) return unread.counts[tostring(id or "")] or 0 end
+        function unread.record(id,visible,event)
+            id=tostring(id or "")
+            if id=="" or visible then return false end
+            if event~=nil and unread.last[id]==event then return false end
+            unread.last[id]=event
+            unread.counts[id]=math.min(1000000000,unread.count(id)+1)
+            return true
+        end
+        function unread.clear(id)
+            id=tostring(id or "")
+            unread.counts[id]=nil
+            unread.last[id]=nil
+        end
+        function unread.total()
+            local total=0
+            for _,count in pairs(unread.counts) do total=math.min(1000000000,total+count) end
+            return total
+        end
+        function unread.label(count,limit)
+            return count>limit and tostring(limit).."+" or tostring(count)
+        end
+    end
     loc.MessageCounter = vAI:FindFirstChild("Counter")
     if not loc.MessageCounter or not loc.MessageCounter:IsA("TextLabel") then
         if loc.MessageCounter then loc.MessageCounter:Destroy() end
@@ -594,16 +622,15 @@ do
 
     loc.UpdateMessageCounter = function()
         if not loc.MessageCounter or not loc.MessageCounter.Parent then return end
-        loc.MessageCounter.Text = loc.UnreadMessageCount > 9999 and "9999+" or tostring(loc.UnreadMessageCount)
-        loc.MessageCounter.Visible = loc.UnreadMessageCount > 0 and not loc.IsArcsenChatOpen()
+        -- These paths may describe the same event. Do not add them together.
+        local count=math.max(loc.UnreadMessageCount,loc.TabUnread.total())
+        loc.MessageCounter.Text = loc.TabUnread.label(count,9999)
+        loc.MessageCounter.Visible = count > 0 and not loc.IsArcsenChatOpen()
     end
 
     loc.ResetMessageCounter = function()
         loc.UnreadMessageCount = 0
-        if loc.MessageCounter then
-            loc.MessageCounter.Text = "0"
-            loc.MessageCounter.Visible = false
-        end
+        loc.UpdateMessageCounter()
     end
 
     -- Call this only when a new message is appended, never from RenderChat/history loading.
@@ -14669,6 +14696,29 @@ local function addchat(file, gen, nchat)
     end
   end)
 
+  local unreadBadge=Instance.new("TextLabel")
+  unreadBadge.Name="UnreadBadge"
+  unreadBadge.Size=UDim2.fromOffset(29,20)
+  unreadBadge.Position=UDim2.new(1,-62,0,5)
+  unreadBadge.BackgroundColor3=Color3.fromRGB(0,85,220)
+  unreadBadge.TextColor3=Color3.new(1,1,1)
+  unreadBadge.BorderSizePixel=0
+  unreadBadge.TextSize=11
+  unreadBadge.Font=Enum.Font.SourceSansBold
+  unreadBadge.ZIndex=btn.ZIndex+1
+  unreadBadge.Visible=false
+  unreadBadge.Parent=btn
+  Corner(0,5,unreadBadge)
+  local function updateUnreadBadge()
+    local count=loc.TabUnread.count(tostring(nchat))
+    unreadBadge.Text=loc.TabUnread.label(count,99)
+    unreadBadge.Visible=count>0
+    titleBox.Size=UDim2.new(1,count>0 and -65 or -34,0,30)
+  end
+  -- The badge is recreated from session state when the tab is materialized.
+  btn:GetAttributeChangedSignal("ArcsenUnreadRevision"):Connect(updateUnreadBadge)
+  updateUnreadBadge()
+
   local more = Instance.new("TextButton")
   more.Name = "More"
   more.Size = UDim2.new(0,30,0,30)
@@ -14834,6 +14884,9 @@ local function addchat(file, gen, nchat)
       end
       if loc.API.LastRenderedCounts then loc.API.LastRenderedCounts[tostring(nchat)]=nil end
       if loc.API.StopChatTabBlink then loc.API.StopChatTabBlink(tostring(nchat)) end
+      if loc.API.ClearNewMessageMarker then loc.API.ClearNewMessageMarker(tostring(nchat)) end
+      loc.TabUnread.clear(tostring(nchat))
+      loc.UpdateMessageCounter()
       loc.API.ChatData[tostring(nchat)] = nil
       if loc.API.ActiveChatID == tostring(nchat) then
         loc.API.ActiveChatID = nil
@@ -15063,6 +15116,15 @@ loc.API.BlinkChatTab = function(chatID)
     return true
 end
 
+loc.API.RefreshTabUnreadBadge=function(chatID)
+    local chat=loc.API.ChatData and loc.API.ChatData[tostring(chatID)]
+    local tab=chat and chat.Tab
+    if tab and tab.Parent then
+        tab:SetAttribute("ArcsenUnreadRevision",(tab:GetAttribute("ArcsenUnreadRevision") or 0)+1)
+    end
+    loc.UpdateMessageCounter()
+end
+
 loc.API.NotifyNewChatMessage = function(chatID, firstMessageIndex)
     chatID = tostring(chatID or "")
     local chatData = loc.API.ChatData and loc.API.ChatData[chatID]
@@ -15076,6 +15138,9 @@ loc.API.NotifyNewChatMessage = function(chatID, firstMessageIndex)
     -- regardless of whether the Arcsen window itself is currently open.
     if isVisible then return false end
 
+    local index=tonumber(firstMessageIndex)
+    local event=index and chatData.Messages and chatData.Messages[index]
+    if loc.TabUnread.record(chatID,isVisible,type(event)=="table" and tostring(event) or nil) then loc.API.RefreshTabUnreadBadge(chatID) end
     if type(loc.API.BlinkChatTab) == "function" then
         loc.API.BlinkChatTab(chatID)
     end
@@ -15104,6 +15169,8 @@ loc.API.AcknowledgeChatNotifications = function(chatID)
         return false
     end
     loc.API.StopChatTabBlink(chatID)
+    loc.TabUnread.clear(chatID)
+    loc.API.RefreshTabUnreadBadge(chatID)
     local state = loc.API.NewMessageMarkerStates[chatID]
     if not state or state.ReadAt then return true end
     state.ReadAt = os.clock()
