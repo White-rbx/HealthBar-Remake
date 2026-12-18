@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.2.4 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.2.5 ",
 	channel = "Development",
 	logs = [[
 (Pre: 18/12/2026) Pre.2.4: preserve validated user formatting spans when rendering registered inline icons in New Look; retain raw message source and bounded fallback. Android acceptance pending.
@@ -8686,6 +8686,38 @@ do
         safe=safe:gsub("<[bB][rR]%s*/?>","\n")
         return restore(safe)
     end
+    -- Convert supported legacy emphasis over already validated icon slots.
+    -- Slots are display-only and never parsed as response components.
+    function view.markdownProseParts(parts)
+        local prefix="\1ARCSENICON"
+        for _,part in ipairs(parts) do
+            while part.kind=="text" and part.text:find(prefix,1,true) do prefix..="I" end
+        end
+        local out,chunk,icons={}, {}, {}
+        local function flush()
+            if #chunk==0 then return end
+            local raw=view.markdownProse(table.concat(chunk))
+            local cursor=1
+            while true do
+                local a,b,index=raw:find(prefix.."(%d+)\2",cursor)
+                if not a then break end
+                if a>cursor then out[#out+1]={kind="text",text=raw:sub(cursor,a-1)} end
+                out[#out+1]=icons[tonumber(index)]
+                cursor=b+1
+            end
+            if cursor<=#raw then out[#out+1]={kind="text",text=raw:sub(cursor)} end
+            chunk,icons={},{}
+        end
+        for _,part in ipairs(parts) do
+            if part.kind=="text" then chunk[#chunk+1]=part.text
+            elseif part.kind=="icon" then
+                icons[#icons+1]=part
+                chunk[#chunk+1]=prefix..#icons.."\2"
+            else flush(); out[#out+1]=part end
+        end
+        flush()
+        return out
+    end
     -- User-authored markers are presentation data only. Never interpret Native
     -- response blocks, actions or unregistered assets on this path.
     function view.parseUserIcons(raw,runs)
@@ -8750,6 +8782,9 @@ do
         local legacyRich=options.RichText and not userIcons
         if assistant and preferences.MarkdownRendering~=false then
             local hasMarkdownStructure=not legacyRich
+            local hasInlineIcon=false
+            for _,part in ipairs(segments) do if part.kind=="icon" then hasInlineIcon=true; break end end
+            hasMarkdownStructure=hasMarkdownStructure or hasInlineIcon
             if not hasMarkdownStructure then
                 for _,part in ipairs(segments) do
                     if part.kind=="text" and (part.text:match("^%s*#+%s") or part.text:match("\n%s*#+%s")
@@ -8760,10 +8795,14 @@ do
                 end
             end
             if hasMarkdownStructure then
-                for index,part in ipairs(segments) do
-                    if part.kind=="text" then segments[index]={kind="text",text=view.markdownProse(part.text)} end
+                if hasInlineIcon then segments=view.markdownProseParts(segments)
+                else
+                    for index,part in ipairs(segments) do
+                        if part.kind=="text" then segments[index]={kind="text",text=view.markdownProse(part.text)} end
+                    end
                 end
                 segments,markdown=api.Markdown.project(segments)
+                markdown=markdown or hasInlineIcon
                 legacyRich=legacyRich and not markdown
             end
         end
@@ -9656,7 +9695,6 @@ do
                 add({part=item,box=b})
             elseif item.kind=="icon" then
                 add({icon=item})
-                pendingGap=true
             elseif item.atomic then
                 add({text=item.text,rich=item.formatted or (options.rich and not item.plain)})
             else
@@ -11284,6 +11322,12 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
         end
         local joined=table.concat(plain)
         if not joined:find("%S") then return end
+        -- Use the shared bounded flow to retain Markdown across icon slots.
+        if hasIcon and mathOptions.markdown then
+            mathOptions.scope=mathOptions.scope or loc.API.NativeMath.newRenderScope()
+            mathFlow(paragraphBlock(),items,false)
+            return
+        end
         local formatting=mathOptions.userStyled and loc.API.InputFormatting or nil
         local function styledFallback()
             if not formatting then return joined end
@@ -11312,8 +11356,8 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
         local gap=false
         for _,item in ipairs(items) do
             if item.kind=="icon" then
-                tokens[#tokens+1]={icon=item,gap=gap or #tokens>0}
-                gap=true
+                tokens[#tokens+1]={icon=item,gap=gap}
+                gap=false
             else
                 local cursor=1
                 for a,word,b in item.text:gmatch("()(%S+)()") do
@@ -11385,8 +11429,9 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                 local th=rowHeight
                 local o=token.object
                 if token.icon then
-                    o.Position=UDim2.fromOffset(x+pad,y+math.floor((rowHeight-token.width)/2))
-                    o.Size=UDim2.fromOffset(w,token.width)
+                    o.Position=UDim2.fromOffset(x+pad,y+math.max(0,math.floor((rowHeight-w)/2)))
+                    o.Size=UDim2.fromOffset(w,w)
+                    th=math.max(rowHeight,w)
                 else
                     local wrap=token.width>width
                     o.TextWrapped=wrap
