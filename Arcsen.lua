@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.3.4 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.3.5 ",
 	channel = "Development",
 	logs = [[
 (Pre: 18/12/2026) Pre.2.4: preserve validated user formatting spans when rendering registered inline icons in New Look; retain raw message source and bounded fallback. Android acceptance pending.
@@ -14664,6 +14664,77 @@ do
     loadMore.Size=UDim2.new(1,-12,0,34)
     loadMore.LayoutOrder=1999999999
     loadMore.Visible=false
+    -- The generating treatment is strictly presentation-only. Keep one owned
+    -- gradient/tween per visible tab and never modify an existing title gradient.
+    local generating=setmetatable({}, {__mode="k"})
+    local function stopGenerating(tab)
+        local state=generating[tab]
+        if not state then return end
+        generating[tab]=nil
+        if state.tween then state.tween:Cancel() end
+        if state.connection then state.connection:Disconnect() end
+        if state.gradient then state.gradient:Destroy() end
+    end
+    local function setGenerating(tab,active)
+        if not active then stopGenerating(tab); return end
+        if generating[tab] then return end
+        local title=tab:FindFirstChild("Name")
+        if not title or title:FindFirstChildOfClass("UIGradient") then return end
+        local grad=Instance.new("UIGradient")
+        grad.Name="ArcsenGeneratingGradient"
+        grad.Color=ColorSequence.new({
+            ColorSequenceKeypoint.new(0,Color3.new(1,1,1)),
+            ColorSequenceKeypoint.new(0.5,Color3.fromRGB(92,205,255)),
+            ColorSequenceKeypoint.new(1,Color3.new(1,1,1)),
+        })
+        grad.Offset=Vector2.new(-1,0)
+        grad.Parent=title
+        local tween=s.TweenService:Create(grad,TweenInfo.new(1.5,Enum.EasingStyle.Linear,Enum.EasingDirection.InOut,-1,false),{Offset=Vector2.new(1,0)})
+        local state={gradient=grad,tween=tween}
+        generating[tab]=state
+        state.connection=tab.Destroying:Connect(function() stopGenerating(tab) end)
+        tween:Play()
+    end
+    local monitorToken,monitoring=0,false
+    local function stopMonitor()
+        monitorToken+=1
+        monitoring=false
+        for tab in pairs(generating) do stopGenerating(tab) end
+    end
+    local function monitor()
+        if not loc.IsArcsenChatOpen() or not scr.Parent then
+            if monitoring then stopMonitor() end
+            return
+        end
+        if monitoring then return end
+        monitoring=true
+        monitorToken+=1
+        local token=monitorToken
+        task.spawn(function()
+            local previous
+            while token==monitorToken and scr.Parent and loc.IsArcsenChatOpen() do
+                local busyIDs,seen={},{}
+                for _,tab in ipairs(loc.API.ChatList) do
+                    local entry=loc.API.ChatData[tab.Name]
+                    local busy=entry~=nil and entry.Busy==true
+                    if busy then busyIDs[#busyIDs+1]=tab.Name end
+                    if tab.Parent and tab.Visible and busy then
+                        seen[tab]=true
+                        setGenerating(tab,true)
+                    end
+                end
+                for tab in pairs(generating) do if not seen[tab] then stopGenerating(tab) end end
+                -- Only refresh the generating filter when its set changes.
+                table.sort(busyIDs)
+                local signature=table.concat(busyIDs,"\0")
+                if previous~=signature and w.sidebarFilter=="Generating Chats" and w.refreshTabs then w.refreshTabs() end
+                previous=signature
+                task.wait(0.25)
+            end
+            if token==monitorToken then stopMonitor() end
+        end)
+    end
+    local monitorConnection=gpt:GetPropertyChangedSignal("Position"):Connect(monitor)
     local revision,job=0,nil
     w.refreshTabs=function()
         revision+=1
@@ -14707,7 +14778,10 @@ do
     scr.Destroying:Connect(function()
         revision+=1
         if job then task.cancel(job); job=nil end
+        monitorConnection:Disconnect()
+        stopMonitor()
     end)
+    monitor()
     w.syncTabs=function(id)
         local chat=id and loc.API.ChatData[id]
         local tab=chat and chat.Tab
@@ -15204,7 +15278,7 @@ loc.API.RefreshTabUnreadBadge=function(chatID)
     end
     loc.UpdateMessageCounter()
     local w=loc.API.Workspace
-    if w and w.sidebarFilter=="Unread Chats" and w.refreshTabs then w.refreshTabs() end
+    if w and w.refreshTabs then w.refreshTabs() end
 end
 
 loc.API.NotifyNewChatMessage = function(chatID, firstMessageIndex)
