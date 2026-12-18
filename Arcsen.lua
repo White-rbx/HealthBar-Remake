@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.2.3 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.2.4 ",
 	channel = "Development",
 	logs = [[
+(Pre: 18/12/2026) Pre.2.4: preserve validated user formatting spans when rendering registered inline icons in New Look; retain raw message source and bounded fallback. Android acceptance pending.
 (Pre: 18/12/2026) Pre.2.3: unified New Look Response switch with legacy preference migration and a tinted user message background (0.85). Existing AI behavior and legacy appearance preserved; Android acceptance pending.
 (Pre: 18/12/2026) Pre.2.2: searchable, paged composer Icon Library from the existing registry; registered inline icons in plain user messages. RichText combinations and asset expansion pending Android acceptance.
 (Pre: 18/12/2026) Pre.2.1: add a UI-only User message text alignment preference (Left / Right); preserve bubble placement and HereChat. Android acceptance and earlier HTTP/attachment issues remain pending.
@@ -1596,7 +1597,7 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
     local mathEngine=loc.API.NativeMath
     local view=loc.API.ResponseView.project(messageOptions.RawText,{
       SpeakerType=messageOptions.SpeakerType,RichText=messageOptions.RichText,Native=nativeBeta,UserLook=userLook,
-      EditableUser=messageOptions.SpeakerType=="user" and type(messageOptions.OnBeginEdit)=="function",
+      EditableUser=messageOptions.SpeakerType=="user" and type(messageOptions.OnBeginEdit)=="function",UserFormats=messageOptions.UserFormats,
     })
     if view.copy then
       main.Text=view.copy
@@ -1607,7 +1608,7 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
       local flows={}
       local function render()
         return loc.API.RenderNativeResponse(meg1,view.parts,main.TextColor3,main.TextSize,main.Font,{
-          scope=(view.math or view.markdown) and mathEngine.newRenderScope(),rich=view.rich,right=textDir=="Right",flows=flows,markdown=view.markdown,
+          scope=(view.math or view.markdown) and mathEngine.newRenderScope(),rich=view.rich,right=textDir=="Right",flows=flows,markdown=view.markdown,userStyled=view.userStyled,
         })
       end
       local ok,rendered=pcall(render)
@@ -4063,6 +4064,16 @@ do
         end
         return output
     end
+    -- Clip validated UTF-8 formatting runs into a display-only substring.
+    function model.sliceRuns(runs,first,last)
+        local output={}
+        for _,run in ipairs(runs or {}) do
+            local a,b=math.max(run[1],first),math.min(run[2],last)
+            if a<b then append(output,a-first+1,b-first+1,run[3]) end
+            if run[1]>=last then break end
+        end
+        return output
+    end
     local function segments(runs,first,last,visit,firstRun)
         local at=first
         for index=firstRun or 1,#runs do
@@ -4149,6 +4160,19 @@ do
         return value,model.splice(runs,first,last,#replacement,base),first+#replacement
     end
     local fontSizes={22,18,15}
+    -- Conservative width/height estimates use the largest applied heading and
+    -- allow extra width for bold/italic; actual mobile layout needs verification.
+    function model.inlineMetrics(runs,baseSize)
+        local size,bold,italic=baseSize,false,false
+        for _,run in ipairs(runs or {}) do
+            local mask=run[3]
+            local heading=bit32.rshift(mask,3)
+            if heading>0 then size=math.max(size,fontSizes[heading]); bold=true end
+            bold=bold or bit32.btest(mask,1)
+            italic=italic or bit32.btest(mask,2)
+        end
+        return size,1+(bold and 0.15 or 0)+(italic and 0.10 or 0)
+    end
     function model.render(text,runs,semantic)
         if not runs or #runs==0 then return semantic and text or loc.API.EscapeRichText(text) end
         local output={}
@@ -8664,7 +8688,7 @@ do
     end
     -- User-authored markers are presentation data only. Never interpret Native
     -- response blocks, actions or unregistered assets on this path.
-    function view.parseUserIcons(raw)
+    function view.parseUserIcons(raw,runs)
         if type(raw)~="string" or #raw>24000 or not raw:find("[[ICON:",1,true) then return nil,false end
         local wire=view.mask(raw)
         local parts,cursor,scan,count,attempts={},1,1,0,0
@@ -8678,7 +8702,9 @@ do
             local name,hex=payload:match("^([a-z0-9%-]+):#(%x%x%x%x%x%x)$")
             name=name or payload:match("^([a-z0-9%-]+)$")
             if name and loc.ResolveArcsenIcon(name) then
-                if start>cursor then parts[#parts+1]={kind="text",text=raw:sub(cursor,start-1)} end
+                if start>cursor then
+                    parts[#parts+1]={kind="text",text=raw:sub(cursor,start-1),runs=runs and loc.API.InputFormatting.sliceRuns(runs,cursor,start) or nil}
+                end
                 parts[#parts+1]={kind="icon",name=name,hex=hex}
                 count=count+1
                 cursor=finish+2
@@ -8688,7 +8714,9 @@ do
             end
         end
         if count==0 then return nil,false end
-        if cursor<=#raw then parts[#parts+1]={kind="text",text=raw:sub(cursor)} end
+        if cursor<=#raw then
+            parts[#parts+1]={kind="text",text=raw:sub(cursor),runs=runs and loc.API.InputFormatting.sliceRuns(runs,cursor,#raw+1) or nil}
+        end
         return parts,true
     end
     function view.project(raw,options)
@@ -8710,15 +8738,16 @@ do
         end
         local native=options.Native and hasNative
         local segments=native and parts or {{kind="text",text=copy or raw}}
-        local userIcons=false
-        -- Preserve the existing RichText projection until styled spans and icons can share a layout.
-        if options.SpeakerType=="user" and options.EditableUser and options.UserLook==true and not options.RichText then
-            local icons,found=view.parseUserIcons(raw)
-            if found then segments=icons; userIcons=true end
+        local userIcons,userStyled=false,false
+        if options.SpeakerType=="user" and options.EditableUser and options.UserLook==true then
+            local formatting=api.InputFormatting
+            local runs=options.RichText and formatting and (formatting.valid(raw,options.UserFormats) or {}) or nil
+            local icons,found=view.parseUserIcons(raw,runs)
+            if found then segments=icons; userIcons=true; userStyled=runs~=nil and #runs>0 end
         end
         local preferences=api.ChatPreferences or {}
         local markdown,hasMath,mathIssue
-        local legacyRich=options.RichText
+        local legacyRich=options.RichText and not userIcons
         if assistant and preferences.MarkdownRendering~=false then
             local hasMarkdownStructure=not legacyRich
             if not hasMarkdownStructure then
@@ -8738,7 +8767,9 @@ do
                 legacyRich=legacyRich and not markdown
             end
         end
-        if engine and (assistant or options.EditableUser) and engine.enabled(preferences) then
+        -- The existing math preprocessing does not carry formatting ranges.
+        -- Preserve formatted+icon messages rather than letting it discard spans.
+        if not userStyled and engine and (assistant or options.EditableUser) and engine.enabled(preferences) then
             segments,hasMath,mathIssue=engine.prepare(segments,native and legacyRich)
         elseif native and options.RichText and engine then
             for _,part in ipairs(segments) do
@@ -8747,7 +8778,7 @@ do
         end
         if assistant and mathIssue then segments[#segments+1]={kind="math-warning",code=mathIssue.code} end
         return {parts=segments,copy=copy,native=native,math=hasMath or (assistant and mathIssue~=nil),
-            markdown=markdown,icons=userIcons,rich=legacyRich and not hasNative}
+            markdown=markdown,icons=userIcons,userStyled=userStyled,rich=legacyRich and not hasNative}
     end
 end
 
@@ -11253,8 +11284,17 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
         end
         local joined=table.concat(plain)
         if not joined:find("%S") then return end
+        local formatting=mathOptions.userStyled and loc.API.InputFormatting or nil
+        local function styledFallback()
+            if not formatting then return joined end
+            local pieces={}
+            for _,item in ipairs(items) do
+                pieces[#pieces+1]=item.kind=="icon" and loc.API.EscapeRichText("["..item.name.."]") or formatting.render(item.text,item.runs,false)
+            end
+            return table.concat(pieces)
+        end
         if not hasIcon then
-            local display=joined
+            local display=styledFallback()
             if mathOptions.markdown then
                 local pieces={}
                 for _,item in ipairs(items) do
@@ -11264,7 +11304,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                 display=table.concat(pieces)
             end
             local prose=label(paragraphBlock(),display)
-            prose.RichText=mathOptions.rich==true or mathOptions.markdown==true
+            prose.RichText=formatting~=nil or mathOptions.rich==true or mathOptions.markdown==true
             if mathOptions.right then prose.TextXAlignment=Enum.TextXAlignment.Right end
             return
         end
@@ -11278,14 +11318,15 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                 local cursor=1
                 for a,word,b in item.text:gmatch("()(%S+)()") do
                     if a>cursor then gap=true end
-                    tokens[#tokens+1]={word=word,gap=gap}
+                    tokens[#tokens+1]={word=word,gap=gap,runs=formatting and formatting.sliceRuns(item.runs,a,b) or nil}
                     gap=false; cursor=b
                     if #tokens>160 then break end
                 end
                 if cursor<=#item.text and item.text:sub(cursor):find("%s") then gap=true end
             end
             if #tokens>160 then
-                local fallback=label(paragraphBlock(),joined)
+                local fallback=label(paragraphBlock(),styledFallback())
+                fallback.RichText=formatting~=nil
                 if mathOptions.right then fallback.TextXAlignment=Enum.TextXAlignment.Right end
                 return
             end
@@ -11307,11 +11348,18 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                 icon.ScaleType=Enum.ScaleType.Fit; icon.Parent=host
                 token.object=icon; token.width=textSize+2
             else
-                local o=label(host,token.word)
+                local display=formatting and formatting.render(token.word,token.runs,false) or token.word
+                local o=label(host,display)
+                o.RichText=formatting~=nil
                 o.AutomaticSize=Enum.AutomaticSize.None
                 o.TextWrapped=false; o.TextYAlignment=Enum.TextYAlignment.Center
                 token.object=o
-                token.width=math.ceil(s.TextService:GetTextSize(token.word,textSize,o.Font,Vector2.new(100000,1000)).X)+1
+                local measureSize,widthFactor=textSize,1
+                if formatting then measureSize,widthFactor=formatting.inlineMetrics(token.runs,textSize) end
+                token.measureSize=measureSize; token.widthFactor=widthFactor
+                local bounds=s.TextService:GetTextSize(token.word,measureSize,o.Font,Vector2.new(100000,1000))
+                token.width=math.ceil(bounds.X*widthFactor)+1
+                token.height=formatting and math.max(rowHeight,math.ceil(bounds.Y)+3) or rowHeight
             end
         end
         local lastWidth=-1
@@ -11342,8 +11390,9 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                 else
                     local wrap=token.width>width
                     o.TextWrapped=wrap
+                    th=token.height or rowHeight
                     if wrap then
-                        th=math.max(rowHeight,math.ceil(s.TextService:GetTextSize(token.word,textSize,o.Font,Vector2.new(math.max(1,width-3),100000)).Y)+4)
+                        th=math.max(th,math.ceil(s.TextService:GetTextSize(token.word,token.measureSize or textSize,o.Font,Vector2.new(math.max(1,math.floor((width-3)/(token.widthFactor or 1))),100000)).Y)+4)
                     end
                     o.Position=UDim2.fromOffset(x+pad,y)
                     o.Size=UDim2.fromOffset(w,th)
@@ -11483,7 +11532,10 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             while true do
                 local e=part.text:find("\n",first,true)
                 local segment=part.text:sub(first,e and e-1 or #part.text)
-                if segment~="" then paragraph[#paragraph+1]={kind="text",text=segment} end
+                if segment~="" then
+                    local runs=mathOptions.userStyled and loc.API.InputFormatting.sliceRuns(part.runs,first,e or #part.text+1) or nil
+                    paragraph[#paragraph+1]={kind="text",text=segment,runs=runs}
+                end
                 if not e then break end
                 flushParagraph(); first=e+1
             end
@@ -20897,6 +20949,7 @@ loc.API.DrawMessageCore = function(chatID, index, message, mount)
             end,
             RichText = message.richText == true,
             DisplayRichText = inputRuns and formatting.render(message.text,inputRuns,false) or nil,
+            UserFormats = inputRuns,
             IsSyn = message.isSyn == true,
             LikedByUser = message.likedByUser == true,
             DislikedByUser = message.dislikedByUser == true,
@@ -21725,7 +21778,7 @@ do
         help.Size=UDim2.new(1,0,0,36); help.LayoutOrder=12
         help.TextSize=12; help.TextWrapped=true; help.BackgroundTransparency=1
         help.TextColor3=c_box.TextColor3
-        help.Text="New Look displays icons in plain messages. RichText keeps the marker."
+        help.Text="New Look displays registered icons with user formatting."
         help.Parent=panel
         refreshIcons()
         divider()
