@@ -6793,7 +6793,8 @@ do
         end
         drawList(drawing,descriptor.shapes,1,1)
         local function refresh()
-            local available=math.floor(canvas.AbsoluteSize.X)
+            local units=loc.API.LayoutUnits
+            local available=math.floor(units and units.width(canvas) or canvas.AbsoluteSize.X)
             if available<1 then return end
             local scale=math.min(available/box[1],360/box[2])
             local height=math.ceil(box[2]*scale)
@@ -10101,7 +10102,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             if bridge then bridge.publish(values) end
         end
         local function set(id,v)
-            if destroyed then return end
+            if destroyed or (mathOptions.authorized and not mathOptions.authorized()) then return end
             local def=defs[id]
             if not def or def.expr then return end
             if def.kind=="number" then
@@ -10361,7 +10362,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                 return not destroyed and schema.condition(c.enableWhen,values)
             end
             local function canAct()
-                if not enabled() then return false end
+                if not enabled() or (mathOptions.authorized and not mathOptions.authorized()) then return false end
                 local ancestor=host
                 while ancestor and ancestor~=p do
                     if not ancestor.Visible then return false end
@@ -10923,7 +10924,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                 return false
             end
             local function inView()
-                if destroyed or not p.Parent then return false end
+                if destroyed or not p.Parent or (mathOptions.authorized and not mathOptions.authorized()) then return false end
                 local owner=p
                 while owner and owner:IsA("GuiObject") do
                     if not owner.Visible then return false end
@@ -11655,6 +11656,73 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
     flushParagraph()
     if policy then policy.record(root,started) end
     return root
+end
+
+-- Explicit, isolated RC124 native acceptance fixtures; no provider or arbitrary
+-- descriptor-input route is enabled. These use the existing panel validator/renderer.
+loc.API.RC124IllustrationFixture=function(key)
+    if key=="QA:illustration" or key=="QA:illustration-multi" then
+        local mountain={type="illustration",label="Mountain sunset",viewBox={480,260},shapes={
+            {type="gradient",x=0,y=0,width=480,height=260,fill={38,55,104},endColor={238,126,110}},
+            {type="circle",x=310,y=46,width=70,height=70,fill={255,211,144},layer=2},
+            {type="triangle",points={{0,260},{160,90},{350,260}},fill={72,76,105},layer=3},
+            {type="triangle",points={{170,260},{330,120},{480,260}},fill={43,47,77},layer=4}}}
+        local children={mountain}
+        if key=="QA:illustration-multi" then
+            children[2]={type="illustration",label="Moon over waves",viewBox={240,120},shapes={
+                {type="circle",x=92,y=18,width=56,height=56,fill={252,191,80}},
+                {type="polyline",points={{10,104},{65,88},{120,104},{175,88},{230,104}},stroke={93,189,239},strokeWidth=4}}}
+        end
+        return {type="interactive-panel",title="RC.1.2.4 illustration fixture",states={},layout={type="group",children=children}}
+    elseif key=="QA:illustration-reactive" or key=="QA:illustration-animation" then
+        local descriptor={type="interactive-panel",title="RC.1.2.4 reactive illustration",states={
+            {id="size",kind="number",value=20,min=10,max=120,step=10},
+            {id="play",kind="boolean",value=false}},
+            animations={{bind="size",playBind="play",from=20,to=100,duration=2,loop=true,easing="smooth"}},
+            layout={type="group",children={{type="checkbox",bind="play",label="Animate"},
+                {type="stat",bind="size",label="Width"},
+                {type="illustration",label="Resizable block",viewBox={200,100},shapes={
+                    {type="rectangle",x=10,y=20,width=20,height=30,fill={100,180,255},
+                        bindings={width="size"},onActivate={op="increment",bind="size"}}}},
+                {type="button",op="reset-all",label="Reset"}}}}
+        if key=="QA:illustration-animation" then
+            -- Do not expose the width statistic in this case: only the open
+            -- illustration consumes the animated value, so closing pauses it.
+            table.remove(descriptor.layout.children,2)
+            descriptor.title="RC.1.2.4 private illustration animation"
+        end
+        return descriptor
+    elseif key=="QA:illustration-invalid" then
+        -- Deliberately invalid bounded descriptor; the production schema must reject it.
+        return {type="interactive-panel",title="RC.1.2.4 invalid fixture",states={},layout={type="group",children={
+            {type="illustration",label="Invalid bounds",viewBox={0,120},shapes={{type="circle",x=0,y=0,width=30,height=30}}}}}}
+    end
+end
+
+loc.API.RC124AcceptanceReply=function(chat,userIndex,key)
+    if loc.API.RC124IllustrationFixture(key) then
+        return "[Local Fixture] RC.1.2.4 illustration acceptance test. No generated or external content.",key
+    end
+    if key=="QA:attachment-safety" then
+        -- Fixed synthetic inputs only. Never scan the user's files, log sample
+        -- values, expose detection rules, or grant attachment/upload access.
+        local check=loc.API.AttachmentFiles and loc.API.AttachmentFiles.checkData
+        if not check then return "[Local Fixture] Attachment data validation unavailable." end
+        local benign=check("text","text/plain","Synthetic educational note: keep credentials private and use authorized settings.")
+        local blocked=not check("text","text/plain","password=".."synthetic-QA-value")
+        return "[Local Fixture] Attachment safety: benign "..(benign and "PASS" or "FAIL")
+            .."; synthetic credential denial "..(blocked and "PASS" or "FAIL")..". No file access or transfer."
+    elseif key=="QA:continuity" then
+        local state=loc.API.Workspace.sessionContinuity(chat,userIndex)
+        return "[Local Fixture] Session continuity: "..state..". No live inference or cross-chat retrieval."
+    elseif key=="QA:image-grounding" then
+        local intent=loc.API.BuildImageQueryIntent("Find a photo of mountain sunset")
+        local good={title="Mountain sunset",url="https://example.invalid/known.png"}
+        local wrong={title="City sunset",url="https://example.invalid/wrong.png"}
+        local selected=loc.API.FilterRetrievedImageSources({{imageSources={wrong.url,good.url}}},{wrong,good},intent or {})
+        local pass=#selected==1 and selected[1].result==good
+        return "[Local Fixture] Image metadata grounding: "..(pass and "PASS" or "FAIL")..". Synthetic data only; no retrieved or displayed image."
+    end
 end
 
 loc.API.NativeCapabilityExamples = {
@@ -20716,12 +20784,34 @@ loc.API.DrawMessageCore = function(chatID, index, message, mount)
         local isUser=message.role=="user"
         local formats=isUser and loc.API.InputFormatting.messageRuns(message)
         loc.ChatRenderLayoutIndex=(loc.ChatRenderLayoutIndex or 0)+1
-        local body=meg(message.text,isUser and "You" or "Arcsen · Local Fixture",isUser and "Right" or "Left",false,
+        local body,nodes=meg(message.text,isUser and "You" or "Arcsen · Local Fixture",isUser and "Right" or "Left",false,
             isUser and 100 or 150,isUser and 180 or 220,255,nil,{
                 PresentationParent=c_scr,PresentationOrder=loc.ChatRenderLayoutIndex,
                 RichText=formats~=nil,DisplayRichText=formats and loc.API.InputFormatting.render(message.text,formats,false) or nil
             })
         if mount then mount.body=body end
+        if body and nodes and not isUser and message.rc124IllustrationFixture then
+            local descriptor=loc.API.RC124IllustrationFixture(message.rc124IllustrationFixture)
+            local function ownsView()
+                return loc.API.NativeFixture.authorized() and body.Parent~=nil and (not mount or mount.current())
+            end
+            if descriptor and ownsView() then
+                local defs,order,issue,geometry=loc.API.ValidateNativeInteractivePanel(descriptor)
+                if not defs then
+                    nodes.Message.Text=message.text.."\n"..loc.API.NativeDiagnosticText("Schema Validation",1,"interactive-panel",issue)
+                else
+                    local ok,rendered=pcall(loc.API.RenderNativeResponse,nodes.Out,
+                        {{kind="block",index=1,data=descriptor,validated=true,panel={defs=defs,order=order,geometry=geometry}}},
+                        nodes.Message.TextColor3,nodes.Message.TextSize,nodes.Message.Font,{authorized=ownsView})
+                    if ok and rendered and ownsView() then rendered.LayoutOrder=2
+                    else
+                        if rendered and typeof(rendered)=="Instance" then rendered:Destroy() end
+                        for _,child in ipairs(nodes.Out:GetChildren()) do if child.Name=="NativeResponse" then child:Destroy() end end
+                        if ownsView() then nodes.Message.Text=message.text.."\nNative illustration unavailable within this authorized host." end
+                    end
+                end
+            end
+        end
         return body
     end
     loc.API.DrawChatForMessage = loc.API.ChatData[tostring(chatID)]
@@ -25695,7 +25785,10 @@ loc.API.GenerateResponse = function(chatID, userIndex, workspaceRetry, manualRet
         if not user or user.role~="user" or userIndex~=#chat.Messages then return false end
         chat.RequestGenerationId=(tonumber(chat.RequestGenerationId) or 0)+1
         chat.Busy=true
+        local fixtureKey
         local ok,text=pcall(function()
+            local acceptance,illustrationKey=loc.API.RC124AcceptanceReply(chat,userIndex,user.text)
+            if acceptance then fixtureKey=illustrationKey; return acceptance end
             -- Authorized offline host: identify image requests without reaching
             -- the legacy retrieval worker or substituting generated artwork.
             local intent,subject=loc.API.ResolveImageRequest(chat,userIndex,user.text)
@@ -25713,7 +25806,7 @@ loc.API.GenerateResponse = function(chatID, userIndex, workspaceRetry, manualRet
             user.requestError="Local Fixture response unavailable"
             return false
         end
-        table.insert(chat.Messages,{role="assistant",text=text,timestamp=os.time()})
+        table.insert(chat.Messages,{role="assistant",text=text,timestamp=os.time(),rc124IllustrationFixture=fixtureKey})
         chat.Busy=false
         user.canRetry=nil
         user.requestError=nil

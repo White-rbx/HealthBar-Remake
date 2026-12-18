@@ -2,8 +2,7 @@
 -- Keep original local state and original constructor functions above.
 w.personal={WelcomeAnimation=false,DynamicGreeting=true,DynamicSubtitle=true}
 loc.IsArcsenChatOpen=function() return gpt.Visible and gpt.Position.Y.Scale<.95 end
--- No private credential exists in this fixture session.
-w.redact=function(text) return text end
+-- Original data-only redaction is retained for fixed synthetic attachment QA.
 w.stopWatchdog=function() end
 api.RefreshPendingAttachmentUI=function()
     c_attach.Visible=false
@@ -56,7 +55,7 @@ end
 local sections={
     {"API","API Settings",80,200,255,"Provider: Local Fixture · Live requests disabled"},
     {"ChatSettings","Chat Settings",100,190,255,"Adaptive multiline composer enabled"},
-    {"NativeRendering","Intelligent and Native UI",130,197,247,"Deferred: only plain text is verified in this initial cycle"},
+    {"NativeRendering","Intelligent and Native UI",130,197,247,"RC.1.2.4 fixed illustration fixture only; general Intelligent UI and Math remain deferred"},
     {"Personalization","Personalization",145,185,255,"Original Welcome enabled · Mascot and Pet not integrated in this cycle"},
     {"Memory","Memory Summary",160,140,255,"Historical context transfer disabled · no authorization requested"},
     {"WorkspaceHistory","Chat History",130,190,255,"Session-only history · no persistent storage"},

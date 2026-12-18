@@ -80,6 +80,18 @@ create=clip("loc.API.CreateChat = function","loc.API.PendingInputFiles =")
 start=create.index("    else\n        loc.API.GUIDOK")
 end=create.index("    loc.API.GUIDOK = nil",start)
 create=create[:start]+"    else return nil, \"Local Fixture required\" end\n"+create[end:]
+# RC124 acceptance uses the original validator/panel renderer only for fixed
+# illustration fixtures. No general Native/Math response ingestion is added.
+native=clip("loc.API.NativeScalar = function","-- Shared offline lexer.")
+diagnostics=clip("-- Locate only a complete top-level object","loc.API.ScanNativeObject = function")
+fallback=clip("loc.API.NativeComponentIssue = function","-- Native Math consumes display text only.")
+renderer=clip("loc.API.RenderNativeResponse = function","loc.API.RC124IllustrationFixture=function")
+renderer=edit(renderer,"local write=setclipboard or toclipboard or set_clipboard","local write=nil -- authorized native QA has no clipboard adapter")
+acceptance=clip("loc.API.RC124IllustrationFixture=function","loc.API.NativeCapabilityExamples =")
+# Pure production attachment-data check; no picker, local files or credentials.
+attachment_check="loc.API.AttachmentFiles={}\ndo local api=loc.API; local files=api.AttachmentFiles\n"+clip("    local function binaryFormat(data)","    function files.classify(path,data)")+"end\n"
+continuity="do local w=loc.API.Workspace\n"+clip("    w.contextLimits=","    local function contains(text,phrases)")+"end\n"
+redact="do local w=loc.API.Workspace\n"+clip("    w.redact=function","    w.personalPath=")+"end\n"
 parts=[prefix,part(231,348),part(511,546),"""
 local ASMBorder,LJMRound = "ASMBorder","LJMRound"
 loc.NativeTweenOwner=ownTween
@@ -110,13 +122,16 @@ clip("loc.API.RenderChat = function", "loc.API.TitleChat ="),
 clip("loc.API.DraftChatTitle = function","-- Animation is presentation-only"),
 create,
 clip("loc.API.UpdateSendButton = function","-- Context-sensitive chat-tip"),
-clip("loc.API.IsImageCorrection=function", "-- A title match is only metadata evidence"),
-clip("loc.API.ClassifyImageIntent=function", "loc.API.PerformImageSearch = function"),
+clip("loc.API.IsImageCorrection=function", "loc.API.PerformImageSearch = function"),
+redact,continuity,attachment_check,diagnostics,native,fallback,renderer,acceptance,
 generate,send,suffix]
 out=''.join(parts)
 out='\n'.join(line.rstrip() for line in out.splitlines())+'\n'
 # Refuse to emit known external/executable capabilities into the native candidate.
 assert not re.search(r"\b(?:loadstring|readfile|writefile|getgenv|setclipboard|getclipboard|HttpGet|request|require)\s*\(",out)
 assert "ArcsenCommand" not in out and "CoreGui" not in out
+# Acceptance projection includes no privileged adapter names or general Math/AI parser.
+assert not re.search(r"\b(?:getgenv|loadstring|readfile|writefile|setclipboard|getclipboard|toclipboard|set_clipboard|HttpGet|http_request|getcustomasset|listfiles)\b",out)
+assert "loc.API.NativeMath = {}" not in out and "loc.API.ParseNativeResponse = function" not in out
 (root/'Arcsen_QA.lua').write_text(out)
 print('Wrote',len(out.encode()),'bytes',len(out.splitlines()),'lines')

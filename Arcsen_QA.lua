@@ -2,7 +2,7 @@
 -- Source: 825b7ad2dbebd0ee17bf06c2ff32d20b9737a753, blob 6d524df9d85a601eb5e77170fa274f50ada1b56f.
 -- Install under the approved ExperienceSettings ScreenGui in an owned test experience.
 -- Server provisions the QA grant. This script only consumes it; it never grants access.
-local ver={sion=" UIs 7.3.52-rc.1.2.3 · QA2.2 ",channel="Private QA"}
+local ver={sion=" UIs 7.3.52-rc.1.2.3 · QA2.3 ",channel="Private QA"}
 local entry=script
 local s={Players=game:GetService("Players"),TweenService=game:GetService("TweenService"),
     TextService=game:GetService("TextService"),UserInputService=game:GetService("UserInputService"),RunService=game:GetService("RunService")}
@@ -32,11 +32,16 @@ local function hostStatus(initial)
         holder=top and top:FindFirstChild("Holder")
         vAI=holder and holder:FindFirstChild("z8_ChatGPT")
     end
-    if not Menu or not Menu:IsA("GuiObject") or Menu.Parent~=root
-        or not gpt or not gpt:IsA("Frame") or gpt.Parent~=Menu
-        or not top or top.Parent~=Menu or not holder or holder.Parent~=top
-        or not vAI or not vAI:IsA("GuiButton") or vAI.Parent~=holder then
-        return "QA_NATIVE_HIERARCHY_REQUIRED"
+    -- Existing incompatible objects are not treated as pending replication.
+    if (Menu and (not Menu:IsA("GuiObject") or Menu.Parent~=root))
+        or (gpt and (not gpt:IsA("Frame") or gpt.Parent~=Menu))
+        or (top and (not top:IsA("GuiObject") or top.Parent~=Menu))
+        or (holder and (not holder:IsA("GuiObject") or holder.Parent~=top))
+        or (vAI and (not vAI:IsA("GuiButton") or vAI.Parent~=holder)) then
+        return "QA_NATIVE_HIERARCHY_REQUIRED",false
+    end
+    if not Menu or not gpt or not top or not holder or not vAI then
+        return "QA_NATIVE_HIERARCHY_REQUIRED",initial==true
     end
     if initial and #gpt:GetChildren()>0 then return "QA_NATIVE_FRAME_NOT_EMPTY" end
     return "QA_HOST_AUTHORIZED"
@@ -53,14 +58,18 @@ local function report(state,code,identity,host)
     end
     if state=="Ready" then print("[Arcsen] QA_READY (Local Fixture)") else warn("[Arcsen] "..state.." · "..code) end
 end
-local identity,host=testerStatus(),hostStatus(true)
--- Arrival ordering is bounded. An explicit false grant is never reinterpreted.
+local identity=testerStatus()
+local host,hierarchyPending=hostStatus(true)
+-- One shared two-second readiness window. Only an approved, owned host can wait
+-- for missing GUI children; an explicit denial is never reinterpreted.
 for _=1,10 do
-    if identity~="QA_IDENTITY_SERVER_PENDING" then break end
+    local pendingIdentity=identity=="QA_IDENTITY_SERVER_PENDING"
+    local pendingHierarchy=identity=="QA_IDENTITY_VERIFIED" and hierarchyPending==true
+    if not pendingIdentity and not pendingHierarchy then break end
     task.wait(.2)
     identity=testerStatus()
+    host,hierarchyPending=hostStatus(true)
 end
-host=hostStatus(true)
 if identity=="QA_IDENTITY_SERVER_PENDING" then identity="QA_IDENTITY_SERVER_UNAVAILABLE" end
 if identity~="QA_IDENTITY_VERIFIED" or host~="QA_HOST_AUTHORIZED" then
     report("Failed",identity~="QA_IDENTITY_VERIFIED" and identity or host,identity,host)
@@ -3196,12 +3205,34 @@ loc.API.DrawMessageCore = function(chatID, index, message, mount)
         local isUser=message.role=="user"
         local formats=isUser and loc.API.InputFormatting.messageRuns(message)
         loc.ChatRenderLayoutIndex=(loc.ChatRenderLayoutIndex or 0)+1
-        local body=meg(message.text,isUser and "You" or "Arcsen · Local Fixture",isUser and "Right" or "Left",false,
+        local body,nodes=meg(message.text,isUser and "You" or "Arcsen · Local Fixture",isUser and "Right" or "Left",false,
             isUser and 100 or 150,isUser and 180 or 220,255,nil,{
                 PresentationParent=c_scr,PresentationOrder=loc.ChatRenderLayoutIndex,
                 RichText=formats~=nil,DisplayRichText=formats and loc.API.InputFormatting.render(message.text,formats,false) or nil
             })
         if mount then mount.body=body end
+        if body and nodes and not isUser and message.rc124IllustrationFixture then
+            local descriptor=loc.API.RC124IllustrationFixture(message.rc124IllustrationFixture)
+            local function ownsView()
+                return loc.API.NativeFixture.authorized() and body.Parent~=nil and (not mount or mount.current())
+            end
+            if descriptor and ownsView() then
+                local defs,order,issue,geometry=loc.API.ValidateNativeInteractivePanel(descriptor)
+                if not defs then
+                    nodes.Message.Text=message.text.."\n"..loc.API.NativeDiagnosticText("Schema Validation",1,"interactive-panel",issue)
+                else
+                    local ok,rendered=pcall(loc.API.RenderNativeResponse,nodes.Out,
+                        {{kind="block",index=1,data=descriptor,validated=true,panel={defs=defs,order=order,geometry=geometry}}},
+                        nodes.Message.TextColor3,nodes.Message.TextSize,nodes.Message.Font,{authorized=ownsView})
+                    if ok and rendered and ownsView() then rendered.LayoutOrder=2
+                    else
+                        if rendered and typeof(rendered)=="Instance" then rendered:Destroy() end
+                        for _,child in ipairs(nodes.Out:GetChildren()) do if child.Name=="NativeResponse" then child:Destroy() end end
+                        if ownsView() then nodes.Message.Text=message.text.."\nNative illustration unavailable within this authorized host." end
+                    end
+                end
+            end
+        end
         return body
     end
     return nil
@@ -3783,6 +3814,72 @@ loc.API.BuildImageQueryIntent=function(raw)
     return {subject=subject,query=query,kind=kind,excludeDrawings=excludeDrawings}
 end
 
+-- A title match is only metadata evidence, never a guarantee of the pixels.
+-- Unknown cross-language titles are not treated as positively relevant.
+loc.API.ImageTitleRelevance=function(intent,title)
+    local subject=type(intent)=="table" and intent.subject
+    if type(subject)~="string" or #subject<2 or #subject>180 or not utf8.len(subject)
+        or type(title)~="string" or #title>1024 or not utf8.len(title) then return "unknown" end
+    local lower=title:lower()
+    if intent.excludeDrawings then
+        for _,word in ipairs({"illustration","drawing","diagram","vector","cartoon","render"}) do
+            if lower:match("%f[%w]"..word.."s?%f[%W]") then return "mismatch" end
+        end
+        if lower:find("ภาพวาด",1,true) then return "mismatch" end
+    end
+    local requested=subject:lower()
+    if requested:find("[\128-\255]") then
+        return lower:find(requested,1,true) and "match" or "unknown"
+    end
+    local stop={the=true,a=true,an=true,of=true,["and"]=true,["or"]=true,with=true,from=true,
+        ["for"]=true,["in"]=true,on=true,at=true,to=true}
+    local function word(token)
+        if #token>3 and token:sub(-1)=="s" and token:sub(-2)~="ss" then return token:sub(1,-2) end
+        return token
+    end
+    local tokens,count={},0
+    for token in requested:gmatch("[%w]+") do
+        if not stop[token] then
+            token=word(token)
+            if not tokens[token] then tokens[token]=true; count+=1 end
+        end
+    end
+    if count==0 or count>12 then return "unknown" end
+    local matched={}
+    for token in lower:gmatch("[%w]+") do matched[word(token)]=true end
+    for token in pairs(tokens) do if not matched[token] then return "mismatch" end end
+    return "match"
+end
+
+-- A retrieved candidate is never automatically selected. This data-only filter
+-- accepts exact URLs from the current result set and preserves surrounding prose.
+-- It does not search, fetch, or authorize any image.
+loc.API.FilterRetrievedImageSources=function(messages,results,intent)
+    local permitted,seen,selected,urls={},{},{},{}
+    for i=1,math.min(5,#results) do
+        local item=results[i]
+        local url=type(item)=="table" and item.url
+        if type(url)=="string" and #url<=2048 and url:match("^https://") and not url:find("[%c%s]")
+            and not permitted[url] and (intent==nil or loc.API.ImageTitleRelevance(intent,item.title)=="match") then permitted[url]=item end
+    end
+    for _,message in ipairs(messages) do
+        local retained={}
+        for _,url in ipairs(type(message.imageSources)=="table" and message.imageSources or {}) do
+            local candidate=type(url)=="string" and permitted[url]
+            if candidate and not seen[url] then
+                seen[url]=true
+                retained[#retained+1]=url
+                urls[#urls+1]=url
+                selected[#selected+1]={message=message,result=candidate}
+            end
+        end
+        message.imageSources=retained
+    end
+    return selected,urls
+end
+
+-- Data-only image-intent routing, independent of permission to retrieve.
+-- The native fixture can recognize requests without activating a transport.
 loc.API.ClassifyImageIntent=function(raw)
     if type(raw)~="string" or #raw>8192 or not utf8.len(raw) then return "none" end
     local t=raw:lower():gsub("^%s+",""):gsub("[%s%.!%?]+$","")
@@ -3890,6 +3987,4172 @@ loc.API.ShouldSearchImages = function(userText)
     return hasImageAction ~= nil and hasImageAction ~= false
 end
 
+do local w=loc.API.Workspace
+    w.redact=function(text)
+        local active=loc.API.Active or {}
+        for _,secret in ipairs({active.APIKey or "",active.WebSearchKey or ""}) do
+            if type(secret)=="string" and #secret>=4 then
+                text=text:gsub(secret:gsub("([^%w])","%%%1"),"[redacted]")
+            end
+        end
+        text=text:gsub("([Bb]earer%s+)[%w_.%-%+/=]+","%1[redacted]")
+        text=text:gsub("sk%-%w[%w_%-]+","[redacted]"):gsub("AIza[%w_%-]+","[redacted]")
+        text=text:gsub("gh[pousr]_[%w_]+","[redacted]"):gsub("github_pat_[%w_]+","[redacted]")
+        text=text:gsub("tvly%-[%w_%-]+","[redacted]"):gsub("eyJ[%w_%-]+%.[%w_%-]+%.[%w_%-]+","[redacted]")
+        return text
+    end
+end
+do local w=loc.API.Workspace
+    w.contextLimits={["16 KB"]=16384,["48 KB"]=49152,["96 KB"]=98304}
+    w.contextSetting=function(value)
+        return type(value)=="string" and w.contextLimits[value] and value or "48 KB"
+    end
+    -- BF-02: inspect only the target conversation, before context trimming.
+    -- Never infer a first turn from an empty budget, a retry, or Global Memory.
+    w.sessionContinuity=function(chat,userIndex)
+        local list=type(chat)=="table" and chat.Messages
+        if type(list)~="table" or type(userIndex)~="number" or userIndex%1~=0
+            or userIndex<1 or type(list[userIndex])~="table" or list[userIndex].role~="user" then return "unknown" end
+        if userIndex==1 then return "new" end
+        local assistant=false
+        for i=userIndex-1,math.max(1,userIndex-200),-1 do
+            local message=list[i]
+            if type(message)=="table" then
+                if message.role=="assistant" then assistant=true
+                elseif message.role=="user" and assistant then return "existing" end
+            end
+        end
+        -- An incomplete/damaged history is not evidence of a new conversation.
+        return "unknown"
+    end
+    w.continuityHint=function(status)
+        if status=="new" then
+            return "\n\nSESSION CONTINUITY: This is the first turn of this chat. Greet naturally if appropriate; answer direct requests directly."
+        elseif status=="existing" then
+            return "\n\nSESSION CONTINUITY: This chat has prior turns. Respond directly without repeated greetings, introductions or unnecessary name repetition. Respond naturally to an explicit greeting. Do not invent omitted history."
+        end
+        return "\n\nSESSION CONTINUITY: Prior context is uncertain. Respond directly without assuming this is a new chat or inventing history."
+    end
+    w.context=function(chat,userIndex,compose)
+        local continuity=w.sessionContinuity(chat,userIndex)
+        local list=chat.Messages
+        local current=list[userIndex]
+        if not current or current.role~="user" then return {},0,0,continuity end
+        local function pack(message)
+            local text=tostring(compose(message) or "")
+            return {role=message.role,content=text,attachments=message.attachments},#text
+        end
+        local entry,size=pack(current)
+        local limit=w.contextLimits[w.contextSetting(chat.ContextBudget)]
+        local groups,used,count={},size,1
+        local endIndex=userIndex-1
+        while endIndex>0 and count<200 do
+            local start=endIndex
+            while start>0 and list[start].role~="user" and endIndex-start<199 do start-=1 end
+            if start==0 or list[start].role~="user" or start==endIndex then break end
+            local turn,bytes={},0
+            for i=start,endIndex do
+                local message=list[i]
+                if message.role=="user" or message.role=="assistant" then
+                    local item,length=pack(message)
+                    turn[#turn+1]=item; bytes+=length
+                    if used+bytes>limit then break end
+                end
+            end
+            if used+bytes>limit or #turn<2 or count+#turn>200 then break end
+            groups[#groups+1]=turn; used+=bytes; count+=#turn; endIndex=start-1
+        end
+        local result={}
+        for i=#groups,1,-1 do
+            for _,message in ipairs(groups[i]) do result[#result+1]=message end
+        end
+        result[#result+1]=entry
+        return result,used,endIndex,continuity
+    end
+end
+loc.API.AttachmentFiles={}
+do local api=loc.API; local files=api.AttachmentFiles
+    local function binaryFormat(data)
+        if data:sub(1,8)=="\137PNG\r\n\26\n" then return "image","image/png" end
+        if data:byte(1)==255 and data:byte(2)==216 then return "image","image/jpeg" end
+        if data:sub(1,4)=="RIFF" and data:sub(9,12)=="WEBP" then return "image","image/webp" end
+        if data:sub(1,5)=="%PDF-" then return "document","application/pdf" end
+    end
+
+    function files.checkData(kind,mime,data)
+        if type(data)~="string" then return false,"File removed or could not be read." end
+        if kind=="text" then
+            local redact=api.Workspace and api.Workspace.redact
+            local lower=data:lower()
+            if (redact and redact(data)~=data) or data:find("-----BEGIN [A-Z ]*PRIVATE KEY-----")
+                or lower:find('["\']?api[_%-]?key["\']?%s*[:=]%s*["\']?[%w_%-]+')
+                or lower:find('["\']?password["\']?%s*[:=]%s*["\']?[%w_%-]+') then
+                return false,"File appears to contain credentials and was not attached."
+            end
+        else
+            if #data>4*1024*1024 then return false,"Images and PDFs must be 4 MB or smaller." end
+            local actualKind,actualMime=binaryFormat(data)
+            if actualKind~=kind or actualMime~=mime then return false,"File content does not match its image or PDF type." end
+        end
+        return true
+    end
+
+end
+-- Locate only a complete top-level object, respecting quoted strings and escapes.
+-- A missing close is recoverable only at EOF, a fresh native opener, or a
+-- new prose line. Never invent JSON data, guess an incomplete object, or
+-- interpret recovered tail text as an action.
+do
+    local types={
+        ["interactive-panel"]="Interactive Panel",["interactive-table"]="Interactive Table",["numeric-demo"]="Numeric Demo",
+        chart="Chart",table="Table",stat="Statistic",heading="Heading",divider="Divider",progress="Progress",image="Image",["code-block"]="Content Preview"
+    }
+    local wireReasons={
+        ["object-required"]="Expected a JSON object after the opening marker.",
+        ["incomplete-json"]="JSON ended before the object was complete.",
+        ["incomplete-or-size-limit"]="JSON is incomplete or exceeds 16 KB.",
+        ["invalid-json"]="JSON could not be decoded.",
+        ["nesting-limit"]="JSON exceeds 64 nesting levels.",
+        ["size-limit"]="JSON exceeds 16 KB.",
+        ["mismatched-brackets"]="JSON brackets or braces do not match.",
+        ["nested-marker"]="JSON contains a nested Native or action marker.",
+        ["missing-close"]="Expected a Native closing marker.",
+        ["missing-close-invalid-json"]="JSON could not be decoded before the missing closing marker.",
+        ["missing-close-invalid-schema"]="Object did not qualify for missing-marker recovery.",
+        ["component-limit"]="The answer exceeds 12 Native components.",
+        ["illustration-budget"]="The answer exceeds 440 illustration geometry units. Simplify the drawings."
+    }
+    loc.API.NativeKnownType=function(kind) return type(kind)=="string" and types[kind]~=nil end
+    loc.API.NativeDiagnosticText=function(stage,index,kind,issue)
+        if not (ver.sion:find("-pre.",1,true) or ver.sion:find("-rc.",1,true)) then
+            return "[Native component unavailable]"
+        end
+        local name=type(kind)=="string" and types[kind] or "Unknown"
+        if (loc.API.ChatPreferences or {}).ErrorDetail=="Simple" then
+            return "Native UI unavailable · "..name.."\nCheck the component fields or retry the response."
+        end
+        local lines={
+            "Native UI unavailable",
+            "Stage: "..stage.." · Component #"..tostring(index or 1).." · "..name,
+            "Path: "..issue.path:sub(1,150).." · "..issue.code,
+            "Reason: "..issue.reason
+        }
+        if issue.expected then lines[#lines+1]="Expected: "..issue.expected end
+        return table.concat(lines,"\n")
+    end
+    loc.API.NativeWireIssue=function(code)
+        return {path="$",code=code,reason=wireReasons[code] or "The Native block could not be read."}
+    end
+end
+
+loc.API.NativeScalar = function(v)
+    if type(v)=="table" and loc.API.NativeSchema and loc.API.NativeSchema.colorCell then
+        return loc.API.NativeSchema.colorHex(loc.API.NativeSchema.colorCell(v)) or ""
+    end
+    if type(v)=="string" then
+        if #v > 4000 then return "[Text exceeds component limit]" end
+        return v
+    end
+    if type(v)=="number" and v==v and math.abs(v)<math.huge then return tostring(v) end
+    if type(v)=="boolean" then return tostring(v) end
+    return ""
+end
+-- Shared validator for rendering and Beta-OFF/copy fallback. No model-defined
+-- behavior, instance access, callbacks, expressions or persistence.
+loc.API.ValidateNativeNumericDemo = function(d)
+    local schema=loc.API.NativeSchema
+    return schema.fields(d,{type=true,label=true,min=true,max=true,value=true,step=true,dynamicColor=true,title=true})
+        and d.type=="numeric-demo" and schema.short(d.label) and (d.title==nil or schema.short(d.title))
+        and (d.dynamicColor==nil or type(d.dynamicColor)=="boolean") and schema.numericRangeIssue(d,"$")==nil
+end
+
+-- Closed schema: no behavior supplied by the model, no cross-panel binding.
+-- Shared schema helpers for data-only Native components.
+loc.API.NativeSchema = {
+    limits={states=6,derived=6,formulaDepth=5,formulaNodes=90,conditionDepth=5,conditionNodes=120,
+        rows=12,rowWidth=3,leaves=24,layoutDepth=4,containers=16,children=8,charts=4,pies=1,tables=2,chartItems=6}
+}
+do
+    local function fields(t,allowed)
+        if type(t)~="table" then return false end
+        for k in pairs(t) do if not allowed[k] then return false end end
+        return true
+    end
+    local function array(t,lo,hi)
+        if type(t)~="table" or #t<lo or #t>hi then return false end
+        local n=#t
+        for k in pairs(t) do
+            if type(k)~="number" or k%1~=0 or k<1 or k>n then return false end
+        end
+        for i=1,n do if t[i]==nil then return false end end
+        return true
+    end
+    local function short(v)
+        return type(v)=="string" and #v<=120 and v:find("%S")~=nil and not v:find("%c")
+    end
+    local function number(v)
+        return type(v)=="number" and v==v and math.abs(v)<=1e12
+    end
+    local function id(v)
+        return type(v)=="string" and #v<=24 and v:match("^[A-Za-z][A-Za-z0-9_]*$")~=nil
+    end
+    local schema=loc.API.NativeSchema
+    schema.fields=fields
+    schema.array=array
+    schema.short=short
+    schema.number=number
+    schema.id=id
+    schema.index=function(path,i) return path.."["..i.."]" end
+    schema.report=function()
+        local report={}
+        function report.fail(path,code,reason,expected)
+            -- Only call with paths and descriptions built from the schema, never payload keys or values.
+            report.issue=report.issue or {path=path,code=code,reason=reason,expected=expected}
+            return false
+        end
+        return report
+    end
+    schema.numericRangeIssue=function(d,path)
+        local report=schema.report()
+        local fail=report.fail
+        for _,key in ipairs({"min","max","value","step"}) do
+            local value=d[key]
+            if not number(value) or math.abs(value)>10000 or value%1~=0 then
+                fail(path.."."..key,"NUMBER_STATE_INTEGER","Expected an integer from -10000 to 10000.")
+                return report.issue
+            end
+        end
+        local span=d.max-d.min
+        if span<=0 then fail(path..".max","NUMBER_STATE_RANGE","Maximum must be greater than minimum.")
+        elseif d.step<=0 or span%d.step~=0 or span/d.step>1000 then
+            fail(path..".step","NUMBER_STATE_STEP","Expected a positive step that divides the range into at most 1000 intervals.")
+        elseif d.value<d.min or d.value>d.max or (d.value-d.min)%d.step~=0 then
+            fail(path..".value","NUMBER_STATE_GRID","Initial value must be within the range and on the step grid.")
+        end
+        return report.issue
+    end
+    schema.checkFields=function(value,allowed,path,fail)
+        if type(value)~="table" then return fail(path,"OBJECT_REQUIRED","Expected a JSON object.") end
+        local unsupported
+    for key in pairs(value) do
+        if not allowed[key] then
+            local name=type(key)=="string" and #key<=40 and key:match("^[A-Za-z_][A-Za-z0-9_]*$") and key or "<field>"
+            -- Values and arbitrary/non-identifier keys stay out of diagnostics.
+            local redact=loc.API.Workspace and loc.API.Workspace.redact
+            if redact and redact(name)~=name then name="<field>" end
+            if not unsupported or name<unsupported then unsupported=name end
+        end
+    end
+    if unsupported then return fail(path.."."..unsupported,"UNSUPPORTED_FIELD","Object contains a field outside its allowlist.","Use only fields for this component or expression.") end
+        return true
+    end
+end
+
+do
+    local schema=loc.API.NativeSchema
+    local operations={
+        add={2,function(a,b) return a+b end},
+        subtract={2,function(a,b) return a-b end},
+        multiply={2,function(a,b) return a*b end},
+        divide={2,function(a,b) if b~=0 then return a/b end end},
+        modulo={2,function(a,b) if b~=0 then return a%b end end},
+        percentage={2,function(a,b) if b~=0 then return a/b*100 end end},
+        min={2,math.min}, max={2,math.max},
+        clamp={3,function(a,b,c) if b<=c then return math.clamp(a,b,c) end end},
+        round={1,math.round}, abs={1,math.abs}
+    }
+    local function validate(expr,visit,budget,depth,path,fail)
+        budget.left-=1
+        if budget.left<0 or depth>schema.limits.formulaDepth then
+            return fail(path,"FORMULA_BUDGET","Derived expression exceeds its complexity limit.","Depth ≤5 and 90 expression nodes per panel.")
+        end
+        if schema.number(expr) then return true end
+        if type(expr)~="table" then
+            return fail(path,"FORMULA_EXPRESSION","Expected a finite numeric literal, ref object, or operation.","Magnitude ≤1e12.")
+        end
+        if expr.ref~=nil then
+            if not schema.checkFields(expr,{ref=true},path,fail) then return false end
+            if not schema.id(expr.ref) then return fail(path..".ref","REFERENCE_ID","Expected a local state ID.") end
+            return visit(expr.ref,path..".ref")
+        end
+        if not schema.checkFields(expr,{op=true,args=true},path,fail) then return false end
+        local op=type(expr.op)=="string" and operations[expr.op]
+        if not op then
+            return fail(path..".op","FORMULA_OPERATOR","Unsupported arithmetic operator.",
+                "add, subtract, multiply, divide, modulo, percentage, min, max, clamp, round, abs.")
+        end
+        if not schema.array(expr.args,op[1],op[1]) then
+            return fail(path..".args","FORMULA_ARITY","Wrong number of arithmetic arguments.",tostring(op[1]).." arguments.")
+        end
+        for i,arg in ipairs(expr.args) do
+            if not validate(arg,visit,budget,depth+1,schema.index(path..".args",i),fail) then return false end
+        end
+        return true
+    end
+    local function evaluate(expr,values)
+        if type(expr)=="number" then return expr end
+        if expr.ref then return values[expr.ref] end
+        local args={}
+        for i,arg in ipairs(expr.args) do
+            local value=evaluate(arg,values)
+            if value==nil then return nil end
+            args[i]=value
+        end
+        local result=operations[expr.op][2](table.unpack(args))
+        if schema.number(result) then return result end
+        return nil
+    end
+    schema.derivedOrder=function(defs,declared,fail)
+        local order,marks,budget={},{},{left=schema.limits.formulaNodes}
+        local function visit(id,path)
+            local def=defs[id]
+            if not def or def.kind~="number" then return fail(path,"NUMERIC_REFERENCE","Expected a declared local number or derived state.") end
+            if marks[id]==1 then return fail(path,"DERIVED_CYCLE","This reference creates a circular derived dependency.") end
+            if not def.path or marks[id]==2 then return true end
+            marks[id]=1
+            if not validate(def.expr,visit,budget,1,def.path..".expr",fail) then return false end
+            marks[id]=2
+            order[#order+1]=id
+            return true
+        end
+        for i,entry in ipairs(declared) do
+            if not visit(entry.id,schema.index("derived",i)..".id") then return nil end
+        end
+        return order
+    end
+    schema.recompute=function(values,defs,order)
+        for _,id in ipairs(order) do values[id]=evaluate(defs[id].expr,values) end
+    end
+    schema.initial=function(defs,order)
+        local values={}
+        for id,def in pairs(defs) do values[id]=def.value end
+        schema.recompute(values,defs,order)
+        return values
+    end
+    schema.display=function(value)
+        if type(value)=="number" then return string.format("%.10g",value) end
+        return value==nil and "Unavailable" or tostring(value)
+    end
+end
+
+do
+    local schema=loc.API.NativeSchema
+    local logic={["and"]=2,["or"]=2,["not"]=1}
+    local comparisons={
+        eq=function(a,b) return a==b end,
+        ne=function(a,b) return a~=b end,
+        gt=function(a,b) return a>b end,
+        lt=function(a,b) return a<b end,
+        ge=function(a,b) return a>=b end,
+        le=function(a,b) return a<=b end,
+    }
+    local function operandKind(value,defs)
+        if schema.number(value) then return "number" end
+        if schema.short(value) then return "choice" end
+        if type(value)=="boolean" then return "boolean" end
+        if schema.fields(value,{ref=true}) and schema.id(value.ref) and defs[value.ref] then return defs[value.ref].kind end
+        return nil
+    end
+    local function validate(expr,defs,budget,depth,path,fail)
+        budget.left-=1
+        if budget.left<0 or depth>schema.limits.conditionDepth then
+            return fail(path,"CONDITION_BUDGET","Condition exceeds its complexity limit.","Depth ≤5 and 120 condition nodes per panel.")
+        end
+        if operandKind(expr,defs)=="boolean" then return true end
+        if type(expr)=="table" and expr.ref~=nil then
+            if not schema.checkFields(expr,{ref=true},path,fail) then return false end
+            return fail(path..".ref","BOOLEAN_REFERENCE","A standalone condition must reference a declared boolean state.")
+        end
+        if not schema.checkFields(expr,{op=true,args=true},path,fail) then return false end
+        local op=type(expr.op)=="string" and expr.op
+        local count=op and logic[op]
+        if not count and not (op and comparisons[op]) then
+            return fail(path..".op","CONDITION_OPERATOR","Unsupported comparison or logical operator.","eq, ne, gt, lt, ge, le, and, or, not.")
+        end
+        if not schema.array(expr.args,count or 2,count or 2) then
+            return fail(path..".args","CONDITION_ARITY","Wrong number of condition arguments.",tostring(count or 2).." arguments.")
+        end
+        for i,arg in ipairs(expr.args) do
+            local argPath=schema.index(path..".args",i)
+            if count then
+                if not validate(arg,defs,budget,depth+1,argPath,fail) then return false end
+            else
+                local kind=operandKind(arg,defs)
+                if not kind or ((op~="eq" and op~="ne") and kind~="number") then
+                    return fail(argPath,"CONDITION_OPERAND","Invalid comparison operand.","eq/ne use scalars or local refs. Ordered comparisons require numbers.")
+                end
+            end
+        end
+        return true
+    end
+    local function resolve(value,values)
+        if type(value)=="table" then return values[value.ref] end
+        return value
+    end
+    local function evaluate(expr,values)
+        if type(expr)~="table" or expr.ref then return resolve(expr,values) end
+        local op,args=expr.op,expr.args
+        if logic[op] then
+            local a=evaluate(args[1],values)
+            if a==nil then return nil end
+            if op=="not" then return not a end
+            if op=="and" and not a then return false end
+            if op=="or" and a then return true end
+            return evaluate(args[2],values)
+        end
+        local a,b=resolve(args[1],values),resolve(args[2],values)
+        if a==nil or b==nil then return nil end
+        return comparisons[op](a,b)
+    end
+    local colors={Blue=true,Green=true,Purple=true,Red=true,Amber=true,Muted=true}
+    local controls={slider=true,checkbox=true,select=true,button=true,["color-picker"]=true}
+    schema.validatePresentation=function(c,allowed,defs,budget,path,fail)
+        allowed.when=true
+        if c.when~=nil and not validate(c.when,defs,budget,1,path..".when",fail) then return false end
+        if controls[c.type] then
+            allowed.enableWhen=true
+            if c.enableWhen~=nil and not validate(c.enableWhen,defs,budget,1,path..".enableWhen",fail) then return false end
+        elseif c.enableWhen~=nil then
+            return fail(path..".enableWhen","UNSUPPORTED_FIELD","Only slider, checkbox, select, button and color-picker support enableWhen.")
+        end
+        local function branch(rule,key,check,expected)
+            local field=path.."."..key
+            if not schema.checkFields(rule,{["if"]=true,["then"]=true,["else"]=true},field,fail) then return false end
+            if not check(rule["then"]) then return fail(field..".then","CONDITION_BRANCH","Invalid true branch.",expected) end
+            if not check(rule["else"]) then return fail(field..".else","CONDITION_BRANCH","Invalid false branch.",expected) end
+            return validate(rule["if"],defs,budget,1,field..".if",fail)
+        end
+        if c.type~="chart" and c.type~="interactive-table" and c.type~="color-swatch"
+            and c.type~="gradient-swatch" and c.type~="color-picker" then
+            allowed.textWhen=true; allowed.colorWhen=true
+            if c.textWhen~=nil and not branch(c.textWhen,"textWhen",schema.short,"Nonempty text of 1–120 bytes. To hide a leaf, use when with a fixed label.") then return false end
+            if c.colorWhen~=nil and not branch(c.colorWhen,"colorWhen",function(name)
+                return type(name)=="string" and colors[name]==true
+            end,"Blue, Green, Purple, Red, Amber, Muted.") then return false end
+        end
+        return true
+    end
+    schema.validateCondition=validate
+    schema.condition=function(expr,values)
+        return expr==nil or evaluate(expr,values)==true
+    end
+    schema.branch=function(rule,values,default)
+        if not rule then return default end
+        return schema.condition(rule["if"],values) and rule["then"] or rule["else"]
+    end
+end
+
+do
+    local schema=loc.API.NativeSchema
+    local containers={stack=true,column=true,row=true,columns=true,grid=true,card=true,tabs=true,collapse=true,
+        group=true,overlay=true,responsive=true}
+    local function range(min,max)
+        return function(value) return schema.number(value) and value>=min and value<=max end
+    end
+    local function choice(...)
+        local options={}
+        for _,name in ipairs({...}) do options[name]=true end
+        return function(value) return type(value)=="string" and options[value]==true end
+    end
+    local pixels=range(0,480)
+    local function width(value)
+        return pixels(value) or (schema.fields(value,{scale=true}) and range(0.05,1)(value.scale))
+    end
+    local rgb=function(value)
+        if not schema.array(value,3,3) then return false end
+        for _,channel in ipairs(value) do
+            if not schema.number(channel) or channel%1~=0 or channel<0 or channel>255 then return false end
+        end
+        return true
+    end
+    schema.rgb=rgb
+    function schema.readColor(value)
+        if rgb(value) then return value end
+        if type(value)~="string" or #value>32 then return nil end
+        local hex=value:match("^#?(%x%x%x%x%x%x)$")
+        if hex then return {tonumber(hex:sub(1,2),16),tonumber(hex:sub(3,4),16),tonumber(hex:sub(5,6),16)} end
+        local r,g,b=value:match("^%s*(%d%d?%d?)%s*,%s*(%d%d?%d?)%s*,%s*(%d%d?%d?)%s*$")
+        local channels={tonumber(r),tonumber(g),tonumber(b)}
+        if rgb(channels) then return channels end
+    end
+    function schema.colorHex(value)
+        if rgb(value) then return string.format("#%02X%02X%02X",value[1],value[2],value[3]) end
+    end
+    function schema.colorCell(value)
+        return schema.fields(value,{color=true}) and rgb(value.color) and value.color or nil
+    end
+    function schema.validateColorLeaf(c,defs,path,fail)
+        local allowed={type=true,label=true,when=true,style=true}
+        local function dimension(value,low,high)
+            return value==nil or (schema.number(value) and value%1==0 and value>=low and value<=high)
+        end
+        if c.type=="gradient-swatch" then
+            allowed.stops=true; allowed.rotation=true; allowed.size=true; allowed.radius=true
+            if not schema.array(c.stops,2,6) or not dimension(c.rotation,0,359) then
+                return fail(path,"COLOR_GRADIENT","Expected 2–6 gradient stops and integer rotation 0–359.")
+            end
+            local previous=-1
+            for i,stop in ipairs(c.stops) do
+                if not schema.fields(stop,{at=true,color=true}) or not rgb(stop.color) or not schema.number(stop.at)
+                    or stop.at<=previous or stop.at>1 or (i==1 and stop.at~=0) or (i==#c.stops and stop.at~=1) then
+                    return fail(schema.index(path..".stops",i),"COLOR_STOP","Expected ascending offsets from 0 to 1 with RGB colors and both endpoints.")
+                end
+                previous=stop.at
+            end
+        elseif c.type=="color-picker" then
+            allowed.bind=true; allowed.enableWhen=true
+            if type(c.bind)~="string" or not defs[c.bind] or defs[c.bind].kind~="color" then
+                return fail(path..".bind","COLOR_BIND","Expected a declared local color state.")
+            end
+        else
+            allowed.color=true; allowed.bind=true; allowed.size=true; allowed.radius=true
+            if c.bind~=nil then
+                if type(c.bind)~="string" or not defs[c.bind] or defs[c.bind].kind~="color" or c.color~=nil then
+                    return fail(path..".bind","COLOR_BIND","Use a declared color state or a fixed color.")
+                end
+            elseif not rgb(c.color) then return fail(path..".color","COLOR_RGB","Expected three integer channels from 0 to 255.") end
+        end
+        if not dimension(c.size,12,64) or not dimension(c.radius,0,24) then
+            return fail(path,"COLOR_DIMENSIONS","Expected size 12–64 and radius 0–24.")
+        end
+        return schema.checkFields(c,allowed,path,fail)
+    end
+    local styleRules={
+        width={width,"0–480 pixels or {scale:0.05–1}"},
+        height={pixels,"0–480 pixels"},heightBind={schema.id,"local numeric state ID"},minWidth={pixels,"0–480 pixels"},maxWidth={pixels,"0–480 pixels"},
+        minHeight={pixels,"0–480 pixels"},maxHeight={pixels,"0–480 pixels"},
+        padding={range(0,24),"0–24 pixels"},flex={range(0,8),"0–8 row weight"},
+        wrap={function(v) return type(v)=="boolean" end,"boolean"},
+        horizontal={choice("left","center","right"),"left/center/right"},
+        vertical={choice("top","center","bottom"),"top/center/bottom"},
+        justify={choice("start","center","end","space-between"),"start/center/end/space-between"},
+        aspectRatio={range(0.25,4),"0.25–4 (width / height)"},
+        background={rgb,"[red,green,blue] (0–255)"},
+        transparency={range(0,1),"0–1"},stroke={rgb,"[red,green,blue] (0–255)"},
+        border={range(0,4),"0–4 pixels"},radius={range(0,24),"0–24 pixels"},
+        clip={function(v) return type(v)=="boolean" end,"boolean"},
+        layer={function(v) return range(0,12)(v) and v%1==0 end,"integer 0–12 within an overlay"},
+        breakpoint={range(140,480),"140–480 pixels (responsive containers only)"},
+    }
+    schema.layoutRegistry={types=containers,styles=styleRules}
+    function schema.validateLayoutStyle(style,kind,path,fail,defs)
+        if style==nil then return true end
+        if type(style)~="table" then return fail(path,"LAYOUT_STYLE","Expected a style object.") end
+        for key,value in pairs(style) do
+            local rule=styleRules[key]
+            if not rule then return fail(path,"LAYOUT_STYLE_FIELD","Unsupported layout style property.") end
+            if not rule[1](value) then return fail(path.."."..key,"LAYOUT_STYLE_VALUE","Expected "..rule[2]..".") end
+        end
+        if style.heightBind and (not defs[style.heightBind] or defs[style.heightBind].kind~="number" or style.height~=nil) then
+            return fail(path..".heightBind","LAYOUT_BIND","Use a declared numeric state without a fixed style.height.")
+        end
+        if (style.minWidth or 0)>(style.maxWidth or 480) or (style.minHeight or 0)>(style.maxHeight or 480) then
+            return fail(path,"LAYOUT_STYLE_RANGE","Minimum dimensions must not exceed maximum dimensions.")
+        end
+        if style.breakpoint~=nil and kind~="responsive" then
+            return fail(path..".breakpoint","LAYOUT_STYLE_SCOPE","Breakpoint requires a responsive container.")
+        end
+        if kind=="overlay" and style.height==nil and style.heightBind==nil and style.aspectRatio==nil then
+            return fail(path,"OVERLAY_HEIGHT","Supply a fixed height or aspectRatio for an overlay.")
+        end
+        return true
+    end
+    function schema.layoutGuide()
+        local keys={}
+        for key in pairs(styleRules) do keys[#keys+1]=key end
+        table.sort(keys)
+        for i,key in ipairs(keys) do keys[i]=key.." ("..styleRules[key][2]..")" end
+        return "\nCOMPOSABLE LAYOUT: Layout groups and standard leaves may use style. Use group for vertical composition, overlay with style.height or style.aspectRatio, and responsive for row-to-column at style.breakpoint (default 320px). Group visibility uses when. spacer aliases space. Keep text and controls readable on narrow screens. Optional styles: "..table.concat(keys,", ")..".\n"
+    end
+    function schema.fitWidth(style,available,defaultWidth)
+        local value=style.width
+        if type(value)=="table" then value=value.scale*available end
+        return math.floor(math.min(available,math.clamp(value or defaultWidth,style.minWidth or 0,style.maxWidth or math.max(480,available))))
+    end
+    function schema.layoutLines(width,items,kind,columns,gap,style)
+        local lines={{}}
+        local used=0
+        local horizontal=kind=="row" or kind=="columns" or (kind=="responsive" and width>=(style.breakpoint or 320))
+        local grid=kind=="grid"
+        for _,item in ipairs(items) do
+            local line=lines[#lines]
+            local defaultWidth=grid and math.floor((width-(columns-1)*gap)/columns)
+                or horizontal and (style.wrap==false and math.max(1,(width-(#items-1)*gap)/#items) or math.max(96,(width-(#items-1)*gap)/#items))
+                or width
+            item.width=schema.fitWidth(item.style,width,defaultWidth)
+            if #line>0 and ((grid and #line>=columns) or (not horizontal and not grid) or used+gap+item.width>width) then
+                line={}
+                lines[#lines+1]=line
+                used=0
+            end
+            used+=item.width+(#line>0 and gap or 0)
+            line[#line+1]=item
+        end
+        for _,line in ipairs(lines) do
+            local sum,weight=0,0
+            for _,item in ipairs(line) do
+                sum+=item.width
+                weight+=item.style.flex or 0
+            end
+            local spare=math.max(0,width-sum-math.max(0,#line-1)*gap)
+            for _,item in ipairs(line) do
+                if weight>0 and item.style.flex then
+                    item.width=math.floor(math.min(item.style.maxWidth or width,item.width+spare*item.style.flex/weight))
+                end
+            end
+        end
+        return lines
+    end
+    schema.isLayout=function(node)
+        return type(node)=="table" and type(node.type)=="string" and containers[node.type]==true
+    end
+    schema.gridColumns=function(width,count,desired,gap)
+        if count<=1 or desired<=1 then return 1 end
+        local capacity=math.floor((width+gap)/(110+gap))
+        return math.max(1,math.min(count,desired,capacity))
+    end
+    schema.walkLeaves=function(d,visit)
+        local function walk(node)
+            if not schema.isLayout(node) then visit(node)
+            elseif node.type=="tabs" then
+                for _,tab in ipairs(node.tabs) do walk(tab.content) end
+            else
+                for _,child in ipairs(node.children) do walk(child) end
+            end
+        end
+        if d.layout then walk(d.layout)
+        else
+            for _,row in ipairs(d.rows) do for _,c in ipairs(row) do visit(c) end end
+        end
+    end
+end
+
+do
+    local schema=loc.API.NativeSchema
+    local coordinates={scatter={"x","y"},candlestick={"open","high","low","close"}}
+    schema.chartItems=function(chart)
+        return chart.series or chart.points or chart.ohlc
+    end
+    schema.chartSample=function(kind,item,values)
+        local keys=coordinates[kind]
+        if not keys then
+            local v=values[item.bind]
+            return schema.number(v) and v>=0 and v or nil
+        end
+        local sample={}
+        for i,key in ipairs(keys) do
+            local source=item[key]
+            local value=type(source)=="number" and source or values[source.ref]
+            if not schema.number(value) then return nil end
+            sample[i]=value
+        end
+        if kind=="candlestick" and (sample[2]<math.max(sample[1],sample[4]) or sample[3]>math.min(sample[1],sample[4])) then
+            return nil
+        end
+        return sample
+    end
+    schema.chartDisplay=function(kind,sample)
+        if type(sample)~="table" then return schema.display(sample) end
+        local text={}
+        for i,value in ipairs(sample) do text[i]=schema.display(value) end
+        return table.concat(text,kind=="scatter" and ", " or " | ")
+    end
+    schema.validateChart=function(c,fields,defs,initial,path,fail)
+        local kind=c.chartType
+        fields.chartType=true
+        local keys=type(kind)=="string" and coordinates[kind]
+        if keys then
+            fields.xLabel=true; fields.yLabel=true
+            for _,axis in ipairs({"xLabel","yLabel"}) do
+                if c[axis]~=nil and not schema.short(c[axis]) then return fail(path.."."..axis,"CHART_AXIS","Expected a short axis label.") end
+            end
+            local field=kind=="scatter" and "points" or "ohlc"
+            fields[field]=true
+            local list=path.."."..field
+            if not schema.array(c[field],1,schema.limits.chartItems) then
+                return fail(list,"CHART_ITEMS","Missing or invalid reactive chart entries.","1–6 objects. Scatter uses points; candlestick uses ohlc.")
+            end
+            local allowed={label=true}
+            for _,key in ipairs(keys) do allowed[key]=true end
+            for i,item in ipairs(c[field]) do
+                local entry=schema.index(list,i)
+                if not schema.checkFields(item,allowed,entry,fail) then return false end
+                if not schema.short(item.label) or #item.label>32 then return fail(entry..".label","CHART_LABEL","Expected a label of 1–32 bytes.") end
+                for _,key in ipairs(keys) do
+                    local v=item[key]
+                    local def=schema.fields(v,{ref=true}) and schema.id(v.ref) and defs[v.ref]
+                    if not schema.number(v) and (not def or def.kind~="number") then
+                        return fail(entry.."."..key,"CHART_COORDINATE","Invalid or missing chart coordinate.","Use a finite number of magnitude ≤1e12 or a ref to a local numeric state.")
+                    end
+                end
+                -- OHLC ordering belongs to chartSample. A bad sample can recover after input changes.
+            end
+            return true
+        end
+        if kind~="bar" and kind~="horizontal-bar" and kind~="line" and kind~="pie" then
+            return fail(path..".chartType","CHART_TYPE","Unsupported reactive chart type.","bar, horizontal-bar, line, pie, scatter, candlestick.")
+        end
+        fields.series=true
+        if not schema.array(c.series,kind=="line" and 2 or 1,schema.limits.chartItems) then
+            return fail(path..".series","CHART_ITEMS","Invalid reactive series count.","1–6 entries, at least 2 for line.")
+        end
+        local seen={}
+        for i,item in ipairs(c.series) do
+            local entry=schema.index(path..".series",i)
+            if not schema.checkFields(item,{label=true,bind=true},entry,fail) then return false end
+            if not schema.short(item.label) or #item.label>32 then return fail(entry..".label","CHART_LABEL","Expected a label of 1–32 bytes.") end
+            local def=type(item.bind)=="string" and defs[item.bind]
+            if not def or def.kind~="number" or seen[item.bind] then
+                return fail(entry..".bind","CHART_BIND","Expected a distinct local number or derived state.")
+            end
+            if (kind~="pie" and (not def.min or def.min<0)) or
+                (kind=="pie" and ((def.min and def.min<0) or (initial[item.bind] and initial[item.bind]<0))) then
+                return fail(entry..".bind","CHART_RANGE","This chart needs a nonnegative series.","For bar, horizontal-bar and line, declare 0 <= min < max on the bound state or derived entry, not on series.")
+            end
+            seen[item.bind]=true
+        end
+        return true
+    end
+    schema.axisRange=function(lo,hi)
+        if lo==nil then return 0,1 end
+        if lo==hi then
+            local padding=math.max(1,math.abs(lo)*0.05)
+            return lo-padding,hi+padding
+        end
+        return lo,hi
+    end
+    schema.pieBounds=function(samples,count)
+        local total=0
+        for i=1,count do total+=samples[i] or 0 end
+        local bounds={}
+        if total>0 then
+            local cumulative=0
+            for i=1,count do
+                cumulative+=samples[i] or 0
+                bounds[i]=cumulative/total
+            end
+        end
+        return bounds,total
+    end
+end
+
+do
+    local schema=loc.API.NativeSchema
+    schema.validateTable=function(d,insidePanel,path,fail)
+        path=path or "$"
+        local report
+        if not fail then report=schema.report(); fail=report.fail end
+        local function validate()
+            local allowed={type=true,headers=true,rows=true,pageSize=true,filterColumn=true}
+            local title=insidePanel and "label" or "title"
+            allowed[title]=true
+            if insidePanel then allowed.when=true end
+            if not schema.checkFields(d,allowed,path,fail) then return false end
+            if d.type~="interactive-table" then return fail(path..".type","COMPONENT_TYPE","Expected interactive-table.") end
+            if d[title]~=nil and not schema.short(d[title]) then return fail(path.."."..title,"TABLE_TITLE","Expected short display text.") end
+            if not schema.array(d.headers,1,6) then return fail(path..".headers","TABLE_HEADERS","Expected 1–6 headers.") end
+            if not schema.array(d.rows,0,60) then return fail(path..".rows","TABLE_ROWS","Expected 0–60 local rows.") end
+            if d.pageSize~=nil and (not schema.number(d.pageSize) or d.pageSize%1~=0 or d.pageSize<1 or d.pageSize>8) then
+                return fail(path..".pageSize","TABLE_PAGE_SIZE","Expected an integer from 1 to 8.")
+            end
+            if d.filterColumn~=nil and (not schema.number(d.filterColumn) or d.filterColumn%1~=0
+                or d.filterColumn<1 or d.filterColumn>#d.headers) then
+                return fail(path..".filterColumn","TABLE_FILTER_COLUMN","Expected a 1-based header index.")
+            end
+            local seen={}
+            for i,header in ipairs(d.headers) do
+                if not schema.short(header) or #header>40 or seen[header:lower()] then
+                    return fail(schema.index(path..".headers",i),"TABLE_HEADER","Expected a distinct header of 1–40 bytes.")
+                end
+                seen[header:lower()]=true
+            end
+            for i,row in ipairs(d.rows) do
+                local rowPath=schema.index(path..".rows",i)
+                if not schema.array(row,#d.headers,#d.headers) then return fail(rowPath,"TABLE_ROW_WIDTH","Cell count must match header count.") end
+                for j,value in ipairs(row) do
+                    local kind=type(value)
+                    if not schema.number(value) and kind~="boolean" and not schema.colorCell(value)
+                        and not (kind=="string" and #value<=120 and not value:find("%c")) then
+                        return fail(schema.index(rowPath,j),"TABLE_CELL","Invalid table cell.","String ≤120 bytes, boolean, finite number, or {color:[r,g,b]}.")
+                    end
+                end
+            end
+            return true
+        end
+        local valid=validate()
+        return valid,report and report.issue
+    end
+    local rank={number=1,boolean=2,string=3}
+    local function cellText(value)
+        local color=schema.colorCell(value)
+        return color and schema.colorHex(color) or tostring(value)
+    end
+    local function compare(a,b)
+        if type(a)=="table" then a=cellText(a) end
+        if type(b)=="table" then b=cellText(b) end
+        local ak,bk=type(a),type(b)
+        if ak~=bk then return rank[ak]-rank[bk] end
+        if a==b then return 0 end
+        if ak=="boolean" then return a and 1 or -1 end
+        if ak=="string" then
+            local aa,bb=a:lower(),b:lower()
+            if aa~=bb then return aa<bb and -1 or 1 end
+        end
+        return a<b and -1 or 1
+    end
+    schema.tableView=function(rows,query,column,filter,sortColumn,descending)
+        local view={}
+        query=query:lower(); filter=filter:lower()
+        for i,row in ipairs(rows) do
+            if filter=="" or cellText(row[column]):lower()==filter then
+                local match=query==""
+                if not match then
+                    for _,value in ipairs(row) do
+                        if cellText(value):lower():find(query,1,true) then match=true; break end
+                    end
+                end
+                if match then view[#view+1]=i end
+            end
+        end
+        if sortColumn then
+            table.sort(view,function(a,b)
+                local order=compare(rows[a][sortColumn],rows[b][sortColumn])
+                if order==0 then return a<b end
+                if descending then return order>0 end
+                return order<0
+            end)
+        end
+        return view
+    end
+    schema.tablePage=function(count,pageSize,page)
+        local pages=math.max(1,math.ceil(count/pageSize))
+        local current=math.clamp(page,1,pages)
+        return current,pages,(current-1)*pageSize+1
+    end
+end
+
+do
+    local schema=loc.API.NativeSchema
+    local art={maxShapes=48,maxParts=220,maxDepth=3,maxPoints=12}
+    loc.API.NativeIllustration=art
+    local function range(low,high)
+        return function(value) return schema.number(value) and value>=low and value<=high end
+    end
+    local bounds=range(0,1000)
+    local dimension=range(1,1000)
+    local function asset(value) return type(value)=="string" and #value<=20 and value:match("^%d+$")~=nil end
+    local function boolean(value) return type(value)=="boolean" end
+    local function layer(value) return bounds(value) and value<=12 and value%1==0 end
+    local shapeTypes={
+        rectangle="box",["rounded-rectangle"]="box",circle="box",ellipse="box",
+        triangle="points",polygon="points",line="points",polyline="points",path="points",
+        text="box",icon="box",image="box",gradient="box",group="group",layer="group",
+    }
+    local attributes={
+        x=bounds,y=bounds,width=dimension,height=dimension,rotation=range(-180,180),scale=range(0.25,2),
+        opacity=range(0,1),fill=schema.rgb,stroke=schema.rgb,strokeWidth=range(1,24),layer=layer,
+        radius=range(1,80),text=schema.short,textSize=range(8,80),assetId=asset,icon=schema.short,
+        endColor=schema.rgb,closed=boolean,clip=boolean
+    }
+    local common={opacity=true,layer=true}
+    local frameKeys={x=true,y=true,width=true,height=true,rotation=true,scale=true}
+    local colored={rectangle=true,["rounded-rectangle"]=true,circle=true,ellipse=true,gradient=true}
+    local fillable={triangle=true,polygon=true,path=true}
+    local function point(value)
+        return schema.array(value,2,2) and bounds(value[1]) and bounds(value[2])
+    end
+    function art.validate(descriptor,path,fail,defs)
+        if not schema.checkFields(descriptor,{type=true,label=true,viewBox=true,shapes=true,when=true,style=true},path,fail) then return false end
+        if not schema.short(descriptor.label) then return fail(path..".label","ART_LABEL","Add a short description of the illustration.") end
+        if not schema.array(descriptor.viewBox,2,2) or not dimension(descriptor.viewBox[1]) or not dimension(descriptor.viewBox[2])
+            or descriptor.viewBox[1]/descriptor.viewBox[2]<0.5 or descriptor.viewBox[1]/descriptor.viewBox[2]>4 then
+            return fail(path..".viewBox","ART_VIEWBOX","Use [width,height] in 1–1000 with aspect ratio 0.5–4.")
+        end
+        local count,parts=0,0
+        local function checkList(shapes,depth,at,rotated)
+            if depth>art.maxDepth or not schema.array(shapes,1,art.maxShapes) then
+                return fail(at,"ART_SHAPES","Expected a nonempty array of shapes with nesting depth ≤3.")
+            end
+            for i,shape in ipairs(shapes) do
+                local at=schema.index(at,i)
+                local kind=type(shape)=="table" and type(shape.type)=="string" and shape.type
+                local family=kind and shapeTypes[kind]
+                if not family then return fail(at..".type","ART_TYPE","Unsupported illustration primitive.") end
+                count+=1
+                parts+=1
+                local keys=table.clone(common)
+                keys.type=true
+                if family~="points" then
+                    for key in pairs(frameKeys) do keys[key]=true end
+                    for _,key in ipairs({"x","y","width","height"}) do
+                        if shape[key]==nil then return fail(at.."."..key,"ART_GEOMETRY","Rectangular shapes and groups require x, y, width and height.") end
+                    end
+                end
+                if colored[kind] then keys.fill=true; keys.stroke=true; keys.strokeWidth=true end
+                if kind=="ellipse" then parts+=32 end
+                if kind=="rounded-rectangle" then keys.radius=true end
+                if kind=="gradient" then keys.endColor=true end
+                if kind=="text" then keys.text=true; keys.textSize=true; keys.fill=true end
+                if kind=="icon" then keys.icon=true; keys.fill=true end
+                if kind=="image" then keys.assetId=true; keys.fill=true end
+                if family=="group" then keys.children=true; keys.clip=true end
+                if family=="points" then
+                    keys.points=true; keys.stroke=true; keys.strokeWidth=true
+                    if fillable[kind] then keys.fill=true end
+                    if kind=="path" then keys.closed=true end
+                end
+                art.bindingFields(keys,kind)
+                if not schema.checkFields(shape,keys,at,fail) then return false end
+                for key,value in pairs(shape) do
+                    local check=attributes[key]
+                    if check and not check(value) then return fail(at.."."..key,"ART_PROPERTY","Invalid illustration property.") end
+                end
+                if not art.validateBindings(shape,defs,at,fail) then return false end
+                if (kind=="text" and not shape.text) or (kind=="icon" and not shape.icon)
+                    or (kind=="image" and not shape.assetId) or (kind=="gradient" and (not shape.fill or not shape.endColor)) then
+                    return fail(at,"ART_REQUIRED","Supply text, icon, assetId or both gradient colors for this primitive.")
+                end
+                if kind=="circle" and shape.width~=shape.height then return fail(at,"ART_CIRCLE","Use equal width and height for a circle.") end
+                if family=="group" then
+                    if shape.clip and (rotated or (shape.rotation or 0)~=0) then
+                        return fail(at,"ART_CLIP_ROTATION","A clipping group and its parent groups must have zero rotation.")
+                    end
+                    if not checkList(shape.children,depth+1,at..".children",rotated or (shape.rotation or 0)~=0) then return false end
+                elseif family=="points" then
+                    local min=(kind=="triangle" or kind=="polygon") and 3 or 2
+                    local max=kind=="line" and 2 or kind=="triangle" and 3 or art.maxPoints
+                    if not schema.array(shape.points,min,max) then return fail(at..".points","ART_POINTS","Supply the required array of [x,y] points.") end
+                    for _,value in ipairs(shape.points) do
+                        if not point(value) then return fail(at..".points","ART_POINT","Each point is [x,y] in 0–1000.") end
+                    end
+                    if shape.fill and kind=="path" and (not shape.closed or #shape.points<3) then
+                        return fail(at..".fill","ART_PATH_FILL","Fill needs a closed path with at least three points.")
+                    end
+                    parts+=#shape.points+(shape.fill and 12*math.floor(#shape.points/2) or 0)
+                end
+                if count>art.maxShapes or parts>art.maxParts then
+                    return fail(at,"ART_BUDGET","Illustration exceeds its shape or geometry budget.")
+                end
+            end
+            return true
+        end
+        return checkList(descriptor.shapes,1,path..".shapes",false),parts
+    end
+    local paletteNames={Blue=true,Green=true,Purple=true,Red=true,Amber=true,Muted=true}
+    local boundKeys={x="number",y="number",width="number",height="number",rotation="number",opacity="number",fill="choice"}
+    function art.bindingFields(keys,kind)
+        if kind=="rectangle" or kind=="rounded-rectangle" then keys.bindings=true; keys.onActivate=true end
+    end
+    function art.validateBindings(shape,defs,path,fail)
+        if shape.bindings~=nil then
+            if not schema.checkFields(shape.bindings,boundKeys,path..".bindings",fail) then return false end
+            for key,id in pairs(shape.bindings) do
+                local def=schema.id(id) and defs[id]
+                if not def or (def.kind~=boundKeys[key] and not (key=="fill" and def.kind=="color")) then
+                    return fail(path..".bindings."..key,"ART_BIND","Bind to a declared numeric state, or use a palette choice or color state for fill.")
+                end
+                if key=="fill" and def.kind=="choice" then
+                    for _,option in ipairs(def.options) do
+                        if not paletteNames[option] then return fail(path..".bindings.fill","ART_PALETTE","Use only Blue, Green, Purple, Red, Amber or Muted.") end
+                    end
+                end
+            end
+        end
+        local action=shape.onActivate
+        if action~=nil then
+            if not schema.checkFields(action,{op=true,bind=true},path..".onActivate",fail) then return false end
+            local kind=action.op=="toggle" and "boolean" or (action.op=="increment" or action.op=="decrement") and "number"
+            local def=schema.id(action.bind) and defs[action.bind]
+            if not kind or not def or def.expr or def.kind~=kind then
+                return fail(path..".onActivate","ART_ACTION","Use toggle on a writable boolean or increment/decrement on a writable number.")
+            end
+        end
+        return true
+    end
+
+    -- Fixed-cost scan strips fill closed polygonal paths using an even/odd rule.
+    function art.fillStrips(points,detail)
+        local low,high=math.huge,-math.huge
+        for _,point in ipairs(points) do low=math.min(low,point[2]); high=math.max(high,point[2]) end
+        local bands=math.min(detail or 12,12)
+        local step=(high-low)/bands
+        local strips={}
+        if step==0 then return strips end
+        for band=0,bands-1 do
+            local y=low+(band+0.5)*step
+            local crossings={}
+            for i,p in ipairs(points) do
+                local q=points[i%#points+1]
+                if (p[2]<=y and q[2]>y) or (q[2]<=y and p[2]>y) then
+                    crossings[#crossings+1]=p[1]+(q[1]-p[1])*(y-p[2])/(q[2]-p[2])
+                end
+            end
+            table.sort(crossings)
+            for i=1,#crossings-1,2 do
+                strips[#strips+1]={crossings[i],y-step/2,crossings[i+1]-crossings[i],step}
+            end
+        end
+        return strips
+    end
+    function art.guide()
+        local names={}
+        for name in pairs(shapeTypes) do names[#names+1]=name end
+        table.sort(names)
+        return "\nIMAGE BY LAYOUT: Embed an illustration leaf in interactive-panel.layout (states:[] for static art). Fields: type, label (description), viewBox:[width,height], shapes:[...], optional when/style. Coordinates share viewBox units, x right/y down; use 0–1000 and stay in bounds. Shape types: "..table.concat(names,", ")..". Boxes/groups require x,y,width,height; optional rotation, scale, opacity, layer. Shape-specific fields: fill/stroke RGB and strokeWidth on solid boxes; rounded-rectangle radius; gradient fill and endColor; text text/textSize/fill; icon icon/fill; image digit-only assetId/fill. group/layer use children and optional clip at zero rotation. line needs two points, triangle exactly three, polygon 3–12, polyline/path 2–12; points are [x,y]. These support stroke/strokeWidth; fills on triangles, polygons and closed paths only, using coarse scan strips. Paths use straight segments, no SVG. Max depth 3, 48 shapes, 220 geometry units per illustration and 440 per response. Make one clear subject with margins, a limited palette and layered depth; simplify costly shapes. The client opens artwork lazily. No scripts or external image generation.\n"
+    end
+    function art.render(host,descriptor,font,color,connect,watch,read,colors,activate)
+        local canvas=Instance.new("Frame")
+        canvas.Name="NativeIllustration"
+        canvas.BackgroundTransparency=1
+        canvas.BorderSizePixel=0
+        canvas.ClipsDescendants=true
+        canvas.Size=UDim2.fromScale(1,0)
+        canvas.Parent=host
+        local policy=loc.API.RenderPolicy
+        local detail=policy and policy.effective().detail or 16
+        local strokes=not policy or policy.enabled("Strokes")
+        local gradients=not policy or policy.enabled("Gradients")
+        local drawing=Instance.new("Frame")
+        drawing.BackgroundTransparency=1
+        drawing.BorderSizePixel=0
+        drawing.AnchorPoint=Vector2.new(0.5,0.5)
+        drawing.Position=UDim2.fromScale(0.5,0.5)
+        drawing.Parent=canvas
+        local box=descriptor.viewBox
+        local function tint(rgb) return rgb and Color3.fromRGB(table.unpack(rgb)) or color end
+        local updates={}
+        local drawOrder=canvas.ZIndex
+        local function drawList(parent,shapes,alpha,inheritedScale)
+            local ordered=table.clone(shapes)
+            local order={}
+            for i,shape in ipairs(ordered) do order[shape]=i end
+            table.sort(ordered,function(a,b)
+                local al,bl=a.layer or 0,b.layer or 0
+                return al==bl and order[a]<order[b] or al<bl
+            end)
+            for _,shape in ipairs(ordered) do
+                local kind=shape.type
+                local family=shapeTypes[kind]
+                local opacity=alpha*(shape.opacity or 1)
+                local class=kind=="text" and "TextLabel" or (kind=="icon" or kind=="image") and "ImageLabel" or "Frame"
+                local object=Instance.new(shape.onActivate and "TextButton" or class)
+                if shape.onActivate then
+                    object.Text=""; object.AutoButtonColor=false
+                    connect(object.Activated,function() activate(shape.onActivate) end)
+                end
+                object.Name="Illustration_"..kind
+                drawOrder+=1
+                object.ZIndex=drawOrder
+                object.BackgroundTransparency=1
+                object.BorderSizePixel=0
+                object.Parent=parent
+                if family=="points" then
+                    object.Size=UDim2.fromScale(1,1)
+                    local geometry={}
+                    local function piece(x,y,w,h,rotation,rgb,center)
+                        local segment=Instance.new("Frame")
+                        segment.Name="IllustrationSegment"
+                        segment.ZIndex=object.ZIndex
+                        segment.BorderSizePixel=0
+                        segment.BackgroundColor3=tint(rgb)
+                        segment.BackgroundTransparency=1-opacity
+                        segment.AnchorPoint=center and Vector2.new(0.5,0.5) or Vector2.new(0,0)
+                        segment.Rotation=rotation
+                        segment.Parent=object
+                        geometry[#geometry+1]={segment,x,y,w,h}
+                    end
+                    if shape.fill then
+                        for _,strip in ipairs(art.fillStrips(shape.points,detail)) do
+                            piece(strip[1],strip[2],strip[3],strip[4],0,shape.fill)
+                        end
+                    end
+                    if not shape.fill or shape.stroke then
+                        local closed=kind=="triangle" or kind=="polygon" or shape.closed==true
+                        for i=1,#shape.points-(closed and 0 or 1) do
+                            local p,q=shape.points[i],shape.points[i%#shape.points+1]
+                            local dx,dy=q[1]-p[1],q[2]-p[2]
+                            if dx~=0 or dy~=0 then
+                                piece((p[1]+q[1])/2,(p[2]+q[2])/2,math.sqrt(dx*dx+dy*dy),shape.strokeWidth or 2,
+                                    math.deg(math.atan2(dy,dx)),shape.stroke,true)
+                            end
+                        end
+                    end
+                    updates[#updates+1]=function(scale)
+                        for _,part in ipairs(geometry) do
+                            part[1].Position=UDim2.fromOffset(part[2]*scale*inheritedScale,part[3]*scale*inheritedScale)
+                            part[1].Size=UDim2.fromOffset(part[4]*scale*inheritedScale,math.max(0.6,part[5]*scale*inheritedScale))
+                        end
+                    end
+                else
+                    object.Rotation=shape.rotation or 0
+                    local corner,edge
+                    local oval
+                    if kind=="ellipse" then
+                        oval={}
+                        for i=1,detail do
+                            local strip=Instance.new("Frame")
+                            strip.BorderSizePixel=0; strip.ZIndex=object.ZIndex
+                            strip.BackgroundColor3=tint(shape.fill); strip.BackgroundTransparency=1-opacity
+                            strip.Parent=object
+                            oval[i]={fill=strip}
+                            if shape.stroke and strokes then
+                                local outline=Instance.new("Frame")
+                                outline.BorderSizePixel=0; outline.ZIndex=object.ZIndex+1
+                                outline.AnchorPoint=Vector2.new(0.5,0.5)
+                                outline.BackgroundColor3=tint(shape.stroke); outline.BackgroundTransparency=1-opacity
+                                outline.Parent=object
+                                oval[i].outline=outline
+                            end
+                        end
+                        if shape.stroke and strokes then drawOrder+=1 end
+                    elseif colored[kind] then
+                        object.BackgroundTransparency=1-opacity
+                        object.BackgroundColor3=kind=="gradient" and gradients and Color3.new(1,1,1) or tint(shape.fill)
+                        if kind=="circle" or kind=="rounded-rectangle" then
+                            corner=Instance.new("UICorner"); corner.Parent=object
+                            corner.CornerRadius=UDim.new(1,0)
+                        end
+                        if shape.stroke and strokes then
+                            edge=Instance.new("UIStroke")
+                            edge.Color=tint(shape.stroke); edge.Transparency=1-opacity
+                            edge.ApplyStrokeMode=Enum.ApplyStrokeMode.Border
+                            edge.Parent=object
+                        end
+                        if kind=="gradient" and gradients then
+                            local gradient=Instance.new("UIGradient")
+                            gradient.Color=ColorSequence.new(tint(shape.fill),tint(shape.endColor))
+                            gradient.Parent=object
+                        end
+                    elseif kind=="text" then
+                        object.Text=shape.text; object.Font=font
+                        object.TextWrapped=true; object.RichText=false
+                        object.TextColor3=tint(shape.fill); object.TextTransparency=1-opacity
+                    elseif kind=="icon" or kind=="image" then
+                        object.Image=kind=="image" and "rbxassetid://"..shape.assetId or loc.ResolveArcsenIcon(shape.icon) or loc.ResolveArcsenIcon("info") or ""
+                        object.ImageColor3=shape.fill and tint(shape.fill) or Color3.new(1,1,1)
+                        object.ImageTransparency=1-opacity; object.ScaleType=Enum.ScaleType.Fit
+                    else
+                        object.ClipsDescendants=shape.clip==true
+                        drawList(object,shape.children,opacity,inheritedScale*(shape.scale or 1))
+                    end
+                    updates[#updates+1]=function(scale)
+                        scale*=inheritedScale
+                        local size=shape.scale or 1
+                        local x,y=shape.x,shape.y
+                        local width,height=shape.width,shape.height
+                        x,y,width,height=art.applyBindings(shape,read,colors,object,alpha,edge,x,y,width,height)
+                        object.Position=UDim2.fromOffset(x*scale,y*scale)
+                        object.Size=UDim2.fromOffset(width*scale*size,height*scale*size)
+                        if oval then
+                            local w,h=width*scale*size,height*scale*size
+                            for i,band in ipairs(oval) do
+                                local ratio=math.sqrt(1-(2*(i-0.5)/detail-1)^2)
+                                band.fill.Position=UDim2.fromScale((1-ratio)/2,(i-1)/detail)
+                                band.fill.Size=UDim2.new(ratio,0,1/detail,0.3)
+                                if band.outline then
+                                    local a,b=(i-1)*2*math.pi/detail,i*2*math.pi/detail
+                                    local x1,y1=math.cos(a)*w/2,math.sin(a)*h/2
+                                    local x2,y2=math.cos(b)*w/2,math.sin(b)*h/2
+                                    band.outline.Position=UDim2.fromOffset(w/2+(x1+x2)/2,h/2+(y1+y2)/2)
+                                    band.outline.Size=UDim2.fromOffset(math.sqrt((x2-x1)^2+(y2-y1)^2)+0.5,math.max(1,(shape.strokeWidth or 2)*scale))
+                                    band.outline.Rotation=math.deg(math.atan2(y2-y1,x2-x1))
+                                end
+                            end
+                        end
+                        if corner and kind=="rounded-rectangle" then corner.CornerRadius=UDim.new(0,(shape.radius or 8)*scale) end
+                        if edge then edge.Thickness=math.max(1,(shape.strokeWidth or 2)*scale) end
+                        if kind=="text" then object.TextSize=math.clamp((shape.textSize or 20)*scale,8,42) end
+                    end
+                end
+            end
+        end
+        drawList(drawing,descriptor.shapes,1,1)
+        local function refresh()
+            local units=loc.API.LayoutUnits
+            local available=math.floor(units and units.width(canvas) or canvas.AbsoluteSize.X)
+            if available<1 then return end
+            local scale=math.min(available/box[1],360/box[2])
+            local height=math.ceil(box[2]*scale)
+            local size=UDim2.new(1,0,0,height)
+            if canvas.Size~=size then canvas.Size=size end
+            drawing.Size=UDim2.fromOffset(box[1]*scale,box[2]*scale)
+            for _,update in ipairs(updates) do update(scale) end
+        end
+        connect(canvas:GetPropertyChangedSignal("AbsoluteSize"),refresh)
+        watch(refresh)
+        refresh()
+        return canvas
+    end
+    function art.applyBindings(shape,read,colors,object,alpha,edge,x,y,width,height)
+        local binding=shape.bindings
+        if not binding then return x,y,width,height end
+        local function bound(key,default,min)
+            return math.clamp(read(binding[key]) or default,min,1000)
+        end
+        if binding.fill then
+            local color=read(binding.fill)
+            object.BackgroundColor3=type(color)=="table" and Color3.fromRGB(table.unpack(color)) or colors[color]
+        end
+        if binding.rotation then object.Rotation=math.clamp(read(binding.rotation) or shape.rotation or 0,-180,180) end
+        if binding.opacity then
+            local transparency=1-alpha*math.clamp(read(binding.opacity) or shape.opacity or 1,0,1)
+            object.BackgroundTransparency=transparency
+            if edge then edge.Transparency=transparency end
+        end
+        return bound("x",x,0),bound("y",y,0),bound("width",width,1),bound("height",height,1)
+    end
+    function schema.validateAnimations(tracks,defs,fail)
+        if tracks==nil then return true end
+        if not schema.array(tracks,1,3) then return fail("animations","ANIMATION_COUNT","Use 1–3 tracks.") end
+        local writers={}
+        for i,track in ipairs(tracks) do
+            local path=schema.index("animations",i)
+            if not schema.checkFields(track,{bind=true,playBind=true,from=true,to=true,duration=true,loop=true,easing=true},path,fail) then return false end
+            local target=schema.id(track.bind) and defs[track.bind]
+            local control=schema.id(track.playBind) and defs[track.playBind]
+            if not target or target.kind~="number" or target.expr or writers[track.bind] or not control or control.kind~="boolean" then
+                return fail(path,"ANIMATION_BIND","Each track needs its own writable number bind and a boolean playBind.")
+            end
+            local function inRange(value) return schema.number(value) and value>=target.min and value<=target.max end
+            if not inRange(track.from) or not inRange(track.to) or not schema.number(track.duration) or track.duration<0.2 or track.duration>20
+                or (track.loop~=nil and type(track.loop)~="boolean")
+                or (track.easing~=nil and track.easing~="linear" and track.easing~="smooth") then
+                return fail(path,"ANIMATION_RANGE","Use endpoints within the state range, duration 0.2–20 seconds, boolean loop and linear/smooth easing.")
+            end
+            writers[track.bind]=true
+        end
+        return true
+    end
+    function schema.animationValue(track,elapsed)
+        local progress=math.clamp(elapsed/track.duration,0,1)
+        if track.easing=="smooth" then progress=progress*progress*(3-2*progress) end
+        return track.from+(track.to-track.from)*progress
+    end
+    function schema.animationGuide()
+        return "\nLOCAL BEHAVIOR: Up to three panel animations: animations:[{bind,playBind,from,to,duration,loop?,easing?}]. bind is a unique writable number; playBind is a boolean toggled by a checkbox. Endpoints fit the numeric range, duration 0.2–20 seconds, easing linear/smooth. loop defaults false. reset-all rewinds. Rectangle and rounded-rectangle shapes may use bindings:{x?,y?,width?,height?,rotation?,opacity?,fill?} (each value an exact local state ID; fill uses the named palette) and onActivate:{op,bind} for toggle, increment or decrement. Group and standard leaf styles can use heightBind (local numeric ID, clamped to 0–480 pixels). Use declarative controls and animation for custom behavior.\n"
+    end
+end
+
+-- Structured math expressions only. Domain intervals are conservative: where a
+-- segment might cross a singularity, omit the segment instead of joining samples.
+loc.API.NativeFunctions={}
+do
+    local calc=loc.API.NativeFunctions
+    local schema=loc.API.NativeSchema
+    local function divide(a,b) if b~=0 then return a/b end end
+    local function power(a,b)
+        if (a>0 or (b%1==0 and (a~=0 or b>0))) or (a==0 and b>0) then return a^b end
+    end
+    local ops={
+        add={2,function(a,b) return a+b end},subtract={2,function(a,b) return a-b end},
+        multiply={2,function(a,b) return a*b end},divide={2,divide},pow={2,power},
+        sin={1,math.sin},cos={1,math.cos},tan={1,math.tan},exp={1,math.exp},
+        ln={1,function(a) if a>0 then return math.log(a) end end},
+        log10={1,function(a) if a>0 then return math.log10(a) end end},
+        abs={1,math.abs},sqrt={1,function(a) if a>=0 then return math.sqrt(a) end end},
+    }
+    function calc.check(expr,defs,axes,budget,path,fail,depth)
+        budget.left-=1
+        if budget.left<0 or (depth or 1)>6 then
+            return fail(path,"PLOT_EXPRESSION_BUDGET","Math expressions allow depth 6 and at most 48 nodes per plot.")
+        end
+        if schema.number(expr) then return true end
+        if schema.fields(expr,{var=true}) and type(expr.var)=="string" and axes[expr.var] then return true end
+        if schema.fields(expr,{ref=true}) and schema.id(expr.ref) and defs[expr.ref] and defs[expr.ref].kind=="number" then return true end
+        local op=schema.fields(expr,{op=true,args=true}) and type(expr.op)=="string" and ops[expr.op]
+        if not op or not schema.array(expr.args,op[1],op[1]) then return fail(path,"PLOT_EXPRESSION","Use a bounded numeric expression, variable, or numeric state reference.") end
+        for i,arg in ipairs(expr.args) do
+            if not calc.check(arg,defs,axes,budget,path..".args["..i.."]",fail,(depth or 1)+1) then return false end
+        end
+        return true
+    end
+    function calc.evaluate(expr,variables,values)
+        if type(expr)=="number" then return expr end
+        if expr.var then return variables[expr.var] end
+        if expr.ref then return values[expr.ref] end
+        local a=calc.evaluate(expr.args[1],variables,values)
+        if a==nil then return nil end
+        local b=expr.args[2] and calc.evaluate(expr.args[2],variables,values)
+        if expr.args[2] and b==nil then return nil end
+        if expr.op=="tan" and math.abs(math.cos(a))<1e-12 then return nil end
+        local result=ops[expr.op][2](a,b)
+        if schema.number(result) then return result end
+    end
+    local function extrema(a,b,c,d)
+        return math.min(a,b,c,d),math.max(a,b,c,d)
+    end
+    local function periodInside(lo,hi,offset,period)
+        return math.ceil((lo-offset)/period)<=math.floor((hi-offset)/period)
+    end
+    function calc.interval(expr,axes,values)
+        if type(expr)=="number" then return expr,expr end
+        if expr.var then return table.unpack(axes[expr.var]) end
+        if expr.ref then return values[expr.ref],values[expr.ref] end
+        local op=expr.op
+        local a,b=calc.interval(expr.args[1],axes,values)
+        if a==nil then return nil end
+        local c,d
+        if expr.args[2] then
+            c,d=calc.interval(expr.args[2],axes,values)
+            if c==nil then return nil end
+        end
+        local low,high
+        if op=="add" then low,high=a+c,b+d
+        elseif op=="subtract" then low,high=a-d,b-c
+        elseif op=="multiply" then low,high=extrema(a*c,a*d,b*c,b*d)
+        elseif op=="divide" then
+            if c<=0 and d>=0 then return nil end
+            low,high=extrema(a/c,a/d,b/c,b/d)
+        elseif op=="pow" then
+            if a<0 and (c~=d or c%1~=0) or (a<=0 and b>=0 and c<=0) then return nil end
+            local p,q,r,t=power(a,c),power(a,d),power(b,c),power(b,d)
+            if not (p and q and r and t) then return nil end
+            low,high=extrema(p,q,r,t)
+            if a<=0 and b>=0 then low=math.min(0,low); high=math.max(0,high) end
+        elseif op=="sin" or op=="cos" then
+            local shift=op=="sin" and math.pi/2 or 0
+            local p,q=ops[op][2](a),ops[op][2](b)
+            low=periodInside(a,b,shift+math.pi,2*math.pi) and -1 or math.min(p,q)
+            high=periodInside(a,b,shift,2*math.pi) and 1 or math.max(p,q)
+        elseif op=="tan" then
+            if periodInside(a,b,math.pi/2,math.pi) then return nil end
+            low,high=math.tan(a),math.tan(b)
+        elseif op=="ln" or op=="log10" then
+            if a<=0 then return nil end
+            low,high=ops[op][2](a),ops[op][2](b)
+        elseif op=="sqrt" then
+            if a<0 then return nil end
+            low,high=math.sqrt(a),math.sqrt(b)
+        elseif op=="exp" then low,high=math.exp(a),math.exp(b)
+        elseif op=="abs" then
+            low=a<=0 and b>=0 and 0 or math.min(math.abs(a),math.abs(b))
+            high=math.max(math.abs(a),math.abs(b))
+        end
+        if schema.number(low) and schema.number(high) then return low,high end
+    end
+    function calc.sample(expr,from,to,count,values)
+        local points={}
+        local previous
+        for i=0,count do
+            local x=from+(to-from)*i/count
+            local y=calc.evaluate(expr,{x=x},values)
+            if previous and not calc.interval(expr,{x={previous,x}},values) then points[#points+1]=false end
+            points[#points+1]=y and {x,y} or false
+            previous=x
+        end
+        return points
+    end
+end
+
+-- A shared coordinate and primitive layer for data graphs and function plots.
+loc.API.NativeGraph={}
+do
+    local graph=loc.API.NativeGraph
+    local schema=loc.API.NativeSchema
+    graph.limit=200
+    local function between(value,min,max)
+        return schema.number(value) and value>=min and value<=max
+    end
+    graph.scalar=function(value,values)
+        if type(value)=="number" then return value end
+        return values[value.ref]
+    end
+    graph.numeric=function(value,defs)
+        if schema.number(value) then return true end
+        return schema.fields(value,{ref=true}) and schema.id(value.ref) and defs[value.ref] and defs[value.ref].kind=="number"
+    end
+    function graph.energy(node,values)
+        local energy=node.energy
+        local er=graph.scalar(energy.reactant,values)
+        local ep=graph.scalar(energy.product,values)
+        local margin=graph.scalar(energy.barrierAboveHigher,values)
+        local reduction=energy.catalystReduction and graph.scalar(energy.catalystReduction,values)
+        if not (schema.number(er) and schema.number(ep) and schema.number(margin) and margin>=0) then return {} end
+        local peak=math.max(er,ep)+margin
+        if not schema.number(peak) then return {} end
+        local delta=ep-er
+        local x=function(f) return node.x.min+(node.x.max-node.x.min)*f end
+        local function profile(height)
+            return {{x(0),er},{x(0.2),er},{x(0.5),height},{x(0.8),ep},{x(1),ep}}
+        end
+        local series={
+            {kind="line",smooth=true,label="Illustrative uncatalyzed pathway",points=profile(peak),color={250,175,102}},
+            {kind="segments",dashed=true,label="Reactant, product and peak levels",
+                points={{x(0),er},{x(1),er},{x(0),ep},{x(1),ep},{x(0.13),peak},{x(0.87),peak}},opacity=0.55},
+            {kind="vectors",label="Ea1, Ea2 and ΔE",points={{x(0.13),er},{x(0.13),peak},{x(0.87),ep},{x(0.87),peak},
+                {x(0.69),er},{x(0.69),ep}},color={111,208,250}},
+        }
+        if energy.catalystReduction~=nil then
+            local points={}
+            if schema.number(reduction) then points=profile(peak-math.clamp(reduction,0,margin)) end
+            series[#series+1]={kind="line",smooth=true,label="Illustrative catalyzed pathway",points=points,color={110,226,170}}
+        end
+        return series,{reactant=er,product=ep,peak=peak,forward=peak-er,reverse=peak-ep,delta=delta,
+            catalyst=schema.number(reduction) and peak-math.clamp(reduction,0,margin) or nil}
+    end
+    function graph.validate(node,defs,path,fail)
+        if not schema.checkFields(node,{type=true,label=true,style=true,when=true,space=true,x=true,y=true,series=true,notes=true,
+            height=true,equalUnits=true,energy=true},path,fail) then return false end
+        local polar=node.space=="polar"
+        if node.space~=nil and node.space~="cartesian" and not polar then
+            return fail(path..".space","GRAPH_SPACE","Use cartesian or polar.")
+        end
+        for _,name in ipairs({"x","y"}) do
+            local axis=node[name]
+            if not schema.fields(axis,{min=true,max=true,label=true,unit=true,ticks=true,scale=true})
+                or not between(axis.min,-1e6,1e6) or not between(axis.max,-1e6,1e6) or axis.max-axis.min<1e-6
+                or (axis.label~=nil and not schema.short(axis.label))
+                or (axis.unit~=nil and (not schema.short(axis.unit) or #axis.unit>20))
+                or (axis.ticks~=nil and (not between(axis.ticks,2,8) or axis.ticks%1~=0))
+                or (axis.scale~=nil and axis.scale~="linear" and (axis.scale~="log" or axis.min<=0 or polar)) then
+                return fail(path.."."..name,"GRAPH_AXIS","Expected an increasing finite range and optional label, unit, ticks (2–8) and linear or positive log scale.")
+            end
+        end
+        if polar and (node.x.min<0 or node.x.max>2*math.pi+1e-9 or node.y.min~=0) then
+            return fail(path,"GRAPH_POLAR_RANGE","Polar charts use angles from 0 to 2π radians and a radial range from 0 to a positive maximum.")
+        end
+        if node.height~=nil and not between(node.height,100,360) then return fail(path..".height","GRAPH_HEIGHT","Expected 100–360 pixels.") end
+        if node.equalUnits~=nil and type(node.equalUnits)~="boolean" then
+            return fail(path..".equalUnits","GRAPH_ASPECT","Expected a boolean.")
+        end
+        if node.equalUnits and (node.x.scale=="log" or node.y.scale=="log") then
+            return fail(path..".equalUnits","GRAPH_ASPECT","Equal units requires linear scale.")
+        end
+        if node.energy~=nil then
+            local cfg=node.energy
+            if node.series~=nil or polar or node.x.scale=="log" or node.y.scale=="log" or not schema.fields(cfg,
+                {reactant=true,product=true,barrierAboveHigher=true,catalystReduction=true})
+                or not graph.numeric(cfg.reactant,defs) or not graph.numeric(cfg.product,defs)
+                or not graph.numeric(cfg.barrierAboveHigher,defs)
+                or (cfg.catalystReduction~=nil and not graph.numeric(cfg.catalystReduction,defs))
+                or (type(cfg.barrierAboveHigher)=="number" and cfg.barrierAboveHigher<0) then
+                return fail(path..".energy","GRAPH_ENERGY","Use Cartesian linear axes and declare reactant, product, barrierAboveHigher and optional catalystReduction. Omit series.")
+            end
+        elseif not schema.array(node.series,1,8) then
+            return fail(path..".series","GRAPH_SERIES","Expected 1–8 graphical series.")
+        end
+        local expressionBudget={left=48}
+        local cost=polar and 48 or (node.x.ticks or 4)+(node.y.ticks or 4)+2
+        if node.energy then cost+=55 end
+        for i,series in ipairs(node.series or {}) do
+            local field=schema.index(path..".series",i)
+            if not schema.fields(series,{kind=true,label=true,color=true,colorBind=true,points=true,dashed=true,smooth=true,
+                width=true,baseline=true,opacity=true,expr=true,domain=true,samples=true})
+                or (series.kind~="line" and series.kind~="dots" and series.kind~="bars" and series.kind~="region" and series.kind~="vectors" and series.kind~="segments" and series.kind~="rects" and series.kind~="function")
+                or not schema.short(series.label)
+                or (series.color~=nil and not schema.rgb(series.color))
+                or (series.opacity~=nil and not between(series.opacity,0.1,1))
+                or (series.dashed~=nil and (type(series.dashed)~="boolean" or (series.kind~="line" and series.kind~="segments")))
+                or (series.smooth~=nil and (type(series.smooth)~="boolean" or series.kind~="line"))
+                or (series.width~=nil and (not between(series.width,1e-6,2e6) or series.kind~="bars"))
+                or (series.baseline~=nil and (not graph.numeric(series.baseline,defs) or (series.kind~="bars" and series.kind~="region")))
+                or ((series.kind=="bars" or series.kind=="region" or series.kind=="rects") and polar) then
+                return fail(field,"GRAPH_PRIMITIVE","Invalid series. Use line, dots, bars, region, vectors, segments or rects with supported options.")
+            end
+            if series.colorBind~=nil and (type(series.colorBind)~="string" or not defs[series.colorBind]
+                or defs[series.colorBind].kind~="color" or series.color~=nil) then
+                return fail(field..".colorBind","GRAPH_COLOR","Expected a declared color state without a fixed color.")
+            end
+            if series.kind=="function" then
+                if polar or series.points~=nil or not schema.array(series.domain,2,2)
+                    or not between(series.domain[1],node.x.min,node.x.max) or not between(series.domain[2],node.x.min,node.x.max)
+                    or series.domain[1]>=series.domain[2]
+                    or (series.samples~=nil and (not between(series.samples,8,64) or series.samples%1~=0)) then
+                    return fail(field,"PLOT_DOMAIN","Use Cartesian axes, an increasing domain inside the X axis, and 8–64 samples.")
+                end
+                if not loc.API.NativeFunctions.check(series.expr,defs,{x=true},expressionBudget,field..".expr",fail) then return false end
+                cost+=series.samples or 40
+            else
+                if series.expr~=nil or series.domain~=nil or series.samples~=nil then
+                    return fail(field,"GRAPH_PRIMITIVE","Function sampling fields belong on kind function.")
+                end
+                local pairs=series.kind=="vectors" or series.kind=="segments" or series.kind=="rects"
+                if not schema.array(series.points,(series.kind=="dots" or series.kind=="bars") and 1 or 2,48)
+                    or (pairs and #series.points%2~=0) then
+                    return fail(field..".points","GRAPH_POINTS","Expected a bounded point array, with consecutive endpoint pairs for vectors, segments and rects.")
+                end
+                for j,point in ipairs(series.points) do
+                    if not schema.array(point,2,2) or not graph.numeric(point[1],defs) or not graph.numeric(point[2],defs) then
+                        return fail(schema.index(field..".points",j),"GRAPH_POINT","Expected [x,y] using finite numbers or numeric state references.")
+                    end
+                end
+                local count=#series.points
+                local segments=series.kind=="line" and count-1 or pairs and count/2 or count
+                cost+=segments*(series.smooth and 3 or 1)*(series.dashed and 3 or 1)*(series.kind=="vectors" and 3 or 1)
+            end
+        end
+        if node.notes~=nil and not schema.array(node.notes,1,8) then
+            return fail(path..".notes","GRAPH_NOTES","Expected up to 8 annotations.")
+        end
+        for i,note in ipairs(node.notes or {}) do
+            if not schema.fields(note,{at=true,text=true}) or not schema.short(note.text) or not schema.array(note.at,2,2)
+                or not graph.numeric(note.at[1],defs) or not graph.numeric(note.at[2],defs) then
+                return fail(schema.index(path..".notes",i),"GRAPH_NOTE","Expected {at:[x,y],text}.")
+            end
+        end
+        cost+=#(node.notes or {})
+        if cost>graph.limit then return fail(path,"GRAPH_BUDGET","Graph exceeds its graphical budget. Reduce series or samples.") end
+        return true,cost
+    end
+    local function axisValue(axis,t)
+        if axis.scale=="log" then return math.exp(math.log(axis.min)+(math.log(axis.max)-math.log(axis.min))*t) end
+        return axis.min+(axis.max-axis.min)*t
+    end
+    local function normalize(axis,value)
+        if not schema.number(value) then return nil end
+        if axis.scale=="log" then
+            if value<=0 then return nil end
+            return (math.log(value)-math.log(axis.min))/(math.log(axis.max)-math.log(axis.min))
+        end
+        return (value-axis.min)/(axis.max-axis.min)
+    end
+    function graph.project(node,x,y)
+        local u,v=normalize(node.x,x),normalize(node.y,y)
+        if not u or not v then return nil end
+        if node.space=="polar" then
+            if u<0 or u>1 or v<0 or v>1 then return nil end
+            return 0.5+0.5*v*math.cos(x),0.5-0.5*v*math.sin(x)
+        end
+        return u,1-v
+    end
+    function graph.clip(x,y,u,v)
+        local dx,dy=u-x,v-y
+        local first,last=0,1
+        local function constrain(direction,offset)
+            if direction==0 then return offset>=0 end
+            local t=offset/direction
+            if direction<0 then first=math.max(first,t) else last=math.min(last,t) end
+            return first<=last
+        end
+        if constrain(-dx,x) and constrain(dx,1-x) and constrain(-dy,y) and constrain(dy,1-y) then
+            return x+first*dx,y+first*dy,x+last*dx,y+last*dy
+        end
+    end
+    local function inside(x,y)
+        return x and x>=0 and x<=1 and y>=0 and y<=1
+    end
+    function graph.render(host,node,values,watch,connect,frame,label,colors,textSize,font,tint,options)
+        local function caption(parent,text)
+            local engine=loc.API.NativeMath
+            if engine and engine.enabled(loc.API.ChatPreferences) and text:find("$",1,true) then
+                local items,found=engine.prepare({{kind="text",text=text}},false)
+                if found then
+                    local row=frame(parent,1,0,nil)
+                    if engine.renderFlow(row,items,tint,textSize,font,{scope=options.scope},false) then return end
+                    row:Destroy()
+                end
+            end
+            label(parent,text,textSize)
+        end
+        if node.label then caption(host,node.label) end
+        local area=frame(host,1,0,nil)
+        area.Name="NativeGraphArea"
+        local plot=frame(area,0,0,Color3.fromRGB(36,41,52))
+        plot.Name="NativeGraphPlot"
+        plot.ClipsDescendants=true
+        local marks={}
+        local used=0
+        local function take(tint,opacity)
+            used+=1
+            local mark=marks[used]
+            if not mark then
+                mark=frame(plot,0,0,tint)
+                mark.Name="NativeGraphMark"
+                mark.AnchorPoint=Vector2.new(0.5,0.5)
+                marks[used]=mark
+            end
+            mark.Visible=true; mark.BackgroundColor3=tint
+            mark.BackgroundTransparency=1-opacity
+            return mark
+        end
+        local width,height
+        local function segment(x,y,u,v,tint,opacity,dashed)
+            x,y,u,v=graph.clip(x,y,u,v)
+            if not x then return end
+            local dx,dy=u-x,v-y
+            local count=dashed and 3 or 1
+            for step=0,count-1 do
+                local a,b=step/count,dashed and (step+0.55)/count or 1
+                local middle=(a+b)/2
+                local px,py=dx*width,dy*height
+                local mark=take(tint,opacity)
+                mark.Size=UDim2.fromOffset(math.sqrt(px*px+py*py)*(b-a),2)
+                mark.Position=UDim2.fromScale(x+dx*middle,y+dy*middle)
+                mark.Rotation=math.deg(math.atan2(py,px))
+            end
+        end
+        local grid=Color3.fromRGB(104,119,145)
+        local axes={}
+        local legends={}
+        for _,name in ipairs({"x","y"}) do
+            local axis=node[name]
+            local ticks={}
+            for i=0,(axis.ticks or 4) do ticks[#ticks+1]=string.format("%.4g",axisValue(axis,i/(axis.ticks or 4))) end
+            axes[#axes+1]=(axis.label or name)..(axis.unit and " ("..axis.unit..")" or "").."  "..table.concat(ticks," · ")
+        end
+        local energyStatus
+        if node.energy then
+            energyStatus=label(host,"",textSize)
+            for i=1,(node.energy.catalystReduction~=nil and 4 or 3) do legends[i]=label(host,"",textSize) end
+        else
+            for i,series in ipairs(node.series) do legends[i]=label(host,series.label,textSize) end
+        end
+        for _,text in ipairs(axes) do caption(host,text) end
+        local annotation={}
+        local energyLabels={}
+        if node.energy then
+            for i,text in ipairs({"Ea1","Ea2","ΔE"}) do
+                local note=label(plot,text,textSize)
+                note.AutomaticSize=Enum.AutomaticSize.None
+                note.Size=UDim2.fromOffset(27,17)
+                note.TextColor3=Color3.fromRGB(165,230,250)
+                energyLabels[i]=note
+            end
+        end
+        for i,note in ipairs(node.notes or {}) do
+            local caption=label(plot,note.text,textSize)
+            caption.AutomaticSize=Enum.AutomaticSize.None
+            caption.Size=UDim2.fromOffset(102,26)
+            caption.TextTruncate=Enum.TextTruncate.AtEnd
+            annotation[i]=caption
+        end
+        local function redraw()
+            local available=math.floor(area.AbsoluteSize.X)
+            if available<1 then return end
+            local requested=node.height or 166
+            local polar=node.space=="polar"
+            width,height=available,requested
+            if polar then width=math.min(available,requested); height=width
+            elseif node.equalUnits then
+                local ratio=(node.x.max-node.x.min)/(node.y.max-node.y.min)
+                width=math.max(1,math.min(available,requested*ratio)); height=math.max(1,math.min(requested,width/ratio))
+            end
+            local size=UDim2.new(1,0,0,height)
+            if area.Size~=size then area.Size=size end
+            plot.Size=UDim2.fromOffset(width,height)
+            plot.Position=UDim2.fromScale(0.5,0)
+            plot.AnchorPoint=Vector2.new(0.5,0)
+            used=0
+            if polar then
+                for j=1,2 do
+                    local r=j/4
+                    for i=0,19 do
+                        local a,b=i*math.pi/10,(i+1)*math.pi/10
+                        segment(0.5+r*math.cos(a),0.5+r*math.sin(a),0.5+r*math.cos(b),0.5+r*math.sin(b),grid,0.45)
+                    end
+                end
+                for i=0,7 do
+                    local theta=i*math.pi/4
+                    segment(0.5,0.5,0.5+0.5*math.cos(theta),0.5+0.5*math.sin(theta),grid,0.45)
+                end
+            else
+                for i=0,(node.x.ticks or 4) do
+                    local x=i/(node.x.ticks or 4)
+                    segment(x,0,x,1,grid,0.45)
+                end
+                for i=0,(node.y.ticks or 4) do
+                    local y=i/(node.y.ticks or 4)
+                    segment(0,y,1,y,grid,0.45)
+                end
+            end
+            local seriesList=node.series
+            if node.energy then
+                local summary
+                seriesList,summary=graph.energy(node,values)
+                energyStatus.Text=summary and string.format("Er %.5g   Ep %.5g   Peak %.5g\nEa1 %.5g   Ea2 %.5g   ΔE %+.5g",
+                    summary.reactant,summary.product,summary.peak,summary.forward,summary.reverse,summary.delta) or "Energy values unavailable"
+                if summary and summary.catalyst then
+                    energyStatus.Text..=string.format("\nCatalyzed peak %.5g · same reactant and product energies",summary.catalyst)
+                end
+                for i,legend in ipairs(legends) do legend.Visible=seriesList[i]~=nil end
+                for i,note in ipairs(energyLabels) do
+                    local start=summary and (i==2 and summary.product or summary.reactant)
+                    local ending=summary and (i==3 and summary.product or summary.peak)
+                    local y=start and normalize(node.y,(start+ending)/2)
+                    note.Visible=y~=nil and y>=0 and y<=1
+                    if note.Visible then note.Position=UDim2.new(({0.13,0.87,0.69})[i],3,1-y,-9) end
+                end
+            end
+            local policy=loc.API.RenderPolicy
+            local quality=policy and policy.effective()
+            for i,series in ipairs(seriesList) do
+                legends[i].Text=series.label
+                local rgb=series.color or (series.colorBind and values[series.colorBind])
+                local tint=rgb and Color3.fromRGB(table.unpack(rgb)) or colors[(i-1)%#colors+1]
+                local opacity=series.opacity or 1
+                legends[i].TextColor3=tint
+                local px,py
+                local kind=series.kind
+                local base=node.y.scale=="log" and node.y.min or 0
+                if series.baseline~=nil then base=graph.scalar(series.baseline,values) end
+                local baseline=normalize(node.y,base)
+                local points=series.points
+                if kind=="function" then
+                    local resolution=math.min(series.samples or 40,quality and quality.curve or 64)
+                    points=loc.API.NativeFunctions.sample(series.expr,series.domain[1],series.domain[2],resolution,values)
+                    kind="line"
+                end
+                for j,point in ipairs(points) do
+                    if not point then px,py=nil,nil; continue end
+                    local sx,sy=graph.scalar(point[1],values),graph.scalar(point[2],values)
+                    local x,y=graph.project(node,sx,sy)
+                    if x then
+                        if kind=="dots" and inside(x,y) then
+                            local mark=take(tint,opacity)
+                            mark.Size=UDim2.fromOffset(6,6); mark.Position=UDim2.fromScale(x,y); mark.Rotation=0
+                        elseif kind=="rects" and px and j%2==0 then
+                            local left,right=math.clamp(math.min(x,px),0,1),math.clamp(math.max(x,px),0,1)
+                            local top,bottom=math.clamp(math.min(y,py),0,1),math.clamp(math.max(y,py),0,1)
+                            if left<right and top<bottom then
+                                local mark=take(tint,opacity)
+                                mark.Size=UDim2.fromScale(right-left,bottom-top)
+                                mark.Position=UDim2.fromScale((left+right)/2,(top+bottom)/2); mark.Rotation=0
+                            end
+                        elseif (kind=="bars" or (kind=="region" and px)) and baseline then
+                            local half=(series.width or (node.x.max-node.x.min)/#series.points*0.82)/2
+                            local left,right
+                            if kind=="region" then left,right=math.min(px,x),math.max(px,x)
+                            else
+                                left,right=normalize(node.x,sx-half),normalize(node.x,sx+half)
+                                left=left or 0
+                            end
+                            local bottom,top=math.max(y,1-baseline),math.min(y,1-baseline)
+                            if right and left<1 and right>0 and top<1 and bottom>0 then
+                                left,right=math.clamp(left,0,1),math.clamp(right,0,1)
+                                top,bottom=math.clamp(top,0,1),math.clamp(bottom,0,1)
+                                local mark=take(tint,kind=="region" and math.min(opacity,0.5) or opacity)
+                                mark.Size=UDim2.fromScale(right-left,bottom-top)
+                                mark.Position=UDim2.fromScale((left+right)/2,(top+bottom)/2); mark.Rotation=0
+                            end
+                        elseif px and (kind=="line" or ((kind=="vectors" or kind=="segments") and j%2==0)) then
+                            if series.smooth and (not quality or quality.smooth) then
+                                local fromX,fromY=px,py
+                                for step=1,3 do
+                                    local t=step/3
+                                    local nextX=px+(x-px)*t
+                                    local nextY=py+(y-py)*t*t*(3-2*t)
+                                    segment(fromX,fromY,nextX,nextY,tint,opacity,series.dashed)
+                                    fromX,fromY=nextX,nextY
+                                end
+                            else segment(px,py,x,y,tint,opacity,series.dashed) end
+                            if kind=="vectors" and inside(x,y) then
+                                local dx,dy=(x-px)*width,(y-py)*height
+                                local length=math.sqrt(dx*dx+dy*dy)
+                                if length>=2 then
+                                    dx,dy=dx/length,dy/length
+                                    for _,sign in ipairs({-1,1}) do
+                                        segment(x,y,x+(-dx*8-dy*4*sign)/width,y+(-dy*8+dx*4*sign)/height,tint,opacity)
+                                    end
+                                end
+                            end
+                        end
+                    end
+                    px,py=x,y
+                end
+            end
+            for i,note in ipairs(node.notes or {}) do
+                local x,y=graph.project(node,graph.scalar(note.at[1],values),graph.scalar(note.at[2],values))
+                annotation[i].Visible=inside(x,y)==true
+                if annotation[i].Visible then annotation[i].Position=UDim2.fromScale(math.max(0,math.min(x,1-102/width)),math.min(y,0.84)) end
+            end
+            for i=used+1,#marks do marks[i].Visible=false end
+        end
+        connect(area:GetPropertyChangedSignal("AbsoluteSize"),redraw)
+        watch(redraw)
+        return plot
+    end
+end
+
+loc.API.ValidateNativeInteractivePanel = function(d)
+    local schema=loc.API.NativeSchema
+    local limits,array,short,idx=schema.limits,schema.array,schema.short,schema.index
+    local report=schema.report()
+    local fail=report.fail
+    local function fields(value,allowed,path)
+        return schema.checkFields(value,allowed,path,fail)
+    end
+    local function validate()
+        if type(d)=="table" and (d.LocalScriptLua~=nil or d.scripts~=nil or d.callbacks~=nil) then
+            return fail("$","NATIVE_EXEC_DISABLED","Native Layout With Script is disabled. Use local state, bindings and declarative actions.")
+        end
+        if not fields(d,{type=true,title=true,states=true,rows=true,derived=true,layout=true,animations=true},"$") then return nil end
+        if d.type~="interactive-panel" then return fail("$.type","COMPONENT_TYPE","Expected interactive-panel.") end
+        if d.title~=nil and not short(d.title) then return fail("title","PANEL_TITLE","Expected short display text.") end
+        if (d.rows==nil)==(d.layout==nil) then return fail("$","PANEL_STRUCTURE","Supply exactly one of rows or layout.") end
+        if not array(d.states,d.layout and 0 or 1,limits.states) then
+            return fail("states","STATE_COUNT","Invalid local state array.","Rows require 1–6 states. Layout allows 0–6.")
+        end
+        local defs={}
+        local function stateId(def,path)
+            if not schema.id(def.id) then return fail(path..".id","STATE_ID","Expected an ID starting with an ASCII letter, up to 24 bytes.") end
+            if defs[def.id] then return fail(path..".id","DUPLICATE_STATE","State and derived IDs must be unique within this panel.") end
+            return true
+        end
+        for i,def in ipairs(d.states) do
+            local path=idx("states",i)
+            if type(def)~="table" then return fail(path,"OBJECT_REQUIRED","Expected a state object.") end
+            if not stateId(def,path) then return nil end
+            local allowed={id=true,kind=true,value=true}
+            if def.kind=="number" then
+                allowed.min=true; allowed.max=true; allowed.step=true
+                if not fields(def,allowed,path) then return nil end
+                local issue=loc.API.NativeSchema.numericRangeIssue(def,path)
+                if issue then return fail(issue.path,issue.code,issue.reason,issue.expected) end
+            elseif def.kind=="color" then
+                if not fields(def,allowed,path) then return nil end
+                if not schema.rgb(def.value) then return fail(path..".value","COLOR_RGB","Expected [r,g,b] integers from 0 to 255.") end
+            elseif def.kind=="boolean" then
+                if not fields(def,allowed,path) then return nil end
+                if type(def.value)~="boolean" then return fail(path..".value","BOOLEAN_VALUE","Expected a JSON boolean.") end
+            elseif def.kind=="choice" then
+                allowed.options=true
+                if not fields(def,allowed,path) then return nil end
+                if not array(def.options,2,6) then return fail(path..".options","CHOICE_OPTIONS","Expected 2–6 unique text choices.") end
+                local seen={}
+                for j,v in ipairs(def.options) do
+                    if not short(v) or seen[v] then return fail(idx(path..".options",j),"CHOICE_OPTION","Expected a unique short text choice.") end
+                    seen[v]=true
+                end
+                if not short(def.value) or not seen[def.value] then return fail(path..".value","CHOICE_VALUE","Expected one of the declared choices.") end
+            else
+                return fail(path..".kind","STATE_KIND","Unsupported state kind.","number, boolean, choice. Put read-only calculations in derived.")
+            end
+            defs[def.id]=def
+        end
+        if d.derived~=nil and not array(d.derived,1,limits.derived) then
+            return fail("derived","DERIVED_COUNT","At most 6 derived entries per panel. Omit derived if unused.","Split larger dashboards into independent panels.")
+        end
+        for i,def in ipairs(d.derived or {}) do
+            local path=idx("derived",i)
+            if not fields(def,{id=true,expr=true,min=true,max=true},path) or not stateId(def,path) then return nil end
+            if def.expr==nil then return fail(path..".expr","FORMULA_REQUIRED","Expected a derived expression.") end
+            if def.min~=nil or def.max~=nil then
+                if not schema.number(def.min) then return fail(path..".min","DERIVED_RANGE","Expected finite min together with max.") end
+                if not schema.number(def.max) or def.min>=def.max then return fail(path..".max","DERIVED_RANGE","Expected finite max greater than min.") end
+            end
+            defs[def.id]={kind="number",expr=def.expr,min=def.min,max=def.max,path=path}
+        end
+        local order=schema.derivedOrder(defs,d.derived or {},fail)
+        if not order or not schema.validateAnimations(d.animations,defs,fail) then return nil end
+        local total,charts,pies,tables,containers,illustrations,geometry=0,0,0,0,0,0,0
+        local conditionBudget={left=limits.conditionNodes}
+        local initial=schema.initial(defs,order)
+        local function validateLeaf(c,rowSize,path)
+            total+=1
+            if total>limits.leaves then return fail(path,"PANEL_LEAF_LIMIT","A panel may have at most 24 controls and display leaves.") end
+            if type(c)~="table" then return fail(path,"OBJECT_REQUIRED","Expected a component object.") end
+            if c.label~=nil and not short(c.label) then return fail(path..".label","COMPONENT_LABEL","Expected a label of 1–120 bytes.") end
+            local allowed={type=true,bind=true,label=true,align=true,style=true}
+            if not schema.validateLayoutStyle(c.style,c.type,path..".style",fail,defs) then return false end
+            if c.align~=nil and c.align~="left" and c.align~="center" and c.align~="right" then
+                return fail(path..".align","TEXT_ALIGNMENT","Unsupported text alignment.","left, center, right.")
+            end
+            local def=type(c.bind)=="string" and defs[c.bind] or nil
+            local kind=c.type
+            local function bind(needed,writable)
+                if not def or (needed and def.kind~=needed) then
+                    return fail(path..".bind","CONTROL_BIND","Expected a declared local state.","Use the exact case-sensitive ID from states or derived, not a formula or label."..(needed and (" State kind: "..needed..".") or ""))
+                end
+                if writable and def.expr then return fail(path..".bind","READ_ONLY_BIND","Derived state cannot be changed by a control.") end
+                return true
+            end
+            if kind=="graph" then
+                local valid,cost=loc.API.NativeGraph.validate(c,defs,path,fail)
+                if not valid then return false end
+                geometry+=cost
+                if geometry>440 then return fail(path,"GRAPH_BUDGET","Graph and illustration geometry must fit 440 units per panel.") end
+                if c.when~=nil then return schema.validateCondition(c.when,defs,conditionBudget,1,path..".when",fail) end
+                return true
+            elseif kind=="color-swatch" or kind=="gradient-swatch" or kind=="color-picker" then
+                return schema.validateColorLeaf(c,defs,path,fail) and schema.validatePresentation(c,{},defs,conditionBudget,path,fail)
+            elseif kind=="illustration" then
+                illustrations+=1
+                if illustrations>2 then return fail(path,"ART_PANEL_BUDGET","At most two illustrations per panel.") end
+                local valid,cost=loc.API.NativeIllustration.validate(c,path,fail,defs)
+                if not valid then return false end
+                geometry+=cost
+                return schema.validatePresentation(c,{},defs,conditionBudget,path,fail)
+            elseif kind=="interactive-table" then
+                tables+=1
+                if tables>limits.tables then return fail(path,"PANEL_TABLE_LIMIT","A panel may have at most 2 interactive tables.") end
+                return schema.validateTable(c,true,path,fail) and schema.validatePresentation(c,{},defs,conditionBudget,path,fail)
+            elseif kind=="button" then
+                allowed.op=true
+                if c.op=="reset-all" then
+                    if c.bind~=nil then return fail(path..".bind","RESET_ALL_BIND","Omit bind on reset-all.") end
+                elseif c.op=="reset" then
+                    if not bind(nil,true) then return false end
+                elseif c.op=="increment" or c.op=="decrement" then
+                    if not bind("number",true) then return false end
+                else return fail(path..".op","BUTTON_OPERATION","Unsupported button action.","increment, decrement, reset, reset-all.") end
+            elseif kind=="value" or kind=="stat" then
+                if not bind() then return false end
+            elseif kind=="text" then
+                allowed.bind=nil
+                if not c.label and c.textWhen==nil then return fail(path..".label","TEXT_CONTENT","Supply either label or textWhen.") end
+            elseif kind=="divider" or kind=="space" or kind=="spacer" then
+                allowed={type=true,style=true}
+                if c.bind~=nil or c.label~=nil or c.align~=nil or c.textWhen~=nil or c.colorWhen~=nil then
+                    return fail(path,"UNSUPPORTED_FIELD","Spacing and dividers only support visibility and space height.")
+                end
+                if kind=="space" or kind=="spacer" then
+                    allowed.height=true
+                    if not schema.number(c.height) or c.height%1~=0 or c.height<1 or c.height>24 then
+                        return fail(path..".height","SPACE_HEIGHT","Expected an integer from 1 to 24.")
+                    end
+                end
+            elseif kind=="icon" then
+                allowed.name=true; allowed.bind=nil
+                if type(c.name)~="string" or #c.name>40 or not c.name:match("^[a-z][a-z0-9%-]*$") then
+                    return fail(path..".name","ICON_NAME","Expected a lowercase icon name of up to 40 bytes.")
+                end
+            elseif kind=="meter" or kind=="slider" then
+                if not bind("number",kind=="slider") then return false end
+                if not def.min then return fail(path..".bind","METER_RANGE","Meter bindings require a declared min and max.") end
+                if kind=="meter" then
+                    allowed.colorBind=true; allowed.enabledBind=true
+                    if c.colorBind~=nil then
+                        local choice=type(c.colorBind)=="string" and defs[c.colorBind] or nil
+                        if not choice or choice.kind~="choice" then return fail(path..".colorBind","METER_COLOR","Expected a local choice state.") end
+                        for _,v in ipairs(choice.options) do
+                            if v~="Blue" and v~="Green" and v~="Purple" then
+                                return fail(path..".colorBind","METER_COLOR","Unsupported meter color choice.","Blue, Green, Purple.")
+                            end
+                        end
+                    end
+                    if c.enabledBind~=nil then
+                        local enabled=type(c.enabledBind)=="string" and defs[c.enabledBind] or nil
+                        if not enabled or enabled.kind~="boolean" then return fail(path..".enabledBind","METER_ENABLED","Expected a local boolean state.") end
+                    end
+                end
+            elseif kind=="chart" then
+                allowed.bind=nil; allowed.align=nil
+                charts+=1
+                if c.chartType=="pie" then pies+=1 end
+                if rowSize and rowSize~=1 then return fail(path,"CHART_ROW","A reactive chart must be the only component in its rows entry.") end
+                if charts>limits.charts or pies>limits.pies then
+                    return fail(path,"PANEL_CHART_LIMIT","A panel may contain at most 4 reactive charts and 1 reactive pie.")
+                end
+                if not schema.validateChart(c,allowed,defs,initial,path,fail) then return false end
+            elseif kind=="checkbox" or kind=="select" then
+                if not bind(kind=="checkbox" and "boolean" or "choice",true) then return false end
+            else
+                return fail(path..".type","PANEL_COMPONENT","Unsupported panel leaf.","value, stat, text, icon, divider, space, meter, slider, checkbox, select, button, chart, interactive-table.")
+            end
+            return schema.validatePresentation(c,allowed,defs,conditionBudget,path,fail) and fields(c,allowed,path)
+        end
+        local function validateNode(node,depth,path)
+            if not schema.isLayout(node) then return validateLeaf(node,nil,path) end
+            containers+=1
+            if containers>limits.containers or depth>limits.layoutDepth then
+                return fail(path,"LAYOUT_BUDGET","Layout exceeds its nesting or container limit.","Depth ≤4 and up to 16 layout groups per panel.")
+            end
+            local kind=node.type
+            local allowed={type=true,gap=true,style=true,when=true}
+            if not schema.validateLayoutStyle(node.style,kind,path..".style",fail,defs) then return false end
+            if kind=="overlay" and not node.style then return fail(path,"OVERLAY_HEIGHT","Supply overlay style.height or style.aspectRatio.") end
+            if node.when~=nil and not schema.validateCondition(node.when,defs,conditionBudget,1,path..".when",fail) then return false end
+            if node.gap~=nil and (not schema.number(node.gap) or node.gap%1~=0 or node.gap<0 or node.gap>16) then
+                return fail(path..".gap","LAYOUT_GAP","Expected an integer from 0 to 16.")
+            end
+            if kind=="tabs" then
+                allowed.tabs=true
+                if not fields(node,allowed,path) then return false end
+                if not array(node.tabs,2,4) then return fail(path..".tabs","LAYOUT_TABS","Expected 2–4 {label, content} tab entries.") end
+                local names={}
+                for i,tab in ipairs(node.tabs) do
+                    local entry=idx(path..".tabs",i)
+                    if not fields(tab,{label=true,content=true},entry) then return false end
+                    if not short(tab.label) or #tab.label>40 or names[tab.label] then return fail(entry..".label","TAB_LABEL","Expected a distinct tab caption of 1–40 bytes.") end
+                    if not validateNode(tab.content,depth+1,entry..".content") then return false end
+                    names[tab.label]=true
+                end
+                return true
+            end
+            allowed.children=true
+            if kind=="grid" then
+                allowed.columns=true
+                if node.columns~=2 and node.columns~=3 then return fail(path..".columns","GRID_COLUMNS","Expected 2 or 3 columns.") end
+            elseif kind=="collapse" or kind=="card" then
+                allowed.label=true
+                if (kind=="collapse" or node.label~=nil) and not short(node.label) then return fail(path..".label","LAYOUT_LABEL","Expected a short section label.") end
+                if kind=="collapse" then
+                    allowed.open=true
+                    if node.open~=nil and type(node.open)~="boolean" then return fail(path..".open","COLLAPSE_OPEN","Expected a JSON boolean.") end
+                end
+            end
+            if not fields(node,allowed,path) then return false end
+            if not array(node.children,1,limits.children) then return fail(path..".children","LAYOUT_CHILDREN","Expected 1–8 child nodes.") end
+            for i,child in ipairs(node.children) do
+                if not validateNode(child,depth+1,idx(path..".children",i)) then return false end
+            end
+            return true
+        end
+        if d.layout~=nil then
+            if not schema.isLayout(d.layout) then
+                return fail("layout.type","LAYOUT_TYPE","The root must be a layout group.","stack, column, row, columns, grid, card, tabs, collapse, group, overlay, responsive.")
+            end
+            if not validateNode(d.layout,1,"layout") then return nil end
+        else
+            if not array(d.rows,1,limits.rows) then return fail("rows","PANEL_ROWS","Expected 1–12 row arrays.") end
+            for i,row in ipairs(d.rows) do
+                local path=idx("rows",i)
+                if not array(row,1,limits.rowWidth) then return fail(path,"ROW_WIDTH","Expected an array of 1–3 controls.") end
+                for j,c in ipairs(row) do if not validateLeaf(c,#row,idx(path,j)) then return nil end end
+            end
+        end
+        if geometry>440 then return fail("$","GRAPH_BUDGET","Graph and illustration geometry must fit 440 units per panel.") end
+        return defs,order,geometry
+    end
+    local defs,order,geometry=validate()
+    return defs or nil,order,report.issue,geometry
+end
+
+loc.API.NativeComponentIssue = function(d)
+    local issue
+    if not loc.API.NativeKnownType(d.type) then
+        return {path="type",code="COMPONENT_TYPE",reason="Unsupported Native component type."}
+    end
+    if d.type=="code-block" then
+        return loc.API.ContentPreview.validate(d)
+    elseif d.type=="interactive-panel" then
+        local defs,order,failure,geometry=loc.API.ValidateNativeInteractivePanel(d)
+        if defs then return nil,{defs=defs,order=order,geometry=geometry} end
+        issue=failure
+    elseif d.type=="interactive-table" then
+        local _,failure=loc.API.NativeSchema.validateTable(d,false)
+        issue=failure
+    elseif d.type=="numeric-demo" and not loc.API.ValidateNativeNumericDemo(d) then
+        issue=loc.API.NativeSchema.numericRangeIssue(d,"$") or {
+            path="$",code="NUMERIC_DEMO_FIELDS",reason="Invalid numeric-demo label, title, dynamicColor or unsupported field."
+        }
+    end
+    return issue
+end
+
+loc.API.NativeResponsePlain = function(parts)
+    local out={}
+    local scalar=loc.API.NativeScalar
+    local function row(items)
+        local cells={}
+        if type(items)=="table" then
+            for i=1,math.min(#items,32) do cells[#cells+1]=scalar(items[i]) end
+        end
+        return table.concat(cells," | ")
+    end
+    for _,part in ipairs(parts) do
+        if part.kind=="text" then out[#out+1]=part.text
+        elseif part.kind=="icon" then out[#out+1]="["..part.name.."]"
+        else
+            local d=part.data
+            local lines={}
+            if scalar(d.title)~="" then lines[#lines+1]=scalar(d.title) end
+            if d.type=="code-block" then lines[#lines+1]=d.content
+            elseif d.type=="table" then
+                lines[#lines+1]=row(d.headers)
+                if type(d.rows)=="table" then for i=1,math.min(#d.rows,20) do lines[#lines+1]=row(d.rows[i]) end end
+            elseif d.type=="interactive-table" then
+                if part.validated or loc.API.NativeSchema.validateTable(d,false) then
+                    lines[#lines+1]=row(d.headers)
+                    for i=1,math.min(#d.rows,20) do lines[#lines+1]=row(d.rows[i]) end
+                    lines[#lines+1]="[Interactive table · "..#d.rows.." rows]"
+                else lines[#lines+1]=loc.API.NativeDiagnosticText("Schema Validation",part.index,d.type,loc.API.NativeComponentIssue(d)) end
+            elseif d.type=="chart" then
+                local data=d.points or d.ohlc or d.values
+                if type(data)=="table" then
+                    for i=1,math.min(#data,32) do
+                        local label=type(d.labels)=="table" and scalar(d.labels[i]) or tostring(i)
+                        lines[#lines+1]=label..": "..(type(data[i])=="table" and row(data[i]) or scalar(data[i]))
+                    end
+                end
+            elseif d.type=="interactive-panel" then
+                local defs,order,issue
+                if part.panel then defs,order=part.panel.defs,part.panel.order
+                else defs,order,issue=loc.API.ValidateNativeInteractivePanel(d) end
+                if defs then
+                    local schema=loc.API.NativeSchema
+                    local values=schema.initial(defs,order)
+                    lines[#lines+1]="Simulated data (initial values)"
+                    for _,def in ipairs(d.states) do
+                        lines[#lines+1]=def.id..": "..(def.kind=="color" and schema.colorHex(def.value) or scalar(def.value))
+                    end
+                    for _,def in ipairs(d.derived or {}) do
+                        lines[#lines+1]=def.id..": "..schema.display(values[def.id])
+                    end
+                    schema.walkLeaves(d,function(c)
+                        if not schema.condition(c.when,values) then return end
+                        if c.type=="chart" then
+                            lines[#lines+1]=(c.label or "Chart").." ("..c.chartType..", initial values)"
+                            for _,item in ipairs(schema.chartItems(c)) do
+                                local sample=schema.chartSample(c.chartType,item,values)
+                                lines[#lines+1]=item.label..": "..schema.chartDisplay(c.chartType,sample)
+                            end
+                        elseif c.type=="graph" then
+                            lines[#lines+1]=c.label or "Graph"
+                            if c.energy then
+                                local _,summary=loc.API.NativeGraph.energy(c,values)
+                                if summary then lines[#lines+1]=string.format("Er %.5g; Ep %.5g; peak %.5g; Ea1 %.5g; Ea2 %.5g; ΔE %+.5g",
+                                    summary.reactant,summary.product,summary.peak,summary.forward,summary.reverse,summary.delta) end
+                            end
+                            for _,series in ipairs(c.series or {}) do
+                                lines[#lines+1]=series.label
+                                if series.kind=="function" then
+                                    lines[#lines+1]="Domain: "..schema.display(series.domain[1]).." to "..schema.display(series.domain[2])
+                                end
+                                for _,point in ipairs(series.points or {}) do
+                                    lines[#lines+1]=schema.display(loc.API.NativeGraph.scalar(point[1],values))
+                                        ..", "..schema.display(loc.API.NativeGraph.scalar(point[2],values))
+                                end
+                            end
+                        elseif c.type=="interactive-table" then
+                            if c.label then lines[#lines+1]=c.label end
+                            lines[#lines+1]=row(c.headers)
+                            for i=1,math.min(#c.rows,20) do lines[#lines+1]=row(c.rows[i]) end
+                            lines[#lines+1]="[Interactive table · "..#c.rows.." rows]"
+                        elseif c.type=="text" or c.type=="icon" then
+                            local caption=schema.branch(c.textWhen,values,c.label or "")
+                            lines[#lines+1]=(c.type=="icon" and ("["..c.name.."] ") or "")..caption
+                        end
+                    end)
+                    lines[#lines+1]="[Interactive controls require New AI Response]"
+                else lines[#lines+1]=loc.API.NativeDiagnosticText("Schema Validation",part.index,d.type,issue) end
+            elseif d.type=="numeric-demo" then
+                if part.validated or loc.API.ValidateNativeNumericDemo(d) then
+                    lines[#lines+1]=scalar(d.label)..": "..scalar(d.value).." (initial simulated value; range "..scalar(d.min).." to "..scalar(d.max)..", step "..scalar(d.step)..")"
+                    lines[#lines+1]="[Interactive controls require New AI Response]"
+                else lines[#lines+1]=loc.API.NativeDiagnosticText("Schema Validation",part.index,d.type,loc.API.NativeComponentIssue(d)) end
+            elseif d.type=="divider" then lines[#lines+1]="────────"
+            elseif d.type=="image" then lines[#lines+1]="[Image: "..scalar(d.assetId).."] "..scalar(d.caption)
+            elseif d.type=="heading" then lines[#lines+1]=scalar(d.text)
+            elseif d.type=="progress" or d.type=="stat" then lines[#lines+1]=scalar(d.label)..": "..scalar(d.value)..(d.type=="progress" and "%" or "")
+            else lines[#lines+1]="[Unsupported native component]" end
+            if #lines==0 then lines[1]="[Native component unavailable]" end
+            out[#out+1]="\n"..table.concat(lines,"\n").."\n"
+        end
+    end
+    return table.concat(out)
+end
+
+loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOptions)
+    mathOptions=mathOptions or {}
+    font=font or Enum.Font.SourceSans
+    local started=os.clock()
+    local policy=loc.API.RenderPolicy
+    local detailSize=math.max(11,textSize-1)
+    local axisSize=math.max(11,textSize-1)
+    local root=Instance.new("Frame")
+    root.Name="NativeResponse"; root.Size=UDim2.new(1,0,0,0)
+    root.AutomaticSize=Enum.AutomaticSize.Y; root.BackgroundTransparency=1
+    root.LayoutOrder=1; root.Parent=parent
+    ListLayout(root,0,12,"HLeft","VTop","SLayout","FillV")
+    local order=0
+    local scalar=loc.API.NativeScalar
+    local palette={Color3.fromRGB(110,170,255),Color3.fromRGB(100,215,165),Color3.fromRGB(250,190,100),Color3.fromRGB(190,145,250),Color3.fromRGB(245,120,145),Color3.fromRGB(95,205,225)}
+    local serial=0
+    local function frame(p,w,h,col)
+        serial+=1
+        local o=Instance.new("Frame"); o.LayoutOrder=serial; o.Size=UDim2.new(w,0,0,h)
+        o.BackgroundTransparency=col and 0 or 1; o.BorderSizePixel=0
+        if col then o.BackgroundColor3=col end
+        o.Parent=p; return o
+    end
+    local function label(p,t,size,w)
+        serial+=1
+        local o=Instance.new("TextLabel"); o.LayoutOrder=serial; o.BackgroundTransparency=1
+        o.Size=UDim2.new(w or 1,0,0,0); o.AutomaticSize=Enum.AutomaticSize.Y
+        o.Font=font
+        o.TextWrapped=true; o.TextSize=size or textSize; o.TextColor3=color
+        o.TextXAlignment=Enum.TextXAlignment.Left; o.TextYAlignment=Enum.TextYAlignment.Top
+        o.RichText=false; o.Text=t; o.Parent=p; return o
+    end
+    local function displayCell(cell,value,caption)
+        local rgb=loc.API.NativeSchema.colorCell(value)
+        cell.Text=caption..scalar(value)
+        cell.BackgroundTransparency=rgb and 0 or 1
+        if rgb then
+            cell.BackgroundColor3=Color3.fromRGB(table.unpack(rgb))
+            local brightness=(rgb[1]*299+rgb[2]*587+rgb[3]*114)/1000
+            cell.TextColor3=brightness>154 and Color3.new(0,0,0) or Color3.new(1,1,1)
+        else cell.TextColor3=color end
+    end
+    local function block()
+        order+=1
+        local b=frame(root,1,0,nil); b.AutomaticSize=Enum.AutomaticSize.Y; b.LayoutOrder=order
+        ListLayout(b,0,4,"HLeft","VTop","SLayout","FillV")
+        return b
+    end
+    local function finite(n) return type(n)=="number" and n==n and math.abs(n)<1e100 end
+    local function nums(t,min,max)
+        if type(t)~="table" or #t<min or #t>max then return false end
+        for _,v in ipairs(t) do if not finite(v) then return false end end
+        return true
+    end
+    local function rect(p,x,y,w,h,col)
+        local o=frame(p,0,0,col)
+        o.Position=UDim2.fromScale(x,y); o.Size=UDim2.fromScale(math.max(0,w),math.max(0,h))
+        return o
+    end
+    local function line(p,x1,y1,x2,y2,col)
+        -- Recalculate using absolute dimensions after layout to keep angles correct.
+        local l=frame(p,0,2,col); l.AnchorPoint=Vector2.new(0.5,0.5)
+        local function update()
+            local w,h=p.AbsoluteSize.X,p.AbsoluteSize.Y
+            local dx,dy=(x2-x1)*w,(y2-y1)*h
+            l.Size=UDim2.fromOffset(math.sqrt(dx*dx+dy*dy),2)
+            l.Position=UDim2.fromScale((x1+x2)/2,(y1+y2)/2)
+            l.Rotation=math.deg(math.atan2(dy,dx))
+        end
+        local conn=p:GetPropertyChangedSignal("AbsoluteSize"):Connect(update)
+        l.Destroying:Connect(function() conn:Disconnect() end); update()
+    end
+    -- All interaction is scoped to the lifetime of this message component.
+    local function numericDemo(p,d,validated)
+        if not validated and not loc.API.ValidateNativeNumericDemo(d) then return false end
+        local lo,hi,step=d.min,d.max,d.step
+        local initial=d.value
+        local initialColor=d.dynamicColor==true
+        local current,dynamic=initial,initialColor
+        local function control(host,name,caption)
+            serial+=1
+            local b=Instance.new("TextButton")
+            b.Name=name
+            b.LayoutOrder=serial
+            b.Size=UDim2.new(1,0,0,34)
+            b.BackgroundColor3=Color3.fromRGB(45,45,55)
+            b.BackgroundTransparency=0.35
+            b.BorderSizePixel=0
+            b.Font=font; b.TextSize=textSize; b.TextColor3=color
+            b.RichText=false; b.Text=caption; b.Parent=host
+            Corner(0,5,b)
+            return b
+        end
+        label(p,d.label,textSize+2)
+        label(p,"Simulated data • local controls",detailSize)
+        local valueLabel=label(p,"",textSize+8)
+        local meter=frame(p,1,12,Color3.fromRGB(45,45,55))
+        Corner(0,5,meter)
+        meter.ClipsDescendants=true
+        local fill=rect(meter,0,0,0,1,palette[1])
+        Corner(0,5,fill)
+        local slider=control(p,"NativeDemoSlider","")
+        slider.BackgroundTransparency=1
+        slider.AutoButtonColor=false
+        local rail=frame(slider,1,6,Color3.fromRGB(75,75,85))
+        rail.Position=UDim2.new(0,10,0.5,-3)
+        rail.Size=UDim2.new(1,-20,0,6)
+        Corner(0,3,rail)
+        local railFill=rect(rail,0,0,0,1,palette[1])
+        Corner(0,3,railFill)
+        local thumb=frame(rail,0,18,palette[1])
+        thumb.Size=UDim2.fromOffset(18,18)
+        thumb.AnchorPoint=Vector2.new(0.5,0.5)
+        Corner(1,0,thumb)
+        local endpoints=frame(p,1,textSize+5,nil)
+        local left=label(endpoints,tostring(lo),detailSize,0.5)
+        local right=label(endpoints,tostring(hi),detailSize,0.5)
+        right.Position=UDim2.fromScale(0.5,0)
+        right.TextXAlignment=Enum.TextXAlignment.Right
+        local buttons=frame(p,1,34,nil)
+        local minus=control(buttons,"NativeDemoDecrease","- "..tostring(step))
+        local plus=control(buttons,"NativeDemoIncrease","+ "..tostring(step))
+        local reset=control(buttons,"NativeDemoReset","Reset")
+        for i,b in ipairs({minus,plus,reset}) do
+            b.Size=UDim2.new(1/3,-4,1,0)
+            b.Position=UDim2.new((i-1)/3,2,0,0)
+        end
+        local colorToggle=control(p,"NativeDemoColor","")
+        local function refresh()
+            local ratio=(current-lo)/(hi-lo)
+            local accent=dynamic and Color3.fromHSV(ratio/3,0.72,0.9) or palette[1]
+            valueLabel.Text=tostring(current).." / "..tostring(hi)
+            fill.Size=UDim2.fromScale(ratio,1); fill.BackgroundColor3=accent
+            railFill.Size=UDim2.fromScale(ratio,1); railFill.BackgroundColor3=accent
+            thumb.Position=UDim2.fromScale(ratio,0.5); thumb.BackgroundColor3=accent
+            colorToggle.Text="Dynamic Color: "..(dynamic and "ON" or "OFF")
+            minus.Active=current>lo; plus.Active=current<hi
+            minus.TextTransparency=current>lo and 0 or 0.5
+            plus.TextTransparency=current<hi and 0 or 0.5
+        end
+        local function setValue(v)
+            current=math.clamp(lo+math.floor((v-lo)/step+0.5)*step,lo,hi)
+            refresh()
+        end
+        minus.Activated:Connect(function() setValue(current-step) end)
+        plus.Activated:Connect(function() setValue(current+step) end)
+        reset.Activated:Connect(function() dynamic=initialColor; setValue(initial) end)
+        colorToggle.Activated:Connect(function() dynamic=not dynamic; refresh() end)
+        local function fromX(x)
+            local width=rail.AbsoluteSize.X
+            if width<=0 then return end
+            setValue(lo+math.clamp((x-rail.AbsolutePosition.X)/width,0,1)*(hi-lo))
+        end
+        local activeInput=nil
+        local mouseDrag=false
+        slider.InputBegan:Connect(function(input)
+            if activeInput or mouseDrag then return end
+            if input.UserInputType==Enum.UserInputType.Touch then
+                activeInput=input; fromX(input.Position.X)
+            elseif input.UserInputType==Enum.UserInputType.MouseButton1 then
+                mouseDrag=true; fromX(input.Position.X)
+            end
+        end)
+        local changed=s.UserInputService.InputChanged:Connect(function(input)
+            if not slider:IsDescendantOf(game) then activeInput=nil; mouseDrag=false; return end
+            if input==activeInput or (mouseDrag and input.UserInputType==Enum.UserInputType.MouseMovement) then
+                fromX(input.Position.X)
+            end
+        end)
+        local ended=s.UserInputService.InputEnded:Connect(function(input)
+            if input==activeInput then activeInput=nil end
+            if input.UserInputType==Enum.UserInputType.MouseButton1 then mouseDrag=false end
+        end)
+        p.Destroying:Connect(function()
+            activeInput=nil; mouseDrag=false
+            changed:Disconnect(); ended:Disconnect()
+        end)
+        refresh()
+        return true
+    end
+    local function interactiveTable(host,d)
+        local schema=loc.API.NativeSchema
+        local headers,rows=d.headers,d.rows
+        local pageSize=d.pageSize or 5
+        local query,filter="", ""
+        local page,column,sortColumn,descending,selected=1,d.filterColumn or 1,nil,false,nil
+        local connections,destroyed,resetting={},false,false
+        local function connect(signal,fn)
+            connections[#connections+1]=signal:Connect(fn)
+        end
+        host.Destroying:Connect(function()
+            destroyed=true
+            for _,conn in ipairs(connections) do conn:Disconnect() end
+            table.clear(connections)
+        end)
+        local function button(parent,name,caption)
+            serial+=1
+            local b=Instance.new("TextButton")
+            b.Name=name; b.LayoutOrder=serial; b.Size=UDim2.new(1,0,0,34)
+            b.Text=caption; b.TextColor3=color; b.Font=font; b.TextSize=detailSize
+            b.RichText=false; b.TextTruncate=Enum.TextTruncate.AtEnd
+            b.BackgroundColor3=Color3.fromRGB(45,45,55); b.BackgroundTransparency=0.35; b.BorderSizePixel=0
+            b.Parent=parent; Corner(0,5,b)
+            return b
+        end
+        local function input(name,placeholder)
+            serial+=1
+            local box=Instance.new("TextBox")
+            box.Name=name; box.LayoutOrder=serial; box.Size=UDim2.new(1,0,0,34)
+            box.Text=""; box.PlaceholderText=placeholder; box.ClearTextOnFocus=false
+            box.TextColor3=color; box.Font=font; box.TextSize=textSize; box.TextTruncate=Enum.TextTruncate.AtEnd
+            box.BackgroundColor3=Color3.fromRGB(45,45,55); box.BackgroundTransparency=0.35; box.BorderSizePixel=0
+            box.Parent=host; Corner(0,5,box)
+            return box
+        end
+        if d.label then label(host,d.label,textSize) end
+        local search=input("NativeTableSearch","Search all columns")
+        local filterButton=button(host,"NativeTableFilterColumn","")
+        local filterBox=input("NativeTableFilter","Exact match")
+        local sortBar=frame(host,1,34,nil)
+        local sortButton=button(sortBar,"NativeTableSortColumn","")
+        sortButton.Size=UDim2.new(0.73,-2,0,34)
+        local direction=button(sortBar,"NativeTableSortDirection","")
+        direction.Size=UDim2.new(0.27,-2,0,34); direction.Position=UDim2.new(0.73,2,0,0)
+        local status=label(host,"",detailSize)
+        local header=frame(host,1,0,nil)
+        local function cells(parent)
+            local out={}
+            for i=1,#headers do
+                local cell=label(parent,"",detailSize)
+                cell.AutomaticSize=Enum.AutomaticSize.None
+                cell.ClipsDescendants=true
+                out[i]=cell
+            end
+            return out
+        end
+        local headerCells=cells(header)
+        for i,cell in ipairs(headerCells) do cell.Text=headers[i] end
+        local empty=label(host,"No matching rows",textSize)
+        local pool={}
+        for i=1,math.min(pageSize,#rows) do
+            local rowButton=button(host,"NativeTableRow","")
+            rowButton.AutoButtonColor=false
+            pool[i]={button=rowButton,cells=cells(rowButton)}
+        end
+        local pageBar=frame(host,1,34,nil)
+        local back=button(pageBar,"NativeTablePrevious","Previous")
+        back.Size=UDim2.new(0.5,-2,0,34)
+        local nextPage=button(pageBar,"NativeTableNext","Next")
+        nextPage.Size=UDim2.new(0.5,-2,0,34); nextPage.Position=UDim2.new(0.5,2,0,0)
+        local resetButton=button(host,"NativeTableReset","Reset table")
+        local function available(b,on)
+            b.Active=on; b.Interactable=on; b.TextTransparency=on and 0 or 0.5
+        end
+        local width,lastWidth=0,-1
+        local function measure(parent,items,compact)
+            if width<=12 then return end
+            local n=#items
+            local w=compact and width or width/n
+            local y,h=4,0
+            for i,cell in ipairs(items) do
+                local textWidth=math.max(1,math.floor(w)-12)
+                local bounds=s.TextService:GetTextSize(cell.Text,detailSize,font,Vector2.new(textWidth,10000))
+                local height=math.max(detailSize+4,math.ceil(bounds.Y)+4)
+                cell.Position=UDim2.fromOffset(compact and 6 or (i-1)*w+6,compact and y or 4)
+                cell.Size=UDim2.fromOffset(textWidth,height)
+                y+=height; h=math.max(h,height)
+            end
+            local size=UDim2.new(1,0,0,compact and y+4 or h+8)
+            if parent.Size~=size then parent.Size=size end
+        end
+        local pageCount=1
+        local function refresh()
+            if destroyed then return end
+            width=math.max(1,math.floor(loc.API.LayoutUnits.width(host)))
+            lastWidth=width
+            local compact=#headers>1 and width<math.max(330,#headers*94)
+            local view=schema.tableView(rows,query,column,filter,sortColumn,descending)
+            local first
+            page,pageCount,first=schema.tablePage(#view,pageSize,page)
+            filterButton.Text="Filter column: "..headers[column]
+            filterBox.PlaceholderText="Exact "..headers[column].." match"
+            sortButton.Text="Sort: "..(sortColumn and headers[sortColumn] or "Original order")
+            direction.Text=descending and "DESC" or "ASC"
+            available(direction,sortColumn~=nil)
+            status.Text=string.format("%d of %d rows  ·  Page %d/%d",#view,#rows,page,pageCount)
+            if selected then status.Text..="  ·  Selected row "..selected end
+            empty.Visible=#view==0
+            header.Visible=not compact and #view>0
+            if header.Visible then measure(header,headerCells,false) end
+            for i,slot in ipairs(pool) do
+                local id=view[first+i-1]
+                slot.id=id; slot.button.Visible=id~=nil
+                if id then
+                    slot.button.BackgroundColor3=id==selected and palette[1] or Color3.fromRGB(45,45,55)
+                    slot.button.BackgroundTransparency=id==selected and 0.68 or 0.35
+                    for j,cell in ipairs(slot.cells) do
+                        displayCell(cell,rows[id][j],compact and (headers[j]..": ") or "")
+                    end
+                    measure(slot.button,slot.cells,compact)
+                end
+            end
+            available(back,page>1); available(nextPage,page<pageCount)
+        end
+        local function readInput(box)
+            -- Preserve complete UTF-8 codepoints when shortening user input.
+            local text=box.Text
+            if #text<=120 then return text end
+            local boundary=utf8.offset(text,0,121) or 121
+            return text:sub(1,boundary-1)
+        end
+        local function onText(box,isSearch)
+            connect(box:GetPropertyChangedSignal("Text"),function()
+                if destroyed or resetting then return end
+                local text=readInput(box)
+                if box.Text~=text then box.Text=text; return end
+                if isSearch then query=text else filter=text end
+                page=1; refresh()
+            end)
+        end
+        local function reset()
+            if destroyed then return end
+            resetting=true
+            search.Text=""; filterBox.Text=""
+            query,filter="", ""
+            page,column,sortColumn,descending,selected=1,d.filterColumn or 1,nil,false,nil
+            resetting=false
+            refresh()
+        end
+        for _,slot in ipairs(pool) do
+            connect(slot.button.Activated,function()
+                if destroyed or not slot.id then return end
+                if selected==slot.id then selected=nil else selected=slot.id end
+                refresh()
+            end)
+        end
+        onText(search,true); onText(filterBox,false)
+        connect(filterButton.Activated,function() column=column%#headers+1; page=1; refresh() end)
+        connect(sortButton.Activated,function()
+            sortColumn=(sortColumn or 0)+1
+            if sortColumn>#headers then sortColumn=nil end
+            descending=false; page=1; refresh()
+        end)
+        connect(direction.Activated,function() if sortColumn then descending=not descending; page=1; refresh() end end)
+        connect(back.Activated,function() if page>1 then page-=1; refresh() end end)
+        connect(nextPage.Activated,function() if page<pageCount then page+=1; refresh() end end)
+        connect(resetButton.Activated,reset)
+        connect(host:GetPropertyChangedSignal("AbsoluteSize"),function()
+            if math.max(1,math.floor(loc.API.LayoutUnits.width(host)))~=lastWidth then refresh() end
+        end)
+        refresh()
+        return reset
+    end
+    -- Independent composable panel. Only fixed operations on validated local values.
+    local function interactivePanel(p,d,panel)
+        local defs,derivedOrder
+        if panel then defs,derivedOrder=panel.defs,panel.order
+        else defs,derivedOrder=loc.API.ValidateNativeInteractivePanel(d) end
+        if not defs then return false end
+        local schema=loc.API.NativeSchema
+        local values=schema.initial(defs,derivedOrder)
+        local bridge=mathOptions.sceneBridge
+        if bridge then
+            for id,value in pairs(bridge.values) do
+                local def=defs[id]
+                if def and not def.expr then
+                    if def.kind=="number" and finite(value) then
+                        values[id]=math.clamp(def.min+math.floor((value-def.min)/def.step+0.5)*def.step,def.min,def.max)
+                    elseif def.kind=="boolean" and type(value)=="boolean" then
+                        values[id]=value
+                    elseif def.kind=="choice" and table.find(def.options,value) then
+                        values[id]=value
+                    end
+                end
+            end
+        end
+        local watchers,connections,cleanups,tableResets={},{},{},{}
+        local illustrationViews={}
+        local hasIllustration=false
+        local resetAnimation
+        local destroyed=false
+        local dragInput,dragMouse,dragRail,dragId,dragAllowed=nil,false,nil,nil,nil
+        p.Destroying:Connect(function()
+            destroyed=true
+            if bridge then bridge.receive=nil end
+            dragInput=nil; dragMouse=false; dragRail=nil; dragId=nil; dragAllowed=nil
+            for _,conn in ipairs(connections) do conn:Disconnect() end
+            for _,cleanup in ipairs(cleanups) do cleanup() end
+            table.clear(connections); table.clear(watchers); table.clear(cleanups); table.clear(tableResets); table.clear(illustrationViews)
+        end)
+        local function update()
+            if destroyed then return end
+            schema.recompute(values,defs,derivedOrder)
+            for _,fn in ipairs(watchers) do fn() end
+            if bridge then bridge.publish(values) end
+        end
+        local function set(id,v)
+            if destroyed or (mathOptions.authorized and not mathOptions.authorized()) then return end
+            local def=defs[id]
+            if not def or def.expr then return end
+            if def.kind=="number" then
+                if not finite(v) then return end
+                v=math.clamp(def.min+math.floor((v-def.min)/def.step+0.5)*def.step,def.min,def.max)
+            elseif def.kind=="boolean" then
+                if type(v)~="boolean" then return end
+            elseif def.kind=="choice" then
+                if not table.find(def.options,v) then return end
+            elseif def.kind=="color" then
+                if not schema.rgb(v) or schema.colorHex(values[id])==schema.colorHex(v) then return end
+                v=table.clone(v)
+            end
+            if values[id]==v then return end
+            values[id]=v
+            update()
+        end
+        if bridge then bridge.receive=set end
+        local function watch(fn)
+            watchers[#watchers+1]=fn
+            fn()
+        end
+        local function connect(signal,fn)
+            connections[#connections+1]=signal:Connect(fn)
+        end
+        local function control(host,name,caption)
+            serial+=1
+            local b=Instance.new("TextButton")
+            b.Name=name; b.LayoutOrder=serial
+            b.Size=UDim2.new(1,0,0,34)
+            b.BackgroundColor3=Color3.fromRGB(45,45,55)
+            b.BackgroundTransparency=0.35; b.BorderSizePixel=0
+            b.Font=font; b.TextSize=textSize; b.TextColor3=color
+            b.TextWrapped=true; b.RichText=false; b.Text=caption; b.Parent=host
+            Corner(0,5,b)
+            return b
+        end
+        local colors={Blue=palette[1],Green=palette[2],Purple=palette[4],Red=palette[5],Amber=palette[3],Muted=Color3.fromRGB(135,135,145)}
+        local function fromX(x)
+            if destroyed or not dragRail or not dragId or not dragRail:IsDescendantOf(p) then return end
+            if not dragAllowed or not dragAllowed() then
+                dragInput=nil; dragMouse=false; dragRail=nil; dragId=nil; dragAllowed=nil
+                return
+            end
+            local w=dragRail.AbsoluteSize.X
+            if w<=0 then return end
+            local def=defs[dragId]
+            set(dragId,def.min+math.clamp((x-dragRail.AbsolutePosition.X)/w,0,1)*(def.max-def.min))
+        end
+        -- Exactly one pair of global input subscriptions per panel, only if needed.
+        local hasSlider=false
+        -- Geometry is allocated once. Updates share one bounded redraw per chart.
+        local function reactiveChart(host,c)
+            local kind=c.chartType
+            local items=schema.chartItems(c)
+            local count=#items
+            if c.label then label(host,c.label,textSize) end
+            local scale=label(host,"",detailSize)
+            local isXY=kind=="scatter" or kind=="candlestick"
+            local maximum=0
+            if kind=="bar" or kind=="horizontal-bar" or kind=="line" then
+                for _,item in ipairs(items) do maximum=math.max(maximum,defs[item.bind].max) end
+                scale.Text="Scale: 0 – "..schema.display(maximum)
+            end
+            local captions,marks,extras={},{},{}
+            local plot,runs,pixels
+            local resolution=32
+            if kind=="pie" then
+                local area=frame(host,1,0,nil)
+                plot=frame(area,0,0,nil)
+                plot.AnchorPoint=Vector2.new(0.5,0); plot.Position=UDim2.fromScale(0.5,0)
+                local function resizePie()
+                    local size=math.floor(math.min(144,area.AbsoluteSize.X))
+                    if size<=0 then return end
+                    local square=UDim2.fromOffset(size,size)
+                    if plot.Size~=square then plot.Size=square end
+                    local height=UDim2.new(1,0,0,size)
+                    if area.Size~=height then area.Size=height end
+                end
+                connect(area:GetPropertyChangedSignal("AbsoluteSize"),resizePie)
+                resizePie()
+                runs={}; pixels={}
+                for y=0,resolution-1 do
+                    local rowAngles={}
+                    for x=0,resolution-1 do
+                        local dx,dy=(x+0.5)/resolution-0.5,(y+0.5)/resolution-0.5
+                        if dx*dx+dy*dy<=0.25 then rowAngles[x]=(math.atan2(dy,dx)+math.pi)/(2*math.pi) end
+                    end
+                    pixels[y]=rowAngles
+                end
+                -- Each scanline crosses at most one boundary per slice.
+                for i=1,resolution*(count+1) do
+                    runs[i]=rect(plot,0,0,0,0,palette[1])
+                    runs[i].Visible=false
+                end
+            elseif kind~="horizontal-bar" then
+                plot=frame(host,1,124,Color3.fromRGB(45,45,55))
+                plot.BackgroundTransparency=0.65; plot.ClipsDescendants=true
+                for i=0,4 do rect(plot,0,0.09+i*0.205,1,0.006,Color3.fromRGB(70,75,85)) end
+            end
+            for i=1,count do
+                local accent=palette[i]
+                captions[i]=label(host,"",detailSize); captions[i].TextColor3=accent
+                if kind=="horizontal-bar" then
+                    local rail=frame(host,1,16,Color3.fromRGB(65,65,75)); Corner(0,3,rail)
+                    marks[i]=rect(rail,0,0,0,1,accent); Corner(0,3,marks[i])
+                elseif kind=="bar" or kind=="candlestick" then
+                    marks[i]=rect(plot,0,0,0,0,accent); Corner(0,2,marks[i])
+                    if kind=="candlestick" then extras[i]=rect(plot,0,0,0,0,accent) end
+                elseif kind=="scatter" or kind=="line" then
+                    local dot=frame(plot,0,8,accent); dot.Size=UDim2.fromOffset(8,8)
+                    dot.AnchorPoint=Vector2.new(0.5,0.5); dot.ZIndex=plot.ZIndex+2
+                    Corner(1,0,dot); marks[i]=dot
+                    if kind=="line" and i>1 then
+                        local segment=frame(plot,0,2,palette[1])
+                        segment.AnchorPoint=Vector2.new(0.5,0.5); segment.ZIndex=plot.ZIndex+1
+                        extras[i]=segment
+                    end
+                end
+            end
+            local usedRuns=0
+            local function drawPie(samples)
+                local bounds,total=schema.pieBounds(samples,count)
+                scale.Text=total>0 and ("Total: "..schema.display(total)) or "No positive values"
+                local used=0
+                if total>0 then
+                    for y=0,resolution-1 do
+                        local active,start=0,0
+                        local angles=pixels[y]
+                        for x=0,resolution do
+                            local slice,angle=0,angles[x]
+                            if angle then
+                                for i,bound in ipairs(bounds) do
+                                    if (samples[i] or 0)>0 and angle<=bound then slice=i; break end
+                                end
+                            end
+                            if slice~=active then
+                                if active>0 then
+                                    used+=1
+                                    local run=runs[used]
+                                    run.Position=UDim2.fromScale(start/resolution,y/resolution)
+                                    run.Size=UDim2.fromScale((x-start)/resolution,1/resolution)
+                                    run.BackgroundColor3=palette[active]; run.Visible=true
+                                end
+                                active,start=slice,x
+                            end
+                        end
+                    end
+                end
+                for i=used+1,usedRuns do runs[i].Visible=false end
+                usedRuns=used
+                return total
+            end
+            local function redraw()
+                if destroyed then return end
+                local samples={}
+                local xlo,xhi,ylo,yhi
+                for i,item in ipairs(items) do
+                    local sample=schema.chartSample(kind,item,values)
+                    samples[i]=sample
+                    if sample and isXY then
+                        local x=kind=="scatter" and sample[1] or i
+                        local low=kind=="scatter" and sample[2] or sample[3]
+                        local high=sample[2]
+                        xlo=xlo and math.min(xlo,x) or x; xhi=xhi and math.max(xhi,x) or x
+                        ylo=ylo and math.min(ylo,low) or low; yhi=yhi and math.max(yhi,high) or high
+                    end
+                end
+                if isXY then
+                    local haveSamples=ylo~=nil
+                    xlo,xhi=schema.axisRange(xlo,xhi)
+                    ylo,yhi=schema.axisRange(ylo,yhi)
+                    local range=(c.yLabel or "Y")..": "..schema.display(ylo).." – "..schema.display(yhi)
+                    if kind=="scatter" then
+                        range=(c.xLabel or "X")..": "..schema.display(xlo).." – "..schema.display(xhi).."  |  "..range
+                    elseif c.xLabel then range=c.xLabel.."  |  "..range end
+                    scale.Text=haveSamples and range or (kind=="candlestick" and "No valid candles" or "No valid points")
+                elseif kind=="pie" then
+                    maximum=drawPie(samples)
+                end
+                local function plotY(value)
+                    return 0.91-0.82*(value-ylo)/(yhi-ylo)
+                end
+                local previousX,previousY
+                for i,item in ipairs(items) do
+                    local sample=samples[i]
+                    local text=item.label..": "..schema.chartDisplay(kind,sample)
+                    if kind=="pie" then
+                        if sample and maximum>0 then text..=string.format(" (%.1f%%)",sample/maximum*100) end
+                    else
+                        local x=(i-0.5)/count
+                        local mark,extra=marks[i],extras[i]
+                        mark.Visible=sample~=nil
+                        if extra then extra.Visible=sample~=nil and (kind=="candlestick" or previousX~=nil) end
+                        if sample then
+                            if kind=="scatter" then
+                                local xx=0.07+0.86*(sample[1]-xlo)/(xhi-xlo)
+                                mark.Position=UDim2.fromScale(xx,plotY(sample[2]))
+                            elseif kind=="candlestick" then
+                                local open,high,low,close=table.unpack(sample)
+                                local yOpen,yClose=plotY(open),plotY(close)
+                                local accent=close>=open and palette[2] or palette[5]
+                                mark.Position=UDim2.fromScale(x-0.26/count,math.min(yOpen,yClose))
+                                mark.Size=UDim2.fromScale(0.52/count,math.max(0.005,math.abs(yOpen-yClose)))
+                                extra.Position=UDim2.fromScale(x-0.003,plotY(high))
+                                extra.Size=UDim2.fromScale(0.006,math.max(0.005,plotY(low)-plotY(high)))
+                                mark.BackgroundColor3=accent; extra.BackgroundColor3=accent
+                            else
+                                local ratio=math.clamp(sample/maximum,0,1)
+                                local y=0.91-ratio*0.82
+                                if kind=="bar" then
+                                    mark.Position=UDim2.fromScale(x-0.32/count,y)
+                                    mark.Size=UDim2.fromScale(0.64/count,ratio*0.82)
+                                elseif kind=="horizontal-bar" then mark.Size=UDim2.fromScale(ratio,1)
+                                else
+                                    mark.Position=UDim2.fromScale(x,y)
+                                    if previousX then
+                                        local dx=(x-previousX)*plot.AbsoluteSize.X
+                                        local dy=(y-previousY)*plot.AbsoluteSize.Y
+                                        extra.Size=UDim2.fromOffset(math.sqrt(dx*dx+dy*dy),2)
+                                        extra.Position=UDim2.fromScale((x+previousX)/2,(y+previousY)/2)
+                                        extra.Rotation=math.deg(math.atan2(dy,dx))
+                                    end
+                                    previousX,previousY=x,y
+                                end
+                            end
+                        elseif kind=="line" then
+                            previousX,previousY=nil,nil
+                        end
+                    end
+                    captions[i].Text=text
+                end
+            end
+            local pending
+            local function schedule()
+                if destroyed or pending then return end
+                pending=task.delay(1/24,function()
+                    pending=nil
+                    redraw()
+                end)
+            end
+            cleanups[#cleanups+1]=function() if pending then task.cancel(pending); pending=nil end end
+            if kind=="line" then connect(plot:GetPropertyChangedSignal("AbsoluteSize"),schedule) end
+            redraw()
+            watchers[#watchers+1]=schedule
+        end
+        local function build(host,c)
+            local id=c.bind
+            local def=id and defs[id] or nil
+            local function caption(default)
+                return schema.branch(c.textWhen,values,c.label or default or id or "")
+            end
+            local function tint(default)
+                return colors[schema.branch(c.colorWhen,values,"")] or default or color
+            end
+            local function enabled()
+                return not destroyed and schema.condition(c.enableWhen,values)
+            end
+            local function canAct()
+                if not enabled() or (mathOptions.authorized and not mathOptions.authorized()) then return false end
+                local ancestor=host
+                while ancestor and ancestor~=p do
+                    if not ancestor.Visible then return false end
+                    ancestor=ancestor.Parent
+                end
+                return ancestor==p
+            end
+            local alignment=c.align=="right" and Enum.TextXAlignment.Right
+                or c.align=="center" and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
+            local function alignText(object)
+                object.TextXAlignment=alignment
+                return object
+            end
+            local function styleButton(b,available)
+                b.Active=available; b.Interactable=available
+                b.TextTransparency=available and 0 or 0.5
+                b.TextColor3=tint()
+                if c.align then alignText(b) end
+            end
+            watch(function() host.Visible=schema.condition(c.when,values) end)
+            if c.type=="graph" then
+                if not policy or policy.enabled("Charts") then
+                    loc.API.NativeGraph.render(host,c,values,watch,connect,frame,label,palette,detailSize,font,color,mathOptions)
+                else label(host,loc.API.NativeResponsePlain({{data={type="interactive-panel",states=d.states,derived=d.derived,
+                    layout={type="group",children={c}}}}}),detailSize) end
+            elseif c.type=="color-swatch" or c.type=="gradient-swatch" or c.type=="color-picker" then
+                if c.label then label(host,c.label,detailSize) end
+                local size=c.size or 24
+                local swatch=frame(host,1,size,Color3.new(1,1,1))
+                swatch.Name="NativeColorSwatch"
+                if c.type~="gradient-swatch" then swatch.Size=UDim2.fromOffset(size,size) end
+                Corner(0,c.radius or 5,swatch)
+                if c.type=="gradient-swatch" then
+                    local stops={}
+                    for i,stop in ipairs(c.stops) do
+                        stops[i]=ColorSequenceKeypoint.new(stop.at,Color3.fromRGB(table.unpack(stop.color)))
+                    end
+                    local gradient=Instance.new("UIGradient")
+                    gradient.Color=ColorSequence.new(stops)
+                    gradient.Rotation=c.rotation or 0
+                    if not policy or policy.enabled("Gradients") then gradient.Parent=swatch
+                    else swatch.BackgroundColor3=Color3.fromRGB(table.unpack(c.stops[1].color)); gradient:Destroy() end
+                else
+                    local function selectedColor() return c.color or values[c.bind] end
+                    watch(function() swatch.BackgroundColor3=Color3.fromRGB(table.unpack(selectedColor())) end)
+                    if c.type=="color-picker" then
+                        local input=Instance.new("TextBox")
+                        input.Name="NativeColorInput"
+                        input.Size=UDim2.new(1,0,0,34)
+                        input.TextSize=detailSize
+                        input.TextColor3=color; input.Font=font; input.ClearTextOnFocus=false
+                        input.BackgroundColor3=Color3.fromRGB(50,50,65)
+                        input.PlaceholderText="HEX or R, G, B"; input.Parent=host
+                        Corner(0,5,input)
+                        local apply=control(host,"NativeColorApply","Apply HEX or RGB")
+                        local feedback=label(host,"",detailSize)
+                        local function commit()
+                            if not canAct() then return end
+                            local rgb=schema.readColor(input.Text)
+                            if rgb then
+                                set(c.bind,rgb)
+                                input.Text=schema.colorHex(rgb)
+                                feedback.Text=""
+                            else feedback.Text="Enter #RRGGBB or R, G, B (0–255)." end
+                        end
+                        connect(apply.Activated,commit)
+                        watch(function()
+                            if not input:IsFocused() then input.Text=schema.colorHex(selectedColor()) end
+                            input.TextEditable=canAct()
+                            styleButton(apply,canAct())
+                        end)
+                        for _,format in ipairs({"HEX","RGB"}) do
+                            local copy=control(host,"NativeColorCopy"..format,"Copy "..format)
+                            connect(copy.Activated,function()
+                                if not canAct() then return end
+                                local rgb=selectedColor()
+                                local value=format=="HEX" and schema.colorHex(rgb) or table.concat(rgb,", ")
+                                local write=nil -- authorized native QA has no clipboard adapter
+                                local copied=type(write)=="function" and pcall(write,value)
+                                feedback.Text=copied and "Copied "..format or value
+                            end)
+                            watch(function() styleButton(copy,canAct()) end)
+                        end
+                    end
+                end
+            elseif c.type=="illustration" and policy and not policy.enabled("Illustrations") then
+                hasIllustration=true
+                label(host,c.label or "Illustration",detailSize)
+            elseif c.type=="illustration" then
+                -- RC.1.2.4: retain the validated descriptor, not hidden geometry.
+                -- The panel owns the values; each illustration owns its temporary view.
+                hasIllustration=true
+                local title=c.label or "Illustration"
+                local toggle=control(host,"NativeIllustrationToggle","Open "..title.." Image by Layout")
+                toggle.AutomaticSize=Enum.AutomaticSize.Y
+                local body,notice
+                local artConnections,artUpdates={},{}
+                local changing=false
+                local function visible()
+                    local ancestor=host
+                    while ancestor and ancestor~=p do
+                        if not ancestor.Visible then return false end
+                        ancestor=ancestor.Parent
+                    end
+                    return body~=nil and ancestor==p and not destroyed
+                end
+                local function release()
+                    for _,connection in ipairs(artConnections) do connection:Disconnect() end
+                    table.clear(artConnections); table.clear(artUpdates)
+                    local previous=body; body=nil
+                    if previous then previous:Destroy() end
+                    if notice then notice:Destroy(); notice=nil end
+                end
+                illustrationViews[#illustrationViews+1]={visible=visible,descriptor=c}
+                cleanups[#cleanups+1]=release
+                watch(function()
+                    styleButton(toggle,enabled())
+                    if visible() then for _,refresh in ipairs(artUpdates) do refresh() end end
+                end)
+                connect(toggle.Activated,function()
+                    if changing or not canAct() then return end
+                    changing=true
+                    local wasOpen=body~=nil
+                    release()
+                    toggle.Text="Open "..title.." Image by Layout"
+                    if not wasOpen then
+                        -- Recheck the panel's existing aggregate geometry/state limits.
+                        local valid=loc.API.ValidateNativeInteractivePanel(d)
+                        if valid and (not policy or policy.enabled("Illustrations")) then
+                            body=frame(host,1,0,nil)
+                            body.AutomaticSize=Enum.AutomaticSize.Y
+                            ListLayout(body,0,0,"HLeft","VTop","SLayout","FillV")
+                            local mounted=body
+                            local function ownsMount()
+                                return not destroyed and body==mounted and mounted.Parent==host
+                            end
+                            local ok=pcall(loc.API.NativeIllustration.render,mounted,c,font,color,
+                                function(signal,fn)
+                                    artConnections[#artConnections+1]=signal:Connect(function(...)
+                                        if ownsMount() then fn(...) end
+                                    end)
+                                end,
+                                function(fn) artUpdates[#artUpdates+1]=fn end,
+                                function(id) return values[id] end,colors,function(action)
+                                    if not ownsMount() or not canAct() then return end
+                                    local id=action.bind
+                                    if action.op=="toggle" then set(id,not values[id])
+                                    else set(id,values[id]+defs[id].step*(action.op=="increment" and 1 or -1)) end
+                                end)
+                            if ok then toggle.Text="Close "..title.." Image by Layout"
+                            else release(); notice=label(host,"Image by Layout unavailable. Retry Open.",detailSize) end
+                        else notice=label(host,"Image by Layout unavailable within rendering limits.",detailSize) end
+                    end
+                    changing=false
+                    update()
+                end)
+            elseif c.type=="interactive-table" then
+                tableResets[#tableResets+1]=interactiveTable(host,c)
+            elseif c.type=="divider" then
+                frame(host,1,1,colors.Muted).BackgroundTransparency=0.4
+            elseif c.type=="space" or c.type=="spacer" then
+                frame(host,1,c.height,nil)
+            elseif c.type=="icon" then
+                local line=frame(host,1,0,nil)
+                line.AutomaticSize=Enum.AutomaticSize.Y
+                local icon=Instance.new("ImageLabel")
+                icon.Name="InlineIcon"; icon.BackgroundTransparency=1
+                icon.Image=loc.ResolveArcsenIcon(c.name) or loc.ResolveArcsenIcon("info") or ""
+                icon.ScaleType=Enum.ScaleType.Fit; icon.Parent=line
+                local size=textSize+2
+                icon.Size=UDim2.fromOffset(size,size)
+                if c.label or c.textWhen then
+                    local v=alignText(label(line,"",textSize))
+                    v.Position=UDim2.fromOffset(size+5,0); v.Size=UDim2.new(1,-size-5,0,0)
+                    watch(function() v.Text=caption(); v.TextColor3=tint(); icon.ImageColor3=tint() end)
+                else
+                    if c.align=="center" then icon.AnchorPoint=Vector2.new(0.5,0); icon.Position=UDim2.fromScale(0.5,0)
+                    elseif c.align=="right" then icon.AnchorPoint=Vector2.new(1,0); icon.Position=UDim2.fromScale(1,0) end
+                    watch(function() icon.ImageColor3=tint() end)
+                end
+            elseif c.type=="text" then
+                local v=alignText(label(host,"",textSize))
+                watch(function() v.Text=caption(); v.TextColor3=tint() end)
+            elseif c.type=="value" or c.type=="stat" then
+                local v=alignText(label(host,"",textSize+(c.type=="stat" and 4 or 2)))
+                watch(function() v.Text=caption()..": "..schema.display(values[id]); v.TextColor3=tint() end)
+            elseif c.type=="meter" then
+                local meterLabel=(c.label or c.textWhen or def.expr) and alignText(label(host,"",detailSize))
+                local track=frame(host,1,12,Color3.fromRGB(45,45,55)); Corner(0,5,track)
+                track.ClipsDescendants=true
+                local fill=rect(track,0,0,0,1,palette[1]); Corner(0,5,fill)
+                watch(function()
+                    local value=values[id]
+                    if meterLabel then meterLabel.Text=caption()..(def.expr and (": "..schema.display(value)) or ""); meterLabel.TextColor3=tint() end
+                    fill.Visible=value~=nil
+                    local ratio=math.clamp(((value or def.min)-def.min)/(def.max-def.min),0,1)
+                    fill.Size=UDim2.fromScale(ratio,1)
+                    fill.BackgroundColor3=(c.enabledBind and not values[c.enabledBind]) and Color3.fromRGB(135,135,145)
+                        or tint(c.colorBind and colors[values[c.colorBind]] or palette[1])
+                end)
+            elseif c.type=="chart" then
+                if not policy or policy.enabled("Charts") then reactiveChart(host,c)
+                else
+                    for _,item in ipairs(schema.chartItems(c)) do
+                        local itemLabel=label(host,"",detailSize)
+                        watch(function() itemLabel.Text=item.label..": "..schema.chartDisplay(c.chartType,schema.chartSample(c.chartType,item,values)) end)
+                    end
+                end
+            elseif c.type=="slider" then
+                hasSlider=true
+                local sliderLabel=alignText(label(host,"",detailSize))
+                local b=control(host,"NativePanelSlider",""); b.BackgroundTransparency=1; b.AutoButtonColor=false
+                local rail=frame(b,1,6,Color3.fromRGB(75,75,85))
+                rail.Position=UDim2.new(0,10,0.5,-3); rail.Size=UDim2.new(1,-20,0,6); Corner(0,3,rail)
+                local fill=rect(rail,0,0,0,1,palette[1]); Corner(0,3,fill)
+                local thumb=frame(rail,0,18,palette[1]); thumb.Size=UDim2.fromOffset(18,18)
+                thumb.AnchorPoint=Vector2.new(0.5,0.5); Corner(1,0,thumb)
+                watch(function()
+                    local ratio=(values[id]-def.min)/(def.max-def.min)
+                    local available=enabled()
+                    styleButton(b,available)
+                    sliderLabel.Text=caption()..": "..tostring(values[id]).." ("..def.min.."–"..def.max..")"
+                    sliderLabel.TextColor3=tint()
+                    fill.BackgroundColor3=available and tint(palette[1]) or colors.Muted
+                    thumb.BackgroundColor3=fill.BackgroundColor3
+                    fill.Size=UDim2.fromScale(ratio,1); thumb.Position=UDim2.fromScale(ratio,0.5)
+                end)
+                connect(b.InputBegan,function(input)
+                    if not canAct() or dragInput or dragMouse then return end
+                    if input.UserInputType==Enum.UserInputType.Touch then dragInput=input
+                    elseif input.UserInputType==Enum.UserInputType.MouseButton1 then dragMouse=true
+                    else return end
+                    dragRail=rail; dragId=id; dragAllowed=canAct; fromX(input.Position.X)
+                end)
+            elseif c.type=="checkbox" then
+                local b=control(host,"NativePanelCheckbox","")
+                watch(function() b.Text=(values[id] and "[x] " or "[ ] ")..caption(); styleButton(b,enabled()) end)
+                connect(b.Activated,function() if canAct() then set(id,not values[id]) end end)
+            elseif c.type=="select" then
+                local b=control(host,"NativePanelSelect","")
+                local options=frame(host,1,0,nil); options.AutomaticSize=Enum.AutomaticSize.Y
+                ListLayout(options,0,2,"HLeft","VTop","SLayout","FillV")
+                options.Visible=false
+                watch(function() b.Text=caption()..": "..tostring(values[id])..(options.Visible and "  ▲" or "  ▼"); styleButton(b,enabled()) end)
+                for _,option in ipairs(def.options) do
+                    local choice=control(options,"NativePanelOption",option)
+                    watch(function() styleButton(choice,enabled()) end)
+                    connect(choice.Activated,function()
+                        if not canAct() or not options.Visible then return end
+                        options.Visible=false; set(id,option); update()
+                    end)
+                end
+                connect(b.Activated,function() if canAct() then options.Visible=not options.Visible; update() end end)
+            elseif c.type=="button" then
+                local op=c.op
+                local default=op=="increment" and ("+ "..tostring(def.step)) or op=="decrement" and ("- "..tostring(def.step)) or "Reset"
+                local b=control(host,"NativePanelButton","")
+                local function available()
+                    return enabled() and (op~="increment" or values[id]<def.max)
+                        and (op~="decrement" or values[id]>def.min)
+                end
+                watch(function() b.Text=caption(default); styleButton(b,available()) end)
+                connect(b.Activated,function()
+                    if not canAct() or not available() then return end
+                    if op=="reset-all" then
+                        values=schema.initial(defs,derivedOrder)
+                        if resetAnimation then resetAnimation() end
+                        for _,resetTable in ipairs(tableResets) do resetTable() end
+                        update()
+                    elseif op=="reset" then set(id,def.value)
+                    elseif op=="increment" then set(id,values[id]+def.step)
+                    elseif op=="decrement" then set(id,values[id]-def.step) end
+                end)
+            end
+        end
+        local function observe(object,property,fn)
+            connect(object:GetPropertyChangedSignal(property),fn)
+        end
+        -- A layout owns positions only. Reflow never remounts its children.
+        local function flow(host,cells,kind,desired,gap)
+            local arranging=false
+            local function arrange()
+                if destroyed or arranging then return end
+                arranging=true
+                local shown={}
+                for _,cell in ipairs(cells) do if cell.Visible then shown[#shown+1]=cell end end
+                host.Visible=#shown>0
+                local w=math.floor(loc.API.LayoutUnits.width(host))
+                if w>0 then
+                    local columns=schema.gridColumns(w,#shown,kind=="row" and #shown or desired,gap)
+                    if kind=="row" and columns<#shown then columns=1 end
+                    local cw=math.floor((w-(columns-1)*gap)/columns)
+                    local y,h=0,0
+                    for i,cell in ipairs(shown) do
+                        local column=(i-1)%columns
+                        local size=UDim2.new(0,cw,0,cell.AutomaticSize==Enum.AutomaticSize.Y and 0 or cell.Size.Y.Offset)
+                        local position=UDim2.fromOffset(column*(cw+gap),y)
+                        if cell.Size~=size then cell.Size=size end
+                        if cell.Position~=position then cell.Position=position end
+                        h=math.max(h,cell.AbsoluteSize.Y)
+                        if column==columns-1 or i==#shown then y+=h+gap; h=0 end
+                    end
+                    local size=UDim2.new(host.Size.X.Scale,host.Size.X.Offset,0,math.max(0,y-gap))
+                    if host.Size~=size then host.Size=size end
+                end
+                arranging=false
+            end
+            observe(host,"AbsoluteSize",arrange)
+            for _,cell in ipairs(cells) do
+                observe(cell,"AbsoluteSize",arrange)
+                observe(cell,"Visible",arrange)
+            end
+            arrange()
+        end
+        local function stack(host,gap)
+            host.AutomaticSize=Enum.AutomaticSize.Y
+            ListLayout(host,0,gap,"HLeft","VTop","SLayout","FillV")
+        end
+        local function leaf(parent,c)
+            local cell=frame(parent,1,0,nil)
+            stack(cell,4)
+            build(cell,c)
+            return cell
+        end
+        local mount,group
+        group=function(parent,children,kind,columns,gap)
+            local host=frame(parent,1,0,nil)
+            local cells={}
+            for _,child in ipairs(children) do cells[#cells+1]=mount(host,child) end
+            flow(host,cells,kind,columns,gap)
+            return host
+        end
+        local function styled(parent,node)
+            local style=node.style or {}
+            local shell=frame(parent,1,0,nil)
+            shell.Name="NativeLayoutItem"
+            shell.ClipsDescendants=style.clip==true or style.height~=nil or style.heightBind~=nil or style.maxHeight~=nil or style.aspectRatio~=nil
+            if style.background then
+                shell.BackgroundColor3=Color3.fromRGB(table.unpack(style.background))
+                shell.BackgroundTransparency=style.transparency or 0
+            end
+            if style.radius then Corner(0,style.radius,shell) end
+            if style.border and style.border>0 then
+                local edge=Instance.new("UIStroke")
+                edge.Thickness=style.border
+                edge.Color=style.stroke and Color3.fromRGB(table.unpack(style.stroke)) or color
+                edge.Parent=shell
+            end
+            local content=frame(shell,1,0,nil)
+            local pad=style.padding or 0
+            content.Position=UDim2.fromOffset(pad,pad)
+            content.Size=UDim2.new(1,-2*pad,0,0)
+            stack(content,0)
+            local function measure()
+                if destroyed then return end
+                local width=shell.AbsoluteSize.X
+                local bound=style.heightBind and values[style.heightBind]
+                local height=style.height or (bound~=nil and math.clamp(bound,0,480)) or (style.aspectRatio and width/style.aspectRatio) or (content.AbsoluteSize.Y+2*pad)
+                height=math.clamp(height,style.minHeight or 0,style.maxHeight or math.max(480,height))
+                local size=UDim2.new(shell.Size.X.Scale,shell.Size.X.Offset,0,height)
+                if shell.Size~=size then shell.Size=size end
+            end
+            observe(content,"AbsoluteSize",measure)
+            observe(shell,"AbsoluteSize",measure)
+            watch(function()
+                shell.Visible=schema.condition(node.when,values)
+                if style.heightBind then measure() end
+            end)
+            return shell,content,measure
+        end
+        local function compose(parent,node)
+            local style=node.style or {}
+            local gap=node.gap or 4
+            local shell,content,measure=styled(parent,node)
+            local overlay=node.type=="overlay"
+            if overlay then
+                content:FindFirstChildOfClass("UIListLayout"):Destroy()
+                content.AutomaticSize=Enum.AutomaticSize.None
+                content.Size=UDim2.new(1,-2*(style.padding or 0),1,-2*(style.padding or 0))
+            end
+            local cells={}
+            for i,child in ipairs(node.children) do
+                local cell=mount(content,child)
+                cells[i]={cell=cell,style=child.style or {}}
+            end
+            local layout=content:FindFirstChildOfClass("UIListLayout")
+            if layout then layout:Destroy(); content.AutomaticSize=Enum.AutomaticSize.None end
+            local arranging=false
+            local function arrange()
+                local width=math.floor(content.AbsoluteSize.X)
+                if destroyed or arranging or width<1 then return end
+                arranging=true
+                local visible={}
+                for _,entry in ipairs(cells) do
+                    if entry.cell.Visible then visible[#visible+1]=entry end
+                end
+                local function place(item,w,x,y)
+                    local cell=item.cell
+                    local size=UDim2.fromOffset(w,cell.Size.Y.Offset)
+                    local position=UDim2.fromOffset(x,y)
+                    if cell.Size~=size then cell.Size=size end
+                    if cell.Position~=position then cell.Position=position end
+                end
+                if overlay then
+                    for _,item in ipairs(visible) do
+                        local w=schema.fitWidth(item.style,width,width)
+                        local height=content.AbsoluteSize.Y
+                        local x=(width-w)*((style.horizontal=="right" and 1) or (style.horizontal=="center" and 0.5) or 0)
+                        local y=math.max(0,height-item.cell.AbsoluteSize.Y)*((style.vertical=="bottom" and 1) or (style.vertical=="center" and 0.5) or 0)
+                        place(item,w,x,y)
+                        item.cell.ZIndex=shell.ZIndex+(item.style.layer or 0)+1
+                    end
+                else
+                    local columns=schema.gridColumns(width,#visible,node.columns or 1,gap)
+                    local lines=schema.layoutLines(width,visible,node.type,columns,gap,style)
+                    local y=0
+                    for _,line in ipairs(lines) do
+                        local used,height=0,0
+                        for _,item in ipairs(line) do
+                            used+=item.width
+                            height=math.max(height,item.cell.AbsoluteSize.Y)
+                        end
+                        local spare=math.max(0,width-used-math.max(0,#line-1)*gap)
+                        local horizontal=style.justify or style.horizontal
+                        local x=(horizontal=="end" or horizontal=="right") and spare or horizontal=="center" and spare/2 or 0
+                        local lineGap=horizontal=="space-between" and #line>1 and gap+spare/(#line-1) or gap
+                        for _,item in ipairs(line) do
+                            local extra=height-item.cell.AbsoluteSize.Y
+                            local offset=style.vertical=="bottom" and extra or style.vertical=="center" and extra/2 or 0
+                            place(item,item.width,x,y+offset)
+                            x+=item.width+lineGap
+                        end
+                        if #line>0 then y+=height+gap end
+                    end
+                    local size=UDim2.new(1,-2*(style.padding or 0),0,math.max(0,y-gap))
+                    if content.Size~=size then content.Size=size end
+                end
+                measure()
+                arranging=false
+            end
+            observe(content,"AbsoluteSize",arrange)
+            for _,item in ipairs(cells) do
+                observe(item.cell,"AbsoluteSize",arrange)
+                observe(item.cell,"Visible",arrange)
+            end
+            arrange()
+            measure()
+            return shell
+        end
+        local mountExisting
+        mountExisting=function(parent,node)
+            if not schema.isLayout(node) then return leaf(parent,node) end
+            local kind,gap=node.type,node.gap or 4
+            if kind=="tabs" then
+                local tabs=frame(parent,1,0,nil); stack(tabs,gap)
+                local tabBar=frame(tabs,1,0,nil)
+                local buttons,panes={},{}
+                local selected=1
+                local function selectTab(index)
+                    selected=index
+                    for i,pane in ipairs(panes) do
+                        pane.Visible=i==selected
+                        buttons[i].BackgroundTransparency=i==selected and 0.1 or 0.55
+                    end
+                end
+                for i,tab in ipairs(node.tabs) do
+                    local button=control(tabBar,"NativePanelTab",tab.label)
+                    buttons[i]=button
+                    local pane=frame(tabs,1,0,nil); stack(pane,0)
+                    mount(pane,tab.content)
+                    panes[i]=pane
+                    connect(button.Activated,function() if not destroyed then selectTab(i) end end)
+                end
+                flow(tabBar,buttons,"row",#buttons,gap)
+                selectTab(selected)
+                return tabs
+            elseif kind=="card" or kind=="collapse" then
+                local box=frame(parent,1,0,Color3.fromRGB(45,45,55))
+                box.BackgroundTransparency=0.55; stack(box,gap); Corner(0,6,box)
+                local padding=Instance.new("UIPadding")
+                padding.PaddingLeft=UDim.new(0,8); padding.PaddingRight=UDim.new(0,8)
+                padding.PaddingTop=UDim.new(0,6); padding.PaddingBottom=UDim.new(0,6); padding.Parent=box
+                local toggle=kind=="collapse" and control(box,"NativePanelCollapse","")
+                if kind=="card" and node.label then label(box,node.label,textSize+1) end
+                -- An independent wrapper keeps collapse state separate from visibility of its children.
+                local body=frame(box,1,0,nil); stack(body,0)
+                group(body,node.children,"stack",1,gap)
+                if toggle then
+                    body.Visible=node.open==true
+                    local function refresh() toggle.Text=(body.Visible and "▼ " or "▶ ")..node.label end
+                    connect(toggle.Activated,function()
+                        if destroyed then return end
+                        body.Visible=not body.Visible; refresh()
+                    end)
+                    refresh()
+                end
+                return box
+            end
+            local rowKind=(kind=="row" or kind=="columns") and "row" or kind
+            return group(parent,node.children,rowKind,node.columns or 1,gap)
+        end
+        mount=function(parent,node)
+            local kind=node.type
+            local groupNode=schema.isLayout(node)
+            local customWidths
+            if groupNode and node.children then
+                for _,child in ipairs(node.children) do
+                    if child.style and (child.style.width or child.style.maxWidth or child.style.flex) then customWidths=true; break end
+                end
+            end
+            if groupNode and (kind=="group" or kind=="overlay" or kind=="responsive"
+                or ((node.style or customWidths) and kind~="tabs" and kind~="card" and kind~="collapse")) then
+                return compose(parent,node)
+            end
+            if not node.style and not (groupNode and node.when~=nil) then return mountExisting(parent,node) end
+            local shell,content,measure=styled(parent,node)
+            mountExisting(content,node)
+            measure()
+            return shell
+        end
+        if #d.states>0 or d.rows then label(p,"Simulated data • local controls",detailSize) end
+        if d.layout then
+            local shell=mount(p,d.layout)
+            if d.layout.style and (d.layout.style.width or d.layout.style.maxWidth) then
+                local function fit()
+                    local w=p.AbsoluteSize.X
+                    if w>0 then
+                        local size=UDim2.new(0,schema.fitWidth(d.layout.style,w,w),shell.Size.Y.Scale,shell.Size.Y.Offset)
+                        if shell.Size~=size then shell.Size=size end
+                    end
+                end
+                observe(p,"AbsoluteSize",fit)
+                fit()
+            end
+        else
+            for _,row in ipairs(d.rows) do group(p,row,"row",#row,4) end
+        end
+        if d.animations then
+            local elapsed,ended={},{}
+            local pending,lastTime
+            -- Panel tracks that drive other controls/derived values must continue.
+            -- A track used only by closed illustration views needs no hidden clock.
+            local shared={}
+            local function references(value,id,includeArt)
+                if type(value)=="string" then return value==id end
+                if type(value)~="table" or (not includeArt and value.type=="illustration") then return false end
+                for _,child in pairs(value) do if references(child,id,includeArt) then return true end end
+                return false
+            end
+            for i,track in ipairs(d.animations) do
+                shared[i]=bridge~=nil or not hasIllustration or d.derived~=nil
+                    or references(d.layout or d.rows,track.bind,false)
+            end
+            local function trackVisible(i)
+                if shared[i] then return true end
+                for _,view in ipairs(illustrationViews) do
+                    if view.visible() and references(view.descriptor,d.animations[i].bind,true) then return true end
+                end
+                return false
+            end
+            local function inView()
+                if destroyed or not p.Parent or (mathOptions.authorized and not mathOptions.authorized()) then return false end
+                local owner=p
+                while owner and owner:IsA("GuiObject") do
+                    if not owner.Visible then return false end
+                    if owner:IsA("ScrollingFrame") then
+                        local top,bottom=p.AbsolutePosition.Y,p.AbsolutePosition.Y+p.AbsoluteSize.Y
+                        local startY=owner.AbsolutePosition.Y
+                        if bottom<=startY or top>=startY+owner.AbsoluteSize.Y then return false end
+                    end
+                    owner=owner.Parent
+                end
+                return true
+            end
+            local function stop()
+                if pending then task.cancel(pending); pending=nil end
+                lastTime=nil
+            end
+            local schedule
+            local function tick()
+                pending=nil
+                if not inView() or (policy and not policy.enabled("Animations")) then lastTime=nil; return end
+                local now=os.clock()
+                local dt=math.min(0.15,math.max(0,now-(lastTime or now)))
+                lastTime=now
+                local changed=false
+                for i,track in ipairs(d.animations) do
+                    if values[track.playBind] and not ended[i] and trackVisible(i) then
+                        local current=(elapsed[i] or 0)+dt
+                        if current>=track.duration then
+                            if track.loop then current%=track.duration else current=track.duration; ended[i]=true end
+                        end
+                        elapsed[i]=current
+                        local def=defs[track.bind]
+                        local value=schema.animationValue(track,current)
+                        value=math.clamp(def.min+math.floor((value-def.min)/def.step+0.5)*def.step,def.min,def.max)
+                        if values[track.bind]~=value then values[track.bind]=value; changed=true end
+                    end
+                end
+                if changed then update() end
+                schedule()
+            end
+            schedule=function()
+                local playing=false
+                for i,track in ipairs(d.animations) do
+                    if not values[track.playBind] then
+                        if ended[i] then elapsed[i]=nil; ended[i]=nil end
+                    elseif not ended[i] and trackVisible(i) then playing=true end
+                end
+                if not playing or not inView() or (policy and not policy.enabled("Animations")) then stop(); return end
+                if not pending then
+                    lastTime=lastTime or os.clock()
+                    pending=task.delay(1/(policy and policy.effective().fps or 24),tick)
+                end
+            end
+            resetAnimation=function() stop(); table.clear(elapsed); table.clear(ended) end
+            cleanups[#cleanups+1]=stop
+            local owner=p
+            while owner and owner:IsA("GuiObject") do
+                observe(owner,"Visible",schedule)
+                if owner:IsA("ScrollingFrame") then observe(owner,"CanvasPosition",schedule) end
+                owner=owner.Parent
+            end
+            observe(p,"AbsoluteSize",schedule)
+            watch(schedule)
+        end
+        if hasSlider then
+            connections[#connections+1]=s.UserInputService.InputChanged:Connect(function(input)
+                if destroyed then return end
+                if input==dragInput or (dragMouse and input.UserInputType==Enum.UserInputType.MouseMovement) then
+                    fromX(input.Position.X)
+                end
+            end)
+            connections[#connections+1]=s.UserInputService.InputEnded:Connect(function(input)
+                if input==dragInput or (dragMouse and input.UserInputType==Enum.UserInputType.MouseButton1) then
+                    dragInput=nil; dragMouse=false; dragRail=nil; dragId=nil; dragAllowed=nil
+                end
+            end)
+        end
+        update()
+        return true
+    end
+    -- Fixed client-side disclosure only; model data cannot define a callback.
+    local function chartDetails(p,d)
+        local display=table.clone(d)
+        display.title=nil
+        local details=loc.API.NativeResponsePlain({{kind="block",data=display}}):gsub("^%s+",""):gsub("%s+$","")
+        if details=="" then return end
+        if d.chartType=="candlestick" then
+            details="Open | High | Low | Close\n"..details
+        elseif d.chartType=="scatter" then
+            details="X | Y\n"..details
+        end
+        serial+=1
+        local button=Instance.new("TextButton")
+        button.Name="NativeChartDataToggle"
+        button.LayoutOrder=serial
+        button.Size=UDim2.new(1,0,0,26)
+        button.BackgroundColor3=Color3.fromRGB(45,45,55)
+        button.BackgroundTransparency=0.5
+        button.BorderSizePixel=0
+        button.Font=font
+        button.TextSize=detailSize
+        button.TextColor3=color
+        button.Text="View Data"
+        button.RichText=false
+        button.Parent=p
+        Corner(0,4,button)
+        local body=label(p,details,detailSize)
+        body.Name="NativeChartData"
+        body.Visible=false
+        button.Activated:Connect(function()
+            body.Visible=not body.Visible
+            button.Text=body.Visible and "Hide Data" or "View Data"
+        end)
+    end
+    local function chart(p,d)
+        local typ=d.chartType
+        local values,labels=d.values,d.labels
+        if typ=="horizontal-bar" then
+            if not nums(values,1,32) then return false end
+            local max=0; for _,v in ipairs(values) do if v<0 then return false end; max=math.max(max,v) end
+            for i,v in ipairs(values) do
+                local entry=frame(p,1,0,nil)
+                entry.AutomaticSize=Enum.AutomaticSize.Y
+                ListLayout(entry,0,4,"HLeft","VTop","SLayout","FillV")
+                label(entry,(type(labels)=="table" and scalar(labels[i]) or tostring(i))..": "..scalar(v))
+                local track=frame(entry,1,18,nil)
+                local bar=rect(track,0,0,max>0 and v/max or 0,1,palette[1])
+                Corner(0,2,bar)
+            end
+            return true
+        elseif typ=="pie" then
+            if not nums(values,1,12) then return false end
+            local sum=0; for _,v in ipairs(values) do if v<0 then return false end; sum+=v end
+            if sum<=0 or not finite(sum) then return false end
+            local bounds,acc={},0
+            for i,v in ipairs(values) do acc+=v/sum; bounds[i]=acc end
+            bounds[#bounds]=1
+            local pieRow=frame(p,1,148,nil)
+            local holder=frame(pieRow,0,144,nil)
+            holder.Size=UDim2.fromOffset(144,144)
+            local resolution=64
+            for y=0,resolution-1 do
+                local run,start=nil,0
+                local function finish(x)
+                    if run and run>0 then rect(holder,start/resolution,y/resolution,(x-start)/resolution,1/resolution,palette[(run-1)%#palette+1]) end
+                end
+                for x=0,resolution do
+                    local k=0
+                    if x<resolution then
+                        local dx,dy=(x+0.5)/resolution-0.5,(y+0.5)/resolution-0.5
+                        if dx*dx+dy*dy<=0.25 then
+                            local angle=(math.atan2(dy,dx)+math.pi)/(2*math.pi)
+                            for i,b in ipairs(bounds) do if values[i]>0 and angle<=b then k=i; break end end
+                        end
+                    end
+                    if k~=run then finish(x); run,start=k,x end
+                end
+            end
+            local legendBox=frame(pieRow,1,0,nil)
+            local legends={}
+            for i,v in ipairs(values) do
+                local legend=label(legendBox,(type(labels)=="table" and scalar(labels[i]) or tostring(i))..": "..scalar(v).." ("..string.format("%.1f%%",v/sum*100)..")",textSize)
+                legend.TextColor3=palette[(i-1)%#palette+1]
+                legend.AutomaticSize=Enum.AutomaticSize.None
+                legends[#legends+1]=legend
+            end
+            local previous=-1
+            local function arrangePie()
+                local w=math.floor(pieRow.AbsoluteSize.X)
+                if w<=0 or w==previous then return end
+                previous=w
+                local diameter=math.min(148,w)
+                local horizontal=w>=340
+                local lw=horizontal and (w-diameter-12) or w
+                local y=0
+                for _,legend in ipairs(legends) do
+                    local h=math.max(detailSize+4,math.ceil(s.TextService:GetTextSize(legend.Text,legend.TextSize,font,Vector2.new(math.max(1,lw),10000)).Y)+2)
+                    legend.Position=UDim2.fromOffset(0,y)
+                    legend.Size=UDim2.fromOffset(lw,h)
+                    y+=h+2
+                end
+                holder.Size=UDim2.fromOffset(diameter,diameter)
+                holder.Position=UDim2.fromOffset(horizontal and 0 or math.floor((w-diameter)/2),horizontal and math.max(0,math.floor((y-diameter)/2)) or 0)
+                legendBox.Position=UDim2.fromOffset(horizontal and diameter+12 or 0,horizontal and math.max(0,math.floor((diameter-y)/2)) or diameter+6)
+                legendBox.Size=UDim2.fromOffset(lw,y)
+                pieRow.Size=UDim2.new(1,0,0,horizontal and math.max(diameter,y) or diameter+6+y)
+            end
+            local conn=pieRow:GetPropertyChangedSignal("AbsoluteSize"):Connect(arrangePie)
+            pieRow.Destroying:Connect(function() conn:Disconnect() end)
+            arrangePie()
+            return true
+        end
+        local pts,low,high,xmin,xmax={},math.huge,-math.huge,math.huge,-math.huge
+        if typ=="scatter" or typ=="candlestick" then
+            local src=typ=="scatter" and d.points or d.ohlc
+            if type(src)~="table" or #src<1 or #src>32 then return false end
+            for i,v in ipairs(src) do
+                if not nums(v,typ=="scatter" and 2 or 4,typ=="scatter" and 2 or 4) then return false end
+                if typ=="scatter" then
+                    pts[i]={x=v[1],y=v[2]}; xmin=math.min(xmin,v[1]); xmax=math.max(xmax,v[1]); low=math.min(low,v[2]); high=math.max(high,v[2])
+                else
+                    if v[2]<math.max(v[1],v[4]) or v[3]>math.min(v[1],v[4]) then return false end
+                    pts[i]={x=i,o=v[1],h=v[2],l=v[3],y=v[4]}
+                    low=math.min(low,v[3]); high=math.max(high,v[2])
+                end
+            end
+        elseif typ=="bar" or typ=="line" then
+            if not nums(values,1,32) then return false end
+            for i,v in ipairs(values) do pts[i]={x=i,y=v}; low=math.min(low,v); high=math.max(high,v) end
+            if typ=="bar" then low=math.min(low,0); high=math.max(high,0) end
+        else return false end
+        if typ~="scatter" then xmin,xmax=0.5,#pts+0.5 end
+        if xmin==xmax then xmin-=1; xmax+=1 end
+        if low==high then low-=1; high+=1 end
+        local function niceRange(a,b)
+            local rough=(b-a)/4
+            if rough<=0 or not finite(rough) then return a,b,4 end
+            local power=10^math.floor(math.log10(rough))
+            if power<=0 or not finite(power) then return a,b,4 end
+            local fraction=rough/power
+            local step=(fraction<=1 and 1 or fraction<=2 and 2 or fraction<=2.5 and 2.5 or fraction<=5 and 5 or 10)*power
+            if step<=0 or not finite(step) then return a,b,4 end
+            local lo=math.floor(a/step)*step
+            local hi=math.ceil(b/step)*step
+            local n=math.floor((hi-lo)/step+0.5)
+            if not finite(lo) or not finite(hi) or lo>a or hi<b or n<1 or n>8 then return a,b,4 end
+            return lo,hi,n
+        end
+        local tickCount
+        low,high,tickCount=niceRange(low,high)
+        local chartHeight=154
+        local axisLeft,axisRight=54,typ=="scatter" and 24 or 12
+        local axes=frame(p,1,chartHeight+36,nil)
+        local graph=frame(axes,1,chartHeight,nil)
+        graph.Position=UDim2.fromOffset(axisLeft,8)
+        graph.Size=UDim2.new(1,-axisLeft-axisRight,0,chartHeight)
+        -- Line/scatter points are centered on true coordinates, including min/max.
+        -- Allow their small radius outside the plot instead of clipping boundary points.
+        graph.ClipsDescendants=typ~="scatter" and typ~="line"
+        local function tick(v)
+            if math.abs(v)>=1000000 or (v~=0 and math.abs(v)<0.01) then return string.format("%.2g",v) end
+            return string.format("%.2f",v):gsub("0+$",""):gsub("%.$","")
+        end
+        for i=0,tickCount do
+            rect(graph,0,math.min(i/tickCount,0.996),1,0.004,Color3.fromRGB(60,65,75))
+            local yLabel=label(axes,tick(high-(high-low)*i/tickCount),axisSize)
+            yLabel.AutomaticSize=Enum.AutomaticSize.None
+            yLabel.TextWrapped=false
+            yLabel.TextXAlignment=Enum.TextXAlignment.Right
+            yLabel.TextYAlignment=Enum.TextYAlignment.Center
+            yLabel.Size=UDim2.fromOffset(axisLeft-5,axisSize+4)
+            yLabel.Position=UDim2.fromOffset(0,chartHeight*i/tickCount+8-math.floor((axisSize+4)/2))
+        end
+        local xTicks=frame(axes,1,26,nil)
+        xTicks.Position=UDim2.fromOffset(axisLeft,chartHeight+9)
+        xTicks.Size=UDim2.new(1,-axisLeft-axisRight,0,26)
+        local count=typ=="scatter" and 5 or #pts
+        local ticks={}
+        for i=1,count do
+            local caption=typ=="scatter" and tick(xmin+(xmax-xmin)*(i-1)/4)
+                or (type(labels)=="table" and scalar(labels[i]) or tostring(i))
+            local xLabel=label(xTicks,caption,axisSize)
+            xLabel.AutomaticSize=Enum.AutomaticSize.None
+            xLabel.TextWrapped=true
+            xLabel.TextTruncate=Enum.TextTruncate.AtEnd
+            xLabel.TextXAlignment=Enum.TextXAlignment.Center
+            xLabel.Size=UDim2.new(1/count,0,0,26)
+            xLabel.AnchorPoint=Vector2.new(0.5,0)
+            xLabel.Position=UDim2.fromScale(typ=="scatter" and (i-1)/4 or (i-0.5)/count,0)
+            ticks[i]=xLabel
+        end
+        local function layoutTicks()
+            local width=xTicks.AbsoluteSize.X
+            if width<=0 then return end
+            local stride=math.max(1,math.ceil(count*55/width))
+            for i,xLabel in ipairs(ticks) do
+                xLabel.Visible=(i-1)%stride==0 or (i==count and count>1 and (count-1)%stride>=stride/2)
+                xLabel.Size=UDim2.fromOffset(math.min(width,math.max(32,width/count*stride-3)),26)
+            end
+        end
+        local tickConnection=xTicks:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutTicks)
+        xTicks.Destroying:Connect(function() tickConnection:Disconnect() end)
+        layoutTicks()
+        local function X(v) return (v-xmin)/(xmax-xmin) end
+        local function Y(v) return 1-(v-low)/(high-low) end
+        local prev
+        for _,v in ipairs(pts) do
+            local x,y=X(v.x),Y(v.y)
+            if typ=="bar" then local z=Y(0); rect(graph,x-0.32/#pts,math.min(y,z),0.64/#pts,math.max(0.004,math.abs(y-z)),palette[1])
+            elseif typ=="candlestick" then
+                local col=v.y>=v.o and palette[2] or palette[5]
+                rect(graph,x-0.003,Y(v.h),0.006,math.max(0.004,Y(v.l)-Y(v.h)),col)
+                local open=Y(v.o); rect(graph,x-0.27/#pts,math.min(y,open),0.54/#pts,math.max(0.005,math.abs(y-open)),col)
+            else
+                if typ=="line" and prev then line(graph,prev[1],prev[2],x,y,palette[1]) end
+                local diameter=typ=="scatter" and 7 or 5
+                local dot=frame(graph,0,diameter,palette[1]); dot.Size=UDim2.fromOffset(diameter,diameter); dot.AnchorPoint=Vector2.new(0.5,0.5); dot.Position=UDim2.fromScale(x,y); Corner(1,0,dot)
+                prev={x,y}
+            end
+        end
+        -- Exact values remain in copy/plain fallback and can be expanded locally.
+        chartDetails(p,d)
+        return true
+    end
+    -- Group complete paragraphs first. Only icon-bearing paragraphs use manual
+    -- wrapping; ordinary prose stays in one native TextLabel. Never size a word
+    -- against a parent that has not completed its first layout pass.
+    local paragraph={}
+    local proseGroup=nil
+    local function paragraphBlock()
+        if not proseGroup then
+            proseGroup=block()
+            proseGroup.Name="NativeProseGroup"
+            local layout=proseGroup:FindFirstChildOfClass("UIListLayout")
+            layout.Padding=UDim.new(0,2)
+        end
+        local p=frame(proseGroup,1,0,nil)
+        p.Name="NativeParagraph"
+        p.AutomaticSize=Enum.AutomaticSize.Y
+        ListLayout(p,0,2,"HLeft","VTop","SLayout","FillV")
+        return p
+    end
+    local function mathFlow(host,items,display,baseSize,heading)
+        local prepared=mathOptions.markdown and not display and loc.API.Markdown.mathRuns(items,heading) or items
+        local engine=loc.API.NativeMath
+        local disconnect
+        local function paint(tint,size,useFont,budget)
+            if not host.Parent then return end
+            if disconnect then disconnect(); disconnect=nil end
+            for _,child in ipairs(host:GetChildren()) do child:Destroy() end
+            size+= (baseSize or textSize)-textSize
+            local options={scope=budget,rich=mathOptions.rich,right=mathOptions.right}
+            disconnect=engine.renderFlow(host,prepared,tint,size,useFont,options,display)
+            if not disconnect then
+                host.AutomaticSize=Enum.AutomaticSize.Y
+                host.Size=UDim2.new(1,0,0,0)
+                local plain=engine.fallbackText(items)
+                local fallback=label(host,mathOptions.markdown and loc.API.Markdown.inline(plain,true) or plain,size)
+                fallback.RichText=mathOptions.markdown==true
+                fallback.Font=useFont; fallback.TextColor3=tint
+                fallback.TextXAlignment=display and Enum.TextXAlignment.Center
+                    or (options.right and Enum.TextXAlignment.Right or Enum.TextXAlignment.Left)
+            end
+        end
+        paint(color,textSize,font,mathOptions.scope)
+        if mathOptions.flows then mathOptions.flows[#mathOptions.flows+1]=paint end
+    end
+    local function renderParagraph(items)
+        local hasMath=false
+        for _,item in ipairs(items) do
+            if item.kind=="math" then hasMath=true; break end
+        end
+        if hasMath then
+            mathFlow(paragraphBlock(),items,false)
+            return
+        end
+        local hasIcon=false
+        local plain={}
+        for _,item in ipairs(items) do
+            if item.kind=="icon" then hasIcon=true; plain[#plain+1]="["..item.name.."]"
+            else plain[#plain+1]=item.text end
+        end
+        local joined=table.concat(plain)
+        if not joined:find("%S") then return end
+        if not hasIcon then
+            local display=joined
+            if mathOptions.markdown then
+                local pieces={}
+                for _,item in ipairs(items) do
+                    pieces[#pieces+1]=item.plain and loc.API.Markdown.escape(item.text)
+                        or loc.API.Markdown.inline(item.text,true)
+                end
+                display=table.concat(pieces)
+            end
+            local prose=label(paragraphBlock(),display)
+            prose.RichText=mathOptions.rich==true or mathOptions.markdown==true
+            if mathOptions.right then prose.TextXAlignment=Enum.TextXAlignment.Right end
+            return
+        end
+        local tokens={}
+        local gap=false
+        for _,item in ipairs(items) do
+            if item.kind=="icon" then
+                tokens[#tokens+1]={icon=item,gap=gap or #tokens>0}
+                gap=true
+            else
+                local cursor=1
+                for a,word,b in item.text:gmatch("()(%S+)()") do
+                    if a>cursor then gap=true end
+                    tokens[#tokens+1]={word=word,gap=gap}
+                    gap=false; cursor=b
+                    if #tokens>160 then break end
+                end
+                if cursor<=#item.text and item.text:sub(cursor):find("%s") then gap=true end
+            end
+            if #tokens>160 then
+                label(paragraphBlock(),joined)
+                return
+            end
+        end
+        local host=paragraphBlock()
+        local oldLayout=host:FindFirstChildOfClass("UIListLayout")
+        if oldLayout then oldLayout:Destroy() end
+        host.AutomaticSize=Enum.AutomaticSize.None
+        local rowHeight=math.ceil(s.TextService:GetTextSize("Ag",textSize,font,Vector2.new(10000,1000)).Y)+3
+        local space=math.max(2,s.TextService:GetTextSize("A A",textSize,font,Vector2.new(10000,1000)).X-s.TextService:GetTextSize("AA",textSize,font,Vector2.new(10000,1000)).X)
+        for _,token in ipairs(tokens) do
+            if token.icon then
+                local item=token.icon
+                local icon=Instance.new("ImageLabel")
+                serial+=1; icon.LayoutOrder=serial
+                icon.Name="InlineIcon"; icon.BackgroundTransparency=1
+                icon.Image=loc.ResolveArcsenIcon(item.name) or loc.ResolveArcsenIcon("info") or ""
+                icon.ImageColor3=item.hex and (loc.API.HexToColor("#"..item.hex) or color) or color
+                icon.ScaleType=Enum.ScaleType.Fit; icon.Parent=host
+                token.object=icon; token.width=textSize+2
+            else
+                local o=label(host,token.word)
+                o.AutomaticSize=Enum.AutomaticSize.None
+                o.TextWrapped=false; o.TextYAlignment=Enum.TextYAlignment.Center
+                token.object=o
+                token.width=math.ceil(s.TextService:GetTextSize(token.word,textSize,o.Font,Vector2.new(100000,1000)).X)+1
+            end
+        end
+        local lastWidth=-1
+        local function reflow()
+            local width=math.floor(loc.API.LayoutUnits.width(host))
+            if width<=0 or width==lastWidth then return end
+            lastWidth=width
+            local x,y,h=0,0,rowHeight
+            for _,token in ipairs(tokens) do
+                local w=math.min(width,token.width)
+                local pad=(x>0 and token.gap) and space or 0
+                if x>0 and x+pad+w>width then x=0; y+=h; h=rowHeight; pad=0 end
+                local th=rowHeight
+                local o=token.object
+                if token.icon then
+                    o.Position=UDim2.fromOffset(x+pad,y+math.floor((rowHeight-token.width)/2))
+                    o.Size=UDim2.fromOffset(w,token.width)
+                else
+                    local wrap=token.width>width
+                    o.TextWrapped=wrap
+                    if wrap then
+                        th=math.max(rowHeight,math.ceil(s.TextService:GetTextSize(token.word,textSize,o.Font,Vector2.new(math.max(1,width-3),100000)).Y)+4)
+                    end
+                    o.Position=UDim2.fromOffset(x+pad,y)
+                    o.Size=UDim2.fromOffset(w,th)
+                end
+                h=math.max(h,th); x+=pad+w
+            end
+            host.Size=UDim2.new(1,0,0,y+h)
+        end
+        local conn=host:GetPropertyChangedSignal("AbsoluteSize"):Connect(reflow)
+        host.Destroying:Connect(function() conn:Disconnect() end)
+        reflow()
+    end
+    local function flushParagraph()
+        if #paragraph>0 then renderParagraph(paragraph); paragraph={} end
+    end
+    local pendingStats={}
+    local function flushStats()
+        if #pendingStats==0 then return end
+        local host=block()
+        local layout=host:FindFirstChildOfClass("UIListLayout")
+        if layout then layout:Destroy() end
+        host.AutomaticSize=Enum.AutomaticSize.None
+        local cards={}
+        for _,d in ipairs(pendingStats) do
+            local c=frame(host,1,0,nil)
+            local title=label(c,scalar(d.label),textSize)
+            local value=label(c,scalar(d.value),textSize+8)
+            title.AutomaticSize=Enum.AutomaticSize.None
+            value.AutomaticSize=Enum.AutomaticSize.None
+            cards[#cards+1]={card=c,title=title,value=value}
+        end
+        pendingStats={}
+        local previous=-1
+        local function arrangeStats()
+            local w=math.floor(loc.API.LayoutUnits.width(host))
+            if w<=0 or w==previous then return end
+            previous=w
+            local cols=math.min(#cards,3,math.max(1,math.floor((w+8)/138)))
+            local cw=math.max(1,math.floor((w-(cols-1)*8)/cols))
+            local y=0
+            for start=1,#cards,cols do
+                local height=0
+                for i=start,math.min(#cards,start+cols-1) do
+                    local item=cards[i]
+                    local th=math.max(detailSize+3,math.ceil(s.TextService:GetTextSize(item.title.Text,item.title.TextSize,font,Vector2.new(cw,10000)).Y)+2)
+                    local vh=math.max(textSize+10,math.ceil(s.TextService:GetTextSize(item.value.Text,textSize+8,font,Vector2.new(cw,10000)).Y)+2)
+                    item.title.Size=UDim2.fromOffset(cw,th)
+                    item.value.Position=UDim2.fromOffset(0,th)
+                    item.value.Size=UDim2.fromOffset(cw,vh)
+                    item.card.Position=UDim2.fromOffset((i-start)*(cw+8),y)
+                    item.card.Size=UDim2.fromOffset(cw,th+vh)
+                    height=math.max(height,th+vh)
+                end
+                y+=height+4
+            end
+            host.Size=UDim2.new(1,0,0,math.max(0,y-4))
+        end
+        local conn=host:GetPropertyChangedSignal("AbsoluteSize"):Connect(arrangeStats)
+        host.Destroying:Connect(function() conn:Disconnect() end)
+        arrangeStats()
+    end
+    local function safeMount(parent,index,kind,build,...)
+        local ok,result=pcall(build,parent,...)
+        if ok then return result end
+        for _,child in ipairs(parent:GetChildren()) do
+            if not child:IsA("UIListLayout") then child:Destroy() end
+        end
+        local failure={path="$",code="RENDER_ERROR",reason="This component could not be displayed. The rest of the response was kept."}
+        local trace=loc.API.GenerationTrace
+        if trace then trace.record(nil,"Rendering",trace.issue("Rendering",failure.code,failure.path,"A Native component that can mount in this client",nil)) end
+        label(parent,loc.API.NativeDiagnosticText("Rendering",index,kind,failure),detailSize)
+        return false
+    end
+    local warnedMath=false
+    local function mathWarning(host,code)
+        if warnedMath then return end
+        warnedMath=true
+        local level=(loc.API.ChatPreferences or {}).ErrorDetail
+        local summary="Some math is shown as LaTeX. Check the syntax and supported commands."
+        if level~="Simple" then summary..=" · "..code end
+        label(host,summary,detailSize)
+    end
+    for _,part in ipairs(parts) do
+        if part.kind=="math-warning" then
+            flushStats()
+            flushParagraph()
+            proseGroup=nil
+            mathWarning(block(),part.code)
+        elseif part.kind=="block" and part.data.type=="stat" and scalar(part.data.title)=="" then
+            flushParagraph()
+            proseGroup=nil
+            pendingStats[#pendingStats+1]=part.data
+        elseif part.kind=="markdown" then
+            flushStats()
+            flushParagraph()
+            proseGroup=nil
+            local data=part.data
+            local host=block()
+            if data.kind=="rule" then
+                frame(host,1,1,color)
+            elseif data.kind=="fence" then
+                safeMount(host,nil,"code-block",loc.API.ContentPreview.mount,loc.API.ContentPreview.fromFence(data),color,textSize,label)
+            else
+                local value=(data.kind=="quote" and "│  " or data.kind=="list" and string.rep(" ",data.level)..data.prefix or "")..data.text
+                local size=textSize+(data.kind=="heading" and math.max(1,8-data.level) or 0)
+                local items,hasMath,issue
+                local engine=loc.API.NativeMath
+                if engine.enabled(loc.API.ChatPreferences) then
+                    items,hasMath,issue=engine.prepare({{kind="text",text=value}})
+                end
+                if hasMath then
+                    mathOptions.scope=mathOptions.scope or engine.newRenderScope()
+                    mathFlow(host,items,false,size,data.kind=="heading")
+                else
+                    local formatted=loc.API.Markdown.inline(value,true)
+                    local caption=label(host,data.kind=="heading" and "<b>"..formatted.."</b>" or formatted,size)
+                    caption.RichText=true
+                end
+                if issue then mathWarning(block(),issue.code) end
+            end
+        elseif part.kind=="math" then
+            flushStats()
+            if part.display then
+                flushParagraph()
+                proseGroup=nil
+                mathFlow(block(),{part},true)
+            else
+                paragraph[#paragraph+1]=part
+            end
+        elseif part.kind=="text" and part.atomic then
+            if part.text:find("%S") then flushStats() end
+            paragraph[#paragraph+1]=part
+        elseif part.kind=="text" then
+            if part.text:find("%S") then flushStats() end
+            local first=1
+            while true do
+                local e=part.text:find("\n",first,true)
+                local segment=part.text:sub(first,e and e-1 or #part.text)
+                if segment~="" then paragraph[#paragraph+1]={kind="text",text=segment} end
+                if not e then break end
+                flushParagraph(); first=e+1
+            end
+        elseif part.kind=="icon" then
+            flushStats()
+            paragraph[#paragraph+1]=part
+        else
+            flushStats()
+            flushParagraph()
+            proseGroup=nil
+            local d=part.data; local p=block(); local success=true
+            if d.type~="code-block" and scalar(d.title)~="" then label(p,scalar(d.title),textSize+2) end
+            if d.type=="code-block" then
+                safeMount(p,part.index,d.type,loc.API.ContentPreview.mount,d,color,textSize,label)
+            elseif d.type=="divider" then frame(p,1,1,color)
+            elseif d.type=="heading" then label(p,scalar(d.text),textSize+4)
+            elseif d.type=="stat" then label(p,scalar(d.label)); label(p,scalar(d.value),textSize+8)
+            elseif d.type=="progress" and finite(d.value) and d.value>=0 and d.value<=100 then
+                label(p,scalar(d.label).." "..scalar(d.value).."%")
+                local track=frame(p,1,8,Color3.fromRGB(45,45,55)); rect(track,0,0,d.value/100,1,palette[1])
+            elseif d.type=="image" then
+                local id=scalar(d.assetId)
+                if id:match("^%d+$") and #id<=20 then
+                    local img=Instance.new("ImageLabel"); img.Size=UDim2.new(1,0,0,150)
+                    img.BackgroundTransparency=1; img.ScaleType=Enum.ScaleType.Fit
+                    serial+=1; img.LayoutOrder=serial
+                    img.Image="rbxassetid://"..id; img.Parent=p
+                    if scalar(d.caption)~="" then label(p,scalar(d.caption)) end
+                else success=false end
+            elseif d.type=="table" then
+                local headers,rows=d.headers,d.rows
+                local function array(t,limit)
+                    if type(t)~="table" or #t>limit then return false end
+                    for k in pairs(t) do
+                        if type(k)~="number" or k%1~=0 or k<1 or k>#t then return false end
+                    end
+                    for i=1,#t do if t[i]==nil then return false end end
+                    return true
+                end
+                local valid=array(headers,6) and #headers>0 and array(rows,20)
+                if valid then
+                    for _,header in ipairs(headers) do
+                        if type(header)~="string" or not header:find("%S") or #header>4000 then valid=false; break end
+                    end
+                end
+                if valid then
+                    for _,row in ipairs(rows) do
+                        if not array(row,#headers) or #row~=#headers then valid=false; break end
+                        for _,value in ipairs(row) do
+                            local kind=type(value)
+                            if not (kind=="boolean" or finite(value) or loc.API.NativeSchema.colorCell(value) or (kind=="string" and #value<=4000)) then valid=false; break end
+                        end
+                        if not valid then break end
+                    end
+                end
+                if not valid then
+                    label(p,"[Table unavailable: expected scalar rows matching headers]",detailSize)
+                    success=false
+                else
+                    local rowsBox=frame(p,1,0,nil)
+                    rowsBox.AutomaticSize=Enum.AutomaticSize.Y
+                    ListLayout(rowsBox,0,2,"HLeft","VTop","SLayout","FillV")
+                    local function tableRow(values,header)
+                        local r=frame(rowsBox,1,0,Color3.fromRGB(header and 65 or 35,header and 70 or 40,header and 85 or 50))
+                        r.BackgroundTransparency=header and 0.35 or 0.7
+                        local cells={}
+                        for i=1,#headers do
+                            local cell=label(r,"",textSize)
+                            displayCell(cell,values[i],"")
+                            cell.AutomaticSize=Enum.AutomaticSize.None
+                            cell.Size=UDim2.new(1/#headers,-12,0,20)
+                            cell.Position=UDim2.new((i-1)/#headers,6,0,6)
+                            cells[i]=cell
+                        end
+                        local previous=-1
+                        local function sizeRow()
+                            local w=math.floor(r.AbsoluteSize.X)
+                            if w<=0 or w==previous then return end
+                            previous=w
+                            local cellWidth=math.max(1,math.floor(w/#headers)-12)
+                            local h=textSize+6
+                            for _,cell in ipairs(cells) do
+                                local bounds=s.TextService:GetTextSize(cell.Text,textSize,cell.Font,Vector2.new(cellWidth,100000))
+                                h=math.max(h,math.ceil(bounds.Y)+4)
+                            end
+                            for _,cell in ipairs(cells) do cell.Size=UDim2.new(1/#headers,-12,0,h) end
+                            r.Size=UDim2.new(1,0,0,h+12)
+                        end
+                        local conn=r:GetPropertyChangedSignal("AbsoluteSize"):Connect(sizeRow)
+                        r.Destroying:Connect(function() conn:Disconnect() end)
+                        sizeRow()
+                    end
+                    tableRow(headers,true)
+                    for _,row in ipairs(rows) do tableRow(row,false) end
+                end
+            elseif d.type=="chart" then success=(not policy or policy.enabled("Charts")) and safeMount(p,part.index,d.type,chart,d)
+            elseif d.type=="interactive-table" then
+                if not part.validated and not loc.API.NativeSchema.validateTable(d,false) then success=false
+                else
+                    local host=frame(p,1,0,nil)
+                    host.AutomaticSize=Enum.AutomaticSize.Y
+                    ListLayout(host,0,4,"HLeft","VTop","SLayout","FillV")
+                    if not pcall(interactiveTable,host,d) then
+                        host:Destroy()
+                        label(p,loc.API.NativeDiagnosticText("Rendering",part.index,d.type,{
+                            path="$",code="RENDER_ERROR",reason="Table rendering failed. Showing text data."
+                        }),detailSize)
+                        success=false
+                    end
+                end
+            elseif d.type=="interactive-panel" then
+                local host=frame(p,1,0,nil)
+                host.AutomaticSize=Enum.AutomaticSize.Y
+                ListLayout(host,0,4,"HLeft","VTop","SLayout","FillV")
+                local ok,rendered=pcall(interactivePanel,host,d,part.panel)
+                if not ok or rendered~=true then
+                    host:Destroy()
+                    if not ok then
+                        local trace=loc.API.GenerationTrace
+                        if trace then trace.record(nil,"Rendering",trace.issue("Rendering","NATIVE_PANEL_MOUNT","native.layout","A panel that can mount in this client",nil)) end
+                        label(p,loc.API.NativeDiagnosticText("Rendering",part.index,d.type,{
+                            path="$",code="RENDER_ERROR",reason="Panel rendering failed. Showing initial values."
+                        }),detailSize)
+                    end
+                    success=false
+                end
+            elseif d.type=="numeric-demo" then
+                local demoHost=frame(p,1,0,nil)
+                demoHost.AutomaticSize=Enum.AutomaticSize.Y
+                ListLayout(demoHost,0,4,"HLeft","VTop","SLayout","FillV")
+                local ok,rendered=pcall(numericDemo,demoHost,d,part.validated)
+                if not ok or rendered~=true then
+                    demoHost:Destroy()
+                    if not ok then
+                        label(p,loc.API.NativeDiagnosticText("Rendering",part.index,d.type,{
+                            path="$",code="RENDER_ERROR",reason="Numeric demo rendering failed. Showing the initial value."
+                        }),detailSize)
+                    end
+                    success=false
+                end
+            else success=false end
+            if not success then label(p,loc.API.NativeResponsePlain({part})) end
+        end
+    end
+    flushStats()
+    flushParagraph()
+    if policy then policy.record(root,started) end
+    return root
+end
+
+-- Explicit, isolated RC124 native acceptance fixtures; no provider or arbitrary
+-- descriptor-input route is enabled. These use the existing panel validator/renderer.
+loc.API.RC124IllustrationFixture=function(key)
+    if key=="QA:illustration" or key=="QA:illustration-multi" then
+        local mountain={type="illustration",label="Mountain sunset",viewBox={480,260},shapes={
+            {type="gradient",x=0,y=0,width=480,height=260,fill={38,55,104},endColor={238,126,110}},
+            {type="circle",x=310,y=46,width=70,height=70,fill={255,211,144},layer=2},
+            {type="triangle",points={{0,260},{160,90},{350,260}},fill={72,76,105},layer=3},
+            {type="triangle",points={{170,260},{330,120},{480,260}},fill={43,47,77},layer=4}}}
+        local children={mountain}
+        if key=="QA:illustration-multi" then
+            children[2]={type="illustration",label="Moon over waves",viewBox={240,120},shapes={
+                {type="circle",x=92,y=18,width=56,height=56,fill={252,191,80}},
+                {type="polyline",points={{10,104},{65,88},{120,104},{175,88},{230,104}},stroke={93,189,239},strokeWidth=4}}}
+        end
+        return {type="interactive-panel",title="RC.1.2.4 illustration fixture",states={},layout={type="group",children=children}}
+    elseif key=="QA:illustration-reactive" or key=="QA:illustration-animation" then
+        local descriptor={type="interactive-panel",title="RC.1.2.4 reactive illustration",states={
+            {id="size",kind="number",value=20,min=10,max=120,step=10},
+            {id="play",kind="boolean",value=false}},
+            animations={{bind="size",playBind="play",from=20,to=100,duration=2,loop=true,easing="smooth"}},
+            layout={type="group",children={{type="checkbox",bind="play",label="Animate"},
+                {type="stat",bind="size",label="Width"},
+                {type="illustration",label="Resizable block",viewBox={200,100},shapes={
+                    {type="rectangle",x=10,y=20,width=20,height=30,fill={100,180,255},
+                        bindings={width="size"},onActivate={op="increment",bind="size"}}}},
+                {type="button",op="reset-all",label="Reset"}}}}
+        if key=="QA:illustration-animation" then
+            -- Do not expose the width statistic in this case: only the open
+            -- illustration consumes the animated value, so closing pauses it.
+            table.remove(descriptor.layout.children,2)
+            descriptor.title="RC.1.2.4 private illustration animation"
+        end
+        return descriptor
+    elseif key=="QA:illustration-invalid" then
+        -- Deliberately invalid bounded descriptor; the production schema must reject it.
+        return {type="interactive-panel",title="RC.1.2.4 invalid fixture",states={},layout={type="group",children={
+            {type="illustration",label="Invalid bounds",viewBox={0,120},shapes={{type="circle",x=0,y=0,width=30,height=30}}}}}}
+    end
+end
+
+loc.API.RC124AcceptanceReply=function(chat,userIndex,key)
+    if loc.API.RC124IllustrationFixture(key) then
+        return "[Local Fixture] RC.1.2.4 illustration acceptance test. No generated or external content.",key
+    end
+    if key=="QA:attachment-safety" then
+        -- Fixed synthetic inputs only. Never scan the user's files, log sample
+        -- values, expose detection rules, or grant attachment/upload access.
+        local check=loc.API.AttachmentFiles and loc.API.AttachmentFiles.checkData
+        if not check then return "[Local Fixture] Attachment data validation unavailable." end
+        local benign=check("text","text/plain","Synthetic educational note: keep credentials private and use authorized settings.")
+        local blocked=not check("text","text/plain","password=".."synthetic-QA-value")
+        return "[Local Fixture] Attachment safety: benign "..(benign and "PASS" or "FAIL")
+            .."; synthetic credential denial "..(blocked and "PASS" or "FAIL")..". No file access or transfer."
+    elseif key=="QA:continuity" then
+        local state=loc.API.Workspace.sessionContinuity(chat,userIndex)
+        return "[Local Fixture] Session continuity: "..state..". No live inference or cross-chat retrieval."
+    elseif key=="QA:image-grounding" then
+        local intent=loc.API.BuildImageQueryIntent("Find a photo of mountain sunset")
+        local good={title="Mountain sunset",url="https://example.invalid/known.png"}
+        local wrong={title="City sunset",url="https://example.invalid/wrong.png"}
+        local selected=loc.API.FilterRetrievedImageSources({{imageSources={wrong.url,good.url}}},{wrong,good},intent or {})
+        local pass=#selected==1 and selected[1].result==good
+        return "[Local Fixture] Image metadata grounding: "..(pass and "PASS" or "FAIL")..". Synthetic data only; no retrieved or displayed image."
+    end
+end
+
 loc.API.GenerateResponse = function(chatID, userIndex, workspaceRetry, manualRetry)
     chatID = tostring(chatID)
     local chat = loc.API.ChatData[chatID]
@@ -3901,7 +8164,10 @@ loc.API.GenerateResponse = function(chatID, userIndex, workspaceRetry, manualRet
         if not user or user.role~="user" or userIndex~=#chat.Messages then return false end
         chat.RequestGenerationId=(tonumber(chat.RequestGenerationId) or 0)+1
         chat.Busy=true
+        local fixtureKey
         local ok,text=pcall(function()
+            local acceptance,illustrationKey=loc.API.RC124AcceptanceReply(chat,userIndex,user.text)
+            if acceptance then fixtureKey=illustrationKey; return acceptance end
             -- Authorized offline host: identify image requests without reaching
             -- the legacy retrieval worker or substituting generated artwork.
             local intent,subject=loc.API.ResolveImageRequest(chat,userIndex,user.text)
@@ -3919,7 +8185,7 @@ loc.API.GenerateResponse = function(chatID, userIndex, workspaceRetry, manualRet
             user.requestError="Local Fixture response unavailable"
             return false
         end
-        table.insert(chat.Messages,{role="assistant",text=text,timestamp=os.time()})
+        table.insert(chat.Messages,{role="assistant",text=text,timestamp=os.time(),rc124IllustrationFixture=fixtureKey})
         chat.Busy=false
         user.canRetry=nil
         user.requestError=nil
@@ -4033,8 +8299,7 @@ end
 -- Keep original local state and original constructor functions above.
 w.personal={WelcomeAnimation=false,DynamicGreeting=true,DynamicSubtitle=true}
 loc.IsArcsenChatOpen=function() return gpt.Visible and gpt.Position.Y.Scale<.95 end
--- No private credential exists in this fixture session.
-w.redact=function(text) return text end
+-- Original data-only redaction is retained for fixed synthetic attachment QA.
 w.stopWatchdog=function() end
 api.RefreshPendingAttachmentUI=function()
     c_attach.Visible=false
@@ -4087,7 +8352,7 @@ end
 local sections={
     {"API","API Settings",80,200,255,"Provider: Local Fixture · Live requests disabled"},
     {"ChatSettings","Chat Settings",100,190,255,"Adaptive multiline composer enabled"},
-    {"NativeRendering","Intelligent and Native UI",130,197,247,"Deferred: only plain text is verified in this initial cycle"},
+    {"NativeRendering","Intelligent and Native UI",130,197,247,"RC.1.2.4 fixed illustration fixture only; general Intelligent UI and Math remain deferred"},
     {"Personalization","Personalization",145,185,255,"Original Welcome enabled · Mascot and Pet not integrated in this cycle"},
     {"Memory","Memory Summary",160,140,255,"Historical context transfer disabled · no authorization requested"},
     {"WorkspaceHistory","Chat History",130,190,255,"Session-only history · no persistent storage"},

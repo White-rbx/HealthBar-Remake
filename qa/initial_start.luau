@@ -2,7 +2,7 @@
 -- Source: 825b7ad2dbebd0ee17bf06c2ff32d20b9737a753, blob 6d524df9d85a601eb5e77170fa274f50ada1b56f.
 -- Install under the approved ExperienceSettings ScreenGui in an owned test experience.
 -- Server provisions the QA grant. This script only consumes it; it never grants access.
-local ver={sion=" UIs 7.3.52-rc.1.2.3 · QA2.2 ",channel="Private QA"}
+local ver={sion=" UIs 7.3.52-rc.1.2.3 · QA2.3 ",channel="Private QA"}
 local entry=script
 local s={Players=game:GetService("Players"),TweenService=game:GetService("TweenService"),
     TextService=game:GetService("TextService"),UserInputService=game:GetService("UserInputService"),RunService=game:GetService("RunService")}
@@ -32,11 +32,16 @@ local function hostStatus(initial)
         holder=top and top:FindFirstChild("Holder")
         vAI=holder and holder:FindFirstChild("z8_ChatGPT")
     end
-    if not Menu or not Menu:IsA("GuiObject") or Menu.Parent~=root
-        or not gpt or not gpt:IsA("Frame") or gpt.Parent~=Menu
-        or not top or top.Parent~=Menu or not holder or holder.Parent~=top
-        or not vAI or not vAI:IsA("GuiButton") or vAI.Parent~=holder then
-        return "QA_NATIVE_HIERARCHY_REQUIRED"
+    -- Existing incompatible objects are not treated as pending replication.
+    if (Menu and (not Menu:IsA("GuiObject") or Menu.Parent~=root))
+        or (gpt and (not gpt:IsA("Frame") or gpt.Parent~=Menu))
+        or (top and (not top:IsA("GuiObject") or top.Parent~=Menu))
+        or (holder and (not holder:IsA("GuiObject") or holder.Parent~=top))
+        or (vAI and (not vAI:IsA("GuiButton") or vAI.Parent~=holder)) then
+        return "QA_NATIVE_HIERARCHY_REQUIRED",false
+    end
+    if not Menu or not gpt or not top or not holder or not vAI then
+        return "QA_NATIVE_HIERARCHY_REQUIRED",initial==true
     end
     if initial and #gpt:GetChildren()>0 then return "QA_NATIVE_FRAME_NOT_EMPTY" end
     return "QA_HOST_AUTHORIZED"
@@ -53,14 +58,18 @@ local function report(state,code,identity,host)
     end
     if state=="Ready" then print("[Arcsen] QA_READY (Local Fixture)") else warn("[Arcsen] "..state.." · "..code) end
 end
-local identity,host=testerStatus(),hostStatus(true)
--- Arrival ordering is bounded. An explicit false grant is never reinterpreted.
+local identity=testerStatus()
+local host,hierarchyPending=hostStatus(true)
+-- One shared two-second readiness window. Only an approved, owned host can wait
+-- for missing GUI children; an explicit denial is never reinterpreted.
 for _=1,10 do
-    if identity~="QA_IDENTITY_SERVER_PENDING" then break end
+    local pendingIdentity=identity=="QA_IDENTITY_SERVER_PENDING"
+    local pendingHierarchy=identity=="QA_IDENTITY_VERIFIED" and hierarchyPending==true
+    if not pendingIdentity and not pendingHierarchy then break end
     task.wait(.2)
     identity=testerStatus()
+    host,hierarchyPending=hostStatus(true)
 end
-host=hostStatus(true)
 if identity=="QA_IDENTITY_SERVER_PENDING" then identity="QA_IDENTITY_SERVER_UNAVAILABLE" end
 if identity~="QA_IDENTITY_VERIFIED" or host~="QA_HOST_AUTHORIZED" then
     report("Failed",identity~="QA_IDENTITY_VERIFIED" and identity or host,identity,host)

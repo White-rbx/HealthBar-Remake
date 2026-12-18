@@ -94,7 +94,7 @@ function Mock.new()
     end
     local function instance(kind)
         instances+=1; created+=1; peak=math.max(peak,instances)
-        local p={Name=kind,ClassName=kind,BackgroundTransparency=0,BorderMode="Inset",BorderSizePixel=0,TextSize=14,TextBounds=vector(1,14),TextFits=true,TextColor3={R=1,G=1,B=1},TextEditable=true,Font="SourceSans",Focused=signal(),MouseButton1Click=signal(),ChildAdded=signal(),ChildRemoved=signal(),Size=size(0,100,0,100),Position=size(0,0,0,0),Text="",CursorPosition=-1,SelectionStart=-1,
+        local p={Name=kind,ClassName=kind,ZIndex=1,BackgroundTransparency=0,BorderMode="Inset",BorderSizePixel=0,TextSize=14,TextBounds=vector(1,14),TextFits=true,TextColor3={R=1,G=1,B=1},TextEditable=true,Font="SourceSans",Focused=signal(),MouseButton1Click=signal(),ChildAdded=signal(),ChildRemoved=signal(),Size=size(0,100,0,100),Position=size(0,0,0,0),Text="",CursorPosition=-1,SelectionStart=-1,
             CanvasPosition=vector(0,0),AbsoluteCanvasSize=vector(400,650),IsLoaded=false,
             AncestryChanged=signal(),Activated=signal(),InputBegan=signal(),InputChanged=signal(),InputEnded=signal(),FocusLost=signal(),Destroying=signal(),Visible=true}
         local o={_attributes={},_props=p,_children={},_signals={},_focused=false,_dead=false}
