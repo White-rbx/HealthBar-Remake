@@ -10368,7 +10368,15 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                     if not ancestor.Visible then return false end
                     ancestor=ancestor.Parent
                 end
-                return ancestor==p
+                if ancestor~=p or not p.Parent then return false end
+                -- Input may outlive a window visibility change (e.g. a mobile slider drag).
+                -- Check the owning panel and all GUI ancestors before changing local state.
+                while ancestor do
+                    if ancestor:IsA("GuiObject") and not ancestor.Visible then return false end
+                    if ancestor:IsA("LayerCollector") and not ancestor.Enabled then return false end
+                    ancestor=ancestor.Parent
+                end
+                return true
             end
             local alignment=c.align=="right" and Enum.TextXAlignment.Right
                 or c.align=="center" and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
