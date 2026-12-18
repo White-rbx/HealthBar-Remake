@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.5.4 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.5.5 ",
 	channel = "Development",
 	logs = [[
+(Pre: 19/12/2026) Pre.5.5: independent Custom Mascot/Pet variant menus, lazy native frame editors, per-character session packs and asset diagnostics; Android acceptance pending.
 (Pre: 18/12/2026) Pre.2.4: preserve validated user formatting spans when rendering registered inline icons in New Look; retain raw message source and bounded fallback. Android acceptance pending.
 (Pre: 18/12/2026) Pre.2.3: unified New Look Response switch with legacy preference migration and a tinted user message background (0.85). Existing AI behavior and legacy appearance preserved; Android acceptance pending.
 (Pre: 18/12/2026) Pre.2.2: searchable, paged composer Icon Library from the existing registry; registered inline icons in plain user messages. RichText combinations and asset expansion pending Android acceptance.
@@ -1501,11 +1502,11 @@ Registry.Pet={
     art.registry=Registry
     art.FURSUIT="Arcsen (Fursuit)"
     art.LUCIDE="Arcsen (Lucide icon + Rotation)"
-    art.CUSTOM="Custom (Session)"
+    art.CUSTOM="Custom"
     art.variant=function(value) return value==art.LUCIDE and art.LUCIDE or art.FURSUIT end
     -- Custom content is a bounded, session-local visual descriptor only.
     -- No executable data, arbitrary URLs, file imports or permission changes.
-    art.session={actions={Mascot={},Pet={}},enabled={Mascot=false,Pet=false},packs={}}
+    art.session={actions={Mascot={},Pet={}},enabled={Mascot=false,Pet=false},packs={Mascot={},Pet={}}}
     function art.assetID(value)
         if type(value)~="string" then return nil end
         local id=value:match("^%s*(%d+)%s*$")
@@ -1581,60 +1582,54 @@ Registry.Pet={
     end
     function art.enableCustom(character,enabled)
         if not art.session.actions[character] then return false end
-        if enabled and not art.hasCustom(character) then return false end
         art.session.enabled[character]=enabled==true
         return true
     end
     function art.restoreAction(character,action)
         if not validAction(character,action) then return false end
         art.session.actions[character][action]=nil
-        if not art.hasCustom(character) then art.session.enabled[character]=false end
         return true
     end
     function art.restoreCharacter(character)
         if not art.session.actions[character] then return false end
         art.session.actions[character]={}
-        art.session.enabled[character]=false
         return true
     end
     function art.currentVariant(character,prefs)
-        if art.session.enabled[character] and art.hasCustom(character) then return art.CUSTOM end
+        if art.session.enabled[character] then return art.CUSTOM end
         return art.variant(prefs and prefs[character.."Variant"])
     end
-    local function snapshot(state)
-        local result={actions={Mascot={},Pet={}},enabled={}}
-        for _,character in ipairs({"Mascot","Pet"}) do
-            for action,spec in pairs(state.actions[character]) do
-                result.actions[character][action]=copySpec(spec)
-            end
-            result.enabled[character]=state.enabled[character]==true
-        end
+    -- Character-local packs never modify the other character or its selection.
+    local function copyActions(actions)
+        local result={}
+        for action,spec in pairs(actions) do result[action]=copySpec(spec) end
         return result
     end
     local function validSlot(slot) return slot==1 or slot==2 or slot==3 end
-    function art.savePack(slot,name)
-        if not validSlot(slot) then return false end
+    function art.savePack(character,slot,name)
+        local packs=art.session.packs[character]
+        if not packs or not validSlot(slot) then return false end
         if type(name)~="string" or #name>32 or name:find("[%c]") or not name:match("%S") then return false end
-        if not art.hasCustom("Mascot") and not art.hasCustom("Pet") then return false end
-        local pack=snapshot(art.session)
-        pack.name=name
-        art.session.packs[slot]=pack
+        if not art.hasCustom(character) then return false end
+        packs[slot]={name=name,actions=copyActions(art.session.actions[character])}
         return true
     end
-    function art.loadPack(slot)
-        local pack=validSlot(slot) and art.session.packs[slot]
+    function art.loadPack(character,slot)
+        local packs=art.session.packs[character]
+        local pack=packs and validSlot(slot) and packs[slot]
         if not pack then return false end
-        local state=snapshot(pack)
-        art.session.actions=state.actions; art.session.enabled=state.enabled
+        art.session.actions[character]=copyActions(pack.actions)
         return true
     end
-    function art.deletePack(slot)
-        if not validSlot(slot) or not art.session.packs[slot] then return false end
-        art.session.packs[slot]=nil
+    function art.deletePack(character,slot)
+        local packs=art.session.packs[character]
+        if not packs or not validSlot(slot) or not packs[slot] then return false end
+        packs[slot]=nil
         return true
     end
-    function art.packName(slot)
-        local pack=validSlot(slot) and art.session.packs[slot]
+    function art.packName(character,slot)
+        local packs=art.session.packs[character]
+        local pack=packs and validSlot(slot) and packs[slot]
         return pack and pack.name or ""
     end
     function art.frameSpec(character,action,variant,index)
@@ -30306,7 +30301,11 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
             end
         end)
     end
-    local refreshCharacterPreview=function() end
+    local art=loc.CharacterArt
+    local characterEditors={}
+    local function refreshCharacterPreview()
+        for _,editor in pairs(characterEditors) do editor.refreshPreview() end
+    end
     local welcomeChoices={}
     for _,entry in ipairs({{"DynamicGreeting","Dynamic Greeting Messages"},{"DynamicSubtitle","Dynamic Subtitle Messages"},{"WelcomeAnimation","Welcome Animation"},{"MascotVisible","Mascot"},{"PetVisible","Pet"},{"CharacterAnimation","Character Animation"}}) do
         local key,caption=entry[1],entry[2]
@@ -30327,28 +30326,20 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
             draft.WelcomeAnimationStyle=value; ui.MarkUsed()
         end
     end)
-    local variants={}
-    for _,entry in ipairs({{"MascotVariant","Mascot Base Variant"},{"PetVariant","Pet Base Variant"}}) do
-        local key,label=entry[1],entry[2]
-        variants[key]=o(frame,nil,label,false,false,draft[key],true,false,nil,function(ui)
-            ui.AddSelect(loc.CharacterArt.FURSUIT); ui.AddSelect(loc.CharacterArt.LUCIDE)
-        end,function(value,source,ui)
-            if source=="select" then
-                draft[key]=loc.CharacterArt.variant(value)
-                ui.Button.Text=draft[key]; ui.MarkUsed(); refreshCharacterPreview()
-            end
-        end)
-    end
     -- Explicit local art preview. No message content or chat events are consumed.
-    local art=loc.CharacterArt
-    local selectedCharacter,selectedAction="Mascot","Idle"
+    local function buildCharacterEditor(customFrame,selectedCharacter)
+    ListLayout(customFrame,0,5,"HLeft","VTop","SLayout","FillV")
+    local frame=addset("AnimationEditor","Animation Editor",145,185,255,nil,customFrame)
+    ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
+    local packFrame=addset("AnimationPacks","Animation Packs",145,185,255,nil,customFrame)
+    ListLayout(packFrame,0,5,"HLeft","VTop","SLayout","FillV")
+    local assetFrame=addset("AssetLoading","Asset Loading",145,185,255,nil,customFrame)
+    ListLayout(assetFrame,0,5,"HLeft","VTop","SLayout","FillV")
+    local selectedAction="Idle"
+    local refreshCharacterPreview=function() end
     local syncCharacterEditor=function() end
     local selectedOptions={}
-    for _,character in ipairs({"Mascot","Pet"}) do
-        for _,action in ipairs(art.registry.order[character]) do
-            selectedOptions[character.." / "..action]={character,action}
-        end
-    end
+    for _,action in ipairs(art.registry.order[selectedCharacter]) do selectedOptions[action]=true end
     local panel=Instance.new("Frame")
     panel.Name="CharacterPreview"
     panel.Size=UDim2.new(1,0,0,132)
@@ -30361,8 +30352,8 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
     label.TextColor3=Color3.fromRGB(215,215,235); label.Parent=panel
     local generation=0
     local dead=false
-    local function canPreview()
-        local node=panel
+    local function canSee(node)
+        if dead or not art.session.enabled[selectedCharacter] then return false end
         while node do
             if node:IsA("GuiObject") and not node.Visible then return false end
             if node:IsA("LayerCollector") and not node.Enabled then return false end
@@ -30370,6 +30361,7 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         end
         return not dead and panel.Parent~=nil
     end
+    local function canPreview() return canSee(panel) end
     local function show(elapsed)
         local variant=art.currentVariant(selectedCharacter,draft)
         local spec,rotation=art.frameAt(selectedCharacter,selectedAction,variant,elapsed,draft.CharacterAnimation)
@@ -30384,13 +30376,11 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         generation+=1
         if canPreview() then show(0) end
     end
-    o(frame,nil,"Preview action",false,false,"Mascot / Idle",true,false,nil,function(ui)
-        for _,character in ipairs({"Mascot","Pet"}) do
-            for _,action in ipairs(art.registry.order[character]) do ui.AddSelect(character.." / "..action) end
-        end
+    o(frame,nil,"Preview action",false,false,"Idle",true,false,nil,function(ui)
+        for _,action in ipairs(art.registry.order[selectedCharacter]) do ui.AddSelect(action) end
     end,function(value,source,ui)
         if source=="select" and selectedOptions[value] then
-            selectedCharacter,selectedAction=table.unpack(selectedOptions[value])
+            selectedAction=value
             ui.Button.Text=value; syncCharacterEditor(); refreshCharacterPreview()
         end
     end)
@@ -30454,7 +30444,7 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
     -- using the same ordinary native ImageLabel, not the animation buffer.
     local reference=Instance.new("Frame")
     reference.Name="ReferenceAssetCheck"; reference.BackgroundTransparency=1
-    reference.Size=UDim2.new(1,-8,0,32); reference.Parent=frame
+    reference.Size=UDim2.new(1,-8,0,32); reference.Parent=assetFrame
     local referenceImage=Instance.new("ImageLabel")
     referenceImage.Name="ReferenceLogo"; referenceImage.BackgroundTransparency=1
     referenceImage.ImageTransparency=0; referenceImage.ScaleType=Enum.ScaleType.Fit
@@ -30474,6 +30464,34 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         return status=="Loaded" or (referenceDeadline~=nil and os.clock()>=referenceDeadline)
     end
     tileConnections[#tileConnections+1]=referenceImage:GetPropertyChangedSignal("IsLoaded"):Connect(refStatus)
+    local referenceEpoch=0
+    local referenceVisible=false
+    local function refreshAssetCheck(force)
+        local visible=canSee(reference)
+        if visible==referenceVisible and force~=true then return end
+        referenceVisible=visible
+        referenceEpoch+=1
+        if not visible then return end
+        local ticket=referenceEpoch
+        referenceDeadline=os.clock()+6
+        art.preload(referenceSource)
+        local checks=0
+        local function check()
+            if ticket~=referenceEpoch or not canSee(reference) then return end
+            checks+=1
+            if not refStatus() and checks<41 then task.delay(0.15,check) end
+        end
+        check()
+    end
+    o(assetFrame,nil,"Retry reference logo",false,true,"Retry",false,false,nil,nil,function(_,source)
+        if source~="button" or referenceImage.IsLoaded then return end
+        if art.preload(referenceSource,true) then
+            referenceImage.Image=""; referenceImage.Image=referenceSource
+            refreshAssetCheck(true)
+        else
+            ding("Image is still queued/loading or its retry was already used.",3,255,190,80)
+        end
+    end)
     local frameInput=w.settingsText(frame,"TextBox",UDim2.new(1,-8,0,34),Color3.fromRGB(54,60,76))
     frameInput.MultiLine=false; frameInput.ClearTextOnFocus=false
     frameInput.PlaceholderText="Selected frame Image Asset ID"
@@ -30498,7 +30516,7 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         local checks=0
         local function check()
             if dead or tileEpoch~=ticket or not canPreview() then return end
-            local complete=refStatus()
+            local complete=true
             for _,tile in ipairs(tiles) do
                 if tile.source and not tileStatus(tile) then complete=false end
             end
@@ -30567,7 +30585,10 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
             end
             tile.image.Visible=source~=nil
             if source then
-                if canPreview() then art.preload(source) end
+                if canPreview() then
+                    if not tile.image.IsLoaded and os.clock()>=tile.deadline then tile.deadline=os.clock()+6 end
+                    art.preload(source)
+                end
                 tileStatus(tile)
             else
                 tile.status.Text=i==selectedFrame and "Enter Asset ID" or "Empty"
@@ -30576,11 +30597,7 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         end
         frameInput.Text=editorFrames[selectedFrame] or ""
         editTitle.Text="Custom "..selectedCharacter.." / "..selectedAction.." · "..#editorFrames.."/10 frames"
-        if canPreview() then
-            referenceDeadline=referenceDeadline or (os.clock()+6)
-            art.preload(referenceSource)
-        end
-        refStatus(); layoutGrid(); watchGrid()
+        layoutGrid(); watchGrid()
     end
     local fpsRow=o(frame,nil,"Frame rate (0–10 FPS)",false,false,"",false,true,"FPS",function(ui)
         ui.Input.Text="3"; ui.Input.ClearTextOnFocus=false
@@ -30620,7 +30637,6 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         tile.image.Image=""; tile.image.Image=tile.source; tile.deadline=os.clock()+6
         watchGrid()
     end)
-    local customRow
     local function applyVisuals()
         refreshCharacterPreview()
         w.refreshWelcome(true)
@@ -30628,14 +30644,6 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         local chat=id and loc.API.ChatData[id]
         if chat and not chat.IsHereChat and not chat.Busy and not loc.API.EditingMessage then loc.API.RenderChat(id) end
     end
-    customRow=o(frame,nil,"Use custom character",false,true,"Off",false,false,nil,nil,function(_,source)
-        if source~="button" then return end
-        local enabled=not art.session.enabled[selectedCharacter]
-        if not art.enableCustom(selectedCharacter,enabled) then
-            ding("Apply at least one custom action first.",3,255,190,80); return
-        end
-        syncCharacterEditor(); applyVisuals()
-    end)
     syncCharacterEditor=function()
         local spec=art.getAction(selectedCharacter,selectedAction,true)
         editorFrames={}
@@ -30643,7 +30651,6 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         selectedFrame=1
         fpsRow.Input.Text=tostring(spec.fps)
         loopValue=spec.loop; loopRow.SetToggle(loopValue)
-        customRow.SetToggle(art.session.enabled[selectedCharacter])
         renderGrid()
     end
     o(frame,nil,"Apply custom action",false,true,"Apply",false,false,nil,nil,function(_,source)
@@ -30666,54 +30673,120 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
     o(frame,nil,"Restore selected action",false,true,"Restore",false,false,nil,nil,function(_,source)
         if source=="button" then art.restoreAction(selectedCharacter,selectedAction); syncCharacterEditor(); applyVisuals() end
     end)
-    o(frame,nil,"Restore selected character",false,true,"Restore",false,false,nil,nil,function(_,source)
+    local restoreRow=o(customFrame,nil,"Restore Default",false,true,"Restore",false,false,nil,nil,function(_,source)
         if source=="button" then art.restoreCharacter(selectedCharacter); syncCharacterEditor(); applyVisuals() end
     end)
+    restoreRow.Frame.LayoutOrder=1000
     local packSlot=1
     local packNameRow
     local packStatus=Instance.new("TextLabel")
     packStatus.Name="PackStatus"; packStatus.BackgroundTransparency=1
     packStatus.Size=UDim2.new(1,0,0,24); packStatus.TextSize=13
-    packStatus.TextColor3=Color3.fromRGB(190,205,225); packStatus.Parent=frame
+    packStatus.TextColor3=Color3.fromRGB(190,205,225); packStatus.Parent=packFrame
     local function syncPack()
-        local name=art.packName(packSlot)
+        local name=art.packName(selectedCharacter,packSlot)
         packNameRow.Input.Text=name
         packStatus.Text="Session pack "..packSlot..": "..(name=="" and "Empty" or name)
     end
-    o(frame,nil,"Animation pack slot",false,false,"Pack 1",true,false,nil,function(ui)
+    o(packFrame,nil,"Animation pack slot",false,false,"Pack 1",true,false,nil,function(ui)
         for i=1,3 do ui.AddSelect("Pack "..i) end
     end,function(value,source,ui)
         if source~="select" then return end
         local slot=tonumber(value:match("^Pack ([123])$"))
         if slot then packSlot=slot; ui.Button.Text=value; syncPack() end
     end)
-    packNameRow=o(frame,nil,"Pack name",false,false,"",false,true,"Name",function(ui)
+    packNameRow=o(packFrame,nil,"Pack name",false,false,"",false,true,"Name",function(ui)
         ui.Input.ClearTextOnFocus=false
     end)
-    o(frame,nil,"Save / replace session pack",false,true,"Save",false,false,nil,nil,function(_,source)
+    o(packFrame,nil,"Save / replace session pack",false,true,"Save",false,false,nil,nil,function(_,source)
         if source~="button" then return end
         local name=packNameRow.Input.Text:match("^%s*(.-)%s*$")
-        if not art.savePack(packSlot,name) then ding("Enter a pack name (1–32 bytes) and apply a custom action.",4,255,190,80); return end
+        if not art.savePack(selectedCharacter,packSlot,name) then ding("Enter a pack name (1–32 bytes) and apply a custom action.",4,255,190,80); return end
         syncPack(); ding("Pack saved in this session.",3,120,220,180)
     end)
-    o(frame,nil,"Load session pack",false,true,"Load",false,false,nil,nil,function(_,source)
+    o(packFrame,nil,"Load session pack",false,true,"Load",false,false,nil,nil,function(_,source)
         if source~="button" then return end
-        if not art.loadPack(packSlot) then ding("This pack slot is empty.",3,255,190,80); return end
+        if not art.loadPack(selectedCharacter,packSlot) then ding("This pack slot is empty.",3,255,190,80); return end
         syncCharacterEditor(); syncPack(); applyVisuals()
     end)
-    o(frame,nil,"Delete session pack",false,true,"Delete",false,false,nil,nil,function(_,source)
-        if source=="button" and art.deletePack(packSlot) then syncPack() end
+    o(packFrame,nil,"Delete session pack",false,true,"Delete",false,false,nil,nil,function(_,source)
+        if source=="button" and art.deletePack(selectedCharacter,packSlot) then syncPack() end
     end)
-    frame.Destroying:Connect(function()
-        dead=true; generation+=1; tileEpoch+=1
+    customFrame.Destroying:Connect(function()
+        dead=true; generation+=1; tileEpoch+=1; referenceEpoch+=1
         for _,connection in ipairs(tileConnections) do connection:Disconnect() end
     end)
-    frame:GetPropertyChangedSignal("Visible"):Connect(function()
+    local previewVisible=false
+    local function updateEditorVisibility()
+        local visible=canPreview()
+        if visible==previewVisible then return end
+        previewVisible=visible
         refreshCharacterPreview()
-        if frame.Visible then renderGrid() else tileEpoch+=1 end
-    end)
+        if visible then renderGrid() else tileEpoch+=1 end
+    end
+    for _,object in ipairs({frame,frame.Parent,customFrame,customFrame.Parent,customFrame.Parent.Parent}) do
+        tileConnections[#tileConnections+1]=object:GetPropertyChangedSignal("Visible"):Connect(updateEditorVisibility)
+    end
+    for _,object in ipairs({assetFrame,assetFrame.Parent,customFrame,customFrame.Parent,customFrame.Parent.Parent}) do
+        tileConnections[#tileConnections+1]=object:GetPropertyChangedSignal("Visible"):Connect(refreshAssetCheck)
+    end
     syncCharacterEditor(); syncPack(); refreshCharacterPreview()
-    local _,updatePreview=w.buildPreview(frame)
+    return {refreshPreview=refreshCharacterPreview,updateVisibility=updateEditorVisibility,
+        refreshAssetCheck=refreshAssetCheck,editorFrame=frame}
+    end
+    local variants={}
+    local categories={}
+    local index=loc.SettingsIndex
+    local function selectCharacter(character,value)
+        local key=character.."Variant"
+        local custom=value==art.CUSTOM
+        art.enableCustom(character,custom)
+        if not custom then
+            draft[key]=art.variant(value)
+            -- Base choices are live in memory; existing Save still controls persistence.
+            w.personal[key]=draft[key]
+        end
+        local inside=categories[character]
+        if custom and not characterEditors[character] then
+            characterEditors[character]=buildCharacterEditor(inside,character)
+        end
+        index.setAvailable(inside.Parent,custom)
+        index.setAvailable(inside,custom)
+        local editor=characterEditors[character]
+        if editor then
+            if custom then index.setAvailable(editor.editorFrame,true) end
+            editor.updateVisibility()
+            editor.refreshAssetCheck()
+        end
+        variants[key].Button.Text=art.currentVariant(character,draft)
+        w.refreshWelcome(true)
+        local id=loc.API.ActiveChatID
+        local chat=id and loc.API.ChatData[id]
+        if chat and not chat.IsHereChat and not chat.Busy and not loc.API.EditingMessage then loc.API.RenderChat(id) end
+    end
+    for i,character in ipairs({"Mascot","Pet"}) do
+        local key=character.."Variant"
+        variants[key]=o(frame,nil,character.." Variant",false,false,art.currentVariant(character,draft),true,false,nil,function(ui)
+            ui.AddSelect(art.FURSUIT); ui.AddSelect(art.LUCIDE); ui.AddSelect(art.CUSTOM)
+        end,function(value,source,ui)
+            if source=="select" and (value==art.FURSUIT or value==art.LUCIDE or value==art.CUSTOM) then
+                selectCharacter(character,value); ui.MarkUsed()
+            end
+        end)
+        variants[key].Frame.LayoutOrder=1000+i*2
+        local customFrame=addset(character.."Customization","Custom "..character,145,185,255,nil,frame)
+        customFrame.Parent.LayoutOrder=1001+i*2
+        categories[character]=customFrame
+        local active=art.session.enabled[character]==true
+        index.setAvailable(customFrame.Parent,active)
+        if active then
+            characterEditors[character]=buildCharacterEditor(customFrame,character)
+            index.setAvailable(customFrame,true)
+            index.setAvailable(characterEditors[character].editorFrame,true)
+        end
+    end
+    local personalPreview,updatePreview=w.buildPreview(frame)
+    personalPreview.LayoutOrder=1010
     w.personalPreview=updatePreview
     w.refreshPersonalPreview=refresh
     frame:GetPropertyChangedSignal("Visible"):Connect(function() if frame.Visible then refresh() end end)
@@ -30724,12 +30797,14 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         end
         for key,row in pairs(welcomeChoices) do row.SetToggle(draft[key]) end
         animation.Button.Text=draft.WelcomeAnimationStyle
-        for key,row in pairs(variants) do row.Button.Text=draft[key] end
+        for _,character in ipairs({"Mascot","Pet"}) do
+            variants[character.."Variant"].Button.Text=art.currentVariant(character,draft)
+        end
         refreshCharacterPreview()
         syncing=false
         refresh()
     end
-    o(frame,nil,"Save",false,true,"Save",false,false,nil,nil,function(_,source,ui)
+    local saveRow=o(frame,nil,"Save",false,true,"Save",false,false,nil,nil,function(_,source,ui)
         if source~="button" then return end
         for _,key in ipairs({"AINickname","UserNickname","CustomInstructions","WelcomePrompt"}) do
             local custom=key=="CustomInstructions"
@@ -30752,12 +30827,21 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         local chat=id and loc.API.ChatData[id]
         if chat and not chat.IsHereChat and not chat.Busy and not loc.API.EditingMessage then loc.API.RenderChat(id) end
     end)
-    o(frame,nil,"Restore Default",false,true,"Restore Default",false,false,nil,nil,function(_,source)
+    saveRow.Frame.LayoutOrder=1011
+    local defaultsRow=o(frame,nil,"Restore Default",false,true,"Restore Default",false,false,nil,nil,function(_,source)
         if source=="button" then
+            for _,character in ipairs({"Mascot","Pet"}) do
+                art.enableCustom(character,false)
+                index.setAvailable(categories[character].Parent,false)
+                index.setAvailable(categories[character],false)
+                local editor=characterEditors[character]
+                if editor then editor.updateVisibility(); editor.refreshAssetCheck() end
+            end
             draft=w.personalDefaults(); sync()
             ding("Defaults selected. Tap Save to apply.",3,150,210,255)
         end
     end)
+    defaultsRow.Frame.LayoutOrder=1012
     refresh()
 end)
 
