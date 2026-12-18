@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.3.3 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.3.4 ",
 	channel = "Development",
 	logs = [[
 (Pre: 18/12/2026) Pre.2.4: preserve validated user formatting spans when rendering registered inline icons in New Look; retain raw message source and bounded fallback. Android acceptance pending.
@@ -4569,6 +4569,34 @@ do
             return tostring(a.id)<tostring(b.id)
         end)
         return items
+    end
+    -- Sidebar pagination is a visibility projection, not data retention.
+    -- Each pinned/normal group gets its own bounded page; selection remains
+    -- accessible without consuming a page slot. No chat data is discarded.
+    w.sidebarPage=function(ordered,needle,filter,limit,activeID)
+        local visible,normal,pinned,totalNormal,totalPinned,extraMatched={},0,0,0,0,0
+        limit=math.clamp(math.floor(tonumber(limit) or 10),10,1000)
+        for _,item in ipairs(ordered) do
+            local id,chat=item.id,item.chat
+            local match=w.titleMatches(chat,needle)
+            if filter=="Pinned Chats" then match=match and chat.Pinned==true
+            elseif filter=="Unread Chats" then match=match and loc.TabUnread.count(id)>0
+            elseif filter=="Generating Chats" then match=match and chat.Busy==true end
+            if match then
+                if chat.Pinned==true then
+                    totalPinned+=1
+                    if pinned<limit then visible[id]=true; pinned+=1 end
+                else
+                    totalNormal+=1
+                    if normal<limit then visible[id]=true; normal+=1 end
+                end
+            end
+            if id==activeID then
+                if match and not visible[id] then extraMatched+=1 end
+                visible[id]=true
+            end
+        end
+        return visible,totalNormal+totalPinned,pinned+normal+extraMatched,totalNormal+totalPinned-pinned-normal-extraMatched
     end
     w.history=function(chats,query,sortBy,step)
         local ordered={}
@@ -14526,8 +14554,8 @@ loc.API.ChatList = {}
 
 do
     local w=loc.API.Workspace
-    scr.Position=UDim2.fromOffset(0,112)
-    scr.Size=UDim2.new(1,0,1,-112)
+    scr.Position=UDim2.fromOffset(0,144)
+    scr.Size=UDim2.new(1,0,1,-144)
     local searchBar=Instance.new("Frame")
     searchBar.Size=UDim2.new(1,-12,0,34)
     searchBar.Position=UDim2.fromOffset(6,74)
@@ -14588,6 +14616,54 @@ do
     function w.refreshArchivedDrafts()
         archive.Visible=w.legacyDrafts~=nil and next(w.legacyDrafts)~=nil
     end
+    local filters={"All Chats","Pinned Chats","Unread Chats","Generating Chats"}
+    local filterLabels={"All","Pinned","Unread","Generating"}
+    local sorts={"Recent Activity","Oldest Activity","Newest Created","Oldest Created","Name (A–Z)","Name (Z–A)"}
+    local sortLabels={"Recent","Oldest","New created","Old created","A–Z","Z–A"}
+    local filterIndex,sortIndex,pageLimit=1,1,10
+    local controlRow=Instance.new("Frame")
+    controlRow.Name="HistoryFilters"
+    controlRow.BackgroundTransparency=1
+    controlRow.Position=UDim2.fromOffset(6,110)
+    controlRow.Size=UDim2.new(1,-12,0,30)
+    controlRow.Parent=f1
+    local filterButton,sortButton
+    local function applyControls()
+        filterButton.Text=filterLabels[filterIndex]
+        sortButton.Text=sortLabels[sortIndex]
+        w.sidebarFilter=filters[filterIndex]
+        pageLimit=10
+        if w.refreshTabs then w.refreshTabs() end
+    end
+    filterButton=loc.WorkspaceButton(controlRow,filterLabels[1],searchBar.BackgroundColor3,function()
+        filterIndex=filterIndex%#filters+1; applyControls()
+    end,30)
+    sortButton=loc.WorkspaceButton(controlRow,sortLabels[1],searchBar.BackgroundColor3,function()
+        sortIndex=sortIndex%#sorts+1; applyControls()
+    end,30)
+    local resetButton=loc.WorkspaceButton(controlRow,"Reset",searchBar.BackgroundColor3,function()
+        filterIndex,sortIndex=1,1; input.Text=""; applyControls()
+    end,30)
+    for _,button in ipairs({filterButton,sortButton,resetButton}) do
+        button.AutomaticSize=Enum.AutomaticSize.None
+        button.TextSize=11
+        button.TextTruncate=Enum.TextTruncate.AtEnd
+        local p=button:FindFirstChildOfClass("UIPadding")
+        if p then p.PaddingLeft=UDim.new(0,2); p.PaddingRight=UDim.new(0,2) end
+    end
+    filterButton.Size=UDim2.new(0.37,-2,1,0)
+    sortButton.Position=UDim2.fromScale(0.37,0); sortButton.Size=UDim2.new(0.38,-2,1,0)
+    resetButton.Position=UDim2.fromScale(0.75,0); resetButton.Size=UDim2.new(0.25,0,1,0)
+    w.sidebarFilter=filters[1]
+    local loadMore=loc.WorkspaceButton(scr,"Load More Tab (+10)",searchBar.BackgroundColor3,function()
+        pageLimit=math.min(1000,pageLimit+10)
+        if w.refreshTabs then w.refreshTabs() end
+    end,34)
+    loadMore.Name="LoadMoreHistoryTabs"
+    loadMore.AutomaticSize=Enum.AutomaticSize.None
+    loadMore.Size=UDim2.new(1,-12,0,34)
+    loadMore.LayoutOrder=1999999999
+    loadMore.Visible=false
     local revision,job=0,nil
     w.refreshTabs=function()
         revision+=1
@@ -14606,24 +14682,28 @@ do
                     ordered[#ordered+1]=w.historyItem(tab.Name,chat)
                 end
             end
-            w.sortHistory(ordered,"Recent Activity")
+            w.sortHistory(ordered,sorts[sortIndex])
+            local visible,total,_,remaining=w.sidebarPage(ordered,needle,filters[filterIndex],pageLimit,loc.API.ActiveChatID)
             for index,item in ipairs(ordered) do ranks[item.id]=index end
             for index,tab in ipairs(loc.API.ChatList) do
                 if index%64==0 then task.wait(); if revision~=token or not scr.Parent then return end end
                 local id=tab.Name
                 local chat=loc.API.ChatData[id]
                 if chat then
-                    local matches=w.titleMatches(chat,needle)
+                    local matches=visible[id] or (not ranks[id] and w.titleMatches(chat,needle) and filterIndex==1)
                     tab.Visible=matches or chat.IsHereChat==true or id==loc.API.ActiveChatID
                     local rank=ranks[id] or (#ordered+index)
                     tab.LayoutOrder=chat.IsHereChat and -1900000000 or (chat.Pinned and -1000000+rank or rank)
-                    found=found or (matches and not chat.IsHereChat)
+                    found=found or (not ranks[id] and matches and not chat.IsHereChat)
                 end
             end
-            empty.Visible=needle~="" and not found
+            empty.Visible=(needle~="" or filterIndex~=1) and total==0 and not found
+            loadMore.Visible=remaining>0 and pageLimit<1000
         end)
     end
-    input:GetPropertyChangedSignal("Text"):Connect(w.refreshTabs)
+    input:GetPropertyChangedSignal("Text"):Connect(function()
+        pageLimit=10; w.refreshTabs()
+    end)
     scr.Destroying:Connect(function()
         revision+=1
         if job then task.cancel(job); job=nil end
@@ -15123,6 +15203,8 @@ loc.API.RefreshTabUnreadBadge=function(chatID)
         tab:SetAttribute("ArcsenUnreadRevision",(tab:GetAttribute("ArcsenUnreadRevision") or 0)+1)
     end
     loc.UpdateMessageCounter()
+    local w=loc.API.Workspace
+    if w and w.sidebarFilter=="Unread Chats" and w.refreshTabs then w.refreshTabs() end
 end
 
 loc.API.NotifyNewChatMessage = function(chatID, firstMessageIndex)
