@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.5.5 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.5.6 ",
 	channel = "Development",
 	logs = [[
+(Pre: 19/12/2026) Pre.5.6: native character playback and touch interaction, compact Custom editor, equal History controls, and targeted sibling-layer cleanup. Android acceptance pending.
 (Pre: 19/12/2026) Pre.5.5: independent Custom Mascot/Pet variant menus, lazy native frame editors, per-character session packs and asset diagnostics; Android acceptance pending.
 (Pre: 18/12/2026) Pre.2.4: preserve validated user formatting spans when rendering registered inline icons in New Look; retain raw message source and bounded fallback. Android acceptance pending.
 (Pre: 18/12/2026) Pre.2.3: unified New Look Response switch with legacy preference migration and a tinted user message background (0.85). Existing AI behavior and legacy appearance preserved; Android acceptance pending.
@@ -728,7 +729,6 @@ local function ding(txt, time, R, G, B)
     text.Name = "Text"
     text.BackgroundTransparency = 1
     text.AutomaticSize = Enum.AutomaticSize.XY
-    text.ZIndex = 2
     text.TextSize = 12
     text.TextWrapped = true
     text.RichText = true
@@ -1768,9 +1768,20 @@ Registry.Pet={
         end
         return ready,failed,total
     end
+    -- One owned visual controller per live native character surface.
     art.idleRuns={}
+    local function clearPress(run)
+        local press=run.press
+        run.press=nil
+        if press and press.connection then press.connection:Disconnect() end
+    end
     function art.stopIdle(surface)
+        local run=art.idleRuns[surface]
+        if not run then return end
         art.idleRuns[surface]=nil
+        clearPress(run)
+        run.epoch+=1
+        for _,connection in ipairs(run.connections) do connection:Disconnect() end
     end
     function art.visibleTree(surface)
         local node=surface
@@ -1781,44 +1792,170 @@ Registry.Pet={
         end
         return surface.Parent~=nil
     end
+    local function animationSignature(character,variant,enabled)
+        local keys={character,variant,tostring(enabled)}
+        for _,action in ipairs(art.registry.order[character]) do
+            local spec=art.getAction(character,action,variant==art.CUSTOM)
+            keys[#keys+1]=action..":"..table.concat(spec.frames,",")..":"..spec.fps..":"..tostring(spec.loop)
+        end
+        return table.concat(keys,"|")
+    end
     function art.showIdle(surface,draw,character,variant,enabled,color)
-        local spec=art.getAction(character,"Idle",variant==art.CUSTOM)
-        if not spec then return end
-        local signature=character..variant..table.concat(spec.frames,",")..":"..spec.fps..":"..tostring(spec.loop)..":"..tostring(enabled)
+        if not art.registry.order[character] then return end
+        local signature=animationSignature(character,variant,enabled)
         local run=art.idleRuns[surface]
         if run and run.signature==signature then
             run.color=color
-            draw(character,"Idle",variant,run.index,color)
+            if run.visible then draw(character,run.action,variant,run.index,color,run.rotation) end
             return
         end
-        run={signature=signature,index=1,color=color}
+        art.stopIdle(surface)
+        run={signature=signature,index=1,color=color,action="Idle",rotation=0,epoch=0,
+            connections={},visible=false,enabled=enabled==true,character=character}
         art.idleRuns[surface]=run
-        draw(character,"Idle",variant,1,color)
-        if not enabled or variant==art.LUCIDE or spec.fps==0 or #spec.frames<2 then return end
-        local function step()
-            if art.idleRuns[surface]~=run then return end
-            if not art.visibleTree(surface) then art.stopIdle(surface); return end
-            if run.index==#spec.frames and not spec.loop then return end
-            run.index=run.index%#spec.frames+1
-            draw(character,"Idle",variant,run.index,run.color)
+        local function observe(signal,fn)
+            run.connections[#run.connections+1]=signal:Connect(fn)
+        end
+        local function active(ticket)
+            return art.idleRuns[surface]==run and ticket==run.epoch and run.visible and art.visibleTree(surface)
+        end
+        local play
+        play=function(action)
+            run.epoch+=1
+            local ticket=run.epoch
+            run.action,run.index,run.rotation=action,1,0
+            if not active(ticket) then return end
+            local spec=art.getAction(character,action,variant==art.CUSTOM)
+            if not spec then return end
+            art.prefetchAction(character,action,variant,1)
+            local _,displayed=draw(character,action,variant,1,run.color,0)
+            if not run.enabled then return end
+            if variant==art.LUCIDE then
+                local ticks=0
+                local function rotate()
+                    if not active(ticket) then return end
+                    ticks+=1
+                    if action=="When Click" and ticks>=10 then play("Idle"); return end
+                    run.rotation=(run.rotation+12)%360
+                    draw(character,action,variant,1,run.color,run.rotation)
+                    task.delay(0.1,rotate)
+                end
+                task.delay(0.1,rotate)
+                return
+            end
+            local function finish()
+                if not active(ticket) then return end
+                if action=="Idle" then
+                    -- Keep custom looping idle intact; stock/static Idle gets an occasional Alt Idle.
+                    if spec.fps==0 then
+                        task.delay(5,function() if active(ticket) and not run.press then play("Alt Idle") end end)
+                    end
+                elseif action=="When Hold" and run.press then
+                    -- A static custom hold stays displayed until the input ends.
+                    return
+                else
+                    play("Idle")
+                end
+            end
+            if spec.fps==0 or #spec.frames<2 then finish(); return end
+            local frameStarted=os.clock()
+            local function step()
+                if not active(ticket) then return end
+                -- Never replace a pending image just because the clock advanced.
+                -- Skip an unavailable frame after a bounded wait so playback can recover.
+                if displayed==false and os.clock()-frameStarted<1.6 then
+                    local _
+                    _,displayed=draw(character,action,variant,run.index,run.color)
+                    if displayed==false then task.delay(0.1,step); return end
+                    frameStarted=os.clock()
+                    task.delay(1/spec.fps,step); return
+                end
+                if run.index>=#spec.frames then
+                    local loop=spec.loop and (action=="Idle" or action=="When Hold")
+                    if not loop then finish(); return end
+                    run.index=1
+                else
+                    run.index+=1
+                end
+                local _
+                _,displayed=draw(character,action,variant,run.index,run.color)
+                frameStarted=os.clock()
+                task.delay(1/spec.fps,step)
+            end
             task.delay(1/spec.fps,step)
         end
-        task.delay(1/spec.fps,step)
+        local function visibility()
+            if art.idleRuns[surface]~=run then return end
+            local visible=art.visibleTree(surface)
+            if visible==run.visible then return end
+            run.visible=visible; run.epoch+=1
+            clearPress(run)
+            if visible then
+                play("Idle")
+                -- Warm the stock alternate/interaction frames before a gesture.
+                if enabled and variant~=art.LUCIDE then
+                    art.prefetchAction(character,"Alt Idle",variant,1)
+                    if character=="Mascot" then
+                        art.prefetchAction(character,"When Click",variant,1)
+                        art.prefetchAction(character,"When Hold",variant,1)
+                    end
+                end
+            end
+        end
+        local node=surface
+        while node do
+            if node:IsA("GuiObject") then observe(node:GetPropertyChangedSignal("Visible"),visibility)
+            elseif node:IsA("LayerCollector") then observe(node:GetPropertyChangedSignal("Enabled"),visibility) end
+            node=node.Parent
+        end
+        -- Only the Welcome mascot is interactive. No global input capture.
+        if character=="Mascot" and surface:IsA("ImageButton") then
+            local function release(input,cancelled)
+                local press=run.press
+                if not press or input~=press.input then return end
+                clearPress(run)
+                if not run.visible or not run.enabled then return end
+                play((not cancelled and not press.held) and "When Click" or "Idle")
+            end
+            observe(surface.InputBegan,function(input)
+                if not run.visible or not run.enabled or run.press then return end
+                if input.UserInputType~=Enum.UserInputType.Touch and input.UserInputType~=Enum.UserInputType.MouseButton1 then return end
+                local press={input=input,held=false}
+                run.press=press
+                press.connection=input:GetPropertyChangedSignal("UserInputState"):Connect(function()
+                    local state=input.UserInputState
+                    if state==Enum.UserInputState.End or state==Enum.UserInputState.Cancel then
+                        release(input,state==Enum.UserInputState.Cancel)
+                    end
+                end)
+                task.delay(0.35,function()
+                    if art.idleRuns[surface]~=run or run.press~=press or not run.visible or not art.visibleTree(surface) then return end
+                    press.held=true; play("When Hold")
+                end)
+            end)
+            observe(surface.InputEnded,function(input)
+                release(input,input.UserInputState==Enum.UserInputState.Cancel)
+            end)
+        end
+        visibility()
     end
-    function art.mount(parent,name,size,position,anchor)
-        local surface=Instance.new("Frame")
+    function art.mount(parent,name,size,position,anchor,interactive)
+        local surface=Instance.new(interactive and "ImageButton" or "Frame")
+        if interactive then
+            surface.Image=""; surface.AutoButtonColor=false; surface.Active=true
+            surface.ScaleType=Enum.ScaleType.Fit
+        end
         surface.Name=name; surface.BackgroundTransparency=1; surface.Size=size
         surface.Position=position; surface.AnchorPoint=anchor
-        surface.ZIndex=parent.ZIndex+1
         local letter=Instance.new("TextLabel")
         letter.Name="FallbackLetter"; letter.BackgroundTransparency=1
         letter.Size=UDim2.fromScale(1,1); letter.Text="A"
         letter.TextScaled=true; letter.Font=Enum.Font.SourceSansBold
-        letter.ZIndex=surface.ZIndex; letter.Parent=surface
+        letter.Parent=surface
         local fallback=Instance.new("ImageLabel")
         fallback.Name="FallbackIcon"; fallback.BackgroundTransparency=1
         fallback.Size=UDim2.fromScale(1,1); fallback.ScaleType=Enum.ScaleType.Fit
-        fallback.ZIndex=surface.ZIndex+1; fallback.Parent=surface
+        fallback.Parent=surface
         fallback.Image=loc.ResolveArcsenIcon("bot") or loc.ResolveArcsenIcon("info") or ""
         local buffers={}
         for i=1,2 do
@@ -1826,7 +1963,8 @@ Registry.Pet={
             image.Name=i==1 and "CharacterImage" or "CharacterBackBuffer"
             image.BackgroundTransparency=1; image.ImageTransparency=1
             image.Size=UDim2.fromScale(1,1); image.ScaleType=Enum.ScaleType.Fit
-            image.ZIndex=surface.ZIndex+2; image.Parent=surface
+            -- The sole local layer distinction: first pending image above fallback siblings.
+            image.ZIndex=2; image.Parent=surface
             buffers[i]=image
         end
         local useIcon=true
@@ -1850,7 +1988,7 @@ Registry.Pet={
                 image.ImageTransparency=not useIcon and visibleFrame and 0 or 1
             end
             local needsFallback=useIcon or front==nil
-            fallback.Visible=needsFallback
+            fallback.Visible=needsFallback and fallback.IsLoaded
             letter.Visible=needsFallback and not fallback.IsLoaded
         end
         local function watchPending()
@@ -1890,17 +2028,20 @@ Registry.Pet={
             if not spec then return end
             local key=character.."|"..variant
             if identity~=key then front=nil; clearPending(); identity=key end
-            if actionKey~=action then clearPending(); actionKey=action end
+            if actionKey~=action then
+                clearPending(); actionKey=action
+                art.prefetchAction(character,action,variant,spec.index)
+            end
             useIcon=spec.icon==true
             fallback.ImageColor3=color; letter.TextColor3=color
             fallback.Rotation=useIcon and (rotation or 0) or 0
             if useIcon then
                 clearPending()
                 art.preload(fallback.Image)
-                refresh(); return spec
+                refresh(); return spec,true
             end
             local source=spec.image
-            art.prefetchAction(character,action,variant,spec.index)
+            art.preload(source)
             refresh()
             if front and buffers[front].Image==source then
                 if pending then clearPending() end
@@ -1910,7 +2051,7 @@ Registry.Pet={
                 stage(source,false)
             end
             refresh()
-            return spec
+            return spec,front~=nil and buffers[front].Image==source and buffers[front].IsLoaded
         end
         local function retry(source)
             if destroyed or useIcon or not pending or pendingSource~=source then return false end
@@ -15139,9 +15280,11 @@ do
         local p=button:FindFirstChildOfClass("UIPadding")
         if p then p.PaddingLeft=UDim.new(0,2); p.PaddingRight=UDim.new(0,2) end
     end
-    filterButton.Size=UDim2.new(0.37,-2,1,0)
-    sortButton.Position=UDim2.fromScale(0.37,0); sortButton.Size=UDim2.new(0.38,-2,1,0)
-    resetButton.Position=UDim2.fromScale(0.75,0); resetButton.Size=UDim2.new(0.25,0,1,0)
+    -- Equal-width columns with two 3-pixel gaps.
+    for i,button in ipairs({filterButton,sortButton,resetButton}) do
+        button.Size=UDim2.new(1/3,-2,1,0)
+        button.Position=UDim2.new((i-1)/3,i-1,0,0)
+    end
     w.sidebarFilter=filters[1]
     local loadMore=loc.WorkspaceButton(scr,"Load More Tab (+10)",searchBar.BackgroundColor3,function()
         pageLimit=math.min(1000,pageLimit+10)
@@ -15348,7 +15491,6 @@ local function addchat(file, gen, nchat)
   unreadBadge.TextSize=15
   unreadBadge.RichText=true
   unreadBadge.Font=Enum.Font.SourceSansBold
-  unreadBadge.ZIndex=btn.ZIndex+1
   unreadBadge.Visible=false
   unreadBadge.Parent=btn
   Corner(0,5,unreadBadge)
@@ -19485,7 +19627,7 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
             knob.Position=UDim2.fromScale(0.5,0.5)
             knob.Size=UDim2.fromScale(0.28,0.28)
             knob.BackgroundColor3=Color3.fromRGB(208,228,249)
-            knob.BackgroundTransparency=0.45; knob.ZIndex=7
+            knob.BackgroundTransparency=0.45
             knob.Parent=control
             Corner(1,0,knob)
             local stick={control=control,knob=knob,x=0,y=0}
@@ -20886,7 +21028,6 @@ loc.API.CreateChatUIInstanceTree = function(rootNode, parent, rootHeight, rootOf
     loc.API.ChatUILoadingImage.BackgroundTransparency = 0
     loc.API.ChatUILoadingImage.Image = "rbxassetid://83287919609198"
     loc.API.ChatUILoadingImage.ScaleType = Enum.ScaleType.Crop
-    loc.API.ChatUILoadingImage.ZIndex = 10
     loc.API.ChatUILoadingImage.Parent = loc.API.ChatUILoadingOverlay
     loc.API.ChatUILoadingImageCorner = Instance.new("UICorner")
     loc.API.ChatUILoadingImageCorner.CornerRadius = UDim.new(0, 8)
@@ -20896,7 +21037,7 @@ loc.API.CreateChatUIInstanceTree = function(rootNode, parent, rootHeight, rootOf
     loc.API.ChatUILoadingContent.Name = "Loader"
     loc.API.ChatUILoadingContent.Size = UDim2.new(1, 0, 1, 0)
     loc.API.ChatUILoadingContent.BackgroundTransparency = 1
-    loc.API.ChatUILoadingContent.ZIndex = 10
+    loc.API.ChatUILoadingContent.ZIndex = 2
     loc.API.ChatUILoadingContent.Parent = loc.API.ChatUILoadingOverlay
 
     loc.API.ChatUILoadingTitle = Instance.new("TextLabel")
@@ -20909,7 +21050,6 @@ loc.API.CreateChatUIInstanceTree = function(rootNode, parent, rootHeight, rootOf
     loc.API.ChatUILoadingTitle.RichText = true
     loc.API.ChatUILoadingTitle.Text = '<u><b><stroke color="rgb(0,255,255)" thickness="1">Arcsen</stroke></b></u>'
     loc.API.ChatUILoadingTitle.TextXAlignment = Enum.TextXAlignment.Center
-    loc.API.ChatUILoadingTitle.ZIndex = 10
     loc.API.ChatUILoadingTitle.Parent = loc.API.ChatUILoadingContent
 
     loc.API.ChatUILoadingText = Instance.new("TextLabel")
@@ -20922,7 +21062,6 @@ loc.API.CreateChatUIInstanceTree = function(rootNode, parent, rootHeight, rootOf
     loc.API.ChatUILoadingText.RichText = true
     loc.API.ChatUILoadingText.Text = "Preparing UI..."
     loc.API.ChatUILoadingText.TextXAlignment = Enum.TextXAlignment.Center
-    loc.API.ChatUILoadingText.ZIndex = 10
     loc.API.ChatUILoadingText.Parent = loc.API.ChatUILoadingContent
 
     loc.API.ChatUILoadingTrack = Instance.new("Frame")
@@ -20934,7 +21073,6 @@ loc.API.CreateChatUIInstanceTree = function(rootNode, parent, rootHeight, rootOf
     loc.API.ChatUILoadingTrack.BorderSizePixel = 1
     loc.API.ChatUILoadingTrack.BorderColor3 = Color3.new(1, 1, 1)
     loc.API.ChatUILoadingTrack.ClipsDescendants = true
-    loc.API.ChatUILoadingTrack.ZIndex = 10
     loc.API.ChatUILoadingTrack.Parent = loc.API.ChatUILoadingContent
     loc.API.ChatUILoadingTrackCorner = Instance.new("UICorner")
     loc.API.ChatUILoadingTrackCorner.CornerRadius = UDim.new(1, 0)
@@ -20945,7 +21083,6 @@ loc.API.CreateChatUIInstanceTree = function(rootNode, parent, rootHeight, rootOf
     loc.API.ChatUILoadingFill.Size = UDim2.new(0, 0, 1, 0)
     loc.API.ChatUILoadingFill.BackgroundColor3 = Color3.new(1, 1, 1)
     loc.API.ChatUILoadingFill.BorderSizePixel = 0
-    loc.API.ChatUILoadingFill.ZIndex = 10
     loc.API.ChatUILoadingFill.Parent = loc.API.ChatUILoadingTrack
     loc.API.ChatUILoadingFillCorner = Instance.new("UICorner")
     loc.API.ChatUILoadingFillCorner.CornerRadius = UDim.new(1, 0)
@@ -23100,7 +23237,7 @@ do
     end
     local title=line("Greeting",-52,55,25,Enum.Font.SourceSansSemibold)
     local subtitle=line("WelcomePrompt",3,48,18,Enum.Font.SourceSans)
-    local mascot,drawMascot=loc.CharacterArt.mount(frame,"ArcsenMascot",UDim2.fromOffset(1,1),UDim2.fromScale(0.5,0.5),Vector2.new(0.5,0.5))
+    local mascot,drawMascot=loc.CharacterArt.mount(frame,"ArcsenMascot",UDim2.fromOffset(1,1),UDim2.fromScale(0.5,0.5),Vector2.new(0.5,0.5),true)
     mascot.Visible=false
     local labels={title,subtitle}
     local targets={0,0.20}
@@ -30329,14 +30466,34 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
     -- Explicit local art preview. No message content or chat events are consumed.
     local function buildCharacterEditor(customFrame,selectedCharacter)
     ListLayout(customFrame,0,5,"HLeft","VTop","SLayout","FillV")
-    local frame=addset("AnimationEditor","Animation Editor",145,185,255,nil,customFrame)
-    ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
+    -- The Custom submenu itself is the editor: no extra expansion level.
+    local frame=customFrame
     local packFrame=addset("AnimationPacks","Animation Packs",145,185,255,nil,customFrame)
     ListLayout(packFrame,0,5,"HLeft","VTop","SLayout","FillV")
-    local assetFrame=addset("AssetLoading","Asset Loading",145,185,255,nil,customFrame)
+    local assetFrame=addset("AssetLoading","Advanced · Asset Loading",145,185,255,nil,customFrame)
     ListLayout(assetFrame,0,5,"HLeft","VTop","SLayout","FillV")
+    packFrame.Parent.LayoutOrder=900
+    assetFrame.Parent.LayoutOrder=901
+    local function toolRow(name,labels)
+        local row=Instance.new("Frame")
+        row.Name=name; row.BackgroundTransparency=1; row.Size=UDim2.new(1,0,0,32); row.Parent=frame
+        loc.SettingsIndex.register(loc.SettingsIndex.categoryFor(frame),row,nil,table.concat(labels," "))
+        return row
+    end
+    local function toolButton(row,position,count,caption,callback)
+        local button,padding=loc.WorkspaceButton(row,caption,Color3.fromRGB(54,60,76),function()
+            callback(nil,"button")
+        end,32)
+        button.Name=caption; button.AutomaticSize=Enum.AutomaticSize.None; button.TextSize=12
+        local gap=4
+        button.Size=UDim2.new(1/count,-gap*(count-1)/count,1,0)
+        button.Position=UDim2.new((position-1)/count,gap*(position-1)/count,0,0)
+        if padding then padding.PaddingLeft=UDim.new(0,2); padding.PaddingRight=UDim.new(0,2) end
+        return button
+    end
     local selectedAction="Idle"
     local refreshCharacterPreview=function() end
+    local playPreview=function() end
     local syncCharacterEditor=function() end
     local selectedOptions={}
     for _,action in ipairs(art.registry.order[selectedCharacter]) do selectedOptions[action]=true end
@@ -30362,30 +30519,30 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         return not dead and panel.Parent~=nil
     end
     local function canPreview() return canSee(panel) end
-    local function show(elapsed)
+    local function show(index)
         local variant=art.currentVariant(selectedCharacter,draft)
-        local spec,rotation=art.frameAt(selectedCharacter,selectedAction,variant,elapsed,draft.CharacterAnimation)
-        if not spec then return end
-        drawCharacter(selectedCharacter,selectedAction,variant,spec.index,label.TextColor3,rotation)
+        local spec=art.frameSpec(selectedCharacter,selectedAction,variant,index)
+        if not spec then return nil,false end
+        local _,displayed=drawCharacter(selectedCharacter,selectedAction,variant,spec.index,label.TextColor3,0)
         local status=spec.image and art.assetStatus(spec.image) or ""
         label.Text=selectedCharacter.." · "..selectedAction.." · "..spec.index.."/"..spec.count
             ..(draft.CharacterAnimation and "" or " · Animation off")
-            ..(status=="failed" and " · Asset unavailable" or "")
+            ..(status=="failed" and " · Asset unavailable" or (displayed==false and " · Loading" or ""))
+        return spec,displayed
     end
     refreshCharacterPreview=function()
         generation+=1
-        if canPreview() then show(0) end
+        if canPreview() then show(1) end
     end
-    o(frame,nil,"Preview action",false,false,"Idle",true,false,nil,function(ui)
+    o(frame,nil,"Animation",false,false,"Idle",true,false,nil,function(ui)
         for _,action in ipairs(art.registry.order[selectedCharacter]) do ui.AddSelect(action) end
     end,function(value,source,ui)
         if source=="select" and selectedOptions[value] then
             selectedAction=value
-            ui.Button.Text=value; syncCharacterEditor(); refreshCharacterPreview()
+            ui.Button.Text=value; syncCharacterEditor(); playPreview()
         end
     end)
-    o(frame,nil,"Character animation preview",false,true,"Play",false,false,nil,nil,function(_,source)
-        if source~="button" then return end
+    playPreview=function()
         refreshCharacterPreview()
         if not canPreview() or not draft.CharacterAnimation then return end
         local ticket=generation
@@ -30401,24 +30558,29 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
                 task.delay(0.1,begin)
                 return
             end
-            -- A bounded wait, never a blocking preload call on the UI thread.
-            -- Playback continues via the ready-frame buffer if some assets fail.
+            -- Step through actual images, not a clock that races a pending label.
+            -- Limit auto-preview work even for unavailable assets.
             local start=os.clock()
-            local ticks=0
+            local index,steps,waits=1,0,0
             local function step()
                 if generation~=ticket or not canPreview() or not draft.CharacterAnimation then return end
-                ticks+=1
-                local elapsed=os.clock()-start
-                show(elapsed)
-                if elapsed<3 and ticks<31 then task.delay(0.1,step) end
+                local spec,displayed=show(index)
+                if not spec or spec.fps==0 or os.clock()-start>=8 then return end
+                if displayed==false and waits<16 then
+                    waits+=1; task.delay(0.1,step); return
+                end
+                waits=0; steps+=1
+                if (not spec.loop and index==spec.count) or steps>=math.min(30,math.max(spec.count,3*spec.fps)) then return end
+                index=index%spec.count+1
+                task.delay(1/spec.fps,step)
             end
             step()
         end
         begin()
-    end)
-    o(frame,nil,"Reset preview",false,true,"Reset",false,false,nil,nil,function(_,source)
-        if source=="button" then refreshCharacterPreview() end
-    end)
+    end
+    local previewTools=toolRow("PreviewControls",{"Play preview","Reset preview"})
+    toolButton(previewTools,1,2,"Play",function() playPreview() end)
+    toolButton(previewTools,2,2,"Reset",function() refreshCharacterPreview() end)
     -- The editor shares the selected character/action with the preview.
     -- Session packs never use the workspace file writer.
     local editTitle=Instance.new("TextLabel")
@@ -30553,7 +30715,7 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         image.ImageTransparency=0; image.ScaleType=Enum.ScaleType.Fit
         image.AnchorPoint=Vector2.new(0.5,0); image.Position=UDim2.new(0.5,0,0,21)
         image.Size=UDim2.new(1,-10,0,52); image.Visible=false
-        image.ZIndex=button.ZIndex+1; image.Parent=button
+        image.Parent=button
         local status=Instance.new("TextLabel")
         status.Name="LoadStatus"; status.BackgroundTransparency=1
         status.Size=UDim2.new(1,-4,0,20); status.Position=UDim2.new(0,2,0,74)
@@ -30606,7 +30768,8 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
     local loopRow=o(frame,nil,"Loop custom action",false,true,"Off",false,false,nil,nil,function(_,source,ui)
         if source=="button" then loopValue=not loopValue; ui.SetToggle(loopValue) end
     end)
-    o(frame,nil,"Set selected frame",false,true,"Set",false,false,nil,nil,function(_,source)
+    local frameTools=toolRow("FrameControls",{"Set selected frame","Move frame earlier","Move frame later","Remove selected frame"})
+    toolButton(frameTools,1,4,"Set",function(_,source)
         if source~="button" then return end
         if not art.setFrame(editorFrames,selectedFrame,frameInput.Text) then
             ding("Enter a valid numeric Roblox Image Asset ID.",3,255,190,80); return
@@ -30616,18 +30779,18 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         end
         renderGrid()
     end)
-    o(frame,nil,"Remove selected frame",false,true,"Remove",false,false,nil,nil,function(_,source)
+    toolButton(frameTools,4,4,"Remove",function(_,source)
         if source=="button" and art.removeFrame(editorFrames,selectedFrame) then
             selectedFrame=math.min(selectedFrame,math.max(1,#editorFrames)); renderGrid()
         end
     end)
-    o(frame,nil,"Move frame earlier",false,true,"←",false,false,nil,nil,function(_,source)
+    toolButton(frameTools,2,4,"←",function(_,source)
         if source=="button" and art.moveFrame(editorFrames,selectedFrame,-1) then selectedFrame-=1; renderGrid() end
     end)
-    o(frame,nil,"Move frame later",false,true,"→",false,false,nil,nil,function(_,source)
+    toolButton(frameTools,3,4,"→",function(_,source)
         if source=="button" and art.moveFrame(editorFrames,selectedFrame,1) then selectedFrame+=1; renderGrid() end
     end)
-    o(frame,nil,"Retry selected image",false,true,"Retry",false,false,nil,nil,function(_,source)
+    o(assetFrame,nil,"Retry selected image",false,true,"Retry",false,false,nil,nil,function(_,source)
         if source~="button" then return end
         local tile=tiles[selectedFrame]
         if not tile.source or tile.image.IsLoaded then return end
@@ -30653,7 +30816,8 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         loopValue=spec.loop; loopRow.SetToggle(loopValue)
         renderGrid()
     end
-    o(frame,nil,"Apply custom action",false,true,"Apply",false,false,nil,nil,function(_,source)
+    local applyTools=toolRow("ApplyControls",{"Apply custom action","Restore selected action"})
+    toolButton(applyTools,1,2,"Apply",function(_,source)
         if source~="button" then return end
         local typed=frameInput.Text
         if typed:match("%S") and typed~=(editorFrames[selectedFrame] or "") then
@@ -30670,7 +30834,7 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         syncCharacterEditor(); applyVisuals()
         ding("Custom action applied for this session.",3,120,220,180)
     end)
-    o(frame,nil,"Restore selected action",false,true,"Restore",false,false,nil,nil,function(_,source)
+    toolButton(applyTools,2,2,"Reset action",function(_,source)
         if source=="button" then art.restoreAction(selectedCharacter,selectedAction); syncCharacterEditor(); applyVisuals() end
     end)
     local restoreRow=o(customFrame,nil,"Restore Default",false,true,"Restore",false,false,nil,nil,function(_,source)
@@ -30722,9 +30886,9 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         if visible==previewVisible then return end
         previewVisible=visible
         refreshCharacterPreview()
-        if visible then renderGrid() else tileEpoch+=1 end
+        if visible then renderGrid(); playPreview() else tileEpoch+=1 end
     end
-    for _,object in ipairs({frame,frame.Parent,customFrame,customFrame.Parent,customFrame.Parent.Parent}) do
+    for _,object in ipairs({customFrame,customFrame.Parent,customFrame.Parent.Parent}) do
         tileConnections[#tileConnections+1]=object:GetPropertyChangedSignal("Visible"):Connect(updateEditorVisibility)
     end
     for _,object in ipairs({assetFrame,assetFrame.Parent,customFrame,customFrame.Parent,customFrame.Parent.Parent}) do
@@ -30754,7 +30918,6 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         index.setAvailable(inside,custom)
         local editor=characterEditors[character]
         if editor then
-            if custom then index.setAvailable(editor.editorFrame,true) end
             editor.updateVisibility()
             editor.refreshAssetCheck()
         end
@@ -30782,7 +30945,6 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         if active then
             characterEditors[character]=buildCharacterEditor(customFrame,character)
             index.setAvailable(customFrame,true)
-            index.setAvailable(characterEditors[character].editorFrame,true)
         end
     end
     local personalPreview,updatePreview=w.buildPreview(frame)
@@ -32555,7 +32717,6 @@ loc.API.ArcScriptCenterCloudSettings = addset(
                         initial.TextSize = 19
                         initial.Text = (nickname:sub(1,(utf8.offset(nickname,2) or (#nickname+1))-1):upper())
                         initial.RichText = false
-                        initial.ZIndex = 3
                         initial.Parent = profileImage
                         tryLoadAvatar(profileImage, initial, info.avatarUrl, shown)
 
