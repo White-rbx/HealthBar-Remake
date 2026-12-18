@@ -2,7 +2,8 @@ local ver = {
 	sion = " UIs 7.3.52-rc.1.3-pre.1 ",
 	channel = "Development",
 	logs = [[
-(Pre: 18/12/2026) Pre.1: nested Native UI Settings, independent expansion, path search and sibling usage order. Android acceptance pending.",
+(Pre: 18/12/2026) Pre.1: Think Harder moved to My Input with one-shot reasoning levels, retained quota, and model-specific request options. Android acceptance pending.",
+"(Pre: 18/12/2026) Pre.1: nested Native UI Settings, independent expansion, path search and sibling usage order. Android acceptance pending.",
 "(Pre: 18/12/2026) Pre.1: initial cyan sparkle branding in the original header and existing button. Source-only development; Android acceptance pending.
 (QA: 05/12/2026) RC.1.2.3: show automatic local image thumbnails and anchor My Input during UIScale changes. Development only.
 (QA: 05/12/2026) RC.1.2.2: add optional local image thumbnails and image preview to Attachment File List. Development only.
@@ -3792,6 +3793,108 @@ end
 loc.API.Active = table.clone(loc.API.Default)
 loc.API.Draft = table.clone(loc.API.Default)
 loc.API.UserNickname = tostring(loc.API.Active.UserNickname or "User")
+
+-- Think Harder: one-shot session selection, bounded request reservation and
+-- explicit model capability mapping. Off preserves the provider's normal mode.
+-- Capability references (reviewed 2026-12-18):
+-- https://developers.openai.com/api/docs/guides/reasoning?api-mode=chat
+-- https://docs.cloud.google.com/gemini/platform/models/capabilities/thinking
+-- https://platform.claude.com/docs/en/build-with-claude/effort
+-- https://api-docs.deepseek.com/guides/thinking_mode/
+loc.API.ThinkingPreference={}
+do
+    local think=loc.API.ThinkingPreference
+    local models={
+        ["gpt-6-luna"]="OpenAI",["gpt-6.1-terra"]="OpenAI",["gpt-6.2-sol"]="OpenAI",
+        ["gpt-6.2-astra"]="OpenAI",["gpt-5.5"]="OpenAI",["gpt-5.6-luna"]="OpenAI",
+        ["gpt-5.6-terra"]="OpenAI",["gpt-5.6-sol"]="OpenAI",
+        ["gemini-3.5-flash-lite"]="Gemini",["gemini-3.6-flash"]="Gemini",
+        ["gemini-3.8-flash"]="Gemini",["gemini-4-argon"]="Gemini",
+        ["claude-haiku-5-5"]="Claude",["claude-sonnet-5-5"]="Claude",["claude-opus-5-5"]="Claude",
+        ["deepseek-flash"]="DeepSeek",["deepseek-v4-pro"]="DeepSeek",
+    }
+    local uses={}
+    local selected
+    function think.normalize(level)
+        return (level=="Medium" or level=="High") and level or "Off"
+    end
+    function think.native(model,provider)
+        return type(model)=="string" and models[model]~=nil and models[model]==provider
+            and loc.API.ProviderByModel[model]==provider
+    end
+    function think.prune()
+        local now=os.clock()
+        local kept={}
+        for _,stamp in ipairs(uses) do
+            if now>=stamp and now-stamp<300 then kept[#kept+1]=stamp end
+        end
+        uses=kept
+        return #uses
+    end
+    function think.available(editable)
+        local active=loc.API.ChatData[tostring(loc.API.ActiveChatID or "")]
+        return editable==true and not loc.API.PolicyReadOnly and not (active and active.IsHereChat)
+    end
+    function think.selection()
+        return think.normalize(selected)
+    end
+    function think.choose(level,editable)
+        if not think.available(editable) then return false,"Unavailable in this chat." end
+        if level~="Off" and level~="Medium" and level~="High" then return false,"Invalid reasoning level." end
+        if level~="Off" and think.prune()>=3 then return false,"Think Harder: 3 uses per 5 minutes. Wait for the rolling window." end
+        selected=level
+        return true
+    end
+    -- Reserve only when a user generation is accepted for preparation. A retry
+    -- uses its saved option unless an explicit next-response choice overrides it.
+    function think.claim(config)
+        local level=think.normalize(selected~=nil and selected or config.ThinkHarderLevel)
+        selected=nil
+        config.ThinkHarderLevel="Off"
+        if level=="Off" then return "Off" end
+        if think.prune()>=3 then return "Off","Think Harder quota reached. Continuing with provider default." end
+        uses[#uses+1]=os.clock()
+        config.ThinkHarderLevel=level
+        return level
+    end
+    function think.description(editable)
+        if not think.available(editable) then return "Unavailable in this chat." end
+        local level=think.selection()
+        local model=loc.API.Active.Model
+        local mode=level=="Off" and (selected==nil and "Default / saved retry" or "Provider default") or
+            (think.native(model,loc.API.ProviderByModel[model]) and "Native request" or "Prompt-only fallback")
+        return mode.." | "..think.prune().."/3 uses per 5 min"
+    end
+    function think.instruction(level)
+        level=think.normalize(level)
+        if level=="Off" then return "" end
+        local guidance=level=="High" and "Evaluate credible alternatives, key assumptions and edge cases before answering."
+            or "Review key assumptions and check the answer before responding."
+        return "\n\nTHINK HARDER (this response only): "..guidance
+            .." Provide concise conclusions or a useful explanation, not private chain-of-thought."
+    end
+    function think.apply(body,provider,model,level)
+        level=think.normalize(level)
+        if level=="Off" or type(body)~="table" or not think.native(model,provider) then return false end
+        if provider=="Gemini" and type(body.generationConfig)~="table" then return false end
+        if provider=="OpenAI" then
+            body.reasoning_effort=level:lower()
+            body.temperature=nil
+        elseif provider=="Gemini" then
+            body.generationConfig.thinkingConfig={thinkingLevel=level:upper(),includeThoughts=false}
+            body.generationConfig.temperature=nil
+        elseif provider=="Claude" then
+            body.thinking={type="adaptive",display="omitted"}
+            body.output_config={effort=level:lower()}
+        elseif provider=="DeepSeek" then
+            body.thinking={type="enabled"}
+            -- DeepSeek maps "medium" to "high"; use distinct supported tiers.
+            body.reasoning_effort=level=="High" and "high" or "low"
+            body.temperature=nil
+        else return false end
+        return true
+    end
+end
 
 loc.API.SyntaxKeywords = {
     local_ = true, function_ = true, return_ = true, if_ = true, then_ = true, else_ = true,
@@ -14909,7 +15012,8 @@ do
     local standardKeys={}
     for _,key in ipairs({"model","messages","system","role","content","max_completion_tokens","reasoning_effort","temperature",
         "max_tokens","thinking","type","systemInstruction","parts","text","contents","generationConfig","maxOutputTokens",
-        "image_url","url","source","media_type","data","inline_data","mime_type"}) do standardKeys[key]=true end
+        "image_url","url","source","media_type","data","inline_data","mime_type",
+        "thinkingConfig","thinkingLevel","includeThoughts","output_config","effort","display"}) do standardKeys[key]=true end
     function loc.API.ValidateProviderPayload(payload)
         local active,nodes,bytes={},0,0
         local function issue(code,path,expected,value)
@@ -15181,7 +15285,8 @@ loc.API.ContentText = function(value)
         for _, part in ipairs(value) do
             if type(part) == "string" then
                 table.insert(loc.API.ContentParts, part)
-            elseif type(part) == "table" and type(part.text) == "string" then
+            elseif type(part) == "table" and type(part.text) == "string" and part.thought~=true
+                and part.type~="thinking" and part.type~="redacted_thinking" then
                 table.insert(loc.API.ContentParts, part.text)
             end
         end
@@ -15216,7 +15321,7 @@ loc.API.ReadGeminiResponse = function(data)
     if type(parts) == "table" then
         for _, part in ipairs(parts) do
             if type(part) == "table" then
-                if type(part.text) == "string" then
+                if type(part.text) == "string" and part.thought~=true then
                     result[#result + 1] = part.text
                 elseif part.functionCall or part.inlineData or part.inline_data or part.executableCode then
                     hasNonTextPart = true
@@ -15417,6 +15522,12 @@ loc.API.PerformRequest = function(messages, systemPrompt, config, requestMeta, u
         loc.API.RequestURL = "https://generativelanguage.googleapis.com/v1beta/models/" .. s.HttpService:UrlEncode(loc.API.RequestModel) .. ":generateContent?key=" .. s.HttpService:UrlEncode(loc.API.RequestKey)
     end
 
+    -- Only the owned chat turn can request extra reasoning; background and
+    -- recovery calls keep the existing provider defaults and budgets.
+    if type(requestMeta)=="table" and requestMeta.ChatID~=nil
+        and loc.API.RequestUsagePurpose~="Chat title" and loc.API.RequestUsagePurpose~="UI recovery" then
+        loc.API.ThinkingPreference.apply(loc.API.RequestBody,loc.API.RequestProvider,loc.API.RequestModel,config.ThinkHarderLevel)
+    end
     local payload=loc.API.EncodeProviderPayload(loc.API.RequestBody,requestMeta)
     loc.API.RequestStage(requestMeta,"HTTP transport")
     loc.API.ResponseBody = loc.API.SendHTTP(loc.API.RequestURL, "POST", loc.API.RequestHeaders, payload, requestMeta)
@@ -21028,7 +21139,7 @@ do
     local cursor,anchor=-1,-1
     local writing=false
     local captureJob
-    local menu,preview,excerpt,rows
+    local menu,preview,excerpt,rows,thinkControls
     local connections={}
     local button=Instance.new("ImageButton")
     button.Name="ChatEdit"
@@ -21082,7 +21193,7 @@ do
     function edit.close()
         if not menu then return end
         local owned=menu
-        menu,preview,excerpt,rows=nil,nil,nil,nil
+        menu,preview,excerpt,rows,thinkControls=nil,nil,nil,nil,nil
         owned:Destroy()
         if loc.ComposerLayout then loc.ComposerLayout.apply() end
     end
@@ -21107,6 +21218,18 @@ do
             row.indicator.Text=appearance[1]
             row.indicator.TextColor3=Color3.fromRGB(appearance[2],appearance[3],appearance[4])
             row.indicator:SetAttribute("FormattingState",state)
+        end
+        if thinkControls then
+            local think=loc.API.ThinkingPreference
+            local available=think.available(c_box.TextEditable)
+            local selected=think.selection()
+            for level,control in pairs(thinkControls.buttons) do
+                control.TextColor3=Color3.fromRGB(available and 235 or 140,available and 240 or 140,available and 245 or 140)
+                control.BackgroundColor3=level==selected and Color3.fromRGB(42,105,141) or c_b_more.BackgroundColor3
+                control.Active=available
+                control.Interactable=available
+            end
+            thinkControls.status.Text=think.description(c_box.TextEditable)
         end
         local snippet=source
         local shown=runs
@@ -21285,7 +21408,7 @@ do
         menu.Parent=chat
         local owned=menu
         owned.Destroying:Connect(function()
-            if menu==owned then menu,preview,excerpt,rows=nil,nil,nil,nil end
+            if menu==owned then menu,preview,excerpt,rows,thinkControls=nil,nil,nil,nil,nil end
         end)
         Corner(0,5,menu)
         ListLayout(menu,0,2,"HCenter","VTop","SLayout","FillV")
@@ -21389,6 +21512,37 @@ do
                 ding("Input text cleared.",2,150,210,255)
             end
         end)
+        divider()
+        category("Think Harder · next AI response")
+        local thinkRow=mount(Instance.new("Frame"),32)
+        thinkRow.BackgroundTransparency=1
+        local thinkStatus=mount(Instance.new("TextLabel"),34)
+        thinkStatus.BackgroundTransparency=1
+        thinkStatus.TextColor3=c_box.TextColor3
+        thinkStatus.TextSize=12
+        thinkStatus.TextWrapped=true
+        thinkStatus.TextXAlignment=Enum.TextXAlignment.Left
+        thinkControls={buttons={},status=thinkStatus}
+        for i,level in ipairs({"Off","Medium","High"}) do
+            local control=Instance.new("TextButton")
+            control.Name="Thinking"..level
+            control.Text=level
+            control.TextSize=13
+            control.Size=UDim2.new(1/3,-4,1,0)
+            control.Position=UDim2.new((i-1)/3,2,0,0)
+            control.BackgroundColor3=c_b_more.BackgroundColor3
+            control.BorderSizePixel=0
+            control.ZIndex=1
+            control.Parent=thinkRow
+            Corner(0,4,control)
+            control.InputBegan:Connect(captureForAction)
+            control.Activated:Connect(function()
+                local ok,reason=loc.API.ThinkingPreference.choose(level,c_box.TextEditable)
+                if not ok then ding(reason,3,255,190,100) end
+                edit.refresh()
+            end)
+            thinkControls.buttons[level]=control
+        end
         divider()
         category("Formatting")
         for _,style in ipairs({{"Bold","<b>B</b>"},{"Italic","<i>I</i>"},{"Underline","<u>U</u>"}}) do
@@ -24316,7 +24470,8 @@ function loc.API.SafeRetryOptions(config)
     if not token or token~=token or token==math.huge or token==-math.huge then token=4096 end
     if not temperature or temperature~=temperature or temperature==math.huge or temperature==-math.huge then temperature=0.7 end
     return {Model=config.Model,Token=math.clamp(math.floor(token),1,loc.API.GetModelMaxTokens(config.Model)),
-        Temperature=math.clamp(temperature,0.1,loc.API.GetTemperatureMax(config.Model))}
+        Temperature=math.clamp(temperature,0.1,loc.API.GetTemperatureMax(config.Model)),
+        ThinkHarderLevel=loc.API.ThinkingPreference.normalize(config.ThinkHarderLevel)}
 end
 
 function loc.API.ApplyRetryOptions(current,previous)
@@ -24326,6 +24481,7 @@ function loc.API.ApplyRetryOptions(current,previous)
         return false,"Retry uses the original provider. Select that provider in API Settings, then retry."
     end
     current.Model,current.Token,current.Temperature=safe.Model,safe.Token,safe.Temperature
+    current.ThinkHarderLevel=safe.ThinkHarderLevel
     return true
 end
 
@@ -24704,8 +24860,6 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
     loc.API.StartThinkingClock(chatID)
     if type(loc.API.UpdateSendButton) == "function" then loc.API.UpdateSendButton() end
     loc.API.ChatData[chatID].RequestConfig = table.clone(loc.API.Active)
-    loc.API.ChatData[chatID].ThinkHarderInstruction = tostring(loc.API.ThinkHarderNext or "")
-    loc.API.ThinkHarderNext = nil
     local routeText = loc.API.ChatData[chatID].Messages[userIndex] and loc.API.ChatData[chatID].Messages[userIndex].text or ""
     local responseRoute, expectsGenerativeUI, includeGenerativeGuide, sceneIntent, nativeIntent = loc.API.GetResponseRoute(chatID, routeText, userIndex)
     local routeMessage = startingChat.Messages[userIndex]
@@ -24730,7 +24884,10 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         routeMessage.uiResponseRoute=responseRoute
         routeMessage.uiSceneIntent=sceneIntent
         routeMessage.uiNativeIntent=nativeIntent
+        local _,reason=loc.API.ThinkingPreference.claim(startingChat.RequestConfig)
+        if reason then ding(reason,4,255,190,100) end
         routeMessage.uiRequestOptions=loc.API.SafeRetryOptions(startingChat.RequestConfig)
+        if loc.API.ComposerEditor then pcall(loc.API.ComposerEditor.refresh) end
     end
     if sceneIntent and sceneIntent.combinedSpatial then
         local trace=loc.API.GenerationTrace
@@ -24750,9 +24907,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
     loc.API.RequestEditorTarget = loc.API.Editor and loc.API.Editor.ActiveFileByChat[tostring(chatID)]
     loc.API.RequestEditorWantsChange = loc.API.Editor and loc.API.Editor.WantsChangeByChat[tostring(chatID)] == true or false
     loc.API.RequestEditorContentTruncated = loc.API.Editor and loc.API.Editor.TruncatedByChat[tostring(chatID)] == true or false
-    if loc.API.ChatData[chatID].ThinkHarderInstruction:match("%S") then
-        loc.API.ChatData[chatID].RequestSystemPrompt = loc.API.ChatData[chatID].RequestSystemPrompt .. "\n\nADDITIONAL THINK-HARDER REQUEST (apply to this response only):\n" .. loc.API.ChatData[chatID].ThinkHarderInstruction .. "\nAnalyze carefully, check assumptions and edge cases, verify the result before answering, and provide a concise explanation of conclusions without revealing private chain-of-thought."
-    end
+    startingChat.RequestSystemPrompt ..= loc.API.ThinkingPreference.instruction(startingChat.RequestConfig.ThinkHarderLevel)
     loc.API.AllowAIModeForRequest = tostring(loc.API.AllowAIMode or "Don't")
     loc.API.ChatUIModeForRequest = tostring(loc.API.ChatUIMode or "Don't")
     loc.API.ChatLuaScopeForRequest = tostring(loc.API.ChatLuaAccessMode or "Don't")
@@ -26506,39 +26661,6 @@ end)
 
 -- Chat input options: these never edit or delete existing chat history.
 loc.API.PendingInputFiles = loc.API.PendingInputFiles or {}
-loc.API.ThinkHarderUseTimes = loc.API.ThinkHarderUseTimes or {}
-loc.API.ThinkHarderNext = nil
-loc.API.ThinkHarderPruneUses = function()
-    loc.API.ThinkHarderNow = os.clock()
-    loc.API.ThinkHarderKept = {}
-    for _, useTime in ipairs(loc.API.ThinkHarderUseTimes) do
-        if loc.API.ThinkHarderNow - useTime < 300 then
-            loc.API.ThinkHarderKept[#loc.API.ThinkHarderKept + 1] = useTime
-        end
-    end
-    loc.API.ThinkHarderUseTimes = loc.API.ThinkHarderKept
-    return #loc.API.ThinkHarderUseTimes
-end
-
-loc.API.ActivateThinkHarder = function(box)
-    loc.API.ThinkHarderCurrentUses = loc.API.ThinkHarderPruneUses()
-    if loc.API.ThinkHarderCurrentUses >= 3 then
-        meg("Think harder limit reached. You can use it 3 times per rolling 5 minutes.", nil, "Center", true, 255, 180, 80)
-        return false
-    end
-    loc.API.ThinkHarderInstruction = tostring(box and box.Text or "")
-    if not loc.API.ThinkHarderInstruction:match("%S") then
-        loc.API.ThinkHarderInstruction = "Think more carefully about the user's next request. Re-check assumptions, consider alternatives and edge cases, and verify the answer before responding. Do not reveal private chain-of-thought."
-    else
-        loc.API.ThinkHarderInstruction = "Focus the deeper analysis on this user-provided guidance: " .. loc.API.ThinkHarderInstruction
-    end
-    loc.API.ThinkHarderUseTimes[#loc.API.ThinkHarderUseTimes + 1] = os.clock()
-    loc.API.ThinkHarderNext = loc.API.ThinkHarderInstruction
-    if box then box.Text = "" end
-    meg("Think harder enabled for the next response. Uses in the last 5 minutes: " .. tostring(#loc.API.ThinkHarderUseTimes) .. "/3.", nil, "Center", true, 150, 220, 255)
-    return true
-end
-
 -- Add File supports readable text/code files, common still images, and PDFs on capable providers.
 loc.API.TextAttachmentExtensions = {
     json=true, lua=true, luau=true, txt=true, md=true, markdown=true, csv=true, tsv=true,
@@ -27875,12 +27997,6 @@ loc.API.ChatOptionRows.AddFile.Box.PlaceholderText="Manual Path(s), separate wit
 loc.API.ChatOptionRows.FileList = addoptions(
     true, "Attachments", true, "File List", false, nil,
     function() loc.API.AttachmentPicker.open() end
-)
-loc.API.ChatOptionRows.ThinkHarder = addoptions(
-    true, "Think harder (3 uses / 5 min)", true, "Enable", true, "Optional focus (Enter to enable)",
-    function(box)
-        loc.API.ActivateThinkHarder(box)
-    end
 )
 -- One-shot option: clicking it scrolls to the bottom immediately; it is not a toggle/switch.
 loc.API.ChatOptionRows.InstantScrollDown = addoptions(
