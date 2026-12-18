@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.2.1 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.2.2 ",
 	channel = "Development",
 	logs = [[
+(Pre: 18/12/2026) Pre.2.2: searchable, paged composer Icon Library from the existing registry; registered inline icons in plain user messages. RichText combinations and asset expansion pending Android acceptance.
 (Pre: 18/12/2026) Pre.2.1: add a UI-only User message text alignment preference (Left / Right); preserve bubble placement and HereChat. Android acceptance and earlier HTTP/attachment issues remain pending.
 (Pre: 18/12/2026) Pre.1.1: use owner-provided header logo; leave TopBar branding to Function.lua; distinguish missing HTTP status from a provider rejection. Runtime verification pending.
 (Pre: 18/12/2026) Pre.1: Think Harder moved to My Input with one-shot reasoning levels, retained quota, and model-specific request options. Android acceptance pending.",
@@ -1569,7 +1570,7 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
       main.RichText=false
       messageOptions.NativeCopyText=view.copy
     end
-    if view.native or view.math or view.markdown then
+    if view.native or view.math or view.markdown or view.icons then
       local flows={}
       local function render()
         return loc.API.RenderNativeResponse(meg1,view.parts,main.TextColor3,main.TextSize,main.Font,{
@@ -2447,6 +2448,26 @@ loc.ResolveArcsenIcon = function(name)
     if not normalized:match("^[a-z0-9][a-z0-9%-]*$") then return nil end
     local id = loc.ArcsenLucideIcons[normalized]
     return id and ("rbxassetid://" .. id) or nil
+end
+-- Local browse/insert helpers share the existing authored icon registry.
+loc.IconLibrary = {}
+function loc.IconLibrary.token(name)
+    if type(name)~="string" or not loc.ResolveArcsenIcon(name) then return nil end
+    return "[[ICON:"..name:lower().."]]"
+end
+function loc.IconLibrary.page(query,requested)
+    local needle=type(query)=="string" and query:sub(1,64):lower():match("^%s*(.-)%s*$") or ""
+    local names={}
+    for name in pairs(loc.ArcsenLucideIcons) do
+        if name:find(needle,1,true) then names[#names+1]=name end
+    end
+    table.sort(names)
+    local total=math.max(1,math.ceil(#names/8))
+    local page=type(requested)=="number" and requested==requested and requested or 1
+    page=math.max(1,math.min(total,math.floor(page)))
+    local result={}
+    for i=(page-1)*8+1,math.min(#names,page*8) do result[#result+1]=names[i] end
+    return result,page,total,#names
 end
 -- Settings discovery only reads authored category and row captions.
 loc.SettingsIndex = {}
@@ -8608,6 +8629,35 @@ do
         safe=safe:gsub("<[bB][rR]%s*/?>","\n")
         return restore(safe)
     end
+    -- User-authored markers are presentation data only. Never interpret Native
+    -- response blocks, actions or unregistered assets on this path.
+    function view.parseUserIcons(raw)
+        if type(raw)~="string" or #raw>24000 or not raw:find("[[ICON:",1,true) then return nil,false end
+        local wire=view.mask(raw)
+        local parts,cursor,scan,count,attempts={},1,1,0,0
+        while count<96 and attempts<192 do
+            local start=wire:find("[[ICON:",scan,true)
+            if not start then break end
+            local finish=wire:find("]]",start+7,true)
+            if not finish then break end
+            attempts=attempts+1
+            local payload=raw:sub(start+7,finish-1)
+            local name,hex=payload:match("^([a-z0-9%-]+):#(%x%x%x%x%x%x)$")
+            name=name or payload:match("^([a-z0-9%-]+)$")
+            if name and loc.ResolveArcsenIcon(name) then
+                if start>cursor then parts[#parts+1]={kind="text",text=raw:sub(cursor,start-1)} end
+                parts[#parts+1]={kind="icon",name=name,hex=hex}
+                count=count+1
+                cursor=finish+2
+                scan=cursor
+            else
+                scan=start+7
+            end
+        end
+        if count==0 then return nil,false end
+        if cursor<=#raw then parts[#parts+1]={kind="text",text=raw:sub(cursor)} end
+        return parts,true
+    end
     function view.project(raw,options)
         local api=loc.API
         local engine=api.NativeMath
@@ -8627,6 +8677,12 @@ do
         end
         local native=options.Native and hasNative
         local segments=native and parts or {{kind="text",text=copy or raw}}
+        local userIcons=false
+        -- Preserve the existing RichText projection until styled spans and icons can share a layout.
+        if options.SpeakerType=="user" and options.EditableUser and not options.RichText then
+            local icons,found=view.parseUserIcons(raw)
+            if found then segments=icons; userIcons=true end
+        end
         local preferences=api.ChatPreferences or {}
         local markdown,hasMath,mathIssue
         local legacyRich=options.RichText
@@ -8658,7 +8714,7 @@ do
         end
         if assistant and mathIssue then segments[#segments+1]={kind="math-warning",code=mathIssue.code} end
         return {parts=segments,copy=copy,native=native,math=hasMath or (assistant and mathIssue~=nil),
-            markdown=markdown,rich=legacyRich and not hasNative}
+            markdown=markdown,icons=userIcons,rich=legacyRich and not hasNative}
     end
 end
 
@@ -11196,7 +11252,8 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                 if cursor<=#item.text and item.text:sub(cursor):find("%s") then gap=true end
             end
             if #tokens>160 then
-                label(paragraphBlock(),joined)
+                local fallback=label(paragraphBlock(),joined)
+                if mathOptions.right then fallback.TextXAlignment=Enum.TextXAlignment.Right end
                 return
             end
         end
@@ -11230,10 +11287,20 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             if width<=0 or width==lastWidth then return end
             lastWidth=width
             local x,y,h=0,0,rowHeight
-            for _,token in ipairs(tokens) do
+            local rowStart=1
+            local function alignRow(last)
+                if not mathOptions.right then return end
+                local offset=math.max(0,width-x)
+                for i=rowStart,last do
+                    local object=tokens[i].object
+                    local pos=object.Position
+                    object.Position=UDim2.fromOffset(pos.X.Offset+offset,pos.Y.Offset)
+                end
+            end
+            for index,token in ipairs(tokens) do
                 local w=math.min(width,token.width)
                 local pad=(x>0 and token.gap) and space or 0
-                if x>0 and x+pad+w>width then x=0; y+=h; h=rowHeight; pad=0 end
+                if x>0 and x+pad+w>width then alignRow(index-1); rowStart=index; x=0; y+=h; h=rowHeight; pad=0 end
                 local th=rowHeight
                 local o=token.object
                 if token.icon then
@@ -11250,6 +11317,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                 end
                 h=math.max(h,th); x+=pad+w
             end
+            alignRow(#tokens)
             host.Size=UDim2.new(1,0,0,y+h)
         end
         local conn=host:GetPropertyChangedSignal("AbsoluteSize"):Connect(reflow)
@@ -21368,6 +21436,18 @@ do
         end
         restore()
     end
+    local function insertIcon(name)
+        if not c_box.TextEditable or loc.API.PolicyReadOnly then return end
+        local active=loc.API.ActiveChatID and loc.API.ChatData[loc.API.ActiveChatID]
+        if active and active.IsHereChat then ding("Icon Library is for Arcsen messages.",3,255,190,100); return end
+        local token=loc.IconLibrary.token(name)
+        if not token then return end
+        local first,last=model.range(source,cursor,anchor)
+        if #source-(last-first)+#token>200*1024 then ding("Input limit reached.",3,255,190,100); return end
+        local text,styles,position=model.replace(source,runs,first,last,token,enabled() and pending or nil)
+        if write(text,styles,pending,position,-1) then restore()
+        else ding("The icon could not be inserted. Input was kept.",3,255,190,100) end
+    end
     local function format(flag)
         if not c_box.TextEditable or loc.API.PolicyReadOnly then return end
         if not enabled() then ding("Enable User Message RichText in Chat Settings to format.",3,255,190,100); return end
@@ -21513,6 +21593,101 @@ do
                 ding("Input text cleared.",2,150,210,255)
             end
         end)
+        local panel
+        item("Icon Library","image",nil,function()
+            panel.Visible=not panel.Visible
+        end)
+        panel=mount(Instance.new("Frame"),0)
+        panel.Name="IconLibraryPanel"
+        panel.Visible=false
+        panel.BackgroundTransparency=1
+        panel.AutomaticSize=Enum.AutomaticSize.Y
+        ListLayout(panel,0,2,"HCenter","VTop","SLayout","FillV")
+        local search=Instance.new("TextBox")
+        search.Name="IconSearch"
+        search.Size=UDim2.new(1,0,0,30)
+        search.LayoutOrder=1
+        search.PlaceholderText="Search icons"
+        search.Text=""
+        search.TextSize=14
+        search.TextColor3=c_box.TextColor3
+        search.BackgroundColor3=c_b_more.BackgroundColor3
+        search.BorderSizePixel=0
+        search.ClearTextOnFocus=false
+        search.Parent=panel
+        Corner(0,4,search)
+        local notice=Instance.new("TextLabel")
+        notice.Name="IconLibraryStatus"
+        notice.Size=UDim2.new(1,0,0,30)
+        notice.LayoutOrder=2
+        notice.TextSize=12
+        notice.TextWrapped=true
+        notice.TextColor3=c_box.TextColor3
+        notice.BackgroundTransparency=1
+        notice.Parent=panel
+        local iconRows={}
+        for i=1,8 do
+            local entry=Instance.new("TextButton")
+            entry.Size=UDim2.new(1,0,0,30)
+            entry.LayoutOrder=2+i
+            entry.Text=""
+            entry.BorderSizePixel=0
+            entry.BackgroundColor3=c_b_more.BackgroundColor3
+            entry.Parent=panel
+            Corner(0,4,entry)
+            local glyph=Instance.new("ImageLabel")
+            glyph.Size=UDim2.fromOffset(18,18)
+            glyph.Position=UDim2.new(0,7,0.5,-9)
+            glyph.BackgroundTransparency=1
+            glyph.ImageColor3=c_box.TextColor3
+            glyph.ScaleType=Enum.ScaleType.Fit
+            glyph.Parent=entry
+            local title=label(entry,"IconName","",UDim2.fromOffset(32,0),UDim2.new(1,-36,1,0))
+            local entryData={button=entry,glyph=glyph,title=title}
+            iconRows[i]=entryData
+            entry.InputBegan:Connect(captureForAction)
+            entry.Activated:Connect(function() if entryData.name then insertIcon(entryData.name) end end)
+        end
+        local navigation=Instance.new("Frame")
+        navigation.Size=UDim2.new(1,0,0,30)
+        navigation.LayoutOrder=11
+        navigation.BackgroundTransparency=1
+        navigation.Parent=panel
+        local page,maxPage=1,1
+        local function nav(caption,x)
+            local b=Instance.new("TextButton")
+            b.Text=caption; b.TextSize=14; b.TextColor3=c_box.TextColor3
+            b.Size=UDim2.new(0.5,-2,1,0); b.Position=UDim2.new(x,0,0,0)
+            b.BackgroundColor3=c_b_more.BackgroundColor3; b.BorderSizePixel=0
+            b.Parent=navigation; Corner(0,4,b)
+            return b
+        end
+        local previous,nextPage=nav("Previous",0),nav("Next",0.5)
+        local function refreshIcons()
+            local names,total
+            names,page,maxPage,total=loc.IconLibrary.page(search.Text,page)
+            notice.Text=total==0 and "No matching icons" or (tostring(total).." icons · "..page.."/"..maxPage)
+            for i,entry in ipairs(iconRows) do
+                entry.name=names[i]
+                entry.button.Visible=entry.name~=nil
+                entry.title.Text=entry.name or ""
+                entry.glyph.Image=entry.name and loc.ResolveArcsenIcon(entry.name) or ""
+            end
+            previous.Active=page>1; previous.Interactable=page>1
+            nextPage.Active=page<maxPage; nextPage.Interactable=page<maxPage
+            previous.TextTransparency=page>1 and 0 or 0.5
+            nextPage.TextTransparency=page<maxPage and 0 or 0.5
+        end
+        search:GetPropertyChangedSignal("Text"):Connect(function() page=1; refreshIcons() end)
+        previous.Activated:Connect(function() if page>1 then page=page-1; refreshIcons() end end)
+        nextPage.Activated:Connect(function() if page<maxPage then page=page+1; refreshIcons() end end)
+        local help=Instance.new("TextLabel")
+        help.Size=UDim2.new(1,0,0,36); help.LayoutOrder=12
+        help.TextSize=12; help.TextWrapped=true; help.BackgroundTransparency=1
+        help.TextColor3=c_box.TextColor3
+        help.Text="Icons display in plain messages. RichText keeps the marker."
+        help.Parent=panel
+        refreshIcons()
         divider()
         category("Think Harder · next AI response")
         local thinkRow=mount(Instance.new("Frame"),32)
