@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.5.1 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.5.2 ",
 	channel = "Development",
 	logs = [[
 (Pre: 18/12/2026) Pre.2.4: preserve validated user formatting spans when rendering registered inline icons in New Look; retain raw message source and bounded fallback. Android acceptance pending.
@@ -1527,9 +1527,16 @@ Registry.Pet={
     end
     function art.welcomeSize(width,height)
         if type(width)~="number" or type(height)~="number" or width~=width or height~=height or width<=0 or height<=0 then return nil end
-        local h=math.floor(math.min(140,height/2-60,(width-24)/1.65))
-        if h<42 then return nil end
+        -- Keep the greeting anchored; bring the artwork down by reducing
+        -- its height and the gap above the greeting on compact screens.
+        local h=math.floor(math.min(96,height/2-60,(width-24)/1.65))
+        if h<24 then return nil end
         return math.floor(h*1.65),h
+    end
+    function art.petOffset(nameWidth)
+        local width=tonumber(nameWidth) or 0
+        if width~=width or math.abs(width)==math.huge then width=0 end
+        return math.ceil(math.max(0,width))+6
     end
     function art.isLatestAssistant(messages,index)
         for i=#messages,1,-1 do
@@ -1540,30 +1547,47 @@ Registry.Pet={
     function art.mount(parent,name,size,position,anchor)
         local surface=Instance.new("Frame")
         surface.Name=name; surface.BackgroundTransparency=1; surface.Size=size
-        surface.Position=position; surface.AnchorPoint=anchor; surface.Parent=parent
+        surface.Position=position; surface.AnchorPoint=anchor
+        surface.ZIndex=parent.ZIndex+1
+        -- A visible native ImageLabel lets the engine fetch its image normally.
+        -- Neither asset loading nor its fallback may block the GUI thread.
+        local letter=Instance.new("TextLabel")
+        letter.Name="FallbackLetter"; letter.BackgroundTransparency=1
+        letter.Size=UDim2.fromScale(1,1); letter.Text="A"
+        letter.TextScaled=true; letter.Font=Enum.Font.SourceSansBold
+        letter.ZIndex=surface.ZIndex; letter.Parent=surface
         local fallback=Instance.new("ImageLabel")
         fallback.Name="FallbackIcon"; fallback.BackgroundTransparency=1
         fallback.Size=UDim2.fromScale(1,1); fallback.ScaleType=Enum.ScaleType.Fit
-        fallback.Parent=surface
+        fallback.ZIndex=surface.ZIndex+1; fallback.Parent=surface
+        fallback.Image=loc.ResolveArcsenIcon("bot") or loc.ResolveArcsenIcon("info") or ""
         local image=Instance.new("ImageLabel")
         image.Name="CharacterImage"; image.BackgroundTransparency=1
         image.Size=UDim2.fromScale(1,1); image.ScaleType=Enum.ScaleType.Fit
-        image.ZIndex=fallback.ZIndex+1; image.Parent=surface
+        image.ZIndex=surface.ZIndex+2; image.Parent=surface
         local useIcon=true
         local function refresh()
-            image.Visible=not useIcon and image.IsLoaded
-            fallback.Visible=useIcon or not image.IsLoaded
+            image.Visible=not useIcon
+            local pending=useIcon or not image.IsLoaded
+            fallback.Visible=pending
+            letter.Visible=pending and not fallback.IsLoaded
         end
-        local connection=image:GetPropertyChangedSignal("IsLoaded"):Connect(refresh)
-        surface.Destroying:Connect(function() connection:Disconnect() end)
+        local imageConnection=image:GetPropertyChangedSignal("IsLoaded"):Connect(refresh)
+        local fallbackConnection=fallback:GetPropertyChangedSignal("IsLoaded"):Connect(refresh)
+        surface.Destroying:Connect(function()
+            imageConnection:Disconnect(); fallbackConnection:Disconnect()
+        end)
+        refresh()
+        surface.Parent=parent
         local function draw(character,action,variant,index,color,rotation)
             local spec=art.frameSpec(character,action,variant,index)
             if not spec then return end
             useIcon=spec.icon==true
-            fallback.Image=loc.ResolveArcsenIcon("bot") or loc.ResolveArcsenIcon("info") or ""
             fallback.ImageColor3=color
+            letter.TextColor3=color
             fallback.Rotation=spec.icon and (rotation or 0) or 0
-            image.Image=spec.image or ""
+            local source=spec.image or ""
+            if image.Image~=source then image.Image=source end
             refresh()
             return spec
         end
@@ -1625,17 +1649,6 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
   Corner(0,8,RL)
   ListLayout(RL, 0,0, "H"..dir, "VTop", "SLayout", "FillH")
 
-  -- One decorative head-only surface beside the latest assistant message.
-  if not system and not presentationParent and messageOptions.CommandChat~=true
-    and messageOptions.SpeakerType=="ai" and messageOptions.IsLatestAssistant
-    and workspace and workspace.personal and workspace.personal.PetVisible~=false then
-    local art=loc.CharacterArt
-    if art.activePet and art.activePet.Parent then art.activePet:Destroy() end
-    local pet,draw=art.mount(b_body,"ArcsenPet",UDim2.new(0.10,0,0,32),UDim2.fromOffset(0,0),Vector2.new(0,0))
-    art.activePet=pet
-    pet.Destroying:Connect(function() if art.activePet==pet then art.activePet=nil end end)
-    draw("Pet","Idle",workspace.personal.PetVariant,1,b_body.BackgroundColor3)
-  end
 
   local meg1 = Instance.new("Frame")
   meg1.Name = "MessageOut"
@@ -1656,6 +1669,30 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
   m_name.TextXAlignment = Enum.TextXAlignment[dir] or Enum.TextXAlignment.Left
   m_name.TextYAlignment = Enum.TextYAlignment.Top
   m_name.Parent = meg1
+
+  -- The pet belongs to the leading name line, not to the whole message row.
+  -- A fixed X offset uses the measured nickname width, excluding the timestamp.
+  if not system and not presentationParent and messageOptions.CommandChat~=true
+    and messageOptions.SpeakerType=="ai" and messageOptions.IsLatestAssistant
+    and workspace and workspace.personal and workspace.personal.PetVisible~=false then
+    local art=loc.CharacterArt
+    local nameLine=m_name.Text:match("^[^\r\n]*") or ""
+    local nameBounds=s.TextService:GetTextSize(nameLine,m_name.TextSize,m_name.Font,Vector2.new(10000,1000))
+    local x=art.petOffset(nameBounds.X)
+    local available=loc.API.LayoutUnits.width(c_scr)*0.9
+    if art.activePet and art.activePet.Parent then art.activePet:Destroy() end
+    if available<=0 or x+20<=available then
+      local fullBounds=s.TextService:GetTextSize(m_name.Text,m_name.TextSize,m_name.Font,Vector2.new(10000,1000))
+      local headerWidth=math.max(x+20,math.ceil(fullBounds.X))
+      if available>0 then headerWidth=math.min(headerWidth,math.floor(available)) end
+      m_name.Size=UDim2.fromOffset(headerWidth,0)
+      local petHeight=math.max(12,math.min(18,math.floor(nameBounds.Y)))
+      local pet,draw=art.mount(m_name,"ArcsenPet",UDim2.fromOffset(20,petHeight),UDim2.fromOffset(x,0),Vector2.new(0,0))
+      art.activePet=pet
+      pet.Destroying:Connect(function() if art.activePet==pet then art.activePet=nil end end)
+      draw("Pet","Idle",workspace.personal.PetVariant,1,m_name.TextColor3)
+    end
+  end
 
   local nativeBeta,userLook = loc.ResolveNewLookRoles(loc.API and loc.API.ChatPreferences,messageOptions,system)
   if userLook then
@@ -14971,12 +15008,13 @@ local function addchat(file, gen, nchat)
 
   local unreadBadge=Instance.new("TextLabel")
   unreadBadge.Name="UnreadBadge"
-  unreadBadge.Size=UDim2.fromOffset(29,20)
-  unreadBadge.Position=UDim2.new(1,-62,0,5)
+  unreadBadge.Size=UDim2.fromOffset(32,22)
+  unreadBadge.Position=UDim2.new(1,-66,0,4)
   unreadBadge.BackgroundColor3=Color3.fromRGB(0,85,220)
   unreadBadge.TextColor3=Color3.new(1,1,1)
   unreadBadge.BorderSizePixel=0
-  unreadBadge.TextSize=11
+  unreadBadge.TextSize=15
+  unreadBadge.RichText=true
   unreadBadge.Font=Enum.Font.SourceSansBold
   unreadBadge.ZIndex=btn.ZIndex+1
   unreadBadge.Visible=false
@@ -14984,9 +15022,9 @@ local function addchat(file, gen, nchat)
   Corner(0,5,unreadBadge)
   local function updateUnreadBadge()
     local count=loc.TabUnread.count(tostring(nchat))
-    unreadBadge.Text=loc.TabUnread.label(count,99)
+    unreadBadge.Text="<b>"..loc.TabUnread.label(count,99).."</b>"
     unreadBadge.Visible=count>0
-    titleBox.Size=UDim2.new(1,count>0 and -65 or -34,0,30)
+    titleBox.Size=UDim2.new(1,count>0 and -69 or -34,0,30)
   end
   -- The badge is recreated from session state when the tab is materialized.
   btn:GetAttributeChangedSignal("ArcsenUnreadRevision"):Connect(updateUnreadBadge)
@@ -22739,7 +22777,7 @@ do
         mascot.Visible=frame.Visible and prefs.MascotVisible~=false and width~=nil
         if not mascot.Visible then return end
         mascot.Size=UDim2.fromOffset(width,height)
-        mascot.Position=UDim2.new(0.5,0,0.5,-60-height/2)
+        mascot.Position=UDim2.new(0.5,0,0.5,-56-height/2)
         drawMascot("Mascot","Idle",prefs.MascotVariant,1,title.TextColor3)
     end
     local labels={title,subtitle}
@@ -23027,6 +23065,7 @@ loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
         if first>1 then page("Load Earlier",first-1) end
         if last<#list then page("Load Newer",math.min(#list,last+120)); page("Latest",#list) end
     end
+    local visualSliceStart=os.clock()
     for renderIndex=first,last do
         if w.renderEpoch~=epoch or loc.API.ActiveChatID~=targetID then return end
         local renderMessage=list[renderIndex]
@@ -23059,6 +23098,13 @@ loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
         end
         if type(loc.API.RenderTimeMarkersAt) == "function" then
             loc.API.RenderTimeMarkersAt(loc.API.ActiveChatID, renderIndex)
+        end
+        -- Yield only between completed rows, preserving the existing
+        -- epoch guard if the selected view changes while rendering history.
+        if renderIndex<last and os.clock()-visualSliceStart>=0.008 then
+            task.wait()
+            if w.renderEpoch~=epoch or loc.API.ActiveChatID~=targetID then return end
+            visualSliceStart=os.clock()
         end
     end
     if w.renderEpoch~=epoch or loc.API.ActiveChatID~=targetID then return end
@@ -26543,6 +26589,41 @@ end
 -- Animation is presentation-only. Never overwrite the original label text or
 -- rebuild interactive controls. All hidden nodes are restored on failure/timeout.
 loc.API.ChatAnimationRuns = setmetatable({}, {__mode="k"})
+-- Visual-only work limits: preserve the complete response, dropping only
+-- costly reveal effects for unusually large rendered content.
+loc.API.ReplyVisualBudget={}
+do
+    local budget=loc.API.ReplyVisualBudget
+    budget.TextBytes=2048
+    budget.OverlayBytes=512
+    budget.Steps=48
+    budget.PlanNodes=64
+    function budget.allowText(text)
+        return type(text)=="string" and #text<=budget.TextBytes
+    end
+    function budget.allowOverlay(text)
+        return type(text)=="string" and #text<=budget.OverlayBytes
+    end
+    function budget.revealOffsets(ends,plain,style)
+        local offsets={}
+        if style=="Each Line" then
+            for i,last in ipairs(ends) do
+                if plain:sub((ends[i-1] or 0)+1,last):find("\n",1,true) then offsets[#offsets+1]=i end
+            end
+        else
+            local stride=math.max(1,math.ceil(#ends/budget.Steps))
+            for i=1,#ends,stride do offsets[#offsets+1]=math.min(i+stride-1,#ends) end
+        end
+        if #ends>0 and offsets[#offsets]~=#ends then offsets[#offsets+1]=#ends end
+        if #offsets<=budget.Steps then return offsets end
+        local bounded={}
+        for i=1,budget.Steps do
+            bounded[i]=offsets[math.ceil(i*#offsets/budget.Steps)]
+        end
+        return bounded
+    end
+    function budget.canPlan(nodes) return nodes<=budget.PlanNodes end
+end
 loc.API.AnimateChatReply = function(target, options)
     if loc.API.RenderPolicy and not loc.API.RenderPolicy.enabled("Animations") then return end
     local prefs=loc.API.ChatPreferences or {}
@@ -26552,6 +26633,7 @@ loc.API.AnimateChatReply = function(target, options)
     local previous=loc.API.ChatAnimationRuns[target]
     if previous then previous() end
     if style=="Instant" then return end
+    local budget=loc.API.ReplyVisualBudget
     local deadline=os.clock()+7
     local finished=false
     local cleanup={}
@@ -26597,6 +26679,7 @@ loc.API.AnimateChatReply = function(target, options)
     local function animateText(node)
         if not alive() or not node.Parent then return end
         local original=node.Text
+        if not budget.allowText(original) then return end
         local plain=node.RichText and loc.API.StripRichText(original) or original
         if node.RichText then
             local ok,v=pcall(function() return node.ContentText end)
@@ -26605,20 +26688,12 @@ loc.API.AnimateChatReply = function(target, options)
         local ends={}
         for _,last in utf8.graphemes(plain) do ends[#ends+1]=last end
         if #ends==0 then return end
-        local offsets={}
-        if style=="Each Line" then
-            for i,last in ipairs(ends) do
-                if plain:sub((ends[i-1] or 0)+1,last):find("\n",1,true) then offsets[#offsets+1]=i end
-            end
-        else
-            local stride=math.max(1,math.ceil(#ends/100))
-            for i=1,#ends,stride do offsets[#offsets+1]=math.min(i+stride-1,#ends) end
-        end
-        if offsets[#offsets]~=#ends then offsets[#offsets+1]=#ends end
+        local offsets=budget.revealOffsets(ends,plain,style)
         local old=node.MaxVisibleGraphemes
         defer(function() if node.Parent then node.MaxVisibleGraphemes=old end end)
-        local scramble=effect=="Random Alphabet" or effect=="01 Hacker" or effect=="Random Alphabet - Colorful"
-        local big=effect=="Big last letter"
+        local allowOverlay=budget.allowOverlay(plain)
+        local scramble=allowOverlay and (effect=="Random Alphabet" or effect=="01 Hacker" or effect=="Random Alphabet - Colorful")
+        local big=allowOverlay and effect=="Big last letter"
         local overlay
         -- An owned overlay keeps source Text/RichText and layout measurements intact.
         -- Rich formatting temporarily becomes plain in special effects, then restores.
@@ -26683,12 +26758,17 @@ loc.API.AnimateChatReply = function(target, options)
         if target.Name=="NativeResponse" then
             local blocks=sorted(target)
             local plan={}
+            local planned=#blocks
+            if not budget.canPlan(planned) then finish(); return end
             for _,block in ipairs(blocks) do
                 local entry={node=block}
                 if block.Name=="NativeProseGroup" then
                     entry.paragraphs={}
                     for _,para in ipairs(sorted(block)) do
-                        entry.paragraphs[#entry.paragraphs+1]={node=para,children=sorted(para)}
+                        local children=sorted(para)
+                        planned+=1+#children
+                        if not budget.canPlan(planned) then finish(); return end
+                        entry.paragraphs[#entry.paragraphs+1]={node=para,children=children}
                     end
                 end
                 plan[#plan+1]=entry
