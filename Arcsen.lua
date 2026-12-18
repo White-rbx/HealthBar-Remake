@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.5.6 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.5.7 ",
 	channel = "Development",
 	logs = [[
+(Pre: 19/12/2026) Pre.5.7: Heartbeat-based character playback independent of texture readiness, native Activated fallback, layered image candidates and local runtime diagnostics. Android acceptance pending.
 (Pre: 19/12/2026) Pre.5.6: native character playback and touch interaction, compact Custom editor, equal History controls, and targeted sibling-layer cleanup. Android acceptance pending.
 (Pre: 19/12/2026) Pre.5.5: independent Custom Mascot/Pet variant menus, lazy native frame editors, per-character session packs and asset diagnostics; Android acceptance pending.
 (Pre: 18/12/2026) Pre.2.4: preserve validated user formatting spans when rendering registered inline icons in New Look; retain raw message source and bounded fallback. Android acceptance pending.
@@ -1770,17 +1771,35 @@ Registry.Pet={
     end
     -- One owned visual controller per live native character surface.
     art.idleRuns={}
+    art.runtime={
+        Mascot={steps=0,begins=0,activations=0,clicks=0,holds=0},
+        Pet={steps=0,begins=0,activations=0,clicks=0,holds=0}
+    }
+    function art.runtimeText(character)
+        local info=art.runtime[character]
+        if not info then return "" end
+        return character.." · "..(info.action or "Not started")
+            .." "..tostring(info.index or 0).."/"..tostring(info.count or 0)
+            .." · "..(info.enabled==false and "Off" or (info.visible and "Running" or "Paused"))
+            .." · "..tostring(info.steps).." updates\n"
+            .."Input "..info.begins.." / Tap "..info.activations
+            .." / Click "..info.clicks.." / Hold "..info.holds
+            .." · "..(info.native or "No image").." / "..(info.fetch or "-")
+    end
     local function clearPress(run)
         local press=run.press
         run.press=nil
-        if press and press.connection then press.connection:Disconnect() end
+        if press then for _,connection in ipairs(press.connections) do connection:Disconnect() end end
+    end
+    local function stopBeat(run)
+        if run.beat then run.beat:Disconnect(); run.beat=nil end
     end
     function art.stopIdle(surface)
         local run=art.idleRuns[surface]
         if not run then return end
         art.idleRuns[surface]=nil
-        clearPress(run)
-        run.epoch+=1
+        clearPress(run); stopBeat(run)
+        run.visible=false; run.info.visible=false
         for _,connection in ipairs(run.connections) do connection:Disconnect() end
     end
     function art.visibleTree(surface)
@@ -1802,6 +1821,7 @@ Registry.Pet={
     end
     function art.showIdle(surface,draw,character,variant,enabled,color)
         if not art.registry.order[character] then return end
+        local info=art.runtime[character]
         local signature=animationSignature(character,variant,enabled)
         local run=art.idleRuns[surface]
         if run and run.signature==signature then
@@ -1810,95 +1830,96 @@ Registry.Pet={
             return
         end
         art.stopIdle(surface)
-        run={signature=signature,index=1,color=color,action="Idle",rotation=0,epoch=0,
-            connections={},visible=false,enabled=enabled==true,character=character}
+        run={signature=signature,index=1,color=color,action="Idle",rotation=0,
+            connections={},visible=false,enabled=enabled==true,character=character,
+            info=info,elapsed=0,suppressUntil=0}
+        info.enabled=run.enabled
         art.idleRuns[surface]=run
         local function observe(signal,fn)
             run.connections[#run.connections+1]=signal:Connect(fn)
         end
-        local function active(ticket)
-            return art.idleRuns[surface]==run and ticket==run.epoch and run.visible and art.visibleTree(surface)
+        local function current()
+            return art.idleRuns[surface]==run and run.visible
         end
-        local play
-        play=function(action)
-            run.epoch+=1
-            local ticket=run.epoch
-            run.action,run.index,run.rotation=action,1,0
-            if not active(ticket) then return end
+        local function render()
+            info.action=run.action; info.index=run.index; info.count=variant==art.LUCIDE and 1 or (run.spec and #run.spec.frames or 1)
+            info.steps+=1
+            draw(character,run.action,variant,run.index,run.color,run.rotation)
+        end
+        local function play(action)
+            if not current() then return end
             local spec=art.getAction(character,action,variant==art.CUSTOM)
             if not spec then return end
+            run.action,run.spec,run.index,run.rotation,run.elapsed=action,spec,1,0,0
+            if action=="When Click" then info.clicks+=1 elseif action=="When Hold" then info.holds+=1 end
             art.prefetchAction(character,action,variant,1)
-            local _,displayed=draw(character,action,variant,1,run.color,0)
-            if not run.enabled then return end
+            render()
+        end
+        local function beat(dt)
+            if not current() or not run.enabled then return end
+            if not surface.Parent then art.stopIdle(surface); return end
+            if type(dt)~="number" or dt~=dt or dt<=0 then return end
+            dt=math.min(dt,0.25)
+            local press=run.press
+            if press and not press.held then
+                press.elapsed+=dt
+                if press.elapsed>=0.35 then press.held=true; play("When Hold"); return end
+            end
+            run.elapsed+=dt
             if variant==art.LUCIDE then
-                local ticks=0
-                local function rotate()
-                    if not active(ticket) then return end
-                    ticks+=1
-                    if action=="When Click" and ticks>=10 then play("Idle"); return end
-                    run.rotation=(run.rotation+12)%360
-                    draw(character,action,variant,1,run.color,run.rotation)
-                    task.delay(0.1,rotate)
+                if run.elapsed<0.1 then return end
+                run.elapsed=math.max(0,run.elapsed-0.1)
+                run.rotation=(run.rotation+12)%360
+                if run.action=="When Click" and run.rotation>=120 then play("Idle"); return end
+                render(); return
+            end
+            local spec=run.spec
+            if not spec then return end
+            if spec.fps==0 or #spec.frames<2 then
+                if run.action=="Idle" then
+                    if run.elapsed>=5 and not run.press then play("Alt Idle") end
+                elseif run.action=="When Click" then
+                    if run.elapsed>=0.1 then play("Idle") end
+                elseif run.action~="When Hold" then
+                    if run.elapsed>=0.3 then play("Idle") end
                 end
-                task.delay(0.1,rotate)
                 return
             end
-            local function finish()
-                if not active(ticket) then return end
-                if action=="Idle" then
-                    -- Keep custom looping idle intact; stock/static Idle gets an occasional Alt Idle.
-                    if spec.fps==0 then
-                        task.delay(5,function() if active(ticket) and not run.press then play("Alt Idle") end end)
-                    end
-                elseif action=="When Hold" and run.press then
-                    -- A static custom hold stays displayed until the input ends.
+            local period=1/spec.fps
+            if run.elapsed+1e-6<period then return end
+            -- The scheduling clock never waits for a texture/IsLoaded event.
+            -- One new candidate per update; do not burst through missed frames.
+            run.elapsed=math.min(period,math.max(0,run.elapsed-period))
+            if run.index>=#spec.frames then
+                if spec.loop and (run.action=="Idle" or run.action=="When Hold") then
+                    run.index=1
+                elseif run.action=="Idle" or (run.action=="When Hold" and run.press) then
                     return
                 else
-                    play("Idle")
+                    play("Idle"); return
                 end
+            else
+                run.index+=1
             end
-            if spec.fps==0 or #spec.frames<2 then finish(); return end
-            local frameStarted=os.clock()
-            local function step()
-                if not active(ticket) then return end
-                -- Never replace a pending image just because the clock advanced.
-                -- Skip an unavailable frame after a bounded wait so playback can recover.
-                if displayed==false and os.clock()-frameStarted<1.6 then
-                    local _
-                    _,displayed=draw(character,action,variant,run.index,run.color)
-                    if displayed==false then task.delay(0.1,step); return end
-                    frameStarted=os.clock()
-                    task.delay(1/spec.fps,step); return
-                end
-                if run.index>=#spec.frames then
-                    local loop=spec.loop and (action=="Idle" or action=="When Hold")
-                    if not loop then finish(); return end
-                    run.index=1
-                else
-                    run.index+=1
-                end
-                local _
-                _,displayed=draw(character,action,variant,run.index,run.color)
-                frameStarted=os.clock()
-                task.delay(1/spec.fps,step)
-            end
-            task.delay(1/spec.fps,step)
+            render()
         end
         local function visibility()
             if art.idleRuns[surface]~=run then return end
             local visible=art.visibleTree(surface)
             if visible==run.visible then return end
-            run.visible=visible; run.epoch+=1
-            clearPress(run)
+            run.visible=visible; info.visible=visible
+            clearPress(run); stopBeat(run)
             if visible then
                 play("Idle")
-                -- Warm the stock alternate/interaction frames before a gesture.
-                if enabled and variant~=art.LUCIDE then
-                    art.prefetchAction(character,"Alt Idle",variant,1)
-                    if character=="Mascot" then
-                        art.prefetchAction(character,"When Click",variant,1)
-                        art.prefetchAction(character,"When Hold",variant,1)
+                if run.enabled then
+                    if variant~=art.LUCIDE then
+                        art.prefetchAction(character,"Alt Idle",variant,1)
+                        if character=="Mascot" then
+                            art.prefetchAction(character,"When Click",variant,1)
+                            art.prefetchAction(character,"When Hold",variant,1)
+                        end
                     end
+                    run.beat=s.RunService.Heartbeat:Connect(beat)
                 end
             end
         end
@@ -1908,33 +1929,55 @@ Registry.Pet={
             elseif node:IsA("LayerCollector") then observe(node:GetPropertyChangedSignal("Enabled"),visibility) end
             node=node.Parent
         end
-        -- Only the Welcome mascot is interactive. No global input capture.
         if character=="Mascot" and surface:IsA("ImageButton") then
+            local function pointer(input)
+                return input and (input.UserInputType==Enum.UserInputType.Touch or input.UserInputType==Enum.UserInputType.MouseButton1)
+            end
+            local function matches(press,input)
+                return input==press.input or (input and press.input and
+                    input.UserInputType==Enum.UserInputType.MouseButton1 and press.input.UserInputType==Enum.UserInputType.MouseButton1)
+            end
             local function release(input,cancelled)
                 local press=run.press
-                if not press or input~=press.input then return end
+                if not press or not matches(press,input) then return end
                 clearPress(run)
-                if not run.visible or not run.enabled then return end
-                play((not cancelled and not press.held) and "When Click" or "Idle")
+                -- Activated can arrive in addition to InputEnded; consume this gesture once.
+                run.suppressUntil=os.clock()+((press.held or cancelled) and 0.4 or 0.12)
+                if current() and run.enabled then
+                    play((not cancelled and not press.held) and "When Click" or "Idle")
+                end
             end
             observe(surface.InputBegan,function(input)
-                if not run.visible or not run.enabled or run.press then return end
-                if input.UserInputType~=Enum.UserInputType.Touch and input.UserInputType~=Enum.UserInputType.MouseButton1 then return end
-                local press={input=input,held=false}
+                if not current() or not pointer(input) then return end
+                info.begins+=1
+                if not run.enabled or run.press then return end
+                local press={input=input,held=false,elapsed=0,connections={}}
                 run.press=press
-                press.connection=input:GetPropertyChangedSignal("UserInputState"):Connect(function()
+                press.connections[#press.connections+1]=input:GetPropertyChangedSignal("UserInputState"):Connect(function()
                     local state=input.UserInputState
                     if state==Enum.UserInputState.End or state==Enum.UserInputState.Cancel then
                         release(input,state==Enum.UserInputState.Cancel)
                     end
                 end)
-                task.delay(0.35,function()
-                    if art.idleRuns[surface]~=run or run.press~=press or not run.visible or not art.visibleTree(surface) then return end
-                    press.held=true; play("When Hold")
+                -- While the owned button is pressed, observe only its matching release.
+                -- Disconnect immediately on release, hide or destroy.
+                press.connections[#press.connections+1]=s.UserInputService.InputEnded:Connect(function(ended)
+                    if matches(press,ended) then release(ended,ended.UserInputState==Enum.UserInputState.Cancel) end
                 end)
             end)
             observe(surface.InputEnded,function(input)
                 release(input,input.UserInputState==Enum.UserInputState.Cancel)
+            end)
+            observe(surface.Activated,function(input)
+                if not current() then return end
+                info.activations+=1
+                if not run.enabled then return end
+                if run.press then
+                    if matches(run.press,input) then release(input,false) end
+                elseif os.clock()>=run.suppressUntil then
+                    run.suppressUntil=os.clock()+0.12
+                    play("When Click")
+                end
             end)
         end
         visibility()
@@ -1942,33 +1985,31 @@ Registry.Pet={
     function art.mount(parent,name,size,position,anchor,interactive)
         local surface=Instance.new(interactive and "ImageButton" or "Frame")
         if interactive then
-            surface.Image=""; surface.AutoButtonColor=false; surface.Active=true
+            surface.Image=""; surface.AutoButtonColor=false
+            surface.Active=true; surface.Interactable=true
             surface.ScaleType=Enum.ScaleType.Fit
         end
         surface.Name=name; surface.BackgroundTransparency=1; surface.Size=size
         surface.Position=position; surface.AnchorPoint=anchor
-        local letter=Instance.new("TextLabel")
-        letter.Name="FallbackLetter"; letter.BackgroundTransparency=1
-        letter.Size=UDim2.fromScale(1,1); letter.Text="A"
-        letter.TextScaled=true; letter.Font=Enum.Font.SourceSansBold
-        letter.Parent=surface
-        local fallback=Instance.new("ImageLabel")
-        fallback.Name="FallbackIcon"; fallback.BackgroundTransparency=1
-        fallback.Size=UDim2.fromScale(1,1); fallback.ScaleType=Enum.ScaleType.Fit
-        fallback.Parent=surface
-        fallback.Image=loc.ResolveArcsenIcon("bot") or loc.ResolveArcsenIcon("info") or ""
-        local buffers={}
-        for i=1,2 do
+        local info=name=="ArcsenMascot" and art.runtime.Mascot or (name=="ArcsenPet" and art.runtime.Pet or nil)
+        local function imageLayer(label)
             local image=Instance.new("ImageLabel")
-            image.Name=i==1 and "CharacterImage" or "CharacterBackBuffer"
-            image.BackgroundTransparency=1; image.ImageTransparency=1
+            image.Name=label; image.BackgroundTransparency=1
             image.Size=UDim2.fromScale(1,1); image.ScaleType=Enum.ScaleType.Fit
-            -- The sole local layer distinction: first pending image above fallback siblings.
-            image.ZIndex=2; image.Parent=surface
-            buffers[i]=image
+            image.Active=false; image.Interactable=false
+            image.Parent=surface
+            return image
         end
+        -- Use the owner-confirmed header logo, not an oversized fallback letter.
+        local logo=imageLayer("FallbackLogo")
+        logo.Image="rbxassetid://102724716852923"
+        art.preload(logo.Image)
+        local fallback=imageLayer("FallbackIcon")
+        fallback.Image=loc.ResolveArcsenIcon("bot") or loc.ResolveArcsenIcon("info") or logo.Image
+        fallback.ZIndex=2
+        local buffers={imageLayer("CharacterImage"),imageLayer("CharacterBackBuffer")}
         local useIcon=true
-        local front,pending,pendingSource,pendingSince
+        local front,pending,pendingSource
         local identity,actionKey
         local destroyed=false
         local pendingRevision=0
@@ -1980,16 +2021,26 @@ Registry.Pet={
             if not useIcon and pending and buffers[pending].Image==pendingSource and buffers[pending].IsLoaded then
                 front=pending; clearPending()
             end
+            local confirmed=front~=nil and buffers[front].IsLoaded
             for i,image in ipairs(buffers) do
-                image.Visible=not useIcon and (i==front or i==pending)
-                -- On the first frame there is no previous image to protect.
-                -- Let the native ImageLabel render immediately as it loads.
-                local visibleFrame=front==i or (front==nil and pending==i)
-                image.ImageTransparency=not useIcon and visibleFrame and 0 or 1
+                local shown=not useIcon and (i==front or i==pending)
+                image.Visible=shown
+                -- Render both candidates, never hide the pending texture with
+                -- full transparency while waiting for the native decoder.
+                image.ImageTransparency=shown and 0 or 1
+                image.ZIndex=i==pending and 3 or 2
             end
-            local needsFallback=useIcon or front==nil
-            fallback.Visible=needsFallback and fallback.IsLoaded
-            letter.Visible=needsFallback and not fallback.IsLoaded
+            fallback.Visible=useIcon
+            logo.Visible=useIcon and not fallback.IsLoaded or (not useIcon and not confirmed)
+            if info then
+                local requested=useIcon and fallback.Image or pendingSource or (front and buffers[front].Image)
+                info.fetch=requested and art.assetStatus(requested) or "-"
+                if useIcon then
+                    info.native=fallback.IsLoaded and "Icon loaded" or (logo.IsLoaded and "Logo fallback" or "Icon pending")
+                elseif confirmed and not pending then info.native="Image loaded"
+                elseif confirmed then info.native="Pending + previous"
+                else info.native=logo.IsLoaded and "Logo fallback" or "Image pending" end
+            end
         end
         local function watchPending()
             if not pending or destroyed then return end
@@ -2004,18 +2055,17 @@ Registry.Pet={
         end
         local function stage(source,force)
             local nextIndex=front==1 and 2 or 1
-            pendingRevision+=1; pending=nextIndex; pendingSource=source; pendingSince=os.clock()
+            pendingRevision+=1; pending=nextIndex; pendingSource=source
             local nextImage=buffers[nextIndex]
-            nextImage.ImageTransparency=front and 1 or 0; nextImage.Visible=true
+            nextImage.ZIndex=3; nextImage.ImageTransparency=0; nextImage.Visible=true
             if force then nextImage.Image="" end
             if nextImage.Image~=source then nextImage.Image=source end
             refresh(); watchPending()
         end
         local connections={}
-        for _,image in ipairs(buffers) do
+        for _,image in ipairs({buffers[1],buffers[2],fallback,logo}) do
             connections[#connections+1]=image:GetPropertyChangedSignal("IsLoaded"):Connect(refresh)
         end
-        connections[#connections+1]=fallback:GetPropertyChangedSignal("IsLoaded"):Connect(refresh)
         surface.Destroying:Connect(function()
             destroyed=true; clearPending()
             art.stopIdle(surface)
@@ -2029,16 +2079,17 @@ Registry.Pet={
             local key=character.."|"..variant
             if identity~=key then front=nil; clearPending(); identity=key end
             if actionKey~=action then
-                clearPending(); actionKey=action
+                actionKey=action
                 art.prefetchAction(character,action,variant,spec.index)
             end
             useIcon=spec.icon==true
-            fallback.ImageColor3=color; letter.TextColor3=color
+            fallback.ImageColor3=color
             fallback.Rotation=useIcon and (rotation or 0) or 0
+            logo.Rotation=useIcon and (rotation or 0) or 0
             if useIcon then
                 clearPending()
                 art.preload(fallback.Image)
-                refresh(); return spec,true
+                refresh(); return spec,fallback.IsLoaded
             end
             local source=spec.image
             art.preload(source)
@@ -2046,8 +2097,14 @@ Registry.Pet={
             if front and buffers[front].Image==source then
                 if pending then clearPending() end
             elseif pending and pendingSource==source then
-                -- Keep loading the existing request without restarting it.
-            elseif not pending or art.assetStatus(pendingSource)=="failed" or os.clock()-(pendingSince or 0)>=1.5 then
+                -- Repeated draw requests do not restart the same native load.
+            else
+                if pending then
+                    -- A preloaded candidate can keep its visual place even if
+                    -- IsLoaded is late. It is never counted as confirmed.
+                    if not front or art.assetStatus(pendingSource)=="ready" then front=pending end
+                    clearPending()
+                end
                 stage(source,false)
             end
             refresh()
@@ -23213,7 +23270,8 @@ do
     end
     local frame=Instance.new("Frame")
     frame.Name="ArcsenWelcome"
-    frame.ZIndex=1
+    -- The existing ScrollingFrame is a sibling: keep the welcome hit surface above it.
+    frame.ZIndex=2
     frame.BackgroundTransparency=1
     frame.BorderSizePixel=0
     frame.Active=false
@@ -30548,35 +30606,17 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         local ticket=generation
         local variant=art.currentVariant(selectedCharacter,draft)
         art.prefetchAction(selectedCharacter,selectedAction,variant,1)
-        local checks=0
-        local function begin()
+        local index,steps=1,0
+        local function step()
             if generation~=ticket or not canPreview() or not draft.CharacterAnimation then return end
-            local ready,failed,total=art.actionLoadState(selectedCharacter,selectedAction,variant)
-            checks+=1
-            if ready+failed<total and checks<31 then
-                label.Text="Preparing frames "..ready.."/"..total
-                task.delay(0.1,begin)
-                return
-            end
-            -- Step through actual images, not a clock that races a pending label.
-            -- Limit auto-preview work even for unavailable assets.
-            local start=os.clock()
-            local index,steps,waits=1,0,0
-            local function step()
-                if generation~=ticket or not canPreview() or not draft.CharacterAnimation then return end
-                local spec,displayed=show(index)
-                if not spec or spec.fps==0 or os.clock()-start>=8 then return end
-                if displayed==false and waits<16 then
-                    waits+=1; task.delay(0.1,step); return
-                end
-                waits=0; steps+=1
-                if (not spec.loop and index==spec.count) or steps>=math.min(30,math.max(spec.count,3*spec.fps)) then return end
-                index=index%spec.count+1
-                task.delay(1/spec.fps,step)
-            end
-            step()
+            local spec=show(index)
+            if not spec or spec.fps==0 then return end
+            steps+=1
+            if (not spec.loop and index==spec.count) or steps>=math.min(30,math.max(spec.count,3*spec.fps)) then return end
+            index=index%spec.count+1
+            task.delay(1/spec.fps,step)
         end
-        begin()
+        step()
     end
     local previewTools=toolRow("PreviewControls",{"Play preview","Reset preview"})
     toolButton(previewTools,1,2,"Play",function() playPreview() end)
@@ -30947,6 +30987,21 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
             index.setAvailable(customFrame,true)
         end
     end
+    -- Available even for stock variants, so UAT can check the last Welcome run
+    -- without switching to Custom or collecting external telemetry.
+    local runtimeStatus=Instance.new("TextLabel")
+    runtimeStatus.Name="CharacterRuntimeStatus"; runtimeStatus.BackgroundTransparency=1
+    runtimeStatus.Size=UDim2.new(1,-8,0,68); runtimeStatus.LayoutOrder=1008
+    runtimeStatus.TextSize=12; runtimeStatus.TextWrapped=true
+    runtimeStatus.TextColor3=Color3.fromRGB(204,214,233)
+    runtimeStatus.TextXAlignment=Enum.TextXAlignment.Left
+    runtimeStatus.Visible=false; runtimeStatus.Parent=frame
+    local runtimeRow=o(frame,nil,"Character diagnostics",false,true,"Check",false,false,nil,nil,function(_,source)
+        if source~="button" then return end
+        runtimeStatus.Text=art.runtimeText("Mascot").."\n"..art.runtimeText("Pet")
+        runtimeStatus.Visible=true
+    end)
+    runtimeRow.Frame.LayoutOrder=1007
     local personalPreview,updatePreview=w.buildPreview(frame)
     personalPreview.LayoutOrder=1010
     w.personalPreview=updatePreview
