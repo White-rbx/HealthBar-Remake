@@ -755,7 +755,12 @@ gpt.Position = UDim2.new(0.1,0,1,0) -- Open: Y(0.22,0)
 gpt.BorderMode = Enum.BorderMode.Inset
 gpt.BorderSizePixel = 5
 do
-    local corner=gpt:FindFirstChildOfClass("UICorner")
+    -- Preserve the original named UI corner when present; only fall back for
+    -- approved native UI hosts whose existing corner uses a different name.
+    local corner=gpt:FindFirstChild("UICorner")
+    if not corner or not corner:IsA("UICorner") then
+        corner=gpt:FindFirstChildOfClass("UICorner")
+    end
     if corner then corner.CornerRadius=UDim.new(0,8) else Corner(0,8,gpt) end
 end
 
