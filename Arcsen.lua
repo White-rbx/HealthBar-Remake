@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.4.2 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.5.1 ",
 	channel = "Development",
 	logs = [[
 (Pre: 18/12/2026) Pre.2.4: preserve validated user formatting spans when rendering registered inline icons in New Look; retain raw message source and bounded fallback. Android acceptance pending.
@@ -30033,6 +30033,171 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         end
     end)
     refresh()
+end)
+
+-- Offline educational models, independent of provider, environment state and chat input.
+loc.API.LearningModels={}
+do
+    local lab=loc.API.LearningModels
+    local function finite(value,fallback,minimum,maximum)
+        value=tonumber(value)
+        if not value or value~=value or math.abs(value)==math.huge then value=fallback end
+        return math.clamp(value,minimum,maximum)
+    end
+    function lab.sample(model,time,parameter)
+        local t=finite(time,0,0,12)
+        local p=finite(parameter,1,0.5,2)
+        if model=="Pendulum" then
+            local omega=math.sqrt(9.81/p)
+            return {phase=math.rad(12)*math.cos(omega*t),period=2*math.pi/omega,parameter=p,time=t}
+        elseif model=="Spring" then
+            local omega=math.sqrt(8/p)
+            return {phase=math.cos(omega*t),period=2*math.pi/omega,parameter=p,time=t}
+        elseif model=="Wave" then
+            local omega=2*math.pi*p
+            return {phase=math.sin(omega*t),period=1/p,parameter=p,time=t}
+        end
+        return nil
+    end
+    function lab.wavePoint(time,parameter,x)
+        local sample=lab.sample("Wave",time,parameter)
+        return math.sin(2*math.pi*(finite(x,0,0,1)-sample.time*sample.parameter))
+    end
+    function lab.label(model)
+        if model=="Pendulum" then return "Small-angle approximation · g = 9.81 m/s² · length (m)"
+        elseif model=="Spring" then return "Ideal spring · k = 8 N/m · mass (kg)"
+        elseif model=="Wave" then return "Sine wave · frequency (Hz)" end
+        return ""
+    end
+end
+
+loc.API.LearningLabFrame=addset("LearningLab","Learning Lab",125,205,185,function(frame)
+    ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
+    local lab=loc.API.LearningModels
+    local model,parameter,elapsed="Pendulum",1,0
+    local generation,playing,dead=0,false,false
+    local board=Instance.new("Frame")
+    board.Name="SimulationSurface"; board.Size=UDim2.new(1,0,0,196)
+    board.BackgroundColor3=Color3.fromRGB(22,30,39); board.BackgroundTransparency=0.15
+    board.ClipsDescendants=true; board.Parent=frame
+    Corner(0,6,board)
+    local status=Instance.new("TextLabel")
+    status.Name="SimulationStatus"; status.BackgroundTransparency=1
+    status.Size=UDim2.new(1,0,0,42); status.TextSize=14
+    status.Font=Enum.Font.SourceSans; status.TextColor3=Color3.fromRGB(225,235,247)
+    status.TextWrapped=true; status.Parent=frame
+    local function mark(name,size,color)
+        local item=Instance.new("Frame")
+        item.Name=name; item.BorderSizePixel=0
+        item.AnchorPoint=Vector2.new(0.5,0.5)
+        item.Size=UDim2.fromOffset(size,size)
+        item.BackgroundColor3=color; item.Parent=board
+        return item
+    end
+    local link=mark("Connector",2,Color3.fromRGB(165,192,219))
+    local bob=mark("Mass",18,Color3.fromRGB(97,217,186))
+    Corner(1,0,bob)
+    local spring={}
+    for i=1,10 do spring[i]=mark("SpringSegment",2,Color3.fromRGB(165,192,219)) end
+    local trace={}
+    for i=1,41 do
+        trace[i]=mark("WavePoint",4,Color3.fromRGB(97,217,186))
+        Corner(1,0,trace[i])
+    end
+    local function draw()
+        local spec=lab.sample(model,elapsed,parameter)
+        if not spec then return end
+        local scale=loc.API.LayoutUnits.scale(board)
+        local width,height=board.AbsoluteSize.X/scale,board.AbsoluteSize.Y/scale
+        status.Text=string.format("%s\nTime %.1f s · Period %.2f s",lab.label(model),spec.time,spec.period)
+        if width<2 or height<2 then return end
+        local function segment(part,x1,y1,x2,y2)
+            local dx,dy=x2-x1,y2-y1
+            part.Position=UDim2.fromOffset((x1+x2)/2,(y1+y2)/2)
+            part.Size=UDim2.fromOffset(math.sqrt(dx*dx+dy*dy),2)
+            part.Rotation=math.deg(math.atan2(dy,dx))
+        end
+        link.Visible=model=="Pendulum"; bob.Visible=model~="Wave"
+        for _,part in ipairs(spring) do part.Visible=model=="Spring" end
+        for i,point in ipairs(trace) do
+            point.Visible=model=="Wave"
+            if point.Visible then
+                local x=(i-1)/40
+                point.Position=UDim2.fromOffset(10+x*(width-20),height/2-lab.wavePoint(elapsed,parameter,x)*height*0.32)
+            end
+        end
+        if model=="Pendulum" then
+            local length=math.min(height*0.68,width*0.4)*(0.60+0.2*spec.parameter)
+            local x,y=width/2+math.sin(spec.phase)*length,height*0.12+math.cos(spec.phase)*length
+            segment(link,width/2,height*0.12,x,y)
+            bob.Position=UDim2.fromOffset(x,y)
+        elseif model=="Spring" then
+            local x=width*0.50+width*0.22*spec.phase
+            local px,py=width*0.12,height/2
+            for i,part in ipairs(spring) do
+                local nx=width*0.12+(x-width*0.12)*i/#spring
+                local ny=height/2+(i==#spring and 0 or (i%2==0 and -8 or 8))
+                segment(part,px,py,nx,ny); px,py=nx,ny
+            end
+            bob.Position=UDim2.fromOffset(x,height/2)
+        end
+    end
+    local function canRun()
+        local node=board
+        while node do
+            if node:IsA("GuiObject") and not node.Visible then return false end
+            if node:IsA("LayerCollector") and not node.Enabled then return false end
+            node=node.Parent
+        end
+        return not dead and board.Parent~=nil
+    end
+    local function pause()
+        generation+=1
+        playing=false
+    end
+    local function reset()
+        pause(); elapsed=0; draw()
+    end
+    o(frame,nil,"Model",false,false,model,true,false,nil,function(ui)
+        ui.AddSelect("Pendulum"); ui.AddSelect("Spring"); ui.AddSelect("Wave")
+    end,function(value,source,ui)
+        if source=="select" and lab.sample(value,0,parameter) then
+            model=value; ui.Button.Text=value; reset()
+        end
+    end)
+    o(frame,nil,"Parameter",false,false,"1.0",true,false,nil,function(ui)
+        for _,value in ipairs({"0.5","1.0","1.5","2.0"}) do ui.AddSelect(value) end
+    end,function(value,source,ui)
+        if source=="select" and table.find({"0.5","1.0","1.5","2.0"},value) then
+            parameter=tonumber(value); ui.Button.Text=value; reset()
+        end
+    end)
+    o(frame,nil,"Simulation",false,true,"Play",false,false,nil,nil,function(_,source)
+        if source~="button" or playing or not canRun() then return end
+        if elapsed>=12 then elapsed=0 end
+        generation+=1; playing=true
+        local ticket=generation
+        local start=os.clock()-elapsed
+        local ticks=0
+        local function step()
+            if generation~=ticket then return end
+            if not canRun() then pause(); return end
+            elapsed=math.clamp(os.clock()-start,0,12)
+            ticks+=1; draw()
+            if elapsed<12 and ticks<121 then task.delay(0.1,step) else pause() end
+        end
+        step()
+    end)
+    o(frame,nil,"Pause simulation",false,true,"Pause",false,false,nil,nil,function(_,source)
+        if source=="button" then pause() end
+    end)
+    o(frame,nil,"Reset simulation",false,true,"Reset",false,false,nil,nil,function(_,source)
+        if source=="button" then reset() end
+    end)
+    local resize=board:GetPropertyChangedSignal("AbsoluteSize"):Connect(draw)
+    frame:GetPropertyChangedSignal("Visible"):Connect(function() if not frame.Visible then pause() else draw() end end)
+    frame.Destroying:Connect(function() dead=true; pause(); resize:Disconnect() end)
+    draw()
 end)
 
 loc.API.WorkspaceHistoryFrame=addset("WorkspaceHistory","Chat History",130,190,255,function(frame)
