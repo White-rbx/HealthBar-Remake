@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.2.6 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.2.7 ",
 	channel = "Development",
 	logs = [[
 (Pre: 18/12/2026) Pre.2.4: preserve validated user formatting spans when rendering registered inline icons in New Look; retain raw message source and bounded fallback. Android acceptance pending.
@@ -8418,6 +8418,13 @@ do
             elseif ch=="\\" and nextByte:match("%p") then
                 if mathEnd then literal(mathOpen) else literal(nextByte) end
                 i+=2
+            elseif source:sub(i,i+2)=="<u>" then
+                local a,b=source:find("</u>",i+3,true)
+                if a and a>i+3 then
+                    local inner=md.inline(source:sub(i+3,a-1),rich,depth+1)
+                    out[#out+1]=rich and ("<u>"..inner.."</u>") or inner
+                    i=b+1
+                else literal(ch); i+=1 end
             elseif run then
                 local a,b=md.closingRun(source,run,i+#run)
                 if a then
@@ -8585,26 +8592,86 @@ do
         local result,active={},false
         local policy=loc.API.RenderPolicy
         local budget=policy and math.min(160,math.floor(policy.effective().gui/3)) or 160
-        for _,part in ipairs(parts) do
+        -- Parse adjacent text and already validated icons as a single logical
+        -- Markdown stream; never interpret slots as native descriptors.
+        local function emit(group)
+            local prefix="\1ARCSENMDICON"
+            local icons,chunks={},{}
+            for _,part in ipairs(group) do
+                while part.kind=="text" and part.text:find(prefix,1,true) do prefix..="I" end
+            end
+            for _,part in ipairs(group) do
+                if part.kind=="text" then chunks[#chunks+1]=part.text
+                else
+                    icons[#icons+1]=part
+                    chunks[#chunks+1]=prefix..#icons.."\2"
+                end
+            end
+            local source=table.concat(chunks)
             local blocks
-            if part.kind=="text" and part.text:find("[#*`~_>+%-%[\\]") then blocks=md.blocks(part.text) end
-            if blocks and #blocks<=budget then
-                budget-=#blocks
-                local plain={}
-                local function flush()
-                    if #plain>0 then result[#result+1]={kind="text",text=table.concat(plain,"\n")}; plain={} end
+            if #icons>0 or source:find("[#*`~_>+%-%[\\]") then blocks=md.blocks(source) end
+            if not blocks or #blocks>budget then
+                for _,part in ipairs(group) do result[#result+1]=part end
+                return
+            end
+            budget-=#blocks
+            local function restore(value,literal)
+                local restored,at={},1
+                while true do
+                    local a,b,index=value:find(prefix.."(%d+)\2",at)
+                    if not a then break end
+                    if a>at then restored[#restored+1]={kind="text",text=value:sub(at,a-1)} end
+                    local icon=icons[tonumber(index)]
+                    if icon then restored[#restored+1]=literal and {kind="text",text="["..icon.name.."]"} or icon
+                    else restored[#restored+1]={kind="text",text=value:sub(a,b)} end
+                    at=b+1
                 end
-                for _,block in ipairs(blocks) do
-                    if block.kind=="line" then plain[#plain+1]=block.text
-                    else
-                        flush()
-                        result[#result+1]={kind="markdown",data=block}
+                if at<=#value then restored[#restored+1]={kind="text",text=value:sub(at)} end
+                return restored
+            end
+            local function plainLiteral(value)
+                local out={}
+                for _,part in ipairs(restore(value,true)) do out[#out+1]=part.text end
+                return table.concat(out)
+            end
+            local plain={}
+            local function flush(trailing)
+                if #plain>0 then
+                    local value=table.concat(plain,"\n")..(trailing and "\n" or "")
+                    for _,part in ipairs(restore(value,false)) do result[#result+1]=part end
+                    plain={}
+                end
+            end
+            for _,block in ipairs(blocks) do
+                if block.kind=="line" then plain[#plain+1]=block.text
+                else
+                    flush()
+                    if #icons>0 then
+                        if block.kind=="heading" or block.kind=="list" or block.kind=="quote" then
+                            local items=restore(block.text,false)
+                            for _,item in ipairs(items) do
+                                if item.kind=="icon" then block.inlineParts=items; break end
+                            end
+                        end
+                        for _,field in ipairs({"text","content","source","info"}) do
+                            if type(block[field])=="string" then block[field]=plainLiteral(block[field]) end
+                        end
                     end
+                    result[#result+1]={kind="markdown",data=block}
                 end
-                flush()
-                active=true
-            else result[#result+1]=part end
+            end
+            flush(source:sub(-1)=="\n")
+            active=true
         end
+        local group={}
+        local function flushGroup()
+            if #group>0 then emit(group); group={} end
+        end
+        for _,part in ipairs(parts) do
+            if part.kind=="text" or part.kind=="icon" then group[#group+1]=part
+            else flushGroup(); result[#result+1]=part end
+        end
+        flushGroup()
         return result,active
     end
 end
@@ -11571,10 +11638,17 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                 local size=textSize+(data.kind=="heading" and math.max(1,8-data.level) or 0)
                 local items,hasMath,issue
                 local engine=loc.API.NativeMath
-                if engine.enabled(loc.API.ChatPreferences) then
-                    items,hasMath,issue=engine.prepare({{kind="text",text=value}})
+                local input={{kind="text",text=value}}
+                if data.inlineParts then
+                    local prefix=(data.kind=="quote" and "│  " or data.kind=="list" and string.rep(" ",data.level)..data.prefix or "")
+                    input={}
+                    if prefix~="" then input[1]={kind="text",text=prefix} end
+                    for _,item in ipairs(data.inlineParts) do input[#input+1]=item end
                 end
-                if hasMath then
+                if engine.enabled(loc.API.ChatPreferences) then
+                    items,hasMath,issue=engine.prepare(input)
+                else items=input end
+                if hasMath or data.inlineParts then
                     mathOptions.scope=mathOptions.scope or engine.newRenderScope()
                     mathFlow(host,items,false,size,data.kind=="heading")
                 else
