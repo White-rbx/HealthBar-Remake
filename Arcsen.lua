@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.4.1 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.4.2 ",
 	channel = "Development",
 	logs = [[
 (Pre: 18/12/2026) Pre.2.4: preserve validated user formatting spans when rendering registered inline icons in New Look; retain raw message source and bounded fallback. Android acceptance pending.
@@ -1511,6 +1511,20 @@ Registry.Pet={
         index=math.clamp(math.floor(index),1,#spec.frames)
         return {image="rbxassetid://"..spec.frames[index],index=index,count=#spec.frames,fps=spec.fps,loop=spec.loop}
     end
+    -- Preview clock: bounded, deterministic and independent of live chat state.
+    function art.frameAt(character,action,variant,elapsed,enabled)
+        local first=art.frameSpec(character,action,variant,1)
+        if not first then return nil end
+        elapsed=tonumber(elapsed) or 0
+        if elapsed~=elapsed or math.abs(elapsed)==math.huge then elapsed=0 end
+        elapsed=math.clamp(elapsed,0,3)
+        if not enabled then return first,0 end
+        if first.icon then return first,(elapsed*120)%360 end
+        if first.fps==0 then return first,0 end
+        local offset=math.floor(elapsed*first.fps)
+        local index=first.loop and offset%first.count+1 or math.min(first.count,offset+1)
+        return art.frameSpec(character,action,variant,index),0
+    end
     function art.welcomeSize(width,height)
         if type(width)~="number" or type(height)~="number" or width~=width or height~=height or width<=0 or height<=0 then return nil end
         local h=math.floor(math.min(140,height/2-60,(width-24)/1.65))
@@ -1542,12 +1556,13 @@ Registry.Pet={
         end
         local connection=image:GetPropertyChangedSignal("IsLoaded"):Connect(refresh)
         surface.Destroying:Connect(function() connection:Disconnect() end)
-        local function draw(character,action,variant,index,color)
+        local function draw(character,action,variant,index,color,rotation)
             local spec=art.frameSpec(character,action,variant,index)
             if not spec then return end
             useIcon=spec.icon==true
             fallback.Image=loc.ResolveArcsenIcon("bot") or loc.ResolveArcsenIcon("info") or ""
             fallback.ImageColor3=color
+            fallback.Rotation=spec.icon and (rotation or 0) or 0
             image.Image=spec.image or ""
             refresh()
             return spec
@@ -29865,6 +29880,7 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
             end
         end)
     end
+    local refreshCharacterPreview=function() end
     local welcomeChoices={}
     for _,entry in ipairs({{"DynamicGreeting","Dynamic Greeting Messages"},{"DynamicSubtitle","Dynamic Subtitle Messages"},{"WelcomeAnimation","Welcome Animation"},{"MascotVisible","Mascot"},{"PetVisible","Pet"},{"CharacterAnimation","Character Animation"}}) do
         local key,caption=entry[1],entry[2]
@@ -29873,6 +29889,7 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
                 draft[key]=not draft[key]
                 ui.SetToggle(draft[key])
                 ui.MarkUsed()
+                refreshCharacterPreview()
             end
         end)
         welcomeChoices[key].SetToggle(draft[key])
@@ -29892,10 +29909,84 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         end,function(value,source,ui)
             if source=="select" then
                 draft[key]=loc.CharacterArt.variant(value)
-                ui.Button.Text=draft[key]; ui.MarkUsed()
+                ui.Button.Text=draft[key]; ui.MarkUsed(); refreshCharacterPreview()
             end
         end)
     end
+    -- Explicit local art preview. No message content or chat events are consumed.
+    local art=loc.CharacterArt
+    local selectedCharacter,selectedAction="Mascot","Idle"
+    local selectedOptions={}
+    for _,character in ipairs({"Mascot","Pet"}) do
+        for _,action in ipairs(art.registry.order[character]) do
+            selectedOptions[character.." / "..action]={character,action}
+        end
+    end
+    local panel=Instance.new("Frame")
+    panel.Name="CharacterPreview"
+    panel.Size=UDim2.new(1,0,0,132)
+    panel.BackgroundTransparency=1; panel.Parent=frame
+    local surface,drawCharacter=art.mount(panel,"PreviewArt",UDim2.fromOffset(150,108),UDim2.fromScale(0.5,0),Vector2.new(0.5,0))
+    local label=Instance.new("TextLabel")
+    label.Name="FrameStatus"; label.BackgroundTransparency=1
+    label.Size=UDim2.new(1,0,0,20); label.Position=UDim2.fromOffset(0,110)
+    label.Font=Enum.Font.SourceSans; label.TextSize=14
+    label.TextColor3=Color3.fromRGB(215,215,235); label.Parent=panel
+    local generation=0
+    local dead=false
+    local function canPreview()
+        local node=panel
+        while node do
+            if node:IsA("GuiObject") and not node.Visible then return false end
+            if node:IsA("LayerCollector") and not node.Enabled then return false end
+            node=node.Parent
+        end
+        return not dead and panel.Parent~=nil
+    end
+    local function show(elapsed)
+        local variant=draft[selectedCharacter.."Variant"]
+        local spec,rotation=art.frameAt(selectedCharacter,selectedAction,variant,elapsed,draft.CharacterAnimation)
+        if not spec then return end
+        drawCharacter(selectedCharacter,selectedAction,variant,spec.index,label.TextColor3,rotation)
+        label.Text=selectedCharacter.." · "..selectedAction.." · "..spec.index.."/"..spec.count
+            ..(draft.CharacterAnimation and "" or " · Animation off")
+    end
+    refreshCharacterPreview=function()
+        generation+=1
+        if canPreview() then show(0) end
+    end
+    o(frame,nil,"Preview action",false,false,"Mascot / Idle",true,false,nil,function(ui)
+        for _,character in ipairs({"Mascot","Pet"}) do
+            for _,action in ipairs(art.registry.order[character]) do ui.AddSelect(character.." / "..action) end
+        end
+    end,function(value,source,ui)
+        if source=="select" and selectedOptions[value] then
+            selectedCharacter,selectedAction=table.unpack(selectedOptions[value])
+            ui.Button.Text=value; refreshCharacterPreview()
+        end
+    end)
+    o(frame,nil,"Character animation preview",false,true,"Play",false,false,nil,nil,function(_,source)
+        if source~="button" then return end
+        refreshCharacterPreview()
+        if not canPreview() or not draft.CharacterAnimation then return end
+        local ticket=generation
+        local start=os.clock()
+        local ticks=0
+        local function step()
+            if generation~=ticket or not canPreview() or not draft.CharacterAnimation then return end
+            ticks+=1
+            local elapsed=os.clock()-start
+            show(elapsed)
+            if elapsed<3 and ticks<31 then task.delay(0.1,step) end
+        end
+        step()
+    end)
+    o(frame,nil,"Reset preview",false,true,"Reset",false,false,nil,nil,function(_,source)
+        if source=="button" then refreshCharacterPreview() end
+    end)
+    frame.Destroying:Connect(function() dead=true; generation+=1 end)
+    frame:GetPropertyChangedSignal("Visible"):Connect(refreshCharacterPreview)
+    refreshCharacterPreview()
     local _,updatePreview=w.buildPreview(frame)
     w.personalPreview=updatePreview
     w.refreshPersonalPreview=refresh
@@ -29908,6 +29999,7 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         for key,row in pairs(welcomeChoices) do row.SetToggle(draft[key]) end
         animation.Button.Text=draft.WelcomeAnimationStyle
         for key,row in pairs(variants) do row.Button.Text=draft[key] end
+        refreshCharacterPreview()
         syncing=false
         refresh()
     end
