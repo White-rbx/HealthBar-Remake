@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.2.2 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.2.3 ",
 	channel = "Development",
 	logs = [[
+(Pre: 18/12/2026) Pre.2.3: unified New Look Response switch with legacy preference migration and a tinted user message background (0.85). Existing AI behavior and legacy appearance preserved; Android acceptance pending.
 (Pre: 18/12/2026) Pre.2.2: searchable, paged composer Icon Library from the existing registry; registered inline icons in plain user messages. RichText combinations and asset expansion pending Android acceptance.
 (Pre: 18/12/2026) Pre.2.1: add a UI-only User message text alignment preference (Left / Right); preserve bubble placement and HereChat. Android acceptance and earlier HTTP/attachment issues remain pending.
 (Pre: 18/12/2026) Pre.1.1: use owner-provided header logo; leave TopBar branding to Function.lua; distinguish missing HTTP status from a provider rejection. Runtime verification pending.
@@ -1419,6 +1420,24 @@ loc.ResolveMessageTextDirection = function(direction, options, system, prefs)
     return direction
 end
 
+-- The unified preference preserves the previous AI toggle and defaults.
+loc.ResolveNewLookResponse = function(prefs)
+    if type(prefs)~="table" then return false end
+    if type(prefs.NewLookResponse)=="boolean" then return prefs.NewLookResponse end
+    return prefs.NewAIResponse==true
+end
+loc.SetNewLookResponse = function(prefs,value)
+    local enabled=value==true
+    prefs.NewLookResponse=enabled
+    prefs.NewAIResponse=enabled -- compatibility for existing native capability checks
+    return enabled
+end
+loc.ResolveNewLookRoles = function(prefs,options,system)
+    if system or options.CommandChat==true or not loc.ResolveNewLookResponse(prefs) then return false,false end
+    return options.SpeakerType=="ai",options.SpeakerType=="user"
+end
+loc.NewLookUserBackgroundTransparency=0.85
+
 -- meg() message rendering uses native Roblox AutomaticSize.XY.
 -- Keep TextBounds-based anchoring isolated to Generated UI; do not use it to size chat messages.
 local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOptions)
@@ -1493,8 +1512,15 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
   m_name.TextYAlignment = Enum.TextYAlignment.Top
   m_name.Parent = meg1
 
-  local nativeBeta = not system and messageOptions.SpeakerType == "ai" and messageOptions.CommandChat ~= true
-      and loc.API and loc.API.ChatPreferences and loc.API.ChatPreferences.NewAIResponse == true
+  local nativeBeta,userLook = loc.ResolveNewLookRoles(loc.API and loc.API.ChatPreferences,messageOptions,system)
+  if userLook then
+    meg1.Size=UDim2.new(1,0,0,0)
+    meg1.AutomaticSize=Enum.AutomaticSize.Y
+    meg1.BackgroundColor3=b_body.BackgroundColor3
+    meg1.BackgroundTransparency=loc.NewLookUserBackgroundTransparency
+    Corner(0,5,meg1)
+    m_name.LayoutOrder=0
+  end
   if nativeBeta then
     meg1.Size = UDim2.new(1,0,0,0)
     meg1.AutomaticSize = Enum.AutomaticSize.Y
@@ -1529,12 +1555,19 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
   main.TextSize = 12
   main.LayoutOrder = 1
   main.Parent = meg1
+  if userLook then
+    main.BackgroundTransparency=1
+    main.BorderSizePixel=0
+    main.Size=UDim2.new(1,0,0,0)
+    main.AutomaticSize=Enum.AutomaticSize.Y
+  end
   if presentationParent then
     main.Interactable=false
     main.Selectable=false
     Corner(0,5,main)
     Corner(0,5,m_name)
     local stroke=Stroke(main,ASMBorder,r or 255,g or 255,b or 255,LJMRound,1,0)
+    if userLook and stroke then stroke.Enabled=false end
     return b_body,{Body=b_body,Direction=RL,Out=meg1,Name=m_name,Message=main,Stroke=stroke}
   end
   b_body:SetAttribute("ArcsenIsSyn", messageOptions.IsSyn)
@@ -1546,7 +1579,7 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
     end)
   end
   Corner(0,5,main)
-  if not nativeBeta then
+  if not nativeBeta and not userLook then
     Stroke(main, ASMBorder,r or 255,g or 255, b or 255, LJMRound, 1, 0)
   else
     main.BackgroundTransparency = 1
@@ -1562,7 +1595,7 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
   if not system and messageOptions.CommandChat ~= true and (not messageOptions.IsSyn or markdownFence) and loc.API then
     local mathEngine=loc.API.NativeMath
     local view=loc.API.ResponseView.project(messageOptions.RawText,{
-      SpeakerType=messageOptions.SpeakerType,RichText=messageOptions.RichText,Native=nativeBeta,
+      SpeakerType=messageOptions.SpeakerType,RichText=messageOptions.RichText,Native=nativeBeta,UserLook=userLook,
       EditableUser=messageOptions.SpeakerType=="user" and type(messageOptions.OnBeginEdit)=="function",
     })
     if view.copy then
@@ -1581,7 +1614,7 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
       if ok and rendered then
         nativeContent=rendered
         main.Visible=false
-        if not nativeBeta then
+        if not nativeBeta and not userLook then
           meg1.Size=UDim2.new(1,0,0,0)
           meg1.AutomaticSize=Enum.AutomaticSize.Y
           nativeContent.BackgroundColor3=main.BackgroundColor3
@@ -1777,7 +1810,7 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
 
     local img = Instance.new("ImageLabel")
     img.Name = "Asset"
-    img.BackgroundTransparency = nativeBeta and 1 or 0.8
+    img.BackgroundTransparency = (nativeBeta or userLook) and 1 or 0.8
     img.BackgroundColor3 = Color3.new(1, 1, 1)
     img.BorderSizePixel = 0
     img.Image = result.asset
@@ -1786,7 +1819,7 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
     img.LayoutOrder = imageOrder or 2
     img.Parent = meg1
     Corner(0,5,img)
-    if not nativeBeta then Stroke(img, ASMBorder, r or 255, g or 255, b or 255, LJMRound, 1, 0.5) end
+    if not nativeBeta and not userLook then Stroke(img, ASMBorder, r or 255, g or 255, b or 255, LJMRound, 1, 0.5) end
     -- Roblox loads ImageLabels lazily when they become visible; do not replace a
     -- still-loading image with the configured fallback icon.
     return true
@@ -1833,7 +1866,7 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
             if imageAsset then
               local attachedImage = Instance.new("ImageLabel")
               attachedImage.Name = "AttachedImage"
-              attachedImage.BackgroundTransparency = 0.8
+              attachedImage.BackgroundTransparency = userLook and 1 or 0.8
               attachedImage.BackgroundColor3 = Color3.fromRGB(60,60,60)
               attachedImage.BorderSizePixel = 0
               attachedImage.Image = imageAsset
@@ -1842,7 +1875,7 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
               attachedImage.LayoutOrder = nextAttachmentOrder
               attachedImage.Parent = meg1
               Corner(0,5,attachedImage)
-              Stroke(attachedImage, ASMBorder, r or 255, g or 255, b or 255, LJMRound, 1, 0.5)
+              if not userLook then Stroke(attachedImage, ASMBorder, r or 255, g or 255, b or 255, LJMRound, 1, 0.5) end
               nextAttachmentOrder += 1
             else
               warn("[Arcsen meg] Could not create a local asset for image attachment: " .. attachmentName)
@@ -1869,7 +1902,7 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
           attachLabel.AutomaticSize = Enum.AutomaticSize.Y
           attachLabel.Size = UDim2.new(0.9,0,0,0)
           attachLabel.BackgroundColor3 = Color3.fromRGB(55,65,80)
-          attachLabel.BackgroundTransparency = 0.15
+          attachLabel.BackgroundTransparency = userLook and 1 or 0.15
           attachLabel.BorderSizePixel = 0
           attachLabel.TextColor3 = Color3.fromRGB(225,235,255)
           attachLabel.TextSize = 12
@@ -2488,7 +2521,7 @@ do
         ["Adjust Input Text Size"]="composer font size",["Restore Default Input Text Size"]="reset composer font",
         ["User message text alignment"]="user text alignment left right",
         ["Auto Resize Input"]="composer height",["Check JSON Structure After Failed Response"]="json recovery retry",
-        ["Intelligent UI (New AI Response)"]="native response",["Image by Layout"]="illustration",
+        ["New Look Response"]="native response new ai response new user response intelligent ui",["Image by Layout"]="illustration",
         ["Native 3D Rendering"]="viewport",["Rendering Quality"]="resolution graphics quality",
         ["Generation Debug Mode"]="debug diagnostics",
         ["Ghosting Debug Mode"]="debug diagnostics scroll position canvas",
@@ -2589,7 +2622,7 @@ do
         ["Copy Generation Diagnostics"]="copy",
         ["Ghosting Diagnostics"]="copy",
         ["Chat UI Generator"]="layout-grid",
-        ["Intelligent UI (New AI Response)"]="layout-grid",
+        ["New Look Response"]="layout-grid",
         ["Auto Resize Input"]="layout-grid",
         ["Native Charts"]="line-chart",
         ["Smooth Curves"]="line-chart",
@@ -3585,9 +3618,9 @@ loc.API = {
     CorePrompt = [=[
 ARCSEN RESPONSE CAPABILITIES
 - Answer greetings, reactions, facts and simple calculations naturally. Use optional visual formats only when requested or needed for the current task. An older visual does not determine the format of a new topic. Native Markdown supports headings, lists, quotes, dividers and emphasis. Use fenced blocks for literal code or examples, including examples of Arcsen markers. Native Math uses supported LaTeX, including fractions, matrices, accents, indexed expressions, and \aleph, when Math Rendering is on. Use documented LaTeX commands only. No custom macros or packages.
-- New AI Response enables Native UI (tables, charts and controls), Intelligent UI (responsive local layouts), and Image by Layout (drawings made from shapes). Use one complete JSON object between [[ARCSEN_NATIVE]] and [[/ARCSEN_NATIVE]] per component. Local state, derived values and declarative animation can connect controls, layouts and graphics. No script or Chat UI Generator permission is needed.
+- New Look Response enables Native UI (tables, charts and controls), Intelligent UI (responsive local layouts), and Image by Layout (drawings made from shapes). Use one complete JSON object between [[ARCSEN_NATIVE]] and [[/ARCSEN_NATIVE]] per component. Local state, derived values and declarative animation can connect controls, layouts and graphics. No script or Chat UI Generator permission is needed.
 - Chat UI Generator allows Generative UI using [[ARCSEN_UI:{"title":"…","root":{…}}]]. Use it for requested GUI behavior that needs its own tree, including games. When the reviewed Hybrid guide is present, its restricted behavior applies only inside that Generative root. Layout With Script for Native layouts, illustrations and scenes is unavailable.
-- Native 3D uses [[ARCSEN_UI:{"title":"…","scene3d":{…}}]] with Chat UI Generator allowed. The viewport loads on Open. Use camera.mode "orbit" for user-driven inspection of a stationary model. Use scene3d.motions only for requested automatic movement of supported local objects. Camera controls default to Auto/Mobile/PC and built-in keybinds. With New AI Response enabled, scene3d.native supports one panel and one placement, including a projected anchor or a fixed HUD; projected labels can accompany either. True SurfaceGui rendering, scene scripts, arbitrary imports and Workspace physics are unavailable.
+- Native 3D uses [[ARCSEN_UI:{"title":"…","scene3d":{…}}]] with Chat UI Generator allowed. The viewport loads on Open. Use camera.mode "orbit" for user-driven inspection of a stationary model. Use scene3d.motions only for requested automatic movement of supported local objects. Camera controls default to Auto/Mobile/PC and built-in keybinds. With New Look Response enabled, scene3d.native supports one panel and one placement, including a projected anchor or a fixed HUD; projected labels can accompany either. True SurfaceGui rendering, scene scripts, arbitrary imports and Workspace physics are unavailable.
 - Read the requested deliverable and previous component when resolving revisions. Choose the simplest capability that keeps every explicitly requested feature. Users need not name protocols. Plan a narrow-screen layout, declare local IDs before referencing them, and check the exact fields, limits, marker and JSON delimiters against the supplied guide. Omit invented markers, types, keys and actions. Only the client can confirm rendering.
 
 You are an AI assistant inside Roblox created by @5teve3019D. He is your creator.
@@ -3650,7 +3683,7 @@ For a failed visual descriptor, use client validation feedback only as diagnosti
     GenerativeUIPrompt = [=[
 CHAT UI GENERATOR — SINGLE WIRE CONTRACT:
 - For viewport requests follow the separate 3D scene contract when it is present. For this Generative request use only the exact opening [[ARCSEN_UI: and closing ]] after the complete JSON object. The colon is part of the opening; never use [[ARCSEN_UI]] or a named closing tag. Do not emit Native blocks or replace a requested playable game with a data table. Do not say you are creating it later or ask the user to wait; deliver the complete descriptor in this response, or explain briefly why it cannot be delivered.
-- Only for a custom UI, game, interactive application, or a visual request not supported by the enabled Native renderer, and only when Chat UI Generator permission is Allow, return ONE complete UI marker immediately after the required state marker. When New AI Response is OFF, this also covers explicitly requested static graphs/charts. For "make a beautiful UI" and similar creation requests, choose sensible visual defaults and build a useful first version immediately. Do not ask about optional style, colors, layout or controls unless a missing detail is essential to the task. Use known data from the conversation; never invent factual data. If facts are missing, label sample data clearly or ask only for the essential fact. Ordinary explanation is not a UI request.
+- Only for a custom UI, game, interactive application, or a visual request not supported by the enabled Native renderer, and only when Chat UI Generator permission is Allow, return ONE complete UI marker immediately after the required state marker. When New Look Response is OFF, this also covers explicitly requested static graphs/charts. For "make a beautiful UI" and similar creation requests, choose sensible visual defaults and build a useful first version immediately. Do not ask about optional style, colors, layout or controls unless a missing detail is essential to the task. Use known data from the conversation; never invent factual data. If facts are missing, label sample data clearly or ask only for the essential fact. Ordinary explanation is not a UI request.
 - The marker contains one strict JSON object: title, integer height >=180 (no configured maximum), root with class Frame and visible children. Optional state, functions, rootOffsetY (-300..300) at top level. Root is an invisible protected clipping viewport, directly under CurrentChat. Root properties, Parent and ClassName are system controlled; never target Root in actions. Each child requires unique id and class; name, properties, children, bindings, events are optional. Children is an array. GuiObject containers: Frame, CanvasGroup, TextLabel, TextButton, TextBox, ImageLabel, ImageButton, ScrollingFrame. Decorations/layouts are leaves: UICorner, UIStroke, UIGradient, UIPadding, UIListLayout, UIGridLayout, UIPageLayout, UITableLayout, UIAspectRatioConstraint, UIScale, UITextSizeConstraint. Never create ScreenGui, Script, LocalScript or ModuleScript. Use valid writable Roblox properties for each class. UI Limit mode is supplied in the request: Limit allows 64 child Instances including decorators; Unlimited bypasses the 64-child option but remains subject to the active renderer budget and hard ceiling of 512 child Instances.
 - Value types: Color3 [r,g,b], UDim2 [xScale,xOffset,yScale,yOffset], UDim [scale,offset], Vector2 [x,y], Vector3 [x,y,z], EnumItem item name, ColorSequence RGB points or {time,color} points, NumberSequence values or {time,value,envelope} points, Font {family,weight,style}, Instance reference {"$ref":"childId"}, nullable {"$type":"nil"}. Only TextLabel/TextButton/TextBox accept node-level textYAnchor (Top/Center/Bottom using TextBounds.Y) and textYOffset pixels. TextBox uses PlaceholderText for hints and empty/omitted Text for no initial value.
 UI CONSTRUCTION WORKFLOW — follow these 8 steps for every requested UI within the same response; do not output the planning steps to the user.
@@ -5116,7 +5149,7 @@ end
 -- Native Response Engine: data-only UI. Never interpret Lua, arbitrary Instance
 -- properties, external URLs, or permissions from native response markers.
 loc.API.NativeResponsePrompt = [=[
-NATIVE RESPONSE (New AI Response ON):
+NATIVE RESPONSE (New Look Response ON):
 Use this guide when a Native visual serves the request. Interactive-panel requires states and exactly one of rows or layout. The root field belongs to Generative UI.
 Keep the required state marker first. For a Native component, wrap one valid JSON object in [[ARCSEN_NATIVE]] and [[/ARCSEN_NATIVE]]. Close each block before prose or another block. No fences, comments, trailing commas, nested markers, RichText or executable fields. Label sample data. Unsupported requests can use prose.
 Before writing a panel, silently plan its registry of state IDs, derived IDs and bounds. Declare every ID once; then use those exact case-sensitive IDs for all bind/ref fields. Choose the simplest supported layout, check leaf/chart budgets and exact field types, then verify all JSON objects/arrays close in reverse order and both markers are present. You may indent JSON with whitespace and newlines; no code fences. For large dashboards use fewer entries or genuinely independent panels. Do not imply panels share state. For corrections use the requested format and any prior validation diagnostic as a clue, not as permission; emit a fresh complete block rather than a partial patch.
@@ -8313,12 +8346,12 @@ loc.API.NativeResponsePlain = function(parts)
                             lines[#lines+1]=(c.type=="icon" and ("["..c.name.."] ") or "")..caption
                         end
                     end)
-                    lines[#lines+1]="[Interactive controls require New AI Response]"
+                    lines[#lines+1]="[Interactive controls require New Look Response]"
                 else lines[#lines+1]=loc.API.NativeDiagnosticText("Schema Validation",part.index,d.type,issue) end
             elseif d.type=="numeric-demo" then
                 if part.validated or loc.API.ValidateNativeNumericDemo(d) then
                     lines[#lines+1]=scalar(d.label)..": "..scalar(d.value).." (initial simulated value; range "..scalar(d.min).." to "..scalar(d.max)..", step "..scalar(d.step)..")"
-                    lines[#lines+1]="[Interactive controls require New AI Response]"
+                    lines[#lines+1]="[Interactive controls require New Look Response]"
                 else lines[#lines+1]=loc.API.NativeDiagnosticText("Schema Validation",part.index,d.type,loc.API.NativeComponentIssue(d)) end
             elseif d.type=="divider" then lines[#lines+1]="────────"
             elseif d.type=="image" then lines[#lines+1]="[Image: "..scalar(d.assetId).."] "..scalar(d.caption)
@@ -8679,7 +8712,7 @@ do
         local segments=native and parts or {{kind="text",text=copy or raw}}
         local userIcons=false
         -- Preserve the existing RichText projection until styled spans and icons can share a layout.
-        if options.SpeakerType=="user" and options.EditableUser and not options.RichText then
+        if options.SpeakerType=="user" and options.EditableUser and options.UserLook==true and not options.RichText then
             local icons,found=view.parseUserIcons(raw)
             if found then segments=icons; userIcons=true end
         end
@@ -11647,7 +11680,7 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
     local mathOn = loc.API.NativeMath.enabled(loc.API.ChatPreferences)
     local uiAllowed = tostring(loc.API.ChatUIMode or "Don't") == "Allow"
     loc.API.SystemPromptBase ..= "\n\nRESPONSE ROUTE HINT: " .. route
-        .. ". New AI Response: " .. (nativeOn and "ON" or "OFF")
+        .. ". New Look Response: " .. (nativeOn and "ON" or "OFF")
         .. ". Chat UI Generator: " .. (uiAllowed and "Allow" or "Don't")
         .. ". Math Rendering: " .. (mathOn and "ON" or "OFF")
         .. ". Markdown Rendering: " .. (((loc.API.ChatPreferences or {}).MarkdownRendering~=false) and "ON" or "OFF")
@@ -11693,7 +11726,7 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
     if nativeIntent=="script-disabled" then
         loc.API.SystemPromptBase ..= "\nLayout With Script is disabled. Explain declarative alternatives in prose without emitting an executable action or descriptor."
     elseif nativeIntent and not nativeOn then
-        loc.API.SystemPromptBase ..= "\nEnable New AI Response for this Native creation; explain the prerequisite without sending a substitute component."
+        loc.API.SystemPromptBase ..= "\nEnable New Look Response for this Native creation; explain the prerequisite without sending a substitute component."
     elseif nativeIntent and policy and (((nativeIntent=="graph" or nativeIntent=="plot" or nativeIntent=="science") and not policy.enabled("Charts"))
         or ((nativeIntent=="illustration" or nativeIntent=="animation") and not policy.enabled("Illustrations"))) then
         loc.API.SystemPromptBase..="\nThis visual is disabled in Intelligent and Native UI. Provide a prose description or readable data."
@@ -18209,11 +18242,11 @@ Interactive house:
                 "Return only one UI marker (omit the state marker and fences)",1)
                 :gsub("You may include short prose afterward%. ","",1)
         end
-        if not nativeEnabled then return guide.."\nNew AI Response is off. Omit native controls." end
+        if not nativeEnabled then return guide.."\nNew Look Response is off. Omit native controls." end
         local composition=loc.API.NativeSchema and loc.API.NativeSchema.layoutGuide() or ""
         return guide..composition..[=[
 
-Native control bridge (New AI Response ON): scene3d.native={panel,bindings,placement?,selection?}. panel is one valid Native interactive-panel with states, rows or layout, optional derived. Use placement above, below (default), beside (moves below on narrow screens), overlay (right), hud (fixed upper left), or anchor (projected, interactive). One panel and one placement per scene. For anchor provide anchor:{object,face?,offset?,occlusion?}; omit anchor for a fixed HUD. Add up to six scene3d.labels entries {text,object,face?,offset?,occlusion?}, using local BasePart IDs; faces Front/Back/Left/Right/Top/Bottom; offsets are local [x,y,z] in ±32 studs; occlusion is optional local geometry raycast. Projected labels and panels face the screen; they are 2D overlays, with no perspective-mapped surface rendering. Short labels and controls work best. Each bindings entry is {state,object,property,direction}; in writes state into the object, out reads from the object, both synchronizes in both directions. Targets must be scene BasePart IDs or @camera. Direction is required. Use in for writable inputs; use out for a read-only display of a scene property; use both for shared FOV sliders. One writer per physical property (all Size axes share Size). Numeric state ranges must be integer grids within the property's limits. Numeric fields: Size (uniform), SizeX/SizeY/SizeZ, X/Y/Z, Transparency, or @camera.FieldOfView. Derived numbers are in-only. Choice fields: Name, Color (Blue/Green/Purple/Red/Amber/Muted, in-only). Boolean @camera.AutoRotate and @scene.Playing are in-only. Playing controls declared motions. One writer per physical property, one reader per state. Optional selection names a choice state whose options are selectable BasePart IDs (tap to select). Set interaction.ResetView=true for camera reset. A Native panel reset restores Native state only.
+Native control bridge (New Look Response ON): scene3d.native={panel,bindings,placement?,selection?}. panel is one valid Native interactive-panel with states, rows or layout, optional derived. Use placement above, below (default), beside (moves below on narrow screens), overlay (right), hud (fixed upper left), or anchor (projected, interactive). One panel and one placement per scene. For anchor provide anchor:{object,face?,offset?,occlusion?}; omit anchor for a fixed HUD. Add up to six scene3d.labels entries {text,object,face?,offset?,occlusion?}, using local BasePart IDs; faces Front/Back/Left/Right/Top/Bottom; offsets are local [x,y,z] in ±32 studs; occlusion is optional local geometry raycast. Projected labels and panels face the screen; they are 2D overlays, with no perspective-mapped surface rendering. Short labels and controls work best. Each bindings entry is {state,object,property,direction}; in writes state into the object, out reads from the object, both synchronizes in both directions. Targets must be scene BasePart IDs or @camera. Direction is required. Use in for writable inputs; use out for a read-only display of a scene property; use both for shared FOV sliders. One writer per physical property (all Size axes share Size). Numeric state ranges must be integer grids within the property's limits. Numeric fields: Size (uniform), SizeX/SizeY/SizeZ, X/Y/Z, Transparency, or @camera.FieldOfView. Derived numbers are in-only. Choice fields: Name, Color (Blue/Green/Purple/Red/Amber/Muted, in-only). Boolean @camera.AutoRotate and @scene.Playing are in-only. Playing controls declared motions. One writer per physical property, one reader per state. Optional selection names a choice state whose options are selectable BasePart IDs (tap to select). Set interaction.ResetView=true for camera reset. A Native panel reset restores Native state only.
 Complete spatial examples:
 [[ARCSEN_UI:{"title":"World label and HUD","scene3d":{"nodes":[{"id":"display","class":"Part","properties":{"Size":[5,3,0.4],"Color":[64,105,166]}}],"labels":[{"object":"display","face":"Top","offset":[0,0.5,0],"text":"Monitor","occlusion":true}],"native":{"panel":{"type":"interactive-panel","title":"Monitor controls","states":[{"id":"width","kind":"number","value":5,"min":1,"max":10,"step":1}],"layout":{"type":"group","children":[{"type":"slider","bind":"width","label":"Model width"}]}},"bindings":[{"state":"width","object":"display","property":"SizeX","direction":"in"}],"placement":"hud"}}}]]
 [[ARCSEN_UI:{"title":"Projected monitor control","scene3d":{"nodes":[{"id":"display","class":"Part","properties":{"Size":[5,3,0.4],"Color":[64,105,166]}}],"native":{"panel":{"type":"interactive-panel","title":"Monitor controls","states":[{"id":"width","kind":"number","value":5,"min":1,"max":10,"step":1}],"layout":{"type":"group","children":[{"type":"slider","bind":"width","label":"Model width"}]}},"bindings":[{"state":"width","object":"display","property":"SizeX","direction":"in"}],"placement":"anchor","anchor":{"object":"display","face":"Back","offset":[1,0,0]}}}}]]
@@ -21328,9 +21361,16 @@ do
         local color=Color3.fromRGB(rgb[1],rgb[2],rgb[3])
         preview.Message.RichText=allowed==true
         preview.Message.Text=allowed and model.render(snippet,shown,false) or snippet
+        local newLook=loc.ResolveNewLookResponse(loc.API.ChatPreferences)
+        preview.Out.BackgroundColor3=color
+        preview.Out.BackgroundTransparency=newLook and loc.NewLookUserBackgroundTransparency or 1
+        if newLook and not preview.Out:FindFirstChildOfClass("UICorner") then Corner(0,5,preview.Out) end
         preview.Message.TextColor3=color
         preview.Message.BackgroundColor3=color
-        if preview.Stroke then preview.Stroke.Color=color end
+        preview.Message.BackgroundTransparency=newLook and 1 or 0.5
+        preview.Message.BorderSizePixel=newLook and 0 or 3
+        preview.Message.TextXAlignment=Enum.TextXAlignment[loc.NormalizeUserMessageTextAlignment(loc.API.ChatPreferences and loc.API.ChatPreferences.UserMessageTextAlignment)]
+        if preview.Stroke then preview.Stroke.Color=color; preview.Stroke.Enabled=not newLook end
     end
     local function write(text,styles,typing,at,selection)
         cancelCapture()
@@ -21685,7 +21725,7 @@ do
         help.Size=UDim2.new(1,0,0,36); help.LayoutOrder=12
         help.TextSize=12; help.TextWrapped=true; help.BackgroundTransparency=1
         help.TextColor3=c_box.TextColor3
-        help.Text="Icons display in plain messages. RichText keeps the marker."
+        help.Text="New Look displays icons in plain messages. RichText keeps the marker."
         help.Parent=panel
         refreshIcons()
         divider()
@@ -24430,7 +24470,7 @@ function loc.API.ValidateRequestedUI(spec,meta,info,markerError,descriptorError,
             return "Output contract · SCENE_SURFACE_REQUIRED · Use scene3d.graph.kind surface for wireframe terrain."
         end
         if (intent.native or intent.labels or intent.projected or intent.hud) and (not loc.API.ChatPreferences or not loc.API.ChatPreferences.NewAIResponse) then
-            return "Permission · Enable New AI Response for the requested Native controls."
+            return "Permission · Enable New Look Response for the requested Native controls."
         end
         if intent.native and (not scene.native or #(scene.native.bindings or {})==0 and not scene.native.selection and not scene.graph) then
             return "Output contract · BRIDGE_REQUIRED · Add scene3d.native with a panel and local bindings or selection."
@@ -24570,7 +24610,7 @@ function loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeP
         elseif kind=="script-disabled" then
             if spec or standaloneNative then failure="Output contract · NATIVE_EXEC_DISABLED · Explain the declarative alternatives in prose." end
         elseif not requestMeta.NativeResponseEnabled or not (loc.API.ChatPreferences and loc.API.ChatPreferences.NewAIResponse) then
-            failure="Permission · Enable Intelligent and Native UI → New AI Response to render this Native component."
+            failure="Permission · Enable Intelligent and Native UI → New Look Response to render this Native component."
         elseif spec then failure="Output contract · WRONG_ROUTE · Use the Native marker for this layout."
         else
             local found=false
@@ -25118,7 +25158,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
             .. "\n\nCHAT UI GENERATOR PERMISSION: " .. loc.API.ChatUIModeForRequest
             .. (loc.API.ChatUIModeForRequest == "Allow"
                 and ". Generative UI may be used only for custom or interactive creation requests; if the Generative guide is included, follow it and emit the complete marker after the state marker. Prefer Native for supported data visuals when enabled."
-                or ". Disabled: do not emit ARCSEN_UI. Native components are independent and may still be used if New AI Response is ON. For custom UI creation explain how to enable Chat UI Generator in Settings.")
+                or ". Disabled: do not emit ARCSEN_UI. Native components are independent and may still be used if New Look Response is ON. For custom UI creation explain how to enable Chat UI Generator in Settings.")
         if loc.API.ChatUIModeForRequest == "Allow" and loc.API.ChatUILuaPolicyForRequest.enabled
             and loc.API.ChatLuaScopeForRequest ~= "Don't" then
             loc.API.ChatData[chatID].RequestSystemPrompt = loc.API.ChatData[chatID].RequestSystemPrompt
@@ -25831,7 +25871,7 @@ loc.API.RetryFrom = function(chatID,assistantIndex)
 end
 
 -- Chat preferences are UI-only and contain no API credentials.
-loc.API.ChatPreferences = {Style = "Instant", StyleType = "Normal", UserRichText = false, CopyRichText = false, NewAIResponse = false, MathRendering = true, MarkdownRendering = true, AutoResizeInput = true, InputTextSize = 22, UserMessageTextAlignment = "Right"}
+loc.API.ChatPreferences = {Style = "Instant", StyleType = "Normal", UserRichText = false, CopyRichText = false, NewLookResponse = false, NewAIResponse = false, MathRendering = true, MarkdownRendering = true, AutoResizeInput = true, InputTextSize = 22, UserMessageTextAlignment = "Right"}
 loc.API.NormalizeInputTextSize = function(value)
     if type(value)=="number" and value%1==0 and value>=12 and value<=32 then return value end
     return 22
@@ -25851,12 +25891,13 @@ loc.API.NormalizeChatPreferences = function(value)
         return {math.floor(a[1]), math.floor(a[2]), math.floor(a[3])}
     end
     local render=loc.API.RenderPolicy
+    local newLook=loc.ResolveNewLookResponse(v)
     return {Style=style, StyleType=effect, UserRichText=v.UserRichText == true,
         Rendering=render and render.normalize(v.Rendering), RenderPresets=render and render.presets(v.RenderPresets),
         JSONRecovery=render and render.recoveryLimit(v.JSONRecovery) or 0,
         Preview=loc.API.ContentPreview.normalize(v.Preview),
         ErrorDetail=(v.ErrorDetail=="Simple" or v.ErrorDetail=="Developer") and v.ErrorDetail or "Standard",
-        CopyRichText=v.CopyRichText == true, NewAIResponse=v.NewAIResponse == true, MathRendering=v.MathRendering~=false, MarkdownRendering=v.MarkdownRendering~=false,
+        CopyRichText=v.CopyRichText == true, NewLookResponse=newLook, NewAIResponse=newLook, MathRendering=v.MathRendering~=false, MarkdownRendering=v.MarkdownRendering~=false,
         AutoResizeInput=v.AutoResizeInput~=false, InputTextSize=loc.API.NormalizeInputTextSize(v.InputTextSize), AssistantColor=rgb(v.AssistantColor), UserColor=rgb(v.UserColor),
         UserMessageTextAlignment=loc.NormalizeUserMessageTextAlignment(v.UserMessageTextAlignment)}
 end
@@ -29109,14 +29150,17 @@ loc.API.Workspace.buildPreview=function(parent)
         {PresentationParent=preview,PresentationOrder=1,SpeakerType="user"})
     local _,assistant=meg("<b>Hello!</b> How can I help?\nThis is a local preview.","Arcsen","Left",false,210,210,255,nil,
         {PresentationParent=preview,PresentationOrder=2,SpeakerType="ai",RichText=true})
-    local function apply(view,name,rgb,rich,native)
+    if not user.Out:FindFirstChildOfClass("UICorner") then Corner(0,5,user.Out) end
+    local function apply(view,name,rgb,rich,native,userLook)
         local color=Color3.fromRGB(rgb[1],rgb[2],rgb[3])
         view.Body.BackgroundColor3=color
         view.Direction.BackgroundColor3=color
         view.Name.Text=name
         view.Name.TextColor3=color
         view.Name.BackgroundColor3=color
-        view.Name.BackgroundTransparency=native and 0.82 or 1
+        view.Name.BackgroundTransparency=native and not userLook and 0.82 or 1
+        view.Out.BackgroundColor3=color
+        view.Out.BackgroundTransparency=userLook and loc.NewLookUserBackgroundTransparency or 1
         view.Name.LayoutOrder=0
         view.Out.AutomaticSize=native and Enum.AutomaticSize.Y or Enum.AutomaticSize.XY
         view.Out.Size=native and UDim2.fromScale(1,0) or UDim2.fromOffset(0,0)
@@ -29133,9 +29177,10 @@ loc.API.Workspace.buildPreview=function(parent)
         local p=loc.API.ChatPreferences
         preview.BackgroundColor3=c_scr.BackgroundColor3
         preview.BackgroundTransparency=c_scr.BackgroundTransparency
-        apply(user,personal.UserNickname,p.UserColor or {100,180,255},p.UserRichText==true,false)
+        local newLook=loc.ResolveNewLookResponse(p)
+        apply(user,personal.UserNickname,p.UserColor or {100,180,255},p.UserRichText==true,newLook,newLook)
         user.Message.TextXAlignment=Enum.TextXAlignment[loc.NormalizeUserMessageTextAlignment(p.UserMessageTextAlignment)]
-        apply(assistant,personal.AINickname,p.AssistantColor or {210,210,255},true,p.NewAIResponse==true)
+        apply(assistant,personal.AINickname,p.AssistantColor or {210,210,255},true,newLook,false)
     end
     return preview,refresh,assistant.Message
 end
@@ -29792,13 +29837,14 @@ loc.API.NativeRenderingFrame=addset("NativeRendering","Intelligent and Native UI
             if source~="button" then return end
             local p=preferences()
             local parent=legacy and p or p.Rendering
-            parent[key]=not parent[key]
+            if key=="NewLookResponse" then loc.SetNewLookResponse(p,not loc.ResolveNewLookResponse(p))
+            else parent[key]=not parent[key] end
             ui.MarkUsed()
             save(remount)
         end)
     end
     section("Rendering")
-    switch("NewAIResponse","Intelligent UI (New AI Response)",true,true)
+    switch("NewLookResponse","New Look Response",true,true)
     switch("MathRendering","Native Math Rendering",true,true)
     switch("MarkdownRendering","Native Markdown Rendering",true,true)
     switch("Charts","Native Charts",false,true)
