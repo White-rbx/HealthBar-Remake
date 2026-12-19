@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.6.12 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.6.13 ",
 	channel = "Development",
 	logs = [[
 (Pre: 19/12/2026) Pre.5.8: Pet response-status projection and owned gradient, opt-in character action sounds; Android acceptance pending.
@@ -9,6 +9,7 @@ local ver = {
 (Pre: 19/12/2026) Pre.6.3: grouped Tools, local commands, calculator, compact media transport and direct-select project/playlist UX.
 (Pre: 19/12/2026) Pre.6.4: use the existing Command menus; mount trusted local Calculator and Music in normal chat Body/Direction rows with scoped stacking and cleanup.
 (Pre: 19/12/2026) Pre.6.5: session-owned native music playback while window is hidden, loop, precise volume/speed, responsive loudness history, minute formatting and ASCII Del key.
+(Pre: 19/12/2026) Pre.6.13: native Audio metadata compatibility, full bounded result rendering, read-only unknown endorsement, literal Browser matching; runtime acceptance pending.
 (Pre: 19/12/2026) Pre.6.12: separated In-Script Assets, Roblox-only Discover, documented native audio filters and scoped local search; live API and Android acceptance pending.
 (Pre: 19/12/2026) Pre.6.11: full-window Browser Page, independent icon and caption layout, scoped API diagnostics, raw audio result counts and saved image name filtering; Android UAT pending.
 (Pre: 19/12/2026) Pre.6.10: dedicated Asset Browser Page, Discover-first saved fallback, native API stage diagnostics and Lucide navigation; physical runtime pending.
@@ -32028,9 +32029,20 @@ do
         local function collect(source)
         for _,entry in pairs(source)do
             if (scope==nil or scope=="Combined" or scope=="Script" and entry.builtIn or scope=="User" and not entry.builtIn) and (kind=="All" or entry.kind==kind) and (filter=="All" or filter=="Favorites" and entry.favorite or filter=="Recent" and (entry.recent or 0)>0) then
-                local hay=(entry.title.." "..entry.tags.." "..entry.id.." "..entry.kind):lower()
                 local match=true
-                for _,word in ipairs(words)do if not hay:find(word,1,true)then match=false;break end end
+                if scope~=nil then
+                    -- Browser queries use the entered phrase or an exact numeric ID.
+                    -- Registry category/tags remain metadata, not generated search terms.
+                    local q=query:match("^%s*(.-)%s*$"):lower()
+                    if q~="" then
+                        if q:match("^%d+$") then match=entry.id==q
+                        else match=entry.title:lower():find(q,1,true)~=nil end
+                    end
+                else
+                    -- Preserve the pre-existing picker API used by other native tools.
+                    local hay=(entry.title.." "..entry.tags.." "..entry.id.." "..entry.kind):lower()
+                    for _,word in ipairs(words)do if not hay:find(word,1,true)then match=false;break end end
+                end
                 if match then result[#result+1]=copy(entry)end
             end
         end
@@ -32401,33 +32413,46 @@ do
         local secs=math.floor(duration)
         return string.format("%d:%02d",math.floor(secs/60),secs%60)
     end
+    -- A missing IsEndorsed field is not a positive permission signal. Such entries
+    -- may be rendered as text metadata only; the Browser guards all use/persistence actions.
     function search.normalize(page,filters)
         local out,seen={},{}
         local config=search.filters(filters)
         if type(page)~="table" or not config or (#page==0 and next(page)~=nil) then return nil end
         local range=durationRange(config)
-        local stats={raw=#page,inspected=math.min(#page,40),invalid=0,notEndorsed=0,missingEndorsement=0,duration=0,duplicate=0,limited=0,creator=0}
+        local stats={raw=#page,inspected=math.min(#page,40),invalid=0,notEndorsed=0,missingEndorsement=0,unknownDisplayed=0,endorsedDisplayed=0,duration=0,duplicate=0,limited=0,creator=0}
         for i=1,stats.inspected do
             local v=page[i]
             if type(v)~="table" then stats.invalid=stats.invalid+1
             elseif v.IsEndorsed==false then stats.notEndorsed=stats.notEndorsed+1
-            elseif v.IsEndorsed~=true then stats.missingEndorsement=stats.missingEndorsement+1
-            elseif type(v.Id)~="number" or v.Id<=0 or v.Id>9007199254740991 or v.Id%1~=0 then stats.invalid=stats.invalid+1
+            elseif v.IsEndorsed~=nil and v.IsEndorsed~=true then stats.invalid=stats.invalid+1
             else
-                local id=loc.CharacterArt.assetID(string.format("%.0f",v.Id))
-                local d=durationOf(v.Duration)
-                local matches=(not range.min or d and d>=range.min) and (not range.max or d and d<=range.max)
-                if not id then stats.invalid=stats.invalid+1
-                elseif seen[id] then stats.duplicate=stats.duplicate+1
-                elseif not matches then stats.duration=stats.duration+1
-                elseif config.creator~="" and (type(v.Creator)~="table" or type(v.Creator.Name)~="string" or not v.Creator.Name:lower():find(config.creator:lower(),1,true)) then stats.creator=stats.creator+1
+                local unknown=v.IsEndorsed==nil
+                if unknown then stats.missingEndorsement=stats.missingEndorsement+1 end
+                if type(v.Id)~="number" or v.Id<=0 or v.Id>9007199254740991 or v.Id%1~=0 then stats.invalid=stats.invalid+1
                 else
-                    seen[id]=true
-                    if #out>=8 then stats.limited=stats.limited+1
+                    local id=loc.CharacterArt.assetID(string.format("%.0f",v.Id))
+                    local d=durationOf(v.Duration)
+                    local matches=(not range.min or d and d>=range.min) and (not range.max or d and d<=range.max)
+                    if not id then stats.invalid=stats.invalid+1
+                    elseif seen[id] then stats.duplicate=stats.duplicate+1
+                    elseif not matches then stats.duration=stats.duration+1
+                    elseif config.creator~="" and (type(v.Creator)~="table" or type(v.Creator.Name)~="string" or not v.Creator.Name:lower():find(config.creator:lower(),1,true)) then stats.creator=stats.creator+1
                     else
+                        seen[id]=true
                         local title=clean(v.Title,144) or ("Audio "..id)
                         local creator=type(v.Creator)=="table" and clean(v.Creator.Name,80) or nil
-                        out[#out+1]={key="Audio:"..id,kind="Audio",id=id,title=title,creator=creator,duration=d}
+                        local tags={}
+                        if type(v.Tags)=="table" then
+                            for n=1,math.min(#v.Tags,6)do
+                                local tag=clean(v.Tags[n],40)
+                                if tag then tags[#tags+1]=tag end
+                            end
+                        end
+                        out[#out+1]={key="Audio:"..id,kind="Audio",id=id,title=title,creator=creator,duration=d,
+                            artist=clean(v.Artist,100),audioType=clean(v.AudioType,40),tags=tags,
+                            endorsement=unknown and "Unknown" or "Endorsed",metadataOnly=unknown}
+                        if unknown then stats.unknownDisplayed=stats.unknownDisplayed+1 else stats.endorsedDisplayed=stats.endorsedDisplayed+1 end
                     end
                 end
             end
@@ -32488,8 +32513,8 @@ do
             local items,stats=search.normalize(page,config)
             if not items then diagnostic(scope,"Parsing","SCHEMA_ERROR","Response is not a supported audio result list.");callback(nil,"Roblox returned an unsupported result.");return end
             local code=#items>0 and "OK" or stats.raw==0 and "EMPTY_RESPONSE" or "FILTERED_EMPTY"
-            local detail=string.format("Received: %d | Inspected: %d | Displayed: %d\nNot endorsed: %d | Missing endorsement: %d\nInvalid: %d | Duration: %d | Duplicate: %d | Display limit: %d | Creator: %d | Uninspected: %d\nMore pages: %s. Media load not verified.",
-                stats.raw,stats.inspected,#items,stats.notEndorsed,stats.missingEndorsement,stats.invalid,stats.duration,stats.duplicate,stats.limited,stats.creator,stats.raw-stats.inspected,more and "Yes" or "No")
+            local detail=string.format("Received: %d | Inspected: %d | Displayed: %d\nNot endorsed (excluded): %d | Missing endorsement: %d\nMetadata-only displayed: %d | Endorsed displayed: %d\nInvalid: %d | Duration: %d | Duplicate: %d | Display limit: %d | Creator: %d | Uninspected: %d\nMore pages: %s. Media load not verified.",
+                stats.raw,stats.inspected,#items,stats.notEndorsed,stats.missingEndorsement,stats.unknownDisplayed,stats.endorsedDisplayed,stats.invalid,stats.duration,stats.duplicate,stats.limited,stats.creator,stats.raw-stats.inspected,more and "Yes" or "No")
             diagnostic(scope,"Parsing",code,detail)
             -- A continuation can advance only its own native Pages object, at most four pages.
             -- Consume it only once a request is admitted; never retry an uncertain advance.
@@ -32506,7 +32531,7 @@ do
                     return handle,reason
                 end
             end
-            local caption=#items>0 and ("Roblox · "..#items.." eligible audio results") or stats.raw==0 and "Roblox returned no audio results." or "Roblox results did not pass the asset filters."
+            local caption=#items>0 and ("Received: "..stats.raw.." | Displayed: "..#items..(stats.unknownDisplayed>0 and (" | Metadata only: "..stats.unknownDisplayed) or "")) or stats.raw==0 and "Roblox returned no audio results." or "Roblox results did not pass the asset filters."
             if #items==0 and nextPage then caption=caption.." Next page available." end
             callback(items,caption,nextPage)
         end)
@@ -32822,7 +32847,7 @@ do
         image.Size=UDim2.new(1,0,1,0);image.ScaleType=Enum.ScaleType.Fit;image.Visible=false;image.Image=""
         local detailText=textLabel(details,"AssetBrowserDetails","Select an asset.",16)
         detailText.Size=UDim2.new(1,-8,0,78);detailText.AutomaticSize=Enum.AutomaticSize.Y
-        local previewStatus=textLabel(details,"BrowserPreviewState","",13);previewStatus.Size=UDim2.new(1,-8,0,30)
+        local previewStatus=textLabel(details,"BrowserPreviewState","",13);previewStatus.Size=UDim2.new(1,-8,0,30);previewStatus.AutomaticSize=Enum.AutomaticSize.Y
         local function clearPreview()
             previewEpoch=previewEpoch+1
             if previewConnection then previewConnection:Disconnect();previewConnection=nil end
@@ -32831,6 +32856,10 @@ do
         local function permitted(item)
             return not dead and mounted==old and api.PolicyReadOnly~=true and loc.CharacterArt.visibleTree(root)
                 and (not item or tools.allowed(item.kind))
+        end
+        local function usable(item)
+            return permitted(item) and item~=nil and item.metadataOnly~=true
+                and (item.kind~="Audio" or (item.source~="Roblox" and item.source~="Roblox trending") or item.endorsement=="Endorsed")
         end
         local previewButton=button(details,"BrowserPreview","Preview image","image",function()
             local item=selected
@@ -32853,7 +32882,7 @@ do
         end);previewButton.Size=UDim2.new(1,-8,0,38)
         local actionRow=ui.row(details,"BrowserActions",{
             {"BrowserSave","Save",function()
-                if not selected or not permitted(selected) then return end
+                if not usable(selected) then return end
                 local item=selected;local existing=library.get(item.key)
                 local key,reason
                 if existing then key=existing.key else key,reason=library.add(item.kind,item.id,item.title,"")end
@@ -32861,7 +32890,7 @@ do
             end},
             {"BrowserUse","Use",function()
                 local item=selected
-                if not item or not permitted(item) then return end
+                if not usable(item) then return end
                 local target,chooser
                 if item.kind=="Image" then target,chooser=api.ImageAssetPreviewFrame,api.ChooseLibraryImage
                 else target,chooser=api.AudioAssetPlayerFrame,api.ChooseLibraryAudio end
@@ -32871,7 +32900,7 @@ do
         })
         local favorite=button(details,"BrowserFavorite","Favorite","heart",function()
             local item=selected
-            if not item or not permitted(item) then return end
+            if not usable(item) then return end
             local existing=library.get(item.key)
             if not existing then
                 local key,reason=library.add(item.kind,item.id,item.title,"")
@@ -32973,8 +33002,12 @@ do
             selected=item;detailsOpen=true;filterOpen=false;diagOpen=false
             scrollPosition=list.CanvasPosition;clearPreview()
             detailText.Text=item.title.."\n"..item.kind.." · Roblox ID: "..item.id..(item.creator and ("\nCreator: "..item.creator) or "")..(native.durationText(item.duration) and ("\nDuration: "..native.durationText(item.duration)) or "")
+            if item.artist then detailText.Text=detailText.Text.."\nArtist: "..item.artist end
+            if item.audioType then detailText.Text=detailText.Text.."\nAudio type: "..item.audioType end
+            if item.endorsement then detailText.Text=detailText.Text.."\nEndorsement: "..item.endorsement end
+            if type(item.tags)=="table" and #item.tags>0 then detailText.Text=detailText.Text.."\nTags: "..table.concat(item.tags,", ")end
             mediaIcon.Image=loc.ResolveArcsenIcon(item.kind=="Image" and "image" or "music") or ""
-            previewStatus.Text=item.kind=="Image" and "Image has not been loaded." or "Use opens the audio player; no automatic playback."
+            previewStatus.Text=item.kind=="Image" and "Image has not been loaded." or (item.metadataOnly and "Endorsement not supplied. Metadata only; use, save and favorite unavailable." or "Use opens the native audio player; media access is not verified.")
             refresh(false)
         end
         local function buildTiles()
@@ -32985,7 +33018,8 @@ do
             local width=list.AbsoluteSize.X/loc.API.LayoutUnits.scale(list)
             local cols=view=="Grid" and (width>=540 and 3 or width>=245 and 2 or 1) or 1
             if mode=="History" then cols=1 end
-            local h=cols==1 and 48 or 100
+            local expandedAudio=(mode=="Discover" or nativeMode) and kind~="Image"
+            local h=cols==1 and (expandedAudio and 78 or 48) or (expandedAudio and 132 or 100)
             local n=0
             for i=first,last do
                 local item=rows[i];n=n+1
@@ -33001,9 +33035,16 @@ do
                 glyph.Position=cols==1 and UDim2.fromOffset(8,8) or UDim2.new(0.5,-19,0,8)
                 local pic=gui(b,"AssetThumbnail","ImageLabel");pic.Image="";pic.BackgroundTransparency=1
                 pic.ScaleType=Enum.ScaleType.Fit;pic.Visible=false;pic.Size=glyph.Size;pic.Position=glyph.Position
-                local caption=textLabel(b,"AssetCaption",item.title..(item.source and ("\n"..item.kind.." · "..item.source) or ""),13)
+                local captionText=item.title
+                if item.artist or item.endorsement then
+                    local duration=native.durationText(item.duration)
+                    if item.artist or duration then captionText=captionText.."\n"..(item.artist or "Audio")..(duration and (" · "..duration) or "")end
+                end
+                if item.source then captionText=captionText.."\n"..item.kind.." · "..item.source end
+                if item.metadataOnly then captionText=captionText.." · Metadata only"end
+                local caption=textLabel(b,"AssetCaption",captionText,13)
                 caption.TextXAlignment=cols==1 and Enum.TextXAlignment.Left or Enum.TextXAlignment.Center
-                caption.Size=cols==1 and UDim2.new(1,-50,1,-4) or UDim2.new(1,-8,0,47)
+                caption.Size=cols==1 and UDim2.new(1,-50,1,-4) or UDim2.new(1,-8,0,h-53)
                 caption.Position=cols==1 and UDim2.fromOffset(46,2) or UDim2.fromOffset(4,49)
                 tiles[#tiles+1]={button=b,picture=pic,symbol=glyph,item=item,y=y,height=h}
                 pic:GetPropertyChangedSignal("IsLoaded"):Connect(function()
@@ -33106,6 +33147,10 @@ do
             end
             if selected and detailsOpen then
                 previewButton.Visible=selected.kind=="Image"
+                local enabled=usable(selected)
+                for _,b in ipairs(actionRow)do b.Visible=enabled;b.Active=enabled;b.Interactable=enabled end
+                if actionRow[1] and actionRow[1].Parent then actionRow[1].Parent.Visible=enabled end
+                favorite.Visible=enabled;favorite.Active=enabled;favorite.Interactable=enabled
                 local existing=library.get(selected.key)
                 setCaption(favorite,existing and existing.favorite and "Unfavorite" or "Favorite")
             end
@@ -33129,7 +33174,7 @@ do
                 waiting=false;pendingScope=nil;viewDiagnostic=native.lastDiagnostic("Audio")
                 if result then discoverCache=result else discoverCache={} end
                 mergeDiscover()
-                status.Text=result and #result>0 and "Roblox trending" or message
+                status.Text=result and #result>0 and ("Roblox trending · "..message) or message
                 refresh(true)
             end)
             if handle then discoverAttempted=true;cancel=handle
