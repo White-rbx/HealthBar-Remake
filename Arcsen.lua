@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.6.4 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.6.5 ",
 	channel = "Development",
 	logs = [[
 (Pre: 19/12/2026) Pre.5.8: Pet response-status projection and owned gradient, opt-in character action sounds; Android acceptance pending.
@@ -8,6 +8,7 @@ local ver = {
 (Pre: 19/12/2026) Pre.6.2: authorized native audio playlist, owned UI registry, local permission revocation and confirmed session reset.
 (Pre: 19/12/2026) Pre.6.3: grouped Tools, local commands, calculator, compact media transport and direct-select project/playlist UX.
 (Pre: 19/12/2026) Pre.6.4: use the existing Command menus; mount trusted local Calculator and Music in normal chat Body/Direction rows with scoped stacking and cleanup.
+(Pre: 19/12/2026) Pre.6.5: session-owned native music playback while window is hidden, loop, precise volume/speed, responsive loudness history, minute formatting and ASCII Del key.
 (Pre: 19/12/2026) Pre.5.7: Heartbeat-based character playback independent of texture readiness, native Activated fallback, layered image candidates and local runtime diagnostics. Android acceptance pending.
 (Pre: 19/12/2026) Pre.5.6: native character playback and touch interaction, compact Custom editor, equal History controls, and targeted sibling-layer cleanup. Android acceptance pending.
 (Pre: 19/12/2026) Pre.5.5: independent Custom Mascot/Pet variant menus, lazy native frame editors, per-character session packs and asset diagnostics; Android acceptance pending.
@@ -657,6 +658,7 @@ do
         local isOpen = loc.IsArcsenChatOpen()
         local wasOpen=loc.ChatWasOpen
         loc.ChatWasOpen=isOpen
+        if isOpen~=wasOpen and loc.API.NativeAudioSession then loc.API.NativeAudioSession.windowChanged(isOpen) end
         if isOpen~=wasOpen and loc.SettingsIndex and loc.SettingsIndex.window then loc.SettingsIndex.window(isOpen) end
         if isOpen~=wasOpen and loc.API.RenderPolicy and loc.API.RenderPolicy.monitor then loc.API.RenderPolicy.monitor(isOpen) end
         if not isOpen and wasOpen then
@@ -32252,35 +32254,171 @@ loc.API.ImageAssetPreviewFrame=addset("ImageAssetPreview","Image Asset Preview",
     loc.API.BuildImageAssetPreview(frame,false)
 end,loc.API.ToolsRoot)
 
--- Native, manually selected audio previews; one owned Sound, no automatic playback.
+-- Native audio belongs to the local Arcsen session, not an individual UI frame.
+-- Only explicitly selected, validated playlist assets are played.
+loc.API.NativeAudioSession={}
+do
+    local audio=loc.API.NativeAudioSession
+    local tools,playlist=loc.API.NativeTools,loc.API.NativePlaylist
+    local sound,loadConnection,endConnection
+    local listeners={}
+    local revision=0
+    local requested,paused=false,false
+    local trackID
+    local message="Session playlist · manual playback only."
+    local volume,speed,loop=playlist.volume or 0.25,playlist.speed or 1,playlist.loop==true
+    local destroyed=false
+    local function finite(n) return type(n)=="number" and n==n and n~=math.huge and n~=-math.huge end
+    function audio.formatTime(value)
+        if not finite(value) then value=0 end
+        value=math.max(0,value)
+        if value>=60 then
+            local sec=math.floor(value)
+            return string.format("%d:%02d",math.floor(sec/60),sec%60)
+        end
+        return string.format("%.1fs",math.floor(value*10)/10)
+    end
+    function audio.snapshot()
+        local loaded=sound~=nil and sound.IsLoaded
+        local position,length=0,0
+        if loaded then position=math.max(0,sound.TimePosition);length=math.max(0,sound.TimeLength) end
+        local loudness=sound and loaded and sound.Playing and tonumber(sound.PlaybackLoudness) or 0
+        if not finite(loudness) then loudness=0 end
+        local caption=message
+        if sound then
+            if not loaded then caption="Loading audio…"
+            else
+                local state=paused and "Paused" or (sound.Playing and "Playing" or "Ready")
+                caption=state.." · "..audio.formatTime(position).." / "..audio.formatTime(length)
+            end
+        end
+        return {id=trackID,requested=requested,paused=paused,loaded=loaded==true,playing=sound~=nil and sound.Playing==true,
+            position=position,length=length,loudness=loudness,message=caption,volume=volume,speed=speed,loop=loop}
+    end
+    local function notify()
+        local copy={}
+        for key,fn in pairs(listeners) do copy[key]=fn end
+        for key,fn in pairs(copy) do if listeners[key]==fn then pcall(fn) end end
+    end
+    function audio.watch(fn)
+        local key={};listeners[key]=fn
+        return function() listeners[key]=nil end
+    end
+    function audio.windowChanged() notify() end
+    function audio.stop(reason)
+        tools.releaseAudio(audio.stop)
+        revision+=1;requested=false;paused=false;trackID=nil
+        if loadConnection then loadConnection:Disconnect();loadConnection=nil end
+        if endConnection then endConnection:Disconnect();endConnection=nil end
+        local old=sound;sound=nil
+        if old then pcall(function()old:Stop()end);pcall(function()old:Destroy()end)end
+        message=reason or "Stopped."
+        notify()
+    end
+    function audio.setValues(percent,rate)
+        if not finite(percent) or percent<0 or percent>50 or not finite(rate) or rate<0.5 or rate>2 then
+            return false,"Volume: 0–50%; playback: 0.5–2x."
+        end
+        volume=percent/100;speed=rate;playlist.volume=volume;playlist.speed=speed
+        if sound then
+            local ok=pcall(function()sound.Volume=volume;sound.PlaybackSpeed=speed end)
+            if not ok then audio.stop("Audio settings could not be applied.");return false,"Audio settings unavailable." end
+        end
+        notify();return true
+    end
+    function audio.setLoop(value)
+        if type(value)~="boolean" then return false end
+        loop=value;playlist.loop=value
+        if sound then
+            local ok=pcall(function()sound.Looped=loop end)
+            if not ok then audio.stop("Loop could not be applied.");return false end
+        end
+        notify();return true
+    end
+    function audio.seek(percent)
+        if not sound or not sound.IsLoaded or sound.TimeLength<=0 or not finite(percent) or percent<0 or percent>100 then
+            return false,"Load a track and choose a seek position."
+        end
+        local ok=pcall(function()sound.TimePosition=math.min(sound.TimeLength*percent/100,math.max(0,sound.TimeLength-0.01))end)
+        if ok then notify();return true end
+        return false,"Seek unavailable."
+    end
+    function audio.toggle(id)
+        if destroyed or loc.API.PolicyReadOnly==true or not tools.allowed("Audio") then
+            return false,"Audio playback is disabled."
+        end
+        local item
+        for i=1,playlist.count() do local candidate=playlist.get(i);if candidate.id==id then item=candidate;break end end
+        if not item then return false,"Add a track first." end
+        if sound and trackID==item.id then
+            if requested then
+                if not sound.IsLoaded then audio.stop("Loading cancelled.");return true end
+                local ok=pcall(function()sound:Pause()end)
+                if not ok then audio.stop("Audio could not be paused.");return false end
+                paused=true;requested=false;notify();return true
+            elseif paused then
+                local ok=pcall(function()sound:Resume()end)
+                if not ok then audio.stop("Audio could not be resumed.");return false end
+                paused=false;requested=true;notify();return true
+            end
+        end
+        audio.stop();tools.claimAudio(audio.stop)
+        trackID=item.id;requested=true;paused=false
+        local ticket=revision
+        local ok=pcall(function()
+            sound=Instance.new("Sound");sound.Name="ArcsenAudioPreview"
+            sound.Looped=loop;sound.Volume=volume;sound.PlaybackSpeed=speed
+            sound.SoundId="rbxassetid://"..item.id;sound.Parent=s.SoundService
+            local owned=sound
+            loadConnection=owned:GetPropertyChangedSignal("IsLoaded"):Connect(function()
+                if sound==owned and revision==ticket then notify() end
+            end)
+            endConnection=owned.Ended:Connect(function()
+                if sound==owned and revision==ticket and not loop then audio.stop("Finished · select or play a track.") end
+            end)
+            owned:Play()
+        end)
+        if not ok then audio.stop("Audio preview could not be opened.");return false end
+        notify()
+        task.delay(8,function()
+            if destroyed or ticket~=revision or not sound or not requested then return end
+            if not sound.IsLoaded then audio.stop("Audio unavailable · check asset access or type.") end
+        end)
+        return true
+    end
+    local unwatch=tools.watch("Audio",function(value)if not value then audio.stop("Audio playback revoked.") end end)
+    local unreset=tools.watch("Reset",function()
+        audio.stop("Playlist reset.");audio.setLoop(false);audio.setValues(25,1)
+    end)
+    c_scr.Destroying:Connect(function()
+        destroyed=true;unwatch();unreset();audio.stop("Audio session closed.");listeners={}
+    end)
+end
+
+-- Native audio views subscribe to the shared session; no automatic playback.
 loc.API.BuildAudioAssetPlayer=function(frame,chatMode,viewState)
     ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
-    local tools=loc.API.NativeTools
-    local makeRow=chatMode and loc.API.LocalToolUI.option or o
-    local playlist=loc.API.NativePlaylist
-    local art=loc.CharacterArt
-    local selected,volume,speed=1,playlist.volume or 0.25,playlist.speed or 1
-    if viewState and viewState.trackID then
-        for i=1,playlist.count() do if playlist.get(i).id==viewState.trackID then selected=i;break end end
-    end
+    local tools,playlist,audio=loc.API.NativeTools,loc.API.NativePlaylist,loc.API.NativeAudioSession
+    local nativeUI,art=loc.API.LocalToolUI,loc.CharacterArt
+    local makeRow=chatMode and nativeUI.option or o
+    local selected=1
+    local initial=audio.snapshot()
+    local wanted=initial.id or (viewState and viewState.trackID)
+    if wanted then for i=1,playlist.count() do if playlist.get(i).id==wanted then selected=i;break end end end
     local listUpdate
-    local sound,beat,loadConnection,endConnection
-    local dead,paused,requested=false,false,false
-    local revision=0
-    local elapsedSample=0
+    local beat,dead,elapsedSample=nil,false,0
     local rows={}
     local title=Instance.new("TextLabel")
-    title.Name="AudioSelection"; title.Size=UDim2.new(1,0,0,46)
-    title.BackgroundTransparency=1; title.TextWrapped=true; title.RichText=false
-    title.TextSize=14; title.Font=Enum.Font.SourceSans
-    title.TextColor3=Color3.fromRGB(225,235,247); title.Parent=frame
+    title.Name="AudioSelection";title.Size=UDim2.new(1,0,0,46)
+    title.BackgroundTransparency=1;title.TextWrapped=true;title.RichText=false
+    title.TextSize=14;title.Font=Enum.Font.SourceSans;title.TextColor3=Color3.fromRGB(225,235,247);title.Parent=frame
     local status=Instance.new("TextLabel")
-    status.Name="AudioStatus"; status.Size=UDim2.new(1,0,0,36)
-    status.BackgroundTransparency=1; status.TextWrapped=true; status.RichText=false
-    status.TextSize=13; status.TextColor3=Color3.fromRGB(187,206,219); status.Parent=frame
+    status.Name="AudioStatus";status.Size=UDim2.new(1,0,0,36)
+    status.BackgroundTransparency=1;status.TextWrapped=true;status.RichText=false
+    status.TextSize=13;status.TextColor3=Color3.fromRGB(187,206,219);status.Parent=frame
     local meter=Instance.new("Frame")
-    meter.Name="LoudnessHistory"; meter.Size=UDim2.new(1,0,0,38)
-    meter.BackgroundColor3=Color3.fromRGB(22,30,39); meter.ClipsDescendants=true; meter.Parent=frame
+    meter.Name="LoudnessHistory";meter.Size=UDim2.new(1,0,0,76)
+    meter.BackgroundColor3=Color3.fromRGB(22,30,39);meter.ClipsDescendants=true;meter.Parent=frame
     Corner(0,6,meter)
     if not chatMode and tools.registerOwned then
         tools.registerOwned("audio","Audio Asset Player",frame)
@@ -32290,26 +32428,30 @@ loc.API.BuildAudioAssetPlayer=function(frame,chatMode,viewState)
     end
     local progress=Instance.new("TextButton")
     progress.Name="AudioProgress";progress.Text="";progress.BackgroundColor3=Color3.fromRGB(51,61,77)
-    progress.Size=UDim2.new(1,0,0,16);progress.Parent=frame
-    Corner(0,5,progress)
+    progress.Size=UDim2.new(1,0,0,16);progress.Parent=frame;Corner(0,5,progress)
     local fill=Instance.new("Frame")
     fill.Name="AudioProgressFill";fill.BackgroundColor3=Color3.fromRGB(102,199,226)
     fill.Size=UDim2.new(0,0,1,0);fill.Active=false;fill.Interactable=false;fill.Parent=progress;Corner(0,5,fill)
     local bars,history={},{}
-    for i=1,18 do
+    local sampleCount,barWidth=30,0.42/30
+    for i=1,sampleCount do
         local bar=Instance.new("Frame")
-        bar.Name="LoudnessSample"; bar.BorderSizePixel=0
-        bar.BackgroundColor3=Color3.fromRGB(102,199,226)
-        bar.AnchorPoint=Vector2.new(0,0.5)
-        bar.Position=UDim2.new((i-1)/18,2,0.5,0); bar.Size=UDim2.new(1/18,-4,0,0)
-        bar.Parent=meter; bars[i]=bar; history[i]=0
+        bar.Name="LoudnessSample";bar.BorderSizePixel=0;bar.BackgroundColor3=Color3.fromRGB(102,199,226)
+        bar.AnchorPoint=Vector2.new(0.5,0.5);bar.Position=UDim2.new((i-0.5)/sampleCount,0,0.5,0)
+        bar.Size=UDim2.new(barWidth,0,0,0);bar.Active=false;bar.Interactable=false
+        bar.Parent=meter;bars[i]=bar;history[i]=0
     end
     local function clearMeter()
-        for i,bar in ipairs(bars) do history[i]=0; bar.Size=UDim2.new(1/18,-4,0,0) end
+        for i,bar in ipairs(bars) do history[i]=0;bar.Size=UDim2.new(barWidth,0,0,0)end
     end
     local function stopBeat()
-        if beat then beat:Disconnect(); beat=nil end
+        if beat then beat:Disconnect();beat=nil;clearMeter()end
     end
+    local function visible()
+        return not dead and (chatMode and not tools.panelOpen() or not chatMode and tools.panelOpen())
+            and art.visibleTree(frame) and (not loc.IsArcsenChatOpen or loc.IsArcsenChatOpen())
+    end
+    local function allowed()return visible() and loc.API.PolicyReadOnly~=true and tools.allowed("Audio")end
     local function refreshSelection()
         selected=math.max(1,math.min(selected,playlist.count()))
         local item=playlist.get(selected)
@@ -32317,182 +32459,162 @@ loc.API.BuildAudioAssetPlayer=function(frame,chatMode,viewState)
         title.Text=item and string.format("%d/%d · %s\nAsset %s",selected,playlist.count(),item.title,item.id) or "No tracks · add a permitted Audio Asset ID"
         if listUpdate then
             local entries={}
-            for i=1,playlist.count() do local track=playlist.get(i);entries[#entries+1]={key=i,text=track.title} end
+            for i=1,playlist.count() do local track=playlist.get(i);entries[#entries+1]={key=i,text=track.title}end
             listUpdate(entries,selected)
         end
     end
-    local function cleanup(message)
-        tools.releaseAudio(cleanup)
-        revision+=1; requested=false; paused=false
-        stopBeat()
-        if loadConnection then loadConnection:Disconnect(); loadConnection=nil end
-        if endConnection then endConnection:Disconnect(); endConnection=nil end
-        local old=sound; sound=nil
-        if old then pcall(function() old:Stop() end); pcall(function() old:Destroy() end) end
-        clearMeter();fill.Size=UDim2.new(0,0,1,0)
-        if rows.play then rows.play.Button.Text="Play" end
-        if message then status.Text=message end
-    end
-    local function allowed()
-        return not dead and (chatMode or tools.panelOpen()) and tools.allowed("Audio") and art.visibleTree(frame)
-    end
-    local function timeText()
-        if not sound then return "" end
-        local p,d=math.max(0,sound.TimePosition),math.max(0,sound.TimeLength)
-        return string.format("%.1fs / %.1fs",p,d)
-    end
-    local function update()
-        if not sound then return end
-        local fraction=sound.IsLoaded and sound.TimeLength>0 and math.clamp(sound.TimePosition/sound.TimeLength,0,1) or 0
-        fill.Size=UDim2.new(fraction,0,1,0)
-        if not sound.IsLoaded then status.Text="Loading audio…"
-        elseif paused then status.Text="Paused · "..timeText()
-        elseif requested then status.Text=(sound.Playing and "Playing · " or "Ready · ")..timeText()
-        else status.Text="Ready · "..timeText() end
-    end
-    local function sample(dt)
-        if not allowed() or not requested or not sound then cleanup("Audio closed."); return end
-        elapsedSample+=math.min(math.max(dt,0),0.25)
-        if elapsedSample<0.15 then return end
-        elapsedSample=0; update()
-        -- This is a history of native loudness samples, not a frequency spectrum/waveform.
-        local value=sound.IsLoaded and sound.Playing and tonumber(sound.PlaybackLoudness) or 0
-        if not value or value~=value then value=0 end
-        table.remove(history,1); history[#history+1]=math.clamp(value/1000,0,1)
-        for i,bar in ipairs(bars) do bar.Size=UDim2.new(1/18,-4,history[i],0) end
-    end
-    local function startBeat()
-        stopBeat(); elapsedSample=0; beat=s.RunService.Heartbeat:Connect(sample)
+    local function selectTrack(index)
+        if not allowed() or not playlist.get(index) or index==selected then return end
+        audio.stop("Track selected.");selected=index;refreshSelection()
     end
     local function play()
-        if not allowed() then status.Text="Audio playback is disabled or closed."; return end
+        if not allowed() then status.Text="Audio playback is disabled or closed.";return end
         local item=playlist.get(selected)
-        if not item then status.Text="Add a track first."; return end
-        if requested then
-            if sound and sound.IsLoaded then
-                local ok=pcall(function() sound:Pause() end)
-                if not ok then cleanup("Audio could not be paused."); return end
-                paused=true; requested=false; stopBeat(); rows.play.Button.Text="Resume"; update()
-            else cleanup("Loading cancelled.") end
-            return
-        end
-        if sound and paused then
-            local ok=pcall(function() sound:Resume() end)
-            if not ok then cleanup("Audio could not be resumed."); return end
-            paused=false; requested=true; rows.play.Button.Text="Pause"; startBeat(); update(); return
-        end
-        cleanup();tools.claimAudio(cleanup)
-        local ok=pcall(function()
-            sound=Instance.new("Sound"); sound.Name="ArcsenAudioPreview"
-            sound.Looped=false; sound.Volume=volume; sound.PlaybackSpeed=speed
-            sound.SoundId="rbxassetid://"..item.id; sound.Parent=s.SoundService
-            local owned=sound; local ticket=revision
-            loadConnection=owned:GetPropertyChangedSignal("IsLoaded"):Connect(function()
-                if sound==owned and revision==ticket then update() end
-            end)
-            endConnection=owned.Ended:Connect(function()
-                if sound==owned and revision==ticket then cleanup("Finished · select or play a track.") end
-            end)
-            requested=true; paused=false; owned:Play()
-        end)
-        if not ok then cleanup("Audio preview could not be opened."); return end
-        rows.play.Button.Text="Pause"; startBeat(); update()
-        local ticket=revision
-        task.delay(8,function()
-            if dead or ticket~=revision or not sound or not requested then return end
-            if not sound.IsLoaded then cleanup("Audio unavailable · check asset access or type.") end
-        end)
+        local ok,reason=audio.toggle(item and item.id)
+        if not ok and reason then status.Text=reason end
     end
-    local nativeUI=loc.API.LocalToolUI
     local transport=nativeUI.row(frame,"AudioTransport",{
-        {"Previous audio track","‹",function()if selected>1 then cleanup("Track selected.");selected-=1;refreshSelection()end end},
+        {"Previous audio track","‹",function()if selected>1 then selectTrack(selected-1)end end},
         {"Audio playback","Play",play},
-        {"Stop audio","Stop",function()cleanup("Stopped.")end},
-        {"Next audio track","›",function()if selected<playlist.count() then cleanup("Track selected.");selected+=1;refreshSelection()end end}
+        {"Stop audio","Stop",function()audio.stop("Stopped.")end},
+        {"Next audio track","›",function()if selected<playlist.count() then selectTrack(selected+1)end end}
     })
     rows.play={Button=transport[2]}
     local function seek(value)
-        if not sound or not sound.IsLoaded or sound.TimeLength<=0 or not value or value~=value or value<0 or value>100 then
-            status.Text="Load a track and choose a seek position.";return
-        end
-        local ok=pcall(function() sound.TimePosition=math.min(sound.TimeLength*value/100,math.max(0,sound.TimeLength-0.01)) end)
-        if ok then update() else status.Text="Seek unavailable." end
+        if not allowed() then return end
+        local ok,reason=audio.seek(value)
+        if not ok then status.Text=reason end
     end
     progress.Activated:Connect(function(input)
         if not input or not input.Position or progress.AbsoluteSize.X<=0 then return end
         seek(math.clamp((input.Position.X-progress.AbsolutePosition.X)/progress.AbsoluteSize.X,0,1)*100)
     end)
-    local volumeButton,speedButton
     local function cycle(value,options)
-        for i,choice in ipairs(options) do if choice==value then return options[i%#options+1] end end
+        for i,choice in ipairs(options) do if choice==value then return options[i%#options+1]end end
         return options[1]
     end
     local options=nativeUI.row(frame,"AudioControls",{
-        {"Audio volume","Volume "..math.floor(volume*100+0.5).."%",function()
-            volume=cycle(volume,{0,0.1,0.25,0.5});playlist.volume=volume
-            volumeButton.Text="Volume "..math.floor(volume*100+0.5).."%"
-            if sound then pcall(function()sound.Volume=volume end)end
+        {"Audio volume","Volume",function()
+            if not allowed() then return end
+            local state=audio.snapshot();audio.setValues(cycle(state.volume*100,{0,10,25,50}),state.speed)
         end},
-        {"Playback speed","Speed "..speed.."x",function()
-            speed=cycle(speed,{0.5,0.75,1,1.25,1.5,2});playlist.speed=speed;speedButton.Text="Speed "..speed.."x"
-            if sound then pcall(function()sound.PlaybackSpeed=speed end)end
+        {"Playback speed","Speed",function()
+            if not allowed() then return end
+            local state=audio.snapshot();audio.setValues(state.volume*100,cycle(state.speed,{0.5,0.75,1,1.25,1.5,2}))
         end}
     })
-    volumeButton,speedButton=options[1],options[2]
+    local volumeButton,speedButton=options[1],options[2]
+    local loopButton=nativeUI.button(frame,"AudioLoop","Loop: OFF",function()
+        if allowed() then audio.setLoop(not audio.snapshot().loop)end
+    end)
+    loopButton.Size=UDim2.new(1,0,0,34)
+    rows.volume=makeRow(frame,nil,"Volume (%)",false,false,"",false,true,"0–50",nil)
+    rows.speed=makeRow(frame,nil,"Playback speed (x)",false,false,"",false,true,"0.5–2",nil)
+    local feedback=Instance.new("TextLabel")
+    feedback.Name="AudioInputFeedback";feedback.Size=UDim2.new(1,0,0,26);feedback.BackgroundTransparency=1
+    feedback.TextColor3=Color3.fromRGB(255,181,111);feedback.TextWrapped=true;feedback.TextSize=13;feedback.Visible=false;feedback.Parent=frame
+    local function applyValues()
+        if not allowed() then return end
+        local ok,reason=audio.setValues(tonumber(rows.volume.Input.Text),tonumber(rows.speed.Input.Text))
+        feedback.Text=reason or "";feedback.Visible=not ok
+    end
+    makeRow(frame,nil,"Apply audio values",false,true,"Apply",false,false,nil,nil,function(_,source)
+        if source=="button" then applyValues()end
+    end)
+    rows.volume.Input.FocusLost:Connect(function(enter)if enter then applyValues()end end)
+    rows.speed.Input.FocusLost:Connect(function(enter)if enter then applyValues()end end)
     rows.seek=makeRow(frame,nil,"Seek position (%)",false,false,"",false,true,"0–100",nil)
     makeRow(frame,nil,"Apply seek",false,true,"Seek",false,false,nil,nil,function(_,source)if source=="button" then seek(tonumber(rows.seek.Input.Text))end end)
-    listUpdate=nativeUI.selection(frame,"PlaylistList",function(index)
-        if playlist.get(index) and index~=selected then cleanup("Track selected.");selected=index;refreshSelection()end
-    end)
+    listUpdate=nativeUI.selection(frame,"PlaylistList",selectTrack)
     rows.id=makeRow(frame,nil,"Audio Asset ID",false,false,"",false,true,"Numeric ID",function(ui)ui.Input.ClearTextOnFocus=false end)
     rows.name=makeRow(frame,nil,"Track title",false,false,"",false,true,"Optional title",nil)
     makeRow(frame,nil,"Add audio track",false,true,"Add",false,false,nil,nil,function(_,source)
         if source~="button" then return end
         local index,reason=playlist.add(rows.id.Input.Text,rows.name.Input.Text)
-        if index then cleanup("Track added.");selected=index;refreshSelection()else status.Text=reason end
+        if index then audio.stop("Track added.");selected=index;refreshSelection()else status.Text=reason end
     end)
     makeRow(frame,nil,"Remove audio track",false,true,"Remove",false,false,nil,nil,function(_,source)
-        if source=="button" and playlist.remove(selected) then cleanup("Track removed."); refreshSelection() end
+        if source=="button" and playlist.remove(selected) then audio.stop("Track removed.");refreshSelection()end
     end)
     rows.transfer=makeRow(frame,nil,"Playlist descriptor",false,false,"",false,true,"ARC-PLAYLIST/1;…",function(ui)ui.Input.ClearTextOnFocus=false end)
     makeRow(frame,nil,"Export playlist",false,true,"Export",false,false,nil,nil,function(_,source)
         if source=="button" then
             local raw=playlist.export()
-            if raw then rows.transfer.Input.Text=raw; status.Text="Descriptor ready to select and copy."
-            else status.Text="Playlist is empty." end
+            if raw then rows.transfer.Input.Text=raw;status.Text="Descriptor ready to select and copy."
+            else status.Text="Playlist is empty."end
         end
     end)
     makeRow(frame,nil,"Import playlist",false,true,"Import",false,false,nil,nil,function(_,source)
         if source~="button" then return end
         local index,reason=playlist.import(rows.transfer.Input.Text)
-        if index then cleanup("Playlist imported."); selected=index; refreshSelection() else status.Text=reason end
+        if index then audio.stop("Playlist imported.");selected=index;refreshSelection()else status.Text=reason end
     end)
+    local lastVolume,lastSpeed,lastLoop
+    local function syncControls(state,force)
+        if force or lastVolume~=state.volume then
+            lastVolume=state.volume
+            rows.volume.Input.Text=string.format("%.6g",state.volume*100)
+            volumeButton.Text="Volume "..rows.volume.Input.Text.."%"
+        end
+        if force or lastSpeed~=state.speed then
+            lastSpeed=state.speed
+            rows.speed.Input.Text=string.format("%.6g",state.speed)
+            speedButton.Text="Speed "..rows.speed.Input.Text.."x"
+        end
+        if force or lastLoop~=state.loop then lastLoop=state.loop;loopButton.Text=state.loop and "Loop: ON" or "Loop: OFF"end
+    end
+    local function update(state)
+        local fraction=state.loaded and state.length>0 and math.clamp(state.position/state.length,0,1) or 0
+        fill.Size=UDim2.new(fraction,0,1,0);status.Text=state.message
+        rows.play.Button.Text=state.paused and "Resume" or (state.requested and "Pause" or "Play")
+    end
+    local function sample(dt)
+        if not visible() then stopBeat();return end
+        elapsedSample+=math.min(math.max(dt,0),0.25)
+        if elapsedSample<0.08 then return end
+        elapsedSample=0
+        local state=audio.snapshot()
+        if not state.requested or not state.id then stopBeat();return end
+        update(state)
+        -- Actual loudness history, not a frequency spectrum. Nonlinear gain exposes quiet audio.
+        local value=state.playing and math.clamp(math.sqrt(math.max(0,state.loudness)/500),0,1) or 0
+        table.remove(history,1);history[#history+1]=value
+        for i,bar in ipairs(bars) do bar.Size=UDim2.new(barWidth,0,history[i],0)end
+    end
+    local function sync()
+        if not visible() then stopBeat();return end
+        local state=audio.snapshot()
+        if state.id then
+            local item=playlist.get(selected)
+            if not item or item.id~=state.id then
+                for i=1,playlist.count() do if playlist.get(i).id==state.id then selected=i;refreshSelection();break end end
+            end
+        end
+        syncControls(state,false);update(state)
+        if state.requested and state.id then
+            if not beat then elapsedSample=0;beat=s.RunService.Heartbeat:Connect(sample)end
+        else stopBeat()end
+    end
     local watches={}
     local node=frame
     while node do
         local property=node:IsA("GuiObject") and "Visible" or (node:IsA("LayerCollector") and "Enabled")
-        if property then watches[#watches+1]=node:GetPropertyChangedSignal(property):Connect(function()
-            if not allowed() then cleanup("Audio closed.") end
-        end) end
+        if property then watches[#watches+1]=node:GetPropertyChangedSignal(property):Connect(sync)end
         node=node.Parent
     end
-    local unwatch=tools.watch("Audio",function(value)if not value then cleanup("Audio playback revoked.") end end)
+    local unwatch=audio.watch(sync)
     local unreset=tools.watch("Reset",function()
-        cleanup("Playlist reset."); selected=1
-        rows.transfer.Input.Text=""; rows.id.Input.Text=""; rows.name.Input.Text=""; rows.seek.Input.Text=""
-        refreshSelection()
+        selected=1;rows.transfer.Input.Text="";rows.id.Input.Text="";rows.name.Input.Text="";rows.seek.Input.Text=""
+        feedback.Visible=false;refreshSelection();syncControls(audio.snapshot(),true);sync()
     end)
-    local unclose=chatMode and function()end or tools.watch("PanelClosed",function()cleanup("Audio closed.")end)
-    local unopen=chatMode and function()end or tools.watch("PanelOpened",function()
-        volume=playlist.volume or 0.25;speed=playlist.speed or 1
-        volumeButton.Text="Volume "..math.floor(volume*100+0.5).."%";speedButton.Text="Speed "..speed.."x"
-        refreshSelection()
-    end)
+    local unclose=tools.watch("PanelClosed",sync)
+    local unopen=tools.watch("PanelOpened",function()refreshSelection();sync()end)
     frame.Destroying:Connect(function()
-        dead=true; cleanup(); unwatch(); unreset(); unclose(); unopen()
-        for _,connection in ipairs(watches) do connection:Disconnect() end
+        dead=true;stopBeat();unwatch();unreset();unclose();unopen()
+        for _,connection in ipairs(watches) do connection:Disconnect()end
+        -- Destroying a view must not restart or abandon its session-owned Sound.
     end)
-    refreshSelection(); status.Text="Session playlist · manual playback only."
+    refreshSelection();syncControls(initial,true);status.Text=initial.message;sync()
 end
 loc.API.AudioAssetPlayerFrame=addset("AudioAssetPlayer","Audio Asset Player",130,190,255,function(frame)
     loc.API.BuildAudioAssetPlayer(frame,false)
@@ -32656,6 +32778,7 @@ do
         local record=active
         if not record then return end
         active=nil
+        if record.name=="/music" and loc.API.NativeAudioSession then loc.API.NativeAudioSession.stop("Music closed.") end
         detach(record)
         refreshWelcome()
         if loc.API.CommitChatCanvas then loc.API.CommitChatCanvas() end
@@ -32691,13 +32814,13 @@ do
             record.expression=input.Text:sub(1,129);record.result="";result.Text=""
         end)
         input.FocusLost:Connect(function(enter)if enter then evaluate() end end)
-        for _,keys in ipairs({{"7","8","9","/"},{"4","5","6","*"},{"1","2","3","-"},{"0",".","=","+"},{"(",")","^","%"},{"Clear","⌫"}}) do
+        for _,keys in ipairs({{"7","8","9","/"},{"4","5","6","*"},{"1","2","3","-"},{"0",".","=","+"},{"(",")","^","%"},{"Clear","Del"}}) do
             local buttons={}
             for _,key in ipairs(keys) do
                 buttons[#buttons+1]={"CalculatorKey_"..key,key=="%" and "mod" or key,function()
                     if key=="=" then evaluate()
                     elseif key=="Clear" then input.Text="";record.result="";result.Text=""
-                    elseif key=="⌫" then
+                    elseif key=="Del" then
                         local valid,at=pcall(utf8.offset,input.Text,-1)
                         if not valid then at=nil end
                         input.Text=at and input.Text:sub(1,at-1) or ""
@@ -32720,7 +32843,7 @@ do
         local record=active
         if not record or record.chatID~=chatKey() or loc.API.PolicyReadOnly==true or not c_scr.Parent then return false end
         if record.body and record.body.Parent==c_scr then return true end
-        if not loc.CharacterArt.visibleTree(c_scr) then panel.close();return false end
+        if record.name~="/music" and not loc.CharacterArt.visibleTree(c_scr) then panel.close();return false end
         -- Normal chat row, not a full-screen sibling. Backgrounds are real parents;
         -- with Sibling stacking the descendants need no artificially raised ZIndex.
         local body=Instance.new("Frame")
@@ -32762,7 +32885,7 @@ do
         while node do
             local property=node:IsA("GuiObject") and "Visible" or (node:IsA("LayerCollector") and "Enabled")
             if property then record.connections[#record.connections+1]=node:GetPropertyChangedSignal(property):Connect(function()
-                if active==record and not loc.CharacterArt.visibleTree(c_scr) then panel.close() end
+                if active==record and record.name~="/music" and not loc.CharacterArt.visibleTree(c_scr) then panel.close() end
             end) end
             node=node.Parent
         end
@@ -32780,7 +32903,13 @@ do
     function panel.open(name,argument)
         if not titles[name] or loc.API.PolicyReadOnly==true or loc.API.ChatScrollMounting==true
             or not loc.CharacterArt.visibleTree(c_fr) then return false end
-        closeSettings();loc.CloseComposerMore();panel.close()
+        closeSettings();loc.CloseComposerMore()
+        if name=="/music" and active and active.name==name and active.chatID==chatKey()
+            and active.body and active.body.Parent==c_scr then
+            if loc.API.ChatScroll then loc.API.ChatScroll.seek("match",active.body,true) end
+            return true
+        end
+        panel.close()
         local expression=tostring(argument or "")
         active={name=name,chatID=chatKey(),expression=expression:sub(1,129),evaluateOnMount=name=="/cal" and expression:match("%S")~=nil,connections={}}
         if not panel.mount() then panel.close();return false end
@@ -37481,6 +37610,7 @@ More information in discord you can find the link at About or on the ScriptBlox/
         local restricted = status ~= "not_banned"
         loc.API.PolicyReadOnly = restricted
         if restricted and loc.API.Scene3D then loc.API.Scene3D.close() end
+        if restricted and loc.API.NativeAudioSession then loc.API.NativeAudioSession.stop("Audio playback restricted.") end
         if restricted and loc.API.ChatLocalTools then loc.API.ChatLocalTools.close() end
         if restricted then
             new.Active = false
