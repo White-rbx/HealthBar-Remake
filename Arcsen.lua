@@ -1,9 +1,10 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.5.9 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.6.1 ",
 	channel = "Development",
 	logs = [[
 (Pre: 19/12/2026) Pre.5.8: Pet response-status projection and owned gradient, opt-in character action sounds; Android acceptance pending.
 (Pre: 19/12/2026) Pre.5.9: Default Mascot click sound and non-blocking native audio warmup; Android acceptance pending.
+(Pre: 19/12/2026) Pre.6.1: bounded session Learning Lab projects and native Image Asset Preview; no expanded permissions or live connections.
 (Pre: 19/12/2026) Pre.5.7: Heartbeat-based character playback independent of texture readiness, native Activated fallback, layered image candidates and local runtime diagnostics. Android acceptance pending.
 (Pre: 19/12/2026) Pre.5.6: native character playback and touch interaction, compact Custom editor, equal History controls, and targeted sibling-layer cleanup. Android acceptance pending.
 (Pre: 19/12/2026) Pre.5.5: independent Custom Mascot/Pet variant menus, lazy native frame editors, per-character session packs and asset diagnostics; Android acceptance pending.
@@ -31375,6 +31376,108 @@ do
     end
 end
 
+-- Bounded in-memory Learning Lab projects: inert descriptors, never executable content.
+loc.API.LearningProjects={}
+do
+    local projects=loc.API.LearningProjects
+    local items,serial,revision={},0,0
+    projects.MAX=32
+    local modelNames={Pendulum=true,Spring=true,Wave=true}
+    local parameters={[0.5]=true,[1]=true,[1.5]=true,[2]=true}
+    local function nameOf(value)
+        if type(value)~="string" or #value>144 or value:find("[%c|]") then return nil end
+        value=value:match("^%s*(.-)%s*$")
+        local length=utf8.len(value)
+        if not length or length==0 or length>48 then return nil end
+        return value
+    end
+    local function descriptor(name,model,parameter,elapsed)
+        name=nameOf(name)
+        if not name or type(model)~="string" or not modelNames[model]
+            or type(parameter)~="number" or not parameters[parameter]
+            or type(elapsed)~="number" or elapsed~=elapsed or elapsed<0 or elapsed>12 then
+            return nil,"Invalid project name or model parameters."
+        end
+        return {name=name,model=model,parameter=parameter,elapsed=math.floor(elapsed*10+0.5)/10}
+    end
+    local function copy(item)
+        if not item then return nil end
+        return {id=item.id,name=item.name,model=item.model,parameter=item.parameter,elapsed=item.elapsed,
+            created=item.created,updated=item.updated,revision=item.revision}
+    end
+    local function encode(item)
+        return string.format("ARC-LAB/1|%s|%.1f|%.1f|%s",item.model,item.parameter,item.elapsed,item.name)
+    end
+    function projects.count()
+        local count=0
+        for _ in pairs(items) do count+=1 end
+        return count
+    end
+    function projects.bytes()
+        local total=0
+        for _,item in pairs(items) do total+=#encode(item) end
+        return total
+    end
+    function projects.get(id)
+        return copy(items[id])
+    end
+    function projects.create(name,model,parameter,elapsed)
+        local item,reason=descriptor(name,model,parameter,elapsed)
+        if not item then return nil,reason end
+        if projects.count()>=projects.MAX then return nil,"Project limit reached (32)." end
+        serial+=1; revision+=1
+        item.id=serial; item.revision=revision
+        item.created=os.time(); item.updated=item.created
+        items[serial]=item
+        return copy(item)
+    end
+    function projects.rename(id,name)
+        local item=items[id]
+        name=nameOf(name)
+        if not item or not name then return nil,"Choose a project and enter a valid name." end
+        item.name=name; item.updated=os.time(); revision+=1; item.revision=revision
+        return copy(item)
+    end
+    function projects.duplicate(id,name)
+        local item=items[id]
+        if not item then return nil,"Choose a project first." end
+        return projects.create(name,item.model,item.parameter,item.elapsed)
+    end
+    function projects.delete(id)
+        if not items[id] then return false end
+        items[id]=nil; return true
+    end
+    function projects.list(query,sort)
+        query=type(query)=="string" and query:sub(1,144):lower() or ""
+        local result={}
+        for _,item in pairs(items) do
+            if item.name:lower():find(query,1,true) or item.model:lower():find(query,1,true) then
+                result[#result+1]=copy(item)
+            end
+        end
+        table.sort(result,function(a,b)
+            if sort=="Name (A–Z)" then
+                local x,y=a.name:lower(),b.name:lower()
+                if x~=y then return x<y end
+            elseif sort=="Oldest created" then return a.id<b.id
+            elseif a.revision~=b.revision then return a.revision>b.revision end
+            return a.id<b.id
+        end)
+        return result
+    end
+    function projects.export(id)
+        local item=items[id]
+        return item and encode(item) or nil
+    end
+    function projects.import(raw)
+        if type(raw)~="string" or #raw>220 then return nil,"Invalid or oversized project descriptor." end
+        local model,p,t,name=raw:match("^ARC%-LAB/1|([A-Za-z]+)|(%d+%.%d)|(%d+%.%d)|([^|]+)$")
+        if not model then return nil,"Use an ARC-LAB/1 descriptor." end
+        return projects.create(name,model,tonumber(p),tonumber(t))
+    end
+end
+
+
 loc.API.LearningLabFrame=addset("LearningLab","Learning Lab",125,205,185,function(frame)
     ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
     local lab=loc.API.LearningModels
@@ -31462,14 +31565,14 @@ loc.API.LearningLabFrame=addset("LearningLab","Learning Lab",125,205,185,functio
     local function reset()
         pause(); elapsed=0; draw()
     end
-    o(frame,nil,"Model",false,false,model,true,false,nil,function(ui)
+    local modelRow=o(frame,nil,"Model",false,false,model,true,false,nil,function(ui)
         ui.AddSelect("Pendulum"); ui.AddSelect("Spring"); ui.AddSelect("Wave")
     end,function(value,source,ui)
         if source=="select" and lab.sample(value,0,parameter) then
             model=value; ui.Button.Text=value; reset()
         end
     end)
-    o(frame,nil,"Parameter",false,false,"1.0",true,false,nil,function(ui)
+    local parameterRow=o(frame,nil,"Parameter",false,false,"1.0",true,false,nil,function(ui)
         for _,value in ipairs({"0.5","1.0","1.5","2.0"}) do ui.AddSelect(value) end
     end,function(value,source,ui)
         if source=="select" and table.find({"0.5","1.0","1.5","2.0"},value) then
@@ -31498,11 +31601,210 @@ loc.API.LearningLabFrame=addset("LearningLab","Learning Lab",125,205,185,functio
     o(frame,nil,"Reset simulation",false,true,"Reset",false,false,nil,nil,function(_,source)
         if source=="button" then reset() end
     end)
+    -- Save snapshots of only the owned offline model. No disk, chat or provider access.
+    addset("LearningProjects","Saved Projects",125,205,185,function(projectFrame)
+        ListLayout(projectFrame,0,5,"HLeft","VTop","SLayout","FillV")
+        local projects=loc.API.LearningProjects
+        local query,sort,selected="", "Recent activity",nil
+        local index,confirmID,confirmRevision=1,nil,nil
+        local rows={}
+        local label=Instance.new("TextLabel")
+        label.Name="ProjectSelection"; label.Size=UDim2.new(1,0,0,94)
+        label.BackgroundTransparency=1; label.TextWrapped=true; label.RichText=false
+        label.TextSize=14; label.Font=Enum.Font.SourceSans
+        label.TextColor3=Color3.fromRGB(225,235,247); label.Parent=projectFrame
+        local note=Instance.new("TextLabel")
+        note.Name="ProjectFeedback"; note.Size=UDim2.new(1,0,0,34)
+        note.BackgroundTransparency=1; note.TextWrapped=true; note.RichText=false
+        note.TextColor3=Color3.fromRGB(187,206,219); note.TextSize=13
+        note.Text="Session only · copy a descriptor to keep a project outside this session."; note.Parent=projectFrame
+        local function feedback(message) note.Text=message end
+        local function disarm()
+            confirmID=nil; confirmRevision=nil
+            if rows.delete then rows.delete.Button.Text="Delete" end
+        end
+        local function refresh(preferred,position)
+            disarm()
+            local list=projects.list(query,sort)
+            if preferred then
+                for i,item in ipairs(list) do if item.id==preferred then position=i; break end end
+            end
+            index=math.max(1,math.min(position or index,#list))
+            local item=list[index]; selected=item and item.id or nil
+            local count=tostring(projects.count()).."/"..projects.MAX.." · "..projects.bytes().." B (descriptors)"
+            if item then
+                label.Text=string.format("%d/%d · %s\n%s · %.1f · %.1fs · %d B\nUpdated %s\n%s",index,#list,item.name,
+                    item.model,item.parameter,item.elapsed,#projects.export(item.id),os.date("%Y-%m-%d",item.updated),count)
+            else label.Text="No matching projects\n"..count end
+        end
+        rows.search=o(projectFrame,nil,"Find projects",false,false,"",false,true,"Name or model",nil)
+        rows.search.Input:GetPropertyChangedSignal("Text"):Connect(function()
+            query=rows.search.Input.Text; refresh(nil,1)
+        end)
+        o(projectFrame,nil,"Sort projects",false,false,sort,true,false,nil,function(ui)
+            ui.AddSelect("Recent activity"); ui.AddSelect("Oldest created"); ui.AddSelect("Name (A–Z)")
+        end,function(value,source,ui)
+            if source=="select" and (value=="Recent activity" or value=="Oldest created" or value=="Name (A–Z)") then
+                sort=value; ui.Button.Text=value; refresh(selected,1)
+            end
+        end)
+        o(projectFrame,nil,"Previous project",false,true,"Previous",false,false,nil,nil,function(_,source)
+            if source=="button" then refresh(nil,index-1) end
+        end)
+        o(projectFrame,nil,"Next project",false,true,"Next",false,false,nil,nil,function(_,source)
+            if source=="button" then refresh(nil,index+1) end
+        end)
+        rows.name=o(projectFrame,nil,"Project name",false,false,"",false,true,"Name (1–48 characters)",nil)
+        o(projectFrame,nil,"Save current simulation",false,true,"Save",false,false,nil,nil,function(_,source)
+            if source~="button" then return end
+            local item,reason=projects.create(rows.name.Input.Text,model,parameter,elapsed)
+            if item then rows.search.Input.Text=""; query=""; refresh(item.id,1); feedback("Saved current model and time.")
+            else feedback(reason) end
+        end)
+        o(projectFrame,nil,"Open selected project",false,true,"Open",false,false,nil,nil,function(_,source)
+            if source~="button" then return end
+            local item=projects.get(selected)
+            disarm()
+            if not item then feedback("Choose a saved project first."); return end
+            pause(); model=item.model; parameter=item.parameter; elapsed=item.elapsed
+            modelRow.Button.Text=model; parameterRow.Button.Text=string.format("%.1f",parameter)
+            draw(); feedback("Opened "..item.name.." · paused.")
+        end)
+        o(projectFrame,nil,"Rename selected project",false,true,"Rename",false,false,nil,nil,function(_,source)
+            if source~="button" then return end
+            local item,reason=projects.rename(selected,rows.name.Input.Text)
+            if item then refresh(item.id,index); feedback("Renamed project.") else feedback(reason) end
+        end)
+        o(projectFrame,nil,"Duplicate selected project",false,true,"Duplicate",false,false,nil,nil,function(_,source)
+            if source~="button" then return end
+            local item,reason=projects.duplicate(selected,rows.name.Input.Text)
+            if item then rows.search.Input.Text=""; query=""; refresh(item.id,1); feedback("Duplicated project.") else feedback(reason) end
+        end)
+        rows.delete=o(projectFrame,nil,"Delete selected project",false,true,"Delete",false,false,nil,nil,function(_,source,ui)
+            if source~="button" then return end
+            local item=projects.get(selected)
+            if not item then feedback("Choose a saved project first."); disarm(); return end
+            if confirmID~=item.id or confirmRevision~=item.revision then
+                confirmID=item.id; confirmRevision=item.revision; ui.Button.Text="Confirm"
+                feedback("Press Confirm to delete "..item.name.."."); return
+            end
+            projects.delete(item.id); refresh(nil,index); feedback("Project deleted.")
+        end)
+        rows.transfer=o(projectFrame,nil,"Project descriptor",false,false,"",false,true,"ARC-LAB/1|…",function(ui)
+            ui.Input.ClearTextOnFocus=false
+        end)
+        o(projectFrame,nil,"Export descriptor",false,true,"Export",false,false,nil,nil,function(_,source)
+            if source~="button" then return end
+            disarm()
+            local raw=projects.export(selected)
+            if raw then rows.transfer.Input.Text=raw; feedback("Descriptor ready to select and copy.")
+            else feedback("Choose a saved project first.") end
+        end)
+        o(projectFrame,nil,"Import descriptor",false,true,"Import",false,false,nil,nil,function(_,source)
+            if source~="button" then return end
+            local item,reason=projects.import(rows.transfer.Input.Text)
+            if item then rows.search.Input.Text=""; query=""; refresh(item.id,1); feedback("Imported a new paused project.")
+            else disarm(); feedback(reason) end
+        end)
+        local watchers={}
+        local node=projectFrame
+        while node do
+            local property=node:IsA("GuiObject") and "Visible" or (node:IsA("LayerCollector") and "Enabled")
+            if property then
+                watchers[#watchers+1]=node:GetPropertyChangedSignal(property):Connect(function() disarm() end)
+            end
+            node=node.Parent
+        end
+        watchers[#watchers+1]=projectFrame:GetPropertyChangedSignal("Visible"):Connect(function()
+            if projectFrame.Visible then refresh(selected,index) end
+        end)
+        projectFrame.Destroying:Connect(function()
+            for _,connection in ipairs(watchers) do connection:Disconnect() end
+        end)
+        refresh(nil,1)
+    end,frame)
+
     local resize=board:GetPropertyChangedSignal("AbsoluteSize"):Connect(draw)
     frame:GetPropertyChangedSignal("Visible"):Connect(function() if not frame.Visible then pause() else draw() end end)
     frame.Destroying:Connect(function() dead=true; pause(); resize:Disconnect() end)
     draw()
 end)
+
+-- Direct, platform-permitted Image Asset preview. No URL resolution, download or file access.
+loc.API.ImageAssetPreviewFrame=addset("ImageAssetPreview","Image Asset Preview",130,190,255,function(frame)
+    ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
+    local art=loc.CharacterArt
+    local revision=0
+    local dead=false
+    local watches={}
+    local preview=Instance.new("ImageLabel")
+    preview.Name="AssetPreview"; preview.Size=UDim2.new(1,0,0,142)
+    preview.BackgroundColor3=Color3.fromRGB(22,30,39); preview.BackgroundTransparency=0.2
+    preview.ScaleType=Enum.ScaleType.Fit; preview.Visible=false; preview.Image=""
+    preview.Active=false; preview.Interactable=false; preview.Parent=frame
+    Corner(0,6,preview)
+    local status=Instance.new("TextLabel")
+    status.Name="AssetPreviewStatus"; status.Size=UDim2.new(1,0,0,48)
+    status.BackgroundTransparency=1; status.TextWrapped=true; status.RichText=false
+    status.Font=Enum.Font.SourceSans; status.TextSize=13
+    status.TextColor3=Color3.fromRGB(225,235,247)
+    status.Text="Enter a permitted Image Asset ID. Preview uses Roblox's normal asset loading."; status.Parent=frame
+    local idRow=o(frame,nil,"Image Asset ID",false,false,"",false,true,"Numeric ID",function(ui)
+        ui.Input.ClearTextOnFocus=false
+    end)
+    local activeId
+    local loadConnection
+    local function clear(message)
+        revision+=1; activeId=nil
+        if loadConnection then loadConnection:Disconnect(); loadConnection=nil end
+        preview.Visible=false; preview.Image=""
+        if message then status.Text=message end
+    end
+    local function show()
+        if dead or not art.visibleTree(frame) then return end
+        local id=art.assetID(idRow.Input.Text)
+        if not id then clear("Enter a valid numeric Image Asset ID."); return end
+        clear()
+        activeId=id
+        local ticket=revision
+        local source="rbxassetid://"..id
+        status.Text="Loading image…"
+        -- A native IsLoaded observation is the only success signal.
+        local function loaded()
+            if dead or ticket~=revision or activeId~=id or preview.Image~=source then return end
+            if preview.IsLoaded then status.Text="Loaded · "..id end
+        end
+        loadConnection=preview:GetPropertyChangedSignal("IsLoaded"):Connect(loaded)
+        local ok=pcall(function() preview.Image=source; preview.Visible=true end)
+        if not ok then clear("Preview could not be opened."); return end
+        loaded()
+        task.delay(8,function()
+            if dead or ticket~=revision or activeId~=id or not art.visibleTree(frame) then return end
+            if preview.IsLoaded then loaded() else status.Text="Still unavailable · check asset type or access." end
+        end)
+    end
+    o(frame,nil,"Preview image asset",false,true,"Preview",false,false,nil,nil,function(_,source)
+        if source=="button" then show() end
+    end)
+    o(frame,nil,"Clear image preview",false,true,"Clear",false,false,nil,nil,function(_,source)
+        if source=="button" then clear("Preview cleared.") end
+    end)
+    local node=frame
+    while node do
+        local property=node:IsA("GuiObject") and "Visible" or (node:IsA("LayerCollector") and "Enabled")
+        if property then
+            watches[#watches+1]=node:GetPropertyChangedSignal(property):Connect(function()
+                if not art.visibleTree(frame) then clear("Preview closed.") end
+            end)
+        end
+        node=node.Parent
+    end
+    frame.Destroying:Connect(function()
+        dead=true; clear()
+        for _,connection in ipairs(watches) do connection:Disconnect() end
+    end)
+end)
+
 
 loc.API.WorkspaceHistoryFrame=addset("WorkspaceHistory","Chat History",130,190,255,function(frame)
     ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
