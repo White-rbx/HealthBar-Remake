@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.6.7 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.6.8 ",
 	channel = "Development",
 	logs = [[
 (Pre: 19/12/2026) Pre.5.8: Pet response-status projection and owned gradient, opt-in character action sounds; Android acceptance pending.
@@ -9,6 +9,7 @@ local ver = {
 (Pre: 19/12/2026) Pre.6.3: grouped Tools, local commands, calculator, compact media transport and direct-select project/playlist UX.
 (Pre: 19/12/2026) Pre.6.4: use the existing Command menus; mount trusted local Calculator and Music in normal chat Body/Direction rows with scoped stacking and cleanup.
 (Pre: 19/12/2026) Pre.6.5: session-owned native music playback while window is hidden, loop, precise volume/speed, responsive loudness history, minute formatting and ASCII Del key.
+(Pre: 19/12/2026) Pre.6.8: bounded native audio filters, four-page explicit continuation, saved-library filters/favorites, session search history and result metadata; live runtime acceptance pending.
 (Pre: 19/12/2026) Pre.6.7: native Asset Browser, manual saved-library and endorsed Roblox audio metadata search, explicit provider status; live Android API acceptance pending.
 (Pre: 19/12/2026) Pre.6.6: shared bounded offline Asset Library, native Image/Audio and character frame pickers, favorites, recent metadata, manual descriptor transfer and native compatibility presence diagnostics.
 (Pre: 19/12/2026) Pre.5.7: Heartbeat-based character playback independent of texture readiness, native Activated fallback, layered image candidates and local runtime diagnostics. Android acceptance pending.
@@ -32268,13 +32269,16 @@ loc.API.AssetLibraryFrame=addset("AssetLibrary","Asset Library",130,190,255,func
         return false
     end,true,true)
 end,loc.API.ToolsRoot)
--- Native Asset Browser: documented Roblox AudioSearchParams only; no HTTP shim.
--- A search returning metadata is not proof that playback is permitted.
+-- Native Asset Browser: documented Roblox AudioSearchParams + Pages only.
+-- Search metadata is not proof of asset access or playback.
 loc.API.NativeAssetSearch={}
 do
     local search=loc.API.NativeAssetSearch
     local active,nextAllowed=nil,0
     local tools=loc.API.NativeTools
+    local sorts={Relevance=true,MostUsed=true,Trending=true,RecentlyCreated=true,ShortestToLongest=true,LongestToShortest=true}
+    local subtypes={All=true,Music=true,SoundEffect=true}
+    local durations={All={},Short={max=60},Medium={min=60,max=180},Long={min=180}}
     local function allowed()
         return loc.API.PolicyReadOnly~=true and tools.allowed("Audio")
     end
@@ -32285,38 +32289,72 @@ do
         local q=raw:match("^%s*(.-)%s*$")
         return q~="" and q or nil
     end
-    function search.normalize(page)
+    local history={}
+    function search.history()
+        local copy={}
+        for i,q in ipairs(history)do copy[i]=q end
+        return copy
+    end
+    function search.remember(raw)
+        local q=search.query(raw)
+        if not q then return end
+        for i=#history,1,-1 do if history[i]==q then table.remove(history,i)end end
+        table.insert(history,1,q)
+        while #history>6 do table.remove(history)end
+    end
+    function search.clearHistory()history={}end
+    tools.watch("Reset",search.clearHistory)
+    function search.filters(raw)
+        if raw==nil then return {sort="Relevance",subtype="All",duration="All"} end
+        if type(raw)~="table" then return nil end
+        local sort,subtype,duration=raw.sort or "Relevance",raw.subtype or "All",raw.duration or "All"
+        if not sorts[sort] or not subtypes[subtype] or not durations[duration] then return nil end
+        return {sort=sort,subtype=subtype,duration=duration}
+    end
+    local function clean(value,max)
+        if type(value)~="string" or #value>max or value:find("[%c|;<>&]") or not value:match("%S") then return nil end
+        local ok,length=pcall(utf8.len,value)
+        if not ok or not length then return nil end
+        return value
+    end
+    local function durationOf(v)
+        if type(v)=="number" and v>=0 and v<=86400 then return v end
+    end
+    function search.durationText(duration)
+        if not durationOf(duration) then return nil end
+        local secs=math.floor(duration)
+        return string.format("%d:%02d",math.floor(secs/60),secs%60)
+    end
+    function search.normalize(page,filters)
         local out,seen={},{}
-        if type(page)~="table" then return nil end
+        local config=search.filters(filters)
+        if type(page)~="table" or not config then return nil end
+        local range=durations[config.duration]
         for i=1,math.min(#page,40) do
             local v=page[i]
             if type(v)=="table" and v.IsEndorsed==true and type(v.Id)=="number" and v.Id>0
                 and v.Id<=9007199254740991 and v.Id%1==0 then
                 local id=loc.CharacterArt.assetID(string.format("%.0f",v.Id))
-                if id and not seen[id] then
-                    local title=type(v.Title)=="string" and v.Title or ""
-                    local ok,length=pcall(utf8.len,title)
-                    if not ok or not length or #title>144 or title:find("[%c|;<>&]") or not title:match("%S") then title="Audio "..id end
+                local d=durationOf(v.Duration)
+                local matches=(not range.min or d and d>=range.min) and (not range.max or d and d<=range.max)
+                if id and not seen[id] and matches then
+                    local title=clean(v.Title,144) or ("Audio "..id)
+                    local creator=type(v.Creator)=="table" and clean(v.Creator.Name,80) or nil
                     seen[id]=true
-                    out[#out+1]={key="Audio:"..id,kind="Audio",id=id,title=title}
+                    out[#out+1]={key="Audio:"..id,kind="Audio",id=id,title=title,creator=creator,duration=d}
                     if #out>=8 then break end
                 end
             end
         end
         return out
     end
-    function search.start(raw,callback)
-        local q=search.query(raw)
-        if not q then return nil,"Enter a keyword (1–80 bytes)." end
+    local function execute(work,callback,config,index)
         if not allowed() then return nil,"Audio search permission is disabled." end
         if active then return nil,"Previous native search is still running." end
         if os.clock()<nextAllowed then return nil,"Please wait a moment before searching again." end
         local token={cancelled=false,expired=false}
         active=token
         nextAllowed=os.clock()+5
-        local function finish(items,status)
-            if not token.cancelled and not token.expired then callback(items,status) end
-        end
         task.delay(15,function()
             if active==token and not token.cancelled then
                 token.expired=true
@@ -32324,26 +32362,56 @@ do
             end
         end)
         task.spawn(function()
-            local params
-            local ok,page=pcall(function()
+            local ok,page,pages,more=pcall(function()
                 if not allowed() or token.cancelled then return nil end
-                params=Instance.new("AudioSearchParams")
-                params.SearchKeyword=q
-                -- Use the engine's native access and content filters; only the first page.
-                local pages=game:GetService("AssetService"):SearchAudioAsync(params)
-                return pages:GetCurrentPage()
+                local p=work()
+                return p:GetCurrentPage(),p,p.IsFinished==false
             end)
-            if params then pcall(function()params:Destroy()end)end
             if active==token then active=nil end
             nextAllowed=math.max(nextAllowed,os.clock()+2)
             if token.cancelled or token.expired then return end
-            if not allowed() then finish(nil,"Audio search permission is disabled.");return end
-            if not ok then finish(nil,"Roblox audio search unavailable in this environment or temporarily limited.");return end
-            local items=search.normalize(page)
-            if not items then finish(nil,"Roblox returned an unsupported result.");return end
-            finish(items,#items==0 and "No endorsed audio matches." or ("Roblox · "..#items.." endorsed audio results"))
+            if not allowed() then callback(nil,"Audio search permission is disabled.");return end
+            if not ok then callback(nil,"Roblox audio search unavailable in this environment or temporarily limited.");return end
+            local items=search.normalize(page,config)
+            if not items then callback(nil,"Roblox returned an unsupported result.");return end
+            -- A continuation can advance only its own native Pages object, at most four pages.
+            -- Consume it only once a request is admitted; never retry an uncertain advance.
+            local nextPage
+            if more and index<4 then
+                local consumed=false
+                nextPage=function(done)
+                    if consumed then return nil,"Page already requested. Search again." end
+                    local handle,reason=execute(function()
+                        pages:AdvanceToNextPageAsync()
+                        return pages
+                    end,done,config,index+1)
+                    if handle then consumed=true end
+                    return handle,reason
+                end
+            end
+            callback(items,#items==0 and "No endorsed audio matches on this page." or ("Roblox · "..#items.." endorsed audio results"),nextPage)
         end)
         return function()token.cancelled=true end
+    end
+    function search.start(raw,callback,filters)
+        local q,config=search.query(raw),search.filters(filters)
+        if not q then return nil,"Enter a keyword (1–80 bytes)." end
+        if not config then return nil,"Unsupported audio filter." end
+        return execute(function()
+            local params=Instance.new("AudioSearchParams")
+            local ok,pages=pcall(function()
+                params.SearchKeyword=q
+                if config.sort~="Relevance" then params.SortType=Enum.AudioSortType[config.sort] end
+                if config.subtype~="All" then params.AudioSubType=Enum.AudioSubType[config.subtype] end
+                local range=durations[config.duration]
+                if range.min then params.MinDuration=range.min end
+                if range.max then params.MaxDuration=range.max end
+                return game:GetService("AssetService"):SearchAudioAsync(params)
+            end)
+            pcall(function()params:Destroy()end)
+            if not ok then error("Native audio search unavailable.",0)end
+            return pages
+        end,callback,config,1)
     end
 end
 
@@ -32353,6 +32421,9 @@ loc.API.BuildAssetBrowser=function(frame,chatMode,record)
     ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
     local state=record and record.assetBrowser or {kind="Audio",source="Roblox",query=""}
     if record then record.assetBrowser=state end
+    state.filters=api.NativeAssetSearch.filters(state.filters) or api.NativeAssetSearch.filters()
+    state.savedFilter=state.savedFilter or "All"
+    local onlinePages,continuation={},nil
     local dead,cancel,serial,waiting=false,nil,0,false
     local items,selected,page={},nil,1
     local function permitted()
@@ -32365,7 +32436,12 @@ loc.API.BuildAssetBrowser=function(frame,chatMode,record)
         l.TextColor3=Color3.fromRGB(187,206,219);l.TextSize=13;l.RichText=false;l.TextWrapped=true;l.Parent=frame
         return l
     end
-    local typeButtons,sourceButtons,refresh,reset,run
+    local typeButtons,sourceButtons,refresh,reset,run,nextOnline
+    local filterOpen,historyOpen=false,false
+    local function cycle(value,options)
+        for i,v in ipairs(options)do if v==value then return options[i%#options+1]end end
+        return options[1]
+    end
     typeButtons=ui.row(frame,"AssetBrowserTypes",{
         {"BrowserImage","Image",function()if state.kind~="Image" then state.kind="Image";state.source="Saved";reset()end end},
         {"BrowserAudio","Audio",function()if state.kind~="Audio" then state.kind="Audio";state.source="Roblox";reset()end end}
@@ -32376,17 +32452,66 @@ loc.API.BuildAssetBrowser=function(frame,chatMode,record)
     })
     local input=ui.option(frame,nil,"Search keywords",false,false,"",false,true,"Name, tag or Asset ID",nil).Input
     input.Text=state.query or ""
+    local filterPanel=Instance.new("Frame")
+    local historyPanel=Instance.new("Frame")
+    local toggles=ui.row(frame,"BrowserOptions",{
+        {"BrowserFilters","Filters",function()filterOpen=not filterOpen;refresh()end},
+        {"BrowserHistory","History",function()historyOpen=not historyOpen;refresh()end}
+    })
+    filterPanel.Name="BrowserFilterPanel";filterPanel.BackgroundTransparency=1
+    filterPanel.Size=UDim2.new(1,0,0,0);filterPanel.AutomaticSize=Enum.AutomaticSize.Y;filterPanel.Parent=frame
+    ListLayout(filterPanel,0,4,"HLeft","VTop","SLayout","FillV")
+    local savedRow=ui.row(filterPanel,"BrowserSavedFilterRow",{
+        {"BrowserSavedFilter","Library: All",function()
+            state.savedFilter=cycle(state.savedFilter,{"All","Favorites","Recent","Loaded"});reset()
+        end}
+    })
+    local audioRow=ui.row(filterPanel,"BrowserAudioFilterRow",{
+        {"BrowserAudioType","Type: All",function()
+            state.filters.subtype=cycle(state.filters.subtype,{"All","Music","SoundEffect"});reset()
+        end},
+        {"BrowserDuration","Duration: All",function()
+            state.filters.duration=cycle(state.filters.duration,{"All","Short","Medium","Long"});reset()
+        end}
+    })
+    local sortRow=ui.row(filterPanel,"BrowserSortRow",{
+        {"BrowserSort","Sort: Relevance",function()
+            state.filters.sort=cycle(state.filters.sort,{"Relevance","MostUsed","Trending","RecentlyCreated","ShortestToLongest","LongestToShortest"});reset()
+        end}
+    })
+    local clear=ui.button(filterPanel,"BrowserClearFilters","Clear filters",function()
+        state.filters=api.NativeAssetSearch.filters();state.savedFilter="All";reset()
+    end)
+    clear.Size=UDim2.new(1,0,0,34)
+    historyPanel.Name="BrowserHistoryPanel";historyPanel.BackgroundTransparency=1
+    historyPanel.Size=UDim2.new(1,0,0,0);historyPanel.AutomaticSize=Enum.AutomaticSize.Y;historyPanel.Parent=frame
+    ListLayout(historyPanel,0,4,"HLeft","VTop","SLayout","FillV")
+    local updateHistory=ui.selection(historyPanel,"BrowserRecentQueries",function(key)
+        if type(key)=="string" then input.Text=key;reset()end
+    end)
+    local historyClear=ui.button(historyPanel,"BrowserClearHistory","Clear history",function()
+        api.NativeAssetSearch.clearHistory();refresh()
+    end);historyClear.Size=UDim2.new(1,0,0,34)
     local status=label("AssetBrowserStatus","Manual search · no AI tokens",44)
     local find=ui.button(frame,"BrowserSearch","Search",function()run()end)
     find.Size=UDim2.new(1,0,0,34)
     local updateList=ui.selection(frame,"BrowserResults",function(key)selected=key;refresh()end)
     local pager=ui.row(frame,"BrowserPages",{
-        {"BrowserPrev","Previous",function()if page>1 then page=page-1;selected=nil;refresh()end end},
-        {"BrowserNext","Next",function()if page*8<#items then page=page+1;selected=nil;refresh()end end}
+        {"BrowserPrev","Previous",function()
+            if not waiting and page>1 then page=page-1;selected=nil;refresh()end
+        end},
+        {"BrowserNext","Next",function()
+            if waiting then return end
+            if state.source=="Saved" then
+                if page*8<#items then page=page+1;selected=nil;refresh()end
+            elseif page<#onlinePages then page=page+1;selected=nil;refresh()
+            elseif continuation then nextOnline()end
+        end}
     })
-    local detail=label("AssetBrowserDetails","Select an asset.",44)
+    local pageLabel=label("BrowserPageLabel","",20)
+    local detail=label("AssetBrowserDetails","Select an asset.",72)
     local function chosen()
-        if not permitted() then return nil end
+        if waiting or not permitted() then return nil end
         for i=1,#items do if items[i].key==selected and items[i].kind==state.kind then return items[i] end end
     end
     local buttons=ui.row(frame,"BrowserActions",{
@@ -32409,7 +32534,24 @@ loc.API.BuildAssetBrowser=function(frame,chatMode,record)
             choose(item) -- Stages metadata only; explicit Preview/Add/Play is still required.
         end}
     })
-    label("AssetBrowserAvailability","Online image, external providers and AI-assisted search: not connected.",40)
+    local favorite=ui.button(frame,"BrowserFavorite","Favorite",function()
+        local item=chosen()
+        if not item then status.Text="Select a permitted result first.";return end
+        local existing=library.get(item.key)
+        if not existing then
+            local key,reason=library.add(item.kind,item.id,item.title,"")
+            if not key then status.Text=reason or "Could not save.";return end
+            existing=library.get(key)
+        end
+        if library.favorite(item.key,not existing.favorite) then
+            status.Text=existing.favorite and "Removed from favorites." or "Added to favorites."
+            if state.source=="Saved" and state.savedFilter=="Favorites" and existing.favorite then reset()
+            else refresh()end
+        end
+    end)
+    favorite.Size=UDim2.new(1,0,0,34)
+    label("AssetBrowserAvailability","Online image/video, external providers and AI-assisted search: not connected.",40)
+    local function rememberQuery(q)api.NativeAssetSearch.remember(q)end
     local function stop()
         serial=serial+1;waiting=false
         if cancel then cancel();cancel=nil end
@@ -32417,47 +32559,125 @@ loc.API.BuildAssetBrowser=function(frame,chatMode,record)
     refresh=function()
         if dead then return end
         local rows={}
-        for i=(page-1)*8+1,math.min(page*8,#items)do
-            local item=items[i];rows[#rows+1]={key=item.key,text=item.title}
+        local first,last=(page-1)*8+1,math.min(page*8,#items)
+        if state.source=="Roblox" then
+            items=onlinePages[page] or {}
+            first,last=1,#items
+        end
+        for i=first,last do
+            local item=items[i]
+            local time=api.NativeAssetSearch.durationText(item.duration)
+            rows[#rows+1]={key=item.key,text=item.title..(time and (" · "..time) or "")}
         end
         updateList(rows,selected)
         local item=chosen()
-        detail.Text=item and (item.title.."\nRoblox ID: "..item.id) or "Select an asset."
+        if item then
+            local d=api.NativeAssetSearch.durationText(item.duration)
+            detail.Text=item.title.."\nRoblox ID: "..item.id..(item.creator and ("\nCreator: "..item.creator) or "")..(d and (" · "..d) or "")
+        else detail.Text="Select an asset." end
+        local existing=item and library.get(item.key)
+        favorite.Text=existing and existing.favorite and "Remove favorite" or "Favorite"
+        favorite.Active=item~=nil
+        local native=state.source=="Roblox" and state.kind=="Audio"
+        local hasFilters=native or state.source=="Saved"
+        filterPanel.Visible=filterOpen and hasFilters
+        toggles[1].Visible=hasFilters
+        toggles[2].Size=hasFilters and UDim2.new(0.5,-2,1,0) or UDim2.new(1,0,1,0)
+        toggles[2].Position=hasFilters and UDim2.new(0.5,2,0,0) or UDim2.new(0,0,0,0)
+        savedRow[1].Parent.Visible=state.source=="Saved"
+        audioRow[1].Parent.Visible=native;sortRow[1].Parent.Visible=native
+        toggles[1].Text=filterOpen and "Hide filters" or "Filters"
+        toggles[2].Text=historyOpen and "Hide history" or "History"
+        savedRow[1].Text="Library: "..state.savedFilter
+        audioRow[1].Text="Type: "..(state.filters.subtype=="SoundEffect" and "SFX" or state.filters.subtype)
+        local durationLabels={All="Any",Short="≤1 min",Medium="1–3 min",Long="≥3 min"}
+        audioRow[2].Text=durationLabels[state.filters.duration]
+        local sortLabels={Relevance="Relevance",MostUsed="Popular",Trending="Trending",RecentlyCreated="Newest",ShortestToLongest="Shortest",LongestToShortest="Longest"}
+        sortRow[1].Text="Sort: "..sortLabels[state.filters.sort]
+        historyPanel.Visible=historyOpen
+        if historyOpen then
+            local historyRows={}
+            for _,q in ipairs(api.NativeAssetSearch.history())do historyRows[#historyRows+1]={key=q,text=q}end
+            updateHistory(historyRows,nil)
+        end
         for i,mode in ipairs({"Image","Audio"})do
             typeButtons[i].BackgroundColor3=state.kind==mode and Color3.fromRGB(53,113,141) or Color3.fromRGB(54,67,82)
         end
         for i,source in ipairs({"Saved","Roblox"})do
             sourceButtons[i].BackgroundColor3=state.source==source and Color3.fromRGB(53,113,141) or Color3.fromRGB(54,67,82)
         end
-        pager[1].Parent.Visible=state.source=="Saved" and #items>8
+        local total=state.source=="Saved" and math.max(1,math.ceil(#items/8)) or math.max(1,#onlinePages)
+        pager[1].Parent.Visible=total>1 or continuation~=nil
+        pageLabel.Visible=pager[1].Parent.Visible
+        pageLabel.Text="Page "..page.." / "..total..(continuation and "+" or "")
+        pager[1].Active=not waiting and page>1
+        pager[2].Active=not waiting and (page<total or continuation~=nil)
+        find.Text=waiting and "Searching..." or "Search"
+        find.Active=not waiting
         buttons[1].Active=item~=nil;buttons[2].Active=item~=nil
     end
     reset=function()
-        stop();items={};selected=nil;page=1
+        stop();items={};selected=nil;page=1;onlinePages={};continuation=nil
         status.Text=(state.source=="Roblox" and state.kind=="Image") and "Online image search is unavailable; use Saved Library." or "Enter a keyword and press Search."
         refresh()
     end
     run=function()
         if waiting then return end -- duplicate taps must not cancel the first search
-        stop();items={};selected=nil;page=1
+        stop();items={};selected=nil;page=1;onlinePages={};continuation=nil
         state.query=input.Text:sub(1,120)
         refresh()
         if not permitted() then status.Text="Native search permission is disabled or this panel is closed.";return end
         if state.source=="Saved" then
             if #input.Text>120 then status.Text="Search text is too long.";return end
-            items=library.search(input.Text,state.kind,"All")
+            local mode=state.savedFilter
+            items=library.search(input.Text,state.kind,mode=="Loaded" and "All" or mode)
+            if mode=="Loaded" then
+                local loaded={}
+                for _,item in ipairs(items)do if item.loaded then loaded[#loaded+1]=item end end
+                items=loaded
+            end
+            rememberQuery(input.Text)
             status.Text="Saved Library · "..#items.." results";refresh();return
         end
         if state.kind~="Audio" then status.Text="Online image search is unavailable; use Saved Library.";return end
         local request=serial
-        status.Text="Searching Roblox...";waiting=true
-        local handle,reason=api.NativeAssetSearch.start(input.Text,function(results,message)
+        status.Text="Searching Roblox...";waiting=true;refresh()
+        local handle,reason=api.NativeAssetSearch.start(input.Text,function(results,message,nextPage)
             if serial~=request then return end
             waiting=false
             if not permitted() then return end
+            onlinePages=results and {results} or {};continuation=nextPage
             items=results or {};selected=nil;page=1;status.Text=message;refresh()
+        end,state.filters)
+        if not handle then waiting=false;status.Text=reason;refresh()
+        else cancel=handle;rememberQuery(input.Text);refresh()end
+    end
+    nextOnline=function()
+        if waiting or not continuation or not permitted() then return end
+        selected=nil;waiting=true;status.Text="Loading next page...";refresh()
+        local request=serial
+        local handle,reason=continuation(function(results,message,nextPage)
+            if serial~=request then return end
+            waiting=false
+            if not permitted() then return end
+            continuation=nextPage
+            if results then
+                local seen,unique={},{}
+                for _,previous in ipairs(onlinePages)do
+                    for _,item in ipairs(previous)do seen[item.key]=true end
+                end
+                for _,item in ipairs(results)do
+                    if not seen[item.key] then unique[#unique+1]=item;seen[item.key]=true end
+                end
+                if #unique~=#results then
+                    message=#unique==0 and "No new endorsed audio matches on this page." or ("Roblox · "..#unique.." new endorsed audio results")
+                end
+                onlinePages[#onlinePages+1]=unique;page=#onlinePages
+            end
+            status.Text=message;refresh()
         end)
-        if not handle then waiting=false;status.Text=reason else cancel=handle end
+        if not handle then waiting=false;status.Text=reason;refresh()
+        else cancel=handle end
     end
     input:GetPropertyChangedSignal("Text"):Connect(function()
         state.query=input.Text:sub(1,120);reset()
