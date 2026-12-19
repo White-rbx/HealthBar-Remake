@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.6.6 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.6.7 ",
 	channel = "Development",
 	logs = [[
 (Pre: 19/12/2026) Pre.5.8: Pet response-status projection and owned gradient, opt-in character action sounds; Android acceptance pending.
@@ -9,6 +9,7 @@ local ver = {
 (Pre: 19/12/2026) Pre.6.3: grouped Tools, local commands, calculator, compact media transport and direct-select project/playlist UX.
 (Pre: 19/12/2026) Pre.6.4: use the existing Command menus; mount trusted local Calculator and Music in normal chat Body/Direction rows with scoped stacking and cleanup.
 (Pre: 19/12/2026) Pre.6.5: session-owned native music playback while window is hidden, loop, precise volume/speed, responsive loudness history, minute formatting and ASCII Del key.
+(Pre: 19/12/2026) Pre.6.7: native Asset Browser, manual saved-library and endorsed Roblox audio metadata search, explicit provider status; live Android API acceptance pending.
 (Pre: 19/12/2026) Pre.6.6: shared bounded offline Asset Library, native Image/Audio and character frame pickers, favorites, recent metadata, manual descriptor transfer and native compatibility presence diagnostics.
 (Pre: 19/12/2026) Pre.5.7: Heartbeat-based character playback independent of texture readiness, native Activated fallback, layered image candidates and local runtime diagnostics. Android acceptance pending.
 (Pre: 19/12/2026) Pre.5.6: native character playback and touch interaction, compact Custom editor, equal History controls, and targeted sibling-layer cleanup. Android acceptance pending.
@@ -30013,7 +30014,7 @@ do
         row.Box.TextXAlignment = Enum.TextXAlignment.Left
         row.Box.TextYAlignment = Enum.TextYAlignment.Center
         row.Box.ClearTextOnFocus = false
-        row.Box.PlaceholderText = "/cal, /music… (one per line)"
+        row.Box.PlaceholderText = "/cal, /music, /assetbrowser…"
     end
 end
 
@@ -31426,6 +31427,7 @@ do
         {name="/lab",label="Learning Lab",description="Offline educational models"},
         {name="/projects",label="Saved Projects",description="Saved Learning Lab snapshots"},
         {name="/asset",label="Image Preview",description="Permitted image asset IDs"},
+        {name="/assetbrowser",label="Asset Browser",description="Manual Roblox audio and saved asset search"},
         {name="/help",label="Commands",description="Show local commands"}
     }
     local lookup={}
@@ -31437,7 +31439,9 @@ do
         name=name:lower()
         -- Do not swallow normal text such as "/musicology" or "/music/path".
         local token=text:match("^%s*(%S+)")
-        if token:lower()~=name or not lookup[name] then return nil end
+        if token:lower()~=name then return nil end
+        if name=="/assetbroswer" then name="/assetbrowser" end
+        if not lookup[name] then return nil end
         return name,args
     end
     function commands.suggestions(text)
@@ -31605,7 +31609,7 @@ do
                 local key=item.key
                 local button=ui.button(scroll,name.."Item"..i,(key==selected and "✓  " or "")..item.text,function()onSelect(key)end)
                 button.LayoutOrder=i;button.Size=UDim2.new(1,-6,0,34)
-                button.TextXAlignment=Enum.TextXAlignment.Left
+                button.TextXAlignment=Enum.TextXAlignment.Left;button.RichText=false
                 button.BackgroundColor3=key==selected and Color3.fromRGB(53,113,141) or Color3.fromRGB(54,67,82)
                 active[#active+1]=button
             end
@@ -32264,6 +32268,217 @@ loc.API.AssetLibraryFrame=addset("AssetLibrary","Asset Library",130,190,255,func
         return false
     end,true,true)
 end,loc.API.ToolsRoot)
+-- Native Asset Browser: documented Roblox AudioSearchParams only; no HTTP shim.
+-- A search returning metadata is not proof that playback is permitted.
+loc.API.NativeAssetSearch={}
+do
+    local search=loc.API.NativeAssetSearch
+    local active,nextAllowed=nil,0
+    local tools=loc.API.NativeTools
+    local function allowed()
+        return loc.API.PolicyReadOnly~=true and tools.allowed("Audio")
+    end
+    function search.query(raw)
+        if type(raw)~="string" or #raw>80 or raw:find("[%c]") or raw:find("://",1,true) then return nil end
+        local ok,n=pcall(utf8.len,raw)
+        if not ok or not n then return nil end
+        local q=raw:match("^%s*(.-)%s*$")
+        return q~="" and q or nil
+    end
+    function search.normalize(page)
+        local out,seen={},{}
+        if type(page)~="table" then return nil end
+        for i=1,math.min(#page,40) do
+            local v=page[i]
+            if type(v)=="table" and v.IsEndorsed==true and type(v.Id)=="number" and v.Id>0
+                and v.Id<=9007199254740991 and v.Id%1==0 then
+                local id=loc.CharacterArt.assetID(string.format("%.0f",v.Id))
+                if id and not seen[id] then
+                    local title=type(v.Title)=="string" and v.Title or ""
+                    local ok,length=pcall(utf8.len,title)
+                    if not ok or not length or #title>144 or title:find("[%c|;<>&]") or not title:match("%S") then title="Audio "..id end
+                    seen[id]=true
+                    out[#out+1]={key="Audio:"..id,kind="Audio",id=id,title=title}
+                    if #out>=8 then break end
+                end
+            end
+        end
+        return out
+    end
+    function search.start(raw,callback)
+        local q=search.query(raw)
+        if not q then return nil,"Enter a keyword (1–80 bytes)." end
+        if not allowed() then return nil,"Audio search permission is disabled." end
+        if active then return nil,"Previous native search is still running." end
+        if os.clock()<nextAllowed then return nil,"Please wait a moment before searching again." end
+        local token={cancelled=false,expired=false}
+        active=token
+        nextAllowed=os.clock()+5
+        local function finish(items,status)
+            if not token.cancelled and not token.expired then callback(items,status) end
+        end
+        task.delay(15,function()
+            if active==token and not token.cancelled then
+                token.expired=true
+                callback(nil,"Native search timed out. Wait for the current request to return.")
+            end
+        end)
+        task.spawn(function()
+            local params
+            local ok,page=pcall(function()
+                if not allowed() or token.cancelled then return nil end
+                params=Instance.new("AudioSearchParams")
+                params.SearchKeyword=q
+                -- Use the engine's native access and content filters; only the first page.
+                local pages=game:GetService("AssetService"):SearchAudioAsync(params)
+                return pages:GetCurrentPage()
+            end)
+            if params then pcall(function()params:Destroy()end)end
+            if active==token then active=nil end
+            nextAllowed=math.max(nextAllowed,os.clock()+2)
+            if token.cancelled or token.expired then return end
+            if not allowed() then finish(nil,"Audio search permission is disabled.");return end
+            if not ok then finish(nil,"Roblox audio search unavailable in this environment or temporarily limited.");return end
+            local items=search.normalize(page)
+            if not items then finish(nil,"Roblox returned an unsupported result.");return end
+            finish(items,#items==0 and "No endorsed audio matches." or ("Roblox · "..#items.." endorsed audio results"))
+        end)
+        return function()token.cancelled=true end
+    end
+end
+
+loc.API.BuildAssetBrowser=function(frame,chatMode,record)
+    local api=loc.API
+    local tools,ui,library=api.NativeTools,api.LocalToolUI,api.AssetLibrary
+    ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
+    local state=record and record.assetBrowser or {kind="Audio",source="Roblox",query=""}
+    if record then record.assetBrowser=state end
+    local dead,cancel,serial,waiting=false,nil,0,false
+    local items,selected,page={},nil,1
+    local function permitted()
+        return not dead and frame.Parent~=nil and api.PolicyReadOnly~=true and tools.allowed(state.kind)
+            and loc.CharacterArt.visibleTree(frame) and (chatMode or tools.panelOpen())
+    end
+    local function label(name,value,height)
+        local l=Instance.new("TextLabel")
+        l.Name=name;l.Text=value;l.Size=UDim2.new(1,0,0,height);l.BackgroundTransparency=1
+        l.TextColor3=Color3.fromRGB(187,206,219);l.TextSize=13;l.RichText=false;l.TextWrapped=true;l.Parent=frame
+        return l
+    end
+    local typeButtons,sourceButtons,refresh,reset,run
+    typeButtons=ui.row(frame,"AssetBrowserTypes",{
+        {"BrowserImage","Image",function()if state.kind~="Image" then state.kind="Image";state.source="Saved";reset()end end},
+        {"BrowserAudio","Audio",function()if state.kind~="Audio" then state.kind="Audio";state.source="Roblox";reset()end end}
+    })
+    sourceButtons=ui.row(frame,"AssetBrowserSources",{
+        {"BrowserSaved","Saved Library",function()if state.source~="Saved" then state.source="Saved";reset()end end},
+        {"BrowserRoblox","Roblox",function()if state.source~="Roblox" then state.source="Roblox";reset()end end}
+    })
+    local input=ui.option(frame,nil,"Search keywords",false,false,"",false,true,"Name, tag or Asset ID",nil).Input
+    input.Text=state.query or ""
+    local status=label("AssetBrowserStatus","Manual search · no AI tokens",44)
+    local find=ui.button(frame,"BrowserSearch","Search",function()run()end)
+    find.Size=UDim2.new(1,0,0,34)
+    local updateList=ui.selection(frame,"BrowserResults",function(key)selected=key;refresh()end)
+    local pager=ui.row(frame,"BrowserPages",{
+        {"BrowserPrev","Previous",function()if page>1 then page=page-1;selected=nil;refresh()end end},
+        {"BrowserNext","Next",function()if page*8<#items then page=page+1;selected=nil;refresh()end end}
+    })
+    local detail=label("AssetBrowserDetails","Select an asset.",44)
+    local function chosen()
+        if not permitted() then return nil end
+        for i=1,#items do if items[i].key==selected and items[i].kind==state.kind then return items[i] end end
+    end
+    local buttons=ui.row(frame,"BrowserActions",{
+        {"BrowserSave","Save to library",function()
+            local item=chosen()
+            if not item then status.Text="Select a permitted result first.";return end
+            local existing=library.get(item.key)
+            local key,reason
+            if existing then key=existing.key else key,reason=library.add(item.kind,item.id,item.title,"") end
+            status.Text=key and "Saved to session library." or (reason or "Could not save.")
+        end},
+        {"BrowserUse","Use selected",function()
+            local item=chosen()
+            if not item then status.Text="Select a permitted result first.";return end
+            local target,choose
+            if item.kind=="Audio" then target,choose=api.AudioAssetPlayerFrame,api.ChooseLibraryAudio
+            else target,choose=api.ImageAssetPreviewFrame,api.ChooseLibraryImage end
+            if not target or not choose or not api.OpenLocalSettingsTool then status.Text="Native preview tool unavailable.";return end
+            if not api.OpenLocalSettingsTool(target) then status.Text="Could not open the native tool.";return end
+            choose(item) -- Stages metadata only; explicit Preview/Add/Play is still required.
+        end}
+    })
+    label("AssetBrowserAvailability","Online image, external providers and AI-assisted search: not connected.",40)
+    local function stop()
+        serial=serial+1;waiting=false
+        if cancel then cancel();cancel=nil end
+    end
+    refresh=function()
+        if dead then return end
+        local rows={}
+        for i=(page-1)*8+1,math.min(page*8,#items)do
+            local item=items[i];rows[#rows+1]={key=item.key,text=item.title}
+        end
+        updateList(rows,selected)
+        local item=chosen()
+        detail.Text=item and (item.title.."\nRoblox ID: "..item.id) or "Select an asset."
+        for i,mode in ipairs({"Image","Audio"})do
+            typeButtons[i].BackgroundColor3=state.kind==mode and Color3.fromRGB(53,113,141) or Color3.fromRGB(54,67,82)
+        end
+        for i,source in ipairs({"Saved","Roblox"})do
+            sourceButtons[i].BackgroundColor3=state.source==source and Color3.fromRGB(53,113,141) or Color3.fromRGB(54,67,82)
+        end
+        pager[1].Parent.Visible=state.source=="Saved" and #items>8
+        buttons[1].Active=item~=nil;buttons[2].Active=item~=nil
+    end
+    reset=function()
+        stop();items={};selected=nil;page=1
+        status.Text=(state.source=="Roblox" and state.kind=="Image") and "Online image search is unavailable; use Saved Library." or "Enter a keyword and press Search."
+        refresh()
+    end
+    run=function()
+        if waiting then return end -- duplicate taps must not cancel the first search
+        stop();items={};selected=nil;page=1
+        state.query=input.Text:sub(1,120)
+        refresh()
+        if not permitted() then status.Text="Native search permission is disabled or this panel is closed.";return end
+        if state.source=="Saved" then
+            if #input.Text>120 then status.Text="Search text is too long.";return end
+            items=library.search(input.Text,state.kind,"All")
+            status.Text="Saved Library · "..#items.." results";refresh();return
+        end
+        if state.kind~="Audio" then status.Text="Online image search is unavailable; use Saved Library.";return end
+        local request=serial
+        status.Text="Searching Roblox...";waiting=true
+        local handle,reason=api.NativeAssetSearch.start(input.Text,function(results,message)
+            if serial~=request then return end
+            waiting=false
+            if not permitted() then return end
+            items=results or {};selected=nil;page=1;status.Text=message;refresh()
+        end)
+        if not handle then waiting=false;status.Text=reason else cancel=handle end
+    end
+    input:GetPropertyChangedSignal("Text"):Connect(function()
+        state.query=input.Text:sub(1,120);reset()
+    end)
+    input.FocusLost:Connect(function(enter)if enter then run()end end)
+    local watches={}
+    for _,scope in ipairs({"Audio","Image","Reset","PanelClosed"})do
+        watches[#watches+1]=tools.watch(scope,function()
+            if scope~="PanelClosed" or not chatMode then reset()end
+        end)
+    end
+    frame.Destroying:Connect(function()
+        dead=true;stop()
+        for _,unwatch in ipairs(watches)do unwatch()end
+    end)
+    reset()
+end
+loc.API.AssetBrowserFrame=addset("AssetBrowser","Asset Browser",130,190,255,function(frame)
+    loc.API.BuildAssetBrowser(frame,false)
+end,loc.API.ToolsRoot)
+
 loc.API.LearningLabFrame=addset("LearningLab","Learning Lab",125,205,185,function(frame)
     ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
     local lab=loc.API.LearningModels
@@ -33200,7 +33415,7 @@ do
     local commands=loc.API.LocalCommands
     local nativeUI=loc.API.LocalToolUI
     local active
-    local titles={["/cal"]="Calculator",["/help"]="Local Commands",["/music"]="Music",["/asset"]="Image Asset Preview"}
+    local titles={["/cal"]="Calculator",["/help"]="Local Commands",["/music"]="Music",["/asset"]="Image Asset Preview",["/assetbrowser"]="Asset Browser"}
     local function chatKey() return tostring(loc.API.ActiveChatID or "") end
     local function refreshWelcome()
         local workspace=loc.API.Workspace
@@ -33321,6 +33536,7 @@ do
             if record.name=="/cal" then calculator(content,record)
             elseif record.name=="/help" then help(content)
             elseif record.name=="/music" then loc.API.BuildAudioAssetPlayer(content,true,record)
+            elseif record.name=="/assetbrowser" then loc.API.BuildAssetBrowser(content,true,record)
             else loc.API.BuildImageAssetPreview(content,true) end
         end)
         if not ok then
