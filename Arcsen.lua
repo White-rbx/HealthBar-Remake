@@ -1,11 +1,12 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.6.2 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.6.3 ",
 	channel = "Development",
 	logs = [[
 (Pre: 19/12/2026) Pre.5.8: Pet response-status projection and owned gradient, opt-in character action sounds; Android acceptance pending.
 (Pre: 19/12/2026) Pre.5.9: Default Mascot click sound and non-blocking native audio warmup; Android acceptance pending.
 (Pre: 19/12/2026) Pre.6.1: bounded session Learning Lab projects and native Image Asset Preview; no expanded permissions or live connections.
 (Pre: 19/12/2026) Pre.6.2: authorized native audio playlist, owned UI registry, local permission revocation and confirmed session reset.
+(Pre: 19/12/2026) Pre.6.3: grouped Tools, chat-native local commands, calculator, compact media transport and direct-select project/playlist UX.
 (Pre: 19/12/2026) Pre.5.7: Heartbeat-based character playback independent of texture readiness, native Activated fallback, layered image candidates and local runtime diagnostics. Android acceptance pending.
 (Pre: 19/12/2026) Pre.5.6: native character playback and touch interaction, compact Custom editor, equal History controls, and targeted sibling-layer cleanup. Android acceptance pending.
 (Pre: 19/12/2026) Pre.5.5: independent Custom Mascot/Pet variant menus, lazy native frame editors, per-character session packs and asset diagnostics; Android acceptance pending.
@@ -3938,7 +3939,9 @@ do
     function index.hasQuery() return #words>0 end
     function index.isActive() return active end
     function index.lifecycle(open)
+        if open and loc.API.ChatLocalTools then loc.API.ChatLocalTools.close() end
         if loc.API.NativeTools then loc.API.NativeTools.panelChanged(open==true) end
+        if loc.API.RefreshLocalCommandSuggestions then loc.API.RefreshLocalCommandSuggestions() end
         if active==open then return end
         active=open
         if open then
@@ -4103,8 +4106,9 @@ local function addset(name, gname, r, g, b, uiandfunction, parentInside)
   local iconNames = {API="file-sliders", AllowAI="bot", ArcsenSandbox="lock",
       AllowAIFileDownloads="folder", Memory="brain", Updates="history",
       Commands="command", ChatSettings="messages-square", NativeRendering="layout-grid", ArcScriptCenter="shield-check",
-      Personalization="user", WorkspaceHistory="history", SavedResponses="save", WorkspaceUsage="line-chart"}
-  local iconAsset = loc.ResolveArcsenIcon(parentCategory and "layout-grid" or iconNames[name])
+      Personalization="user", WorkspaceHistory="history", SavedResponses="save", WorkspaceUsage="line-chart",
+      LocalTools="layout-grid", LearningLab="calculator", LearningProjects="folder", ImageAssetPreview="image", AudioAssetPlayer="music", NativeTools="lock"}
+  local iconAsset = loc.ResolveArcsenIcon(iconNames[name] or (parentCategory and "layout-grid"))
   if iconAsset then
     local icon = Instance.new("ImageLabel")
     icon.Name = "CategoryIcon"
@@ -23717,6 +23721,7 @@ loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
     if loc.API.AttachmentPicker and tostring(chatID or "")~=tostring(loc.API.ActiveChatID or "") then
         loc.API.AttachmentPicker.close()
     end
+    if tostring(chatID or "")~=tostring(loc.API.ActiveChatID or "") and loc.API.ChatLocalTools then loc.API.ChatLocalTools.close() end
     if tostring(chatID or "")~=tostring(loc.API.ActiveChatID or "") and loc.API.UIRecovery and loc.API.UIRecovery.cancelActive then
         loc.API.UIRecovery.cancelActive()
     end
@@ -27712,6 +27717,8 @@ end
 
 loc.API.UpdateSendButton = function()
     loc.API.SendButtonChat = loc.API.ActiveChatID and loc.API.ChatData[tostring(loc.API.ActiveChatID)] or nil
+    if loc.API.ChatLocalTools and (loc.API.PolicyReadOnly==true or (loc.API.SendButtonChat and loc.API.SendButtonChat.IsHereChat)) then loc.API.ChatLocalTools.close() end
+    if loc.API.RefreshLocalCommandSuggestions then loc.API.RefreshLocalCommandSuggestions() end
     loc.API.DefaultChatPlaceholder = "Say something..."
     if loc.API.ChatTipLastChatID ~= tostring(loc.API.ActiveChatID or "") then
         loc.API.ChatTipLastChatID = tostring(loc.API.ActiveChatID or "")
@@ -27965,11 +27972,16 @@ loc.API.SendMessage = function(rawText)
     if loc.API.EditingMessage and type(loc.API.SubmitMessageEdit) == "function" then
         return loc.API.SubmitMessageEdit(rawText)
     end
-    if type(rawText)=="string" and rawText:match("^%s*(.-)%s*$"):lower()=="/music" then
+    local command,args
+    if loc.API.LocalCommands then command,args=loc.API.LocalCommands.parse(rawText) end
+    if command then
         if #(loc.API.PendingInputFiles or {})>0 then
-            meg("Remove attachments before opening the local audio player.",nil,"Center",true,255,180,80); return false
+            meg("Remove attachments before opening a local tool.",nil,"Center",true,255,180,80); return false
         end
-        if not loc.API.OpenAudioAssetPlayer or not loc.API.OpenAudioAssetPlayer() then return false end
+        if command~="/cal" and args~="" then
+            meg("Use "..command.." without arguments. Type /help for local commands.",nil,"Center",true,255,180,80); return false
+        end
+        if not loc.API.OpenLocalCommand or not loc.API.OpenLocalCommand(command,args) then return false end
         loc.API.ComposerEditor.reset(); return true
     end
     loc.API.UserText = tostring(rawText or "")
@@ -31349,6 +31361,180 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
     refresh()
 end)
 
+-- Local command catalog and bounded arithmetic parser; no provider or code evaluation.
+loc.API.LocalCommands={}
+do
+    local commands=loc.API.LocalCommands
+    local catalog={
+        {name="/cal",label="Calculator",description="Local arithmetic in Chat"},
+        {name="/music",label="Audio Player",description="Permitted audio assets and playlist"},
+        {name="/lab",label="Learning Lab",description="Offline educational models"},
+        {name="/projects",label="Saved Projects",description="Saved Learning Lab snapshots"},
+        {name="/asset",label="Image Preview",description="Permitted image asset IDs"},
+        {name="/help",label="Commands",description="Show local commands"}
+    }
+    local lookup={}
+    for _,item in ipairs(catalog) do lookup[item.name]=item end
+    function commands.parse(text)
+        if type(text)~="string" then return nil end
+        local name,args=text:match("^%s*(/%a+)%s*(.-)%s*$")
+        if not name then return nil end
+        name=name:lower()
+        -- Do not swallow normal text such as "/musicology" or "/music/path".
+        local token=text:match("^%s*(%S+)")
+        if token:lower()~=name or not lookup[name] then return nil end
+        return name,args
+    end
+    function commands.suggestions(text)
+        if type(text)~="string" then return {} end
+        local prefix=text:match("^%s*(/%a*)$")
+        if not prefix then return {} end
+        prefix=prefix:lower()
+        local out={}
+        for _,item in ipairs(catalog) do
+            if item.name:sub(1,#prefix)==prefix then
+                out[#out+1]={name=item.name,label=item.label,description=item.description}
+            end
+        end
+        return out
+    end
+    function commands.list()return commands.suggestions("/")end
+
+    -- Evaluate only decimal numbers and arithmetic. No loadstring, globals, variables or calls.
+    function commands.calculate(text)
+        if type(text)~="string" or #text>128 or not text:match("%S") then return nil,"Enter an expression (up to 128 characters)." end
+        local pos,tokens,depth=1,0,0
+        local function skip() while text:sub(pos,pos):match("%s") do pos+=1 end end
+        local function take(ch)
+            skip()
+            if text:sub(pos,pos)~=ch then return false end
+            pos+=1; tokens+=1
+            if tokens>96 then error("Expression is too complex.",0) end
+            return true
+        end
+        local function checked(n)
+            if n~=n or math.abs(n)==math.huge or math.abs(n)>1e100 then error("Result is outside the supported range.",0) end
+            return n
+        end
+        local expr,unary,power,atom,product
+        local function nested(fn)
+            depth+=1
+            if depth>20 then error("Expression is nested too deeply.",0) end
+            local result=fn();depth-=1;return result
+        end
+        atom=function()
+            if take("(") then
+                local value=nested(expr)
+                if not take(")") then error("Missing closing parenthesis.",0) end
+                return value
+            end
+            skip()
+            local rest=text:sub(pos)
+            local number=rest:match("^%d+%.?%d*") or rest:match("^%.%d+")
+            if not number then error("Expected a number or parenthesis.",0) end
+            pos+=#number;tokens+=1
+            if tokens>96 then error("Expression is too complex.",0) end
+            return checked(tonumber(number))
+        end
+        power=function()
+            local x=atom()
+            if take("^") then
+                local exponent=nested(unary)
+                if math.abs(exponent)>100 then error("Exponent is outside the supported range.",0) end
+                return checked(x^exponent)
+            end
+            return x
+        end
+        unary=function()
+            if take("+") then return nested(unary) end
+            if take("-") then return checked(-nested(unary)) end
+            return power()
+        end
+        product=function()
+            local x=unary()
+            while true do
+                if take("*") then x=checked(x*unary())
+                elseif take("/") then local y=unary(); if y==0 then error("Cannot divide by zero.",0) end; x=checked(x/y)
+                elseif take("%") then local y=unary(); if y==0 then error("Cannot divide by zero.",0) end; x=checked(x%y)
+                else return x end
+            end
+        end
+        expr=function()
+            local x=product()
+            while true do
+                if take("+") then x=checked(x+product())
+                elseif take("-") then x=checked(x-product())
+                else return x end
+            end
+        end
+        local ok,value=pcall(function()
+            local result=expr();skip()
+            if pos<=#text then error("Unsupported character or incomplete expression.",0) end
+            return checked(result)
+        end)
+        if ok then return value,nil end
+        return nil,tostring(value)
+    end
+end
+
+-- Responsive small native helpers. Rebuild direct-selection rows only when data changes.
+loc.API.LocalToolUI={}
+do
+    local ui=loc.API.LocalToolUI
+    function ui.button(parent,name,text,callback)
+        local button=loc.WorkspaceButton(parent,text,Color3.fromRGB(54,67,82),callback,34)
+        button.Name=name;button.AutomaticSize=Enum.AutomaticSize.None
+        button.TextTruncate=Enum.TextTruncate.AtEnd
+        return button
+    end
+    function ui.row(parent,name,controls)
+        local row=Instance.new("Frame")
+        row.Name=name;row.Size=UDim2.new(1,0,0,34);row.BackgroundTransparency=1;row.Parent=parent
+        local result={}
+        local count=#controls
+        for i,item in ipairs(controls) do
+            local button=ui.button(row,item[1],item[2],item[3])
+            button.Size=UDim2.new(1/count,-4*(count-1)/count,1,0)
+            button.Position=UDim2.new((i-1)/count,4*(i-1)/count,0,0)
+            result[i]=button
+        end
+        return result
+    end
+    function ui.selection(parent,name,onSelect)
+        local scroll=Instance.new("ScrollingFrame")
+        scroll.Name=name;scroll.Size=UDim2.new(1,0,0,36)
+        scroll.BackgroundTransparency=1;scroll.BorderSizePixel=0
+        scroll.CanvasSize=UDim2.fromOffset(0,0);scroll.AutomaticCanvasSize=Enum.AutomaticSize.Y
+        scroll.ScrollingDirection=Enum.ScrollingDirection.Y;scroll.ScrollBarThickness=4
+        scroll.Parent=parent
+        ListLayout(scroll,0,3,"HLeft","VTop","SLayout","FillV")
+        local active={}
+        local function update(items,selected)
+            local previous=scroll.CanvasPosition
+            for _,button in ipairs(active) do button:Destroy() end
+            active={}
+            scroll.Size=UDim2.new(1,0,0,math.max(34,math.min(4,#items)*34+math.max(0,math.min(4,#items)-1)*3))
+            if #items==0 then
+                local label=Instance.new("TextLabel")
+                label.Name="EmptySelection";label.Size=UDim2.new(1,-5,0,34);label.BackgroundTransparency=1
+                label.Text="No items";label.TextSize=13;label.TextColor3=Color3.fromRGB(170,184,202)
+                label.Parent=scroll;active[1]=label
+            end
+            for i,item in ipairs(items) do
+                local key=item.key
+                local button=ui.button(scroll,name.."Item"..i,(key==selected and "✓  " or "")..item.text,function()onSelect(key)end)
+                button.LayoutOrder=i;button.Size=UDim2.new(1,-6,0,34)
+                button.TextXAlignment=Enum.TextXAlignment.Left
+                button.BackgroundColor3=key==selected and Color3.fromRGB(53,113,141) or Color3.fromRGB(54,67,82)
+                active[#active+1]=button
+            end
+            scroll.CanvasPosition=Vector2.new(0,math.max(0,math.min(previous.Y,math.max(0,#items*37-148))))
+        end
+        return update
+    end
+end
+
+
 -- Native tool scopes are independent of AI/external sandbox permissions.
 loc.API.NativeTools={}
 do
@@ -31356,6 +31542,7 @@ do
     local allowed={Image=true,Audio=true,Inspector=true}
     local listeners={Image={},Audio={},Inspector={},Reset={},PanelOpened={},PanelClosed={}}
     local panelOpen=false
+    local activeAudio
     function tools.allowed(scope)
         return allowed[scope]==true
     end
@@ -31385,6 +31572,13 @@ do
         notify("Reset",true)
     end
     function tools.panelOpen() return panelOpen end
+    function tools.claimAudio(stop)
+        if activeAudio and activeAudio~=stop then local previous=activeAudio;activeAudio=nil;pcall(previous,"Audio switched to another local player.") end
+        activeAudio=stop
+    end
+    function tools.releaseAudio(stop)
+        if activeAudio==stop then activeAudio=nil end
+    end
     function tools.panelChanged(open)
         if type(open)~="boolean" or panelOpen==open then return end
         panelOpen=open; notify(open and "PanelOpened" or "PanelClosed",open)
@@ -31654,6 +31848,9 @@ do
 end
 
 
+loc.API.ToolsRoot=addset("LocalTools","Tools",130,190,255,function(frame)
+    ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
+end)
 loc.API.LearningLabFrame=addset("LearningLab","Learning Lab",125,205,185,function(frame)
     ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
     local lab=loc.API.LearningModels
@@ -31781,12 +31978,13 @@ loc.API.LearningLabFrame=addset("LearningLab","Learning Lab",125,205,185,functio
         if source=="button" then reset() end
     end)
     -- Save snapshots of only the owned offline model. No disk, chat or provider access.
-    addset("LearningProjects","Saved Projects",125,205,185,function(projectFrame)
+    loc.API.LearningProjectsFrame=addset("LearningProjects","Saved Projects",125,205,185,function(projectFrame)
         ListLayout(projectFrame,0,5,"HLeft","VTop","SLayout","FillV")
         local projects=loc.API.LearningProjects
         local query,sort,selected="", "Recent activity",nil
         local index,confirmID,confirmRevision=1,nil,nil
         local rows={}
+        local listUpdate
         local label=Instance.new("TextLabel")
         label.Name="ProjectSelection"; label.Size=UDim2.new(1,0,0,94)
         label.BackgroundTransparency=1; label.TextWrapped=true; label.RichText=false
@@ -31817,6 +32015,11 @@ loc.API.LearningLabFrame=addset("LearningLab","Learning Lab",125,205,185,functio
                 label.Text=string.format("%d/%d · %s\n%s · %.1f · %.1fs · %d B\nUpdated %s\n%s",index,#list,item.name,
                     item.model,item.parameter,item.elapsed,#projects.export(item.id),os.date("%Y-%m-%d",item.updated),count)
             else label.Text="No matching projects\n"..count end
+            if listUpdate then
+                local entries={}
+                for _,entry in ipairs(list) do entries[#entries+1]={key=entry.id,text=entry.name.." · "..entry.model} end
+                listUpdate(entries,selected)
+            end
         end
         rows.search=o(projectFrame,nil,"Find projects",false,false,"",false,true,"Name or model",nil)
         rows.search.Input:GetPropertyChangedSignal("Text"):Connect(function()
@@ -31829,12 +32032,11 @@ loc.API.LearningLabFrame=addset("LearningLab","Learning Lab",125,205,185,functio
                 sort=value; ui.Button.Text=value; refresh(selected,1)
             end
         end)
-        o(projectFrame,nil,"Previous project",false,true,"Previous",false,false,nil,nil,function(_,source)
-            if source=="button" then refresh(nil,index-1) end
-        end)
-        o(projectFrame,nil,"Next project",false,true,"Next",false,false,nil,nil,function(_,source)
-            if source=="button" then refresh(nil,index+1) end
-        end)
+        listUpdate=loc.API.LocalToolUI.selection(projectFrame,"ProjectList",function(id)refresh(id,index)end)
+        loc.API.LocalToolUI.row(projectFrame,"ProjectNavigation",{
+            {"Previous project","‹ Previous",function()refresh(nil,index-1)end},
+            {"Next project","Next ›",function()refresh(nil,index+1)end}
+        })
         rows.name=o(projectFrame,nil,"Project name",false,false,"",false,true,"Name (1–48 characters)",nil)
         o(projectFrame,nil,"Save current simulation",false,true,"Save",false,false,nil,nil,function(_,source)
             if source~="button" then return end
@@ -31915,10 +32117,10 @@ loc.API.LearningLabFrame=addset("LearningLab","Learning Lab",125,205,185,functio
     frame:GetPropertyChangedSignal("Visible"):Connect(function() if not frame.Visible then pause() else draw() end end)
     frame.Destroying:Connect(function() dead=true; pause(); resize:Disconnect() end)
     draw()
-end)
+end,loc.API.ToolsRoot)
 
 -- Direct, platform-permitted Image Asset preview. No URL resolution, download or file access.
-loc.API.ImageAssetPreviewFrame=addset("ImageAssetPreview","Image Asset Preview",130,190,255,function(frame)
+loc.API.BuildImageAssetPreview=function(frame,chatMode)
     ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
     local art=loc.CharacterArt
     local tools=loc.API.NativeTools
@@ -31937,9 +32139,11 @@ loc.API.ImageAssetPreviewFrame=addset("ImageAssetPreview","Image Asset Preview",
     status.Font=Enum.Font.SourceSans; status.TextSize=13
     status.TextColor3=Color3.fromRGB(225,235,247)
     status.Text="Enter a permitted Image Asset ID. Preview uses Roblox's normal asset loading."; status.Parent=frame
-    tools.registerOwned("image","Image Asset Preview",frame)
-    tools.registerOwned("imagePreview","Image preview",preview,"image")
-    tools.registerOwned("imageStatus","Image status",status,"image")
+    if not chatMode and tools.registerOwned then
+        tools.registerOwned("image","Image Asset Preview",frame)
+        tools.registerOwned("imagePreview","Image preview",preview,"image")
+        tools.registerOwned("imageStatus","Image status",status,"image")
+    end
     local idRow=o(frame,nil,"Image Asset ID",false,false,"",false,true,"Numeric ID",function(ui)
         ui.Input.ClearTextOnFocus=false
     end)
@@ -31952,7 +32156,7 @@ loc.API.ImageAssetPreviewFrame=addset("ImageAssetPreview","Image Asset Preview",
         if message then status.Text=message end
     end
     local function show()
-        if dead or not art.visibleTree(frame) or not tools.panelOpen() then return end
+        if dead or not art.visibleTree(frame) or (not chatMode and not tools.panelOpen()) then return end
         if not tools.allowed("Image") then clear("Image preview permission is disabled."); return end
         local id=art.assetID(idRow.Input.Text)
         if not id then clear("Enter a valid numeric Image Asset ID."); return end
@@ -31993,21 +32197,24 @@ loc.API.ImageAssetPreviewFrame=addset("ImageAssetPreview","Image Asset Preview",
     end
     local unwatch=tools.watch("Image",function(value)if not value then clear("Image preview revoked.") end end)
     local unreset=tools.watch("Reset",function()idRow.Input.Text=""; clear("Preview reset.") end)
-    local unclose=tools.watch("PanelClosed",function()clear("Preview closed.")end)
+    local unclose=chatMode and function()end or tools.watch("PanelClosed",function()clear("Preview closed.")end)
     frame.Destroying:Connect(function()
         dead=true; clear(); unwatch(); unreset(); unclose()
         for _,connection in ipairs(watches) do connection:Disconnect() end
     end)
-end)
-
+end
+loc.API.ImageAssetPreviewFrame=addset("ImageAssetPreview","Image Asset Preview",130,190,255,function(frame)
+    loc.API.BuildImageAssetPreview(frame,false)
+end,loc.API.ToolsRoot)
 
 -- Native, manually selected audio previews; one owned Sound, no automatic playback.
-loc.API.AudioAssetPlayerFrame=addset("AudioAssetPlayer","Audio Asset Player",130,190,255,function(frame)
+loc.API.BuildAudioAssetPlayer=function(frame,chatMode)
     ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
     local tools=loc.API.NativeTools
     local playlist=loc.API.NativePlaylist
     local art=loc.CharacterArt
-    local selected,volume,speed=1,0.25,1
+    local selected,volume,speed=1,playlist.volume or 0.25,playlist.speed or 1
+    local listUpdate
     local sound,beat,loadConnection,endConnection
     local dead,paused,requested=false,false,false
     local revision=0
@@ -32026,10 +32233,19 @@ loc.API.AudioAssetPlayerFrame=addset("AudioAssetPlayer","Audio Asset Player",130
     meter.Name="LoudnessHistory"; meter.Size=UDim2.new(1,0,0,38)
     meter.BackgroundColor3=Color3.fromRGB(22,30,39); meter.ClipsDescendants=true; meter.Parent=frame
     Corner(0,6,meter)
-    tools.registerOwned("audio","Audio Asset Player",frame)
-    tools.registerOwned("audioTitle","Track label",title,"audio")
-    tools.registerOwned("audioStatus","Audio status",status,"audio")
-    tools.registerOwned("audioMeter","Loudness history",meter,"audio")
+    if not chatMode and tools.registerOwned then
+        tools.registerOwned("audio","Audio Asset Player",frame)
+        tools.registerOwned("audioTitle","Track label",title,"audio")
+        tools.registerOwned("audioStatus","Audio status",status,"audio")
+        tools.registerOwned("audioMeter","Loudness history",meter,"audio")
+    end
+    local progress=Instance.new("TextButton")
+    progress.Name="AudioProgress";progress.Text="";progress.BackgroundColor3=Color3.fromRGB(51,61,77)
+    progress.Size=UDim2.new(1,0,0,16);progress.Parent=frame
+    Corner(0,5,progress)
+    local fill=Instance.new("Frame")
+    fill.Name="AudioProgressFill";fill.BackgroundColor3=Color3.fromRGB(102,199,226)
+    fill.Size=UDim2.new(0,0,1,0);fill.Active=false;fill.Interactable=false;fill.Parent=progress;Corner(0,5,fill)
     local bars,history={},{}
     for i=1,18 do
         local bar=Instance.new("Frame")
@@ -32049,20 +32265,26 @@ loc.API.AudioAssetPlayerFrame=addset("AudioAssetPlayer","Audio Asset Player",130
         selected=math.max(1,math.min(selected,playlist.count()))
         local item=playlist.get(selected)
         title.Text=item and string.format("%d/%d · %s\nAsset %s",selected,playlist.count(),item.title,item.id) or "No tracks · add a permitted Audio Asset ID"
+        if listUpdate then
+            local entries={}
+            for i=1,playlist.count() do local track=playlist.get(i);entries[#entries+1]={key=i,text=track.title} end
+            listUpdate(entries,selected)
+        end
     end
     local function cleanup(message)
+        tools.releaseAudio(cleanup)
         revision+=1; requested=false; paused=false
         stopBeat()
         if loadConnection then loadConnection:Disconnect(); loadConnection=nil end
         if endConnection then endConnection:Disconnect(); endConnection=nil end
         local old=sound; sound=nil
         if old then pcall(function() old:Stop() end); pcall(function() old:Destroy() end) end
-        clearMeter()
+        clearMeter();fill.Size=UDim2.new(0,0,1,0)
         if rows.play then rows.play.Button.Text="Play" end
         if message then status.Text=message end
     end
     local function allowed()
-        return not dead and tools.panelOpen() and tools.allowed("Audio") and art.visibleTree(frame)
+        return not dead and (chatMode or tools.panelOpen()) and tools.allowed("Audio") and art.visibleTree(frame)
     end
     local function timeText()
         if not sound then return "" end
@@ -32071,6 +32293,8 @@ loc.API.AudioAssetPlayerFrame=addset("AudioAssetPlayer","Audio Asset Player",130
     end
     local function update()
         if not sound then return end
+        local fraction=sound.IsLoaded and sound.TimeLength>0 and math.clamp(sound.TimePosition/sound.TimeLength,0,1) or 0
+        fill.Size=UDim2.new(fraction,0,1,0)
         if not sound.IsLoaded then status.Text="Loading audio…"
         elseif paused then status.Text="Paused · "..timeText()
         elseif requested then status.Text=(sound.Playing and "Playing · " or "Ready · ")..timeText()
@@ -32107,7 +32331,7 @@ loc.API.AudioAssetPlayerFrame=addset("AudioAssetPlayer","Audio Asset Player",130
             if not ok then cleanup("Audio could not be resumed."); return end
             paused=false; requested=true; rows.play.Button.Text="Pause"; startBeat(); update(); return
         end
-        cleanup()
+        cleanup();tools.claimAudio(cleanup)
         local ok=pcall(function()
             sound=Instance.new("Sound"); sound.Name="ArcsenAudioPreview"
             sound.Looped=false; sound.Volume=volume; sound.PlaybackSpeed=speed
@@ -32129,52 +32353,53 @@ loc.API.AudioAssetPlayerFrame=addset("AudioAssetPlayer","Audio Asset Player",130
             if not sound.IsLoaded then cleanup("Audio unavailable · check asset access or type.") end
         end)
     end
+    local nativeUI=loc.API.LocalToolUI
+    local transport=nativeUI.row(frame,"AudioTransport",{
+        {"Previous audio track","‹",function()if selected>1 then cleanup("Track selected.");selected-=1;refreshSelection()end end},
+        {"Audio playback","Play",play},
+        {"Stop audio","Stop",function()cleanup("Stopped.")end},
+        {"Next audio track","›",function()if selected<playlist.count() then cleanup("Track selected.");selected+=1;refreshSelection()end end}
+    })
+    rows.play={Button=transport[2]}
+    local function seek(value)
+        if not sound or not sound.IsLoaded or sound.TimeLength<=0 or not value or value~=value or value<0 or value>100 then
+            status.Text="Load a track and choose a seek position.";return
+        end
+        local ok=pcall(function() sound.TimePosition=math.min(sound.TimeLength*value/100,math.max(0,sound.TimeLength-0.01)) end)
+        if ok then update() else status.Text="Seek unavailable." end
+    end
+    progress.Activated:Connect(function(input)
+        if not input or not input.Position or progress.AbsoluteSize.X<=0 then return end
+        seek(math.clamp((input.Position.X-progress.AbsolutePosition.X)/progress.AbsoluteSize.X,0,1)*100)
+    end)
+    local volumeButton,speedButton
+    local function cycle(value,options)
+        for i,choice in ipairs(options) do if choice==value then return options[i%#options+1] end end
+        return options[1]
+    end
+    local options=nativeUI.row(frame,"AudioControls",{
+        {"Audio volume","Volume "..math.floor(volume*100+0.5).."%",function()
+            volume=cycle(volume,{0,0.1,0.25,0.5});playlist.volume=volume
+            volumeButton.Text="Volume "..math.floor(volume*100+0.5).."%"
+            if sound then pcall(function()sound.Volume=volume end)end
+        end},
+        {"Playback speed","Speed "..speed.."x",function()
+            speed=cycle(speed,{0.5,0.75,1,1.25,1.5,2});playlist.speed=speed;speedButton.Text="Speed "..speed.."x"
+            if sound then pcall(function()sound.PlaybackSpeed=speed end)end
+        end}
+    })
+    volumeButton,speedButton=options[1],options[2]
+    rows.seek=o(frame,nil,"Seek position (%)",false,false,"",false,true,"0–100",nil)
+    o(frame,nil,"Apply seek",false,true,"Seek",false,false,nil,nil,function(_,source)if source=="button" then seek(tonumber(rows.seek.Input.Text))end end)
+    listUpdate=nativeUI.selection(frame,"PlaylistList",function(index)
+        if playlist.get(index) and index~=selected then cleanup("Track selected.");selected=index;refreshSelection()end
+    end)
     rows.id=o(frame,nil,"Audio Asset ID",false,false,"",false,true,"Numeric ID",function(ui)ui.Input.ClearTextOnFocus=false end)
     rows.name=o(frame,nil,"Track title",false,false,"",false,true,"Optional title",nil)
     o(frame,nil,"Add audio track",false,true,"Add",false,false,nil,nil,function(_,source)
         if source~="button" then return end
         local index,reason=playlist.add(rows.id.Input.Text,rows.name.Input.Text)
-        if index then cleanup("Track added."); selected=index; refreshSelection() else status.Text=reason end
-    end)
-    o(frame,nil,"Previous audio track",false,true,"Previous",false,false,nil,nil,function(_,source)
-        if source=="button" and selected>1 then cleanup("Track selected."); selected-=1; refreshSelection() end
-    end)
-    o(frame,nil,"Next audio track",false,true,"Next",false,false,nil,nil,function(_,source)
-        if source=="button" and selected<playlist.count() then cleanup("Track selected."); selected+=1; refreshSelection() end
-    end)
-    rows.play=o(frame,nil,"Audio playback",false,true,"Play",false,false,nil,nil,function(_,source)
-        if source=="button" then play() end
-    end)
-    o(frame,nil,"Stop audio",false,true,"Stop",false,false,nil,nil,function(_,source)
-        if source=="button" then cleanup("Stopped.") end
-    end)
-    rows.seek=o(frame,nil,"Seek position (%)",false,false,"",false,true,"0–100",nil)
-    o(frame,nil,"Apply seek",false,true,"Seek",false,false,nil,nil,function(_,source)
-        if source~="button" then return end
-        local value=tonumber(rows.seek.Input.Text)
-        if not sound or not sound.IsLoaded or sound.TimeLength<=0 or not value or value~=value or value<0 or value>100 then
-            status.Text="Load a track and enter a seek percentage (0–100)."; return
-        end
-        local ok=pcall(function()sound.TimePosition=math.min(sound.TimeLength*value/100,math.max(0,sound.TimeLength-0.01))end)
-        if ok then update() else status.Text="Seek unavailable." end
-    end)
-    o(frame,nil,"Audio volume",false,false,"25%",true,false,nil,function(ui)
-        for _,value in ipairs({"0%","10%","25%","50%"}) do ui.AddSelect(value) end
-    end,function(value,source,ui)
-        local choices={["0%"]=0,["10%"]=0.1,["25%"]=0.25,["50%"]=0.5}
-        if source=="select" and choices[value]~=nil then
-            volume=choices[value]; ui.Button.Text=value
-            if sound then pcall(function()sound.Volume=volume end) end
-        end
-    end)
-    o(frame,nil,"Playback speed",false,false,"1x",true,false,nil,function(ui)
-        for _,value in ipairs({"0.5x","0.75x","1x","1.25x","1.5x","2x"}) do ui.AddSelect(value) end
-    end,function(value,source,ui)
-        local choices={["0.5x"]=0.5,["0.75x"]=0.75,["1x"]=1,["1.25x"]=1.25,["1.5x"]=1.5,["2x"]=2}
-        if source=="select" and choices[value] then
-            speed=choices[value]; ui.Button.Text=value
-            if sound then pcall(function()sound.PlaybackSpeed=speed end) end
-        end
+        if index then cleanup("Track added.");selected=index;refreshSelection()else status.Text=reason end
     end)
     o(frame,nil,"Remove audio track",false,true,"Remove",false,false,nil,nil,function(_,source)
         if source=="button" and playlist.remove(selected) then cleanup("Track removed."); refreshSelection() end
@@ -32207,33 +32432,21 @@ loc.API.AudioAssetPlayerFrame=addset("AudioAssetPlayer","Audio Asset Player",130
         rows.transfer.Input.Text=""; rows.id.Input.Text=""; rows.name.Input.Text=""; rows.seek.Input.Text=""
         refreshSelection()
     end)
-    local unclose=tools.watch("PanelClosed",function()cleanup("Audio closed.")end)
+    local unclose=chatMode and function()end or tools.watch("PanelClosed",function()cleanup("Audio closed.")end)
+    local unopen=chatMode and function()end or tools.watch("PanelOpened",function()
+        volume=playlist.volume or 0.25;speed=playlist.speed or 1
+        volumeButton.Text="Volume "..math.floor(volume*100+0.5).."%";speedButton.Text="Speed "..speed.."x"
+        refreshSelection()
+    end)
     frame.Destroying:Connect(function()
-        dead=true; cleanup(); unwatch(); unreset(); unclose()
+        dead=true; cleanup(); unwatch(); unreset(); unclose(); unopen()
         for _,connection in ipairs(watches) do connection:Disconnect() end
     end)
     refreshSelection(); status.Text="Session playlist · manual playback only."
-end)
-
-
--- Local command navigation only: does not generate a chat request or change provider state.
-loc.API.OpenAudioAssetPlayer=function()
-    local frame=loc.API.AudioAssetPlayerFrame
-    if loc.API.PolicyReadOnly==true or not frame or not frame.Parent then return false end
-    oset=true; loc.SettingsIndex.lifecycle(true); loc.SettingsIndex.clear()
-    set.Image="rbxassetid://99070092445366"
-    Tween(inf2,{Position=UDim2.new(0,0,-1,-5)})
-    loc.SettingsIndex.setAvailable(frame,true)
-    local more=frame.Parent:FindFirstChild("more")
-    if more and more:IsA("ImageButton") then more.Image="rbxassetid://76063966669126" end
-    task.delay(0.25,function()
-        if not oset or not frame.Parent or not settings.Parent then return end
-        local row=frame.Parent
-        local offset=settings.CanvasPosition.Y+row.AbsolutePosition.Y-settings.AbsolutePosition.Y
-        settings.CanvasPosition=Vector2.new(0,math.max(0,offset))
-    end)
-    return true
 end
+loc.API.AudioAssetPlayerFrame=addset("AudioAssetPlayer","Audio Asset Player",130,190,255,function(frame)
+    loc.API.BuildAudioAssetPlayer(frame,false)
+end,loc.API.ToolsRoot)
 loc.API.NativeTools.sealOwned()
 loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,function(frame)
     ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
@@ -32359,7 +32572,189 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
         panel.Destroying:Connect(function()unclose();for _,c in ipairs(watches) do c:Disconnect() end end)
         cancel()
     end,frame)
-end)
+end,loc.API.ToolsRoot)
+
+-- One transient, chat-owned tool drawer. It is never a saved message or provider request.
+loc.API.ChatLocalTools={}
+do
+    local panel=loc.API.ChatLocalTools
+    local commands=loc.API.LocalCommands
+    local nativeUI=loc.API.LocalToolUI
+    local active
+    local function closeSettings()
+        if not oset then return end
+        oset=false; loc.SettingsIndex.lifecycle(false)
+        set.Image="rbxassetid://109951202940492"
+        Tween(inf2,{Position=UDim2.new(0,0,0,0)})
+    end
+    function panel.close()
+        local record=active
+        if not record then return end
+        active=nil
+        for _,connection in ipairs(record.connections) do connection:Disconnect() end
+        if record.root.Parent then record.root:Destroy() end
+    end
+    local function label(parent,name,text,height,size)
+        local result=Instance.new("TextLabel")
+        result.Name=name;result.Size=UDim2.new(1,0,0,height)
+        result.BackgroundTransparency=1;result.TextWrapped=true;result.RichText=false
+        result.TextColor3=Color3.fromRGB(225,235,247);result.TextSize=size or 14
+        result.Font=Enum.Font.SourceSans;result.Text=text;result.Parent=parent
+        return result
+    end
+    local function calculator(parent,expression)
+        local input=Instance.new("TextBox")
+        input.Name="CalculatorExpression";input.Size=UDim2.new(1,0,0,46)
+        input.BackgroundColor3=Color3.fromRGB(35,45,59);input.TextColor3=Color3.fromRGB(235,248,255)
+        input.TextSize=22;input.ClearTextOnFocus=false;input.MultiLine=false;input.TextWrapped=false
+        input.Text=expression or "";input.PlaceholderText="e.g. (12 + 8) / 4";input.Parent=parent
+        Corner(0,6,input)
+        local result=label(parent,"CalculatorResult","",52,20)
+        local function evaluate()
+            local value,problem=commands.calculate(input.Text)
+            result.Text=value~=nil and ("= "..string.format("%.12g",value)) or problem
+        end
+        input.FocusLost:Connect(function(enter)if enter then evaluate() end end)
+        for _,keys in ipairs({{"7","8","9","/"},{"4","5","6","*"},{"1","2","3","-"},{"0",".","=","+"},{"(",")","^","%"},{"Clear","⌫"}}) do
+            local buttons={}
+            for _,key in ipairs(keys) do
+                buttons[#buttons+1]={"CalculatorKey_"..key,key=="%" and "mod" or key,function()
+                    if key=="=" then evaluate()
+                    elseif key=="Clear" then input.Text=""; result.Text=""
+                    elseif key=="⌫" then
+                        local at=utf8.offset(input.Text,-1)
+                        input.Text=at and input.Text:sub(1,at-1) or "";result.Text=""
+                    elseif #input.Text<128 then input.Text=input.Text..key;result.Text="" end
+                end}
+            end
+            nativeUI.row(parent,"CalculatorKeys",buttons)
+        end
+        if expression and expression:match("%S") then evaluate() end
+    end
+    local function help(parent)
+        for _,item in ipairs(commands.list()) do
+            local button=nativeUI.button(parent,"LocalHelp_"..item.name,item.name.."  ·  "..item.label,function()
+                loc.API.OpenLocalCommand(item.name,"")
+            end)
+            button.Size=UDim2.new(1,0,0,40)
+        end
+        label(parent,"LocalHelpNote","Local tools do not send prompts to the model.",34,13)
+    end
+    function panel.open(name,argument)
+        if loc.API.PolicyReadOnly==true or not loc.CharacterArt.visibleTree(c_fr) then return false end
+        if name~="/cal" and name~="/help" and name~="/music" and name~="/asset" then return false end
+        panel.close(); closeSettings()
+        local root=Instance.new("Frame")
+        root.Name="ArcsenLocalToolPanel";root.Size=UDim2.new(1,-12,1,-12)
+        root.Position=UDim2.fromOffset(6,6);root.BackgroundColor3=Color3.fromRGB(22,30,42)
+        root.BackgroundTransparency=0.02;root.Active=true;root.ClipsDescendants=true;root.ZIndex=2
+        root.Parent=c_fr;Corner(0,8,root)
+        local record={root=root,connections={}}
+        active=record
+        local titles={["/cal"]="Calculator",["/help"]="Local Commands",["/music"]="Audio Player",["/asset"]="Image Asset Preview"}
+        local title=label(root,"LocalToolTitle",titles[name],36,19)
+        title.Size=UDim2.new(1,-84,0,36);title.Position=UDim2.fromOffset(8,0)
+        title.TextXAlignment=Enum.TextXAlignment.Left
+        local exit=nativeUI.button(root,"LocalToolClose","Close",panel.close)
+        exit.Size=UDim2.fromOffset(68,30);exit.Position=UDim2.new(1,-74,0,3)
+        local scroll=Instance.new("ScrollingFrame")
+        scroll.Name="LocalToolContent";scroll.Size=UDim2.new(1,-12,1,-44);scroll.Position=UDim2.fromOffset(6,38)
+        scroll.BackgroundTransparency=1;scroll.BorderSizePixel=0;scroll.CanvasSize=UDim2.fromOffset(0,0)
+        scroll.AutomaticCanvasSize=Enum.AutomaticSize.Y;scroll.ScrollingDirection=Enum.ScrollingDirection.Y;scroll.ScrollBarThickness=4
+        scroll.Parent=root
+        if name=="/cal" or name=="/help" then ListLayout(scroll,0,5,"HLeft","VTop","SLayout","FillV") end
+        if name=="/cal" then calculator(scroll,argument)
+        elseif name=="/help" then help(scroll)
+        elseif name=="/music" then loc.API.BuildAudioAssetPlayer(scroll,true)
+        else loc.API.BuildImageAssetPreview(scroll,true) end
+        local node=c_fr
+        while node do
+            local property=node:IsA("GuiObject") and "Visible" or (node:IsA("LayerCollector") and "Enabled")
+            if property then record.connections[#record.connections+1]=node:GetPropertyChangedSignal(property):Connect(function()
+                if active==record and not loc.CharacterArt.visibleTree(c_fr) then panel.close() end
+            end) end
+            node=node.Parent
+        end
+        root.Destroying:Connect(function()
+            if active==record then
+                active=nil;for _,connection in ipairs(record.connections) do connection:Disconnect() end
+            end
+        end)
+        return true
+    end
+    function panel.isOpen()return active~=nil end
+end
+
+-- Settings-only tools keep their existing controllers and saved session state.
+loc.API.OpenLocalSettingsTool=function(frame)
+    if loc.API.PolicyReadOnly==true or not frame or not frame.Parent then return false end
+    loc.API.ChatLocalTools.close()
+    oset=true;loc.SettingsIndex.lifecycle(true);loc.SettingsIndex.clear()
+    set.Image="rbxassetid://99070092445366";Tween(inf2,{Position=UDim2.new(0,0,-1,-5)})
+    local inside=frame
+    while inside and inside~=settings do
+        loc.SettingsIndex.setAvailable(inside,true)
+        local body=inside.Parent
+        local more=body and body:FindFirstChild("more")
+        if more and more:IsA("ImageButton") then more.Image="rbxassetid://76063966669126" end
+        inside=body and body.Parent
+    end
+    task.delay(0.25,function()
+        if not oset or not frame.Parent or not settings.Parent then return end
+        local row=frame.Parent
+        local offset=settings.CanvasPosition.Y+row.AbsolutePosition.Y-settings.AbsolutePosition.Y
+        settings.CanvasPosition=Vector2.new(0,math.max(0,offset))
+    end)
+    return true
+end
+loc.API.OpenLocalCommand=function(name,args)
+    local active=loc.API.ActiveChatID and loc.API.ChatData[tostring(loc.API.ActiveChatID)]
+    if loc.API.PolicyReadOnly==true or loc.API.EditingMessage or (active and active.IsHereChat) then return false end
+    if name=="/lab" then return loc.API.OpenLocalSettingsTool(loc.API.LearningLabFrame) end
+    if name=="/projects" then return loc.API.OpenLocalSettingsTool(loc.API.LearningProjectsFrame) end
+    return loc.API.ChatLocalTools.open(name,args)
+end
+-- Compatibility alias; the exact /music shortcut now opens the chat-native player.
+loc.API.OpenAudioAssetPlayer=function()return loc.API.OpenLocalCommand("/music","")end
+
+-- Compact, horizontally scrollable suggestions above the existing composer.
+do
+    local strip=Instance.new("ScrollingFrame")
+    strip.Name="LocalCommandSuggestions";strip.Size=UDim2.new(1,0,0,36)
+    strip.Position=UDim2.fromOffset(0,-40);strip.BackgroundColor3=Color3.fromRGB(30,40,54)
+    strip.BorderSizePixel=0;strip.Visible=false;strip.ZIndex=3
+    strip.CanvasSize=UDim2.fromOffset(0,0);strip.AutomaticCanvasSize=Enum.AutomaticSize.X
+    strip.ScrollingDirection=Enum.ScrollingDirection.X;strip.ScrollBarThickness=2;strip.Parent=c_input
+    Corner(0,6,strip);ListLayout(strip,0,4,"HLeft","VCenter","SLayout","FillH")
+    local buttons={}
+    for i,item in ipairs(loc.API.LocalCommands.list()) do
+        local name=item.name
+        local button=loc.WorkspaceButton(strip,name,Color3.fromRGB(54,67,82),function()
+            if loc.API.PolicyReadOnly==true or not strip.Visible then return end
+            if loc.API.ComposerEditor then loc.API.ComposerEditor.reset(name)
+            else c_box.Text=name end
+            strip.Visible=false
+        end,30)
+        button.Name="Suggestion_"..name;button.LayoutOrder=i;button.Visible=false
+        buttons[name]=button
+    end
+    local function refresh()
+        local chat=loc.API.ActiveChatID and loc.API.ChatData[tostring(loc.API.ActiveChatID)]
+        local enabled=not oset and loc.API.PolicyReadOnly~=true and not loc.API.EditingMessage
+            and not (chat and (chat.IsHereChat or chat.Busy)) and not loc.API.ChatLocalTools.isOpen()
+        local matched={}
+        if enabled then for _,item in ipairs(loc.API.LocalCommands.suggestions(c_box.Text)) do matched[item.name]=true end end
+        local any=false
+        for name,button in pairs(buttons) do button.Visible=matched[name]==true; any=any or button.Visible end
+        strip.Visible=any
+    end
+    loc.API.RefreshLocalCommandSuggestions=refresh
+    local connection=c_box:GetPropertyChangedSignal("Text"):Connect(refresh)
+    strip.Destroying:Connect(function()
+        connection:Disconnect();if loc.API.RefreshLocalCommandSuggestions==refresh then loc.API.RefreshLocalCommandSuggestions=nil end
+    end)
+    refresh()
+end
 
 
 loc.API.WorkspaceHistoryFrame=addset("WorkspaceHistory","Chat History",130,190,255,function(frame)
@@ -37018,6 +37413,7 @@ More information in discord you can find the link at About or on the ScriptBlox/
         local restricted = status ~= "not_banned"
         loc.API.PolicyReadOnly = restricted
         if restricted and loc.API.Scene3D then loc.API.Scene3D.close() end
+        if restricted and loc.API.ChatLocalTools then loc.API.ChatLocalTools.close() end
         if restricted then
             new.Active = false
             new.Visible = false
