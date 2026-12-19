@@ -1,8 +1,9 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.5.8 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.5.9 ",
 	channel = "Development",
 	logs = [[
 (Pre: 19/12/2026) Pre.5.8: Pet response-status projection and owned gradient, opt-in character action sounds; Android acceptance pending.
+(Pre: 19/12/2026) Pre.5.9: Default Mascot click sound and non-blocking native audio warmup; Android acceptance pending.
 (Pre: 19/12/2026) Pre.5.7: Heartbeat-based character playback independent of texture readiness, native Activated fallback, layered image candidates and local runtime diagnostics. Android acceptance pending.
 (Pre: 19/12/2026) Pre.5.6: native character playback and touch interaction, compact Custom editor, equal History controls, and targeted sibling-layer cleanup. Android acceptance pending.
 (Pre: 19/12/2026) Pre.5.5: independent Custom Mascot/Pet variant menus, lazy native frame editors, per-character session packs and asset diagnostics; Android acceptance pending.
@@ -1772,7 +1773,22 @@ Registry.Pet={
     end
     -- One owned visual controller per live native character surface.
     -- Session-only character SFX. No bundled/guessed audio IDs, no external URLs.
-    local audio={enabled=false,volume=0.2,ids={Mascot={},Pet={}},connections={}}
+    local clickSoundID="127152747046965"
+    local audio={enabled=true,volume=0.5,ids={Mascot={["When Click"]=clickSoundID},Pet={}},connections={}}
+    -- Warm the user-selected default sound once, without blocking the visual UI.
+    function audio.preloadClick()
+        if not audio.enabled or audio.clickPreloadRequested or audio.ids.Mascot["When Click"]~=clickSoundID then return end
+        audio.clickPreloadRequested=true
+        task.defer(function()
+            local probe
+            pcall(function()
+                probe=Instance.new("Sound")
+                probe.SoundId="rbxassetid://"..clickSoundID
+                s.ContentProvider:PreloadAsync({probe})
+            end)
+            if probe then pcall(function() probe:Destroy() end) end
+        end)
+    end
     art.audio=audio
     function audio.setID(character,action,value)
         local actions=audio.ids[character]
@@ -1785,7 +1801,7 @@ Registry.Pet={
     end
     function audio.stop(owner)
         if owner and audio.owner~=owner then return end
-        audio.owner=nil
+        audio.owner=nil; audio.action=nil
         for _,connection in ipairs(audio.connections) do connection:Disconnect() end
         audio.connections={}
         if audio.sound then
@@ -1794,7 +1810,7 @@ Registry.Pet={
     end
     function audio.setEnabled(value)
         audio.enabled=value==true
-        if not audio.enabled then audio.stop() end
+        if not audio.enabled then audio.stop() else audio.preloadClick() end
     end
     function audio.setVolume(value)
         local percent=tonumber(value)
@@ -1804,9 +1820,14 @@ Registry.Pet={
         return true
     end
     function audio.play(owner,character,action)
-        -- Only action transitions call this. Muting or switching action ends the previous sound.
+        -- Muting, hiding, or another assigned action stops the previous sound.
         local id=audio.ids[character] and audio.ids[character][action]
-        if not audio.enabled or not id or not art.visibleTree(owner) then audio.stop(owner); return false end
+        if not audio.enabled or not art.visibleTree(owner) then audio.stop(owner); return false end
+        if not id then
+            -- Finish the click sound even if its animation returned to silent Idle.
+            if audio.owner==owner and audio.action=="When Click" and (action=="Idle" or action=="Alt Idle") then return false end
+            audio.stop(owner); return false
+        end
         audio.stop()
         if not audio.sound then
             local sound=Instance.new("Sound")
@@ -1818,7 +1839,7 @@ Registry.Pet={
             end)
         end
         local sound=audio.sound
-        audio.owner=owner
+        audio.owner=owner; audio.action=action
         local function watch(signal)
             audio.connections[#audio.connections+1]=signal:Connect(function()
                 if audio.owner==owner and not art.visibleTree(owner) then audio.stop(owner) end
@@ -2000,6 +2021,7 @@ Registry.Pet={
             run.visible=visible; info.visible=visible
             clearPress(run); stopBeat(run); audio.stop(surface)
             if visible then
+                if character=="Mascot" and run.enabled then audio.preloadClick() end
                 play(activity or "Idle")
                 if run.enabled then
                     if variant~=art.LUCIDE and not activity then
@@ -31186,7 +31208,7 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
     local sounds=addset("CharacterSounds","Character Sounds",145,185,255,function(soundFrame)
         ListLayout(soundFrame,0,5,"HLeft","VTop","SLayout","FillV")
         local audio=art.audio
-        local character,action="Mascot","Idle"
+        local character,action="Mascot","When Click"
         local choices={}
         local labels={}
         for _,kind in ipairs({"Mascot","Pet"}) do
@@ -31200,11 +31222,11 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
             idRow.Input.Text=audio.ids[character][action] or ""
             volumeRow.Input.Text=tostring(math.floor(audio.volume*100+0.5))
         end
-        local enabledRow=o(soundFrame,nil,"Character sound",false,true,"Off",false,false,nil,nil,function(_,source,ui)
+        local enabledRow=o(soundFrame,nil,"Character sound",false,true,"On",false,false,nil,nil,function(_,source,ui)
             if source=="button" then audio.setEnabled(not audio.enabled); ui.SetToggle(audio.enabled) end
         end)
         enabledRow.SetToggle(audio.enabled)
-        o(soundFrame,nil,"Sound action",false,false,"Mascot / Idle",true,false,nil,function(ui)
+        o(soundFrame,nil,"Sound action",false,false,"Mascot / When Click",true,false,nil,function(ui)
             for _,label in ipairs(labels) do ui.AddSelect(label) end
         end,function(value,source,ui)
             if source=="select" and choices[value] then
