@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.6.9 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.6.10 ",
 	channel = "Development",
 	logs = [[
 (Pre: 19/12/2026) Pre.5.8: Pet response-status projection and owned gradient, opt-in character action sounds; Android acceptance pending.
@@ -9,6 +9,7 @@ local ver = {
 (Pre: 19/12/2026) Pre.6.3: grouped Tools, local commands, calculator, compact media transport and direct-select project/playlist UX.
 (Pre: 19/12/2026) Pre.6.4: use the existing Command menus; mount trusted local Calculator and Music in normal chat Body/Direction rows with scoped stacking and cleanup.
 (Pre: 19/12/2026) Pre.6.5: session-owned native music playback while window is hidden, loop, precise volume/speed, responsive loudness history, minute formatting and ASCII Del key.
+(Pre: 19/12/2026) Pre.6.10: dedicated Asset Browser Page, Discover-first saved fallback, native API stage diagnostics and Lucide navigation; physical runtime pending.
 (Pre: 19/12/2026) Pre.6.9: responsive three-pane asset workspace, navigation and explicit native Image ID metadata/preview; live Android UAT pending.
 (Pre: 19/12/2026) Pre.6.8: bounded native audio filters, four-page explicit continuation, saved-library filters/favorites, session search history and result metadata; live runtime acceptance pending.
 (Pre: 19/12/2026) Pre.6.7: native Asset Browser, manual saved-library and endorsed Roblox audio metadata search, explicit provider status; live Android API acceptance pending.
@@ -666,6 +667,7 @@ do
         if isOpen~=wasOpen and loc.SettingsIndex and loc.SettingsIndex.window then loc.SettingsIndex.window(isOpen) end
         if isOpen~=wasOpen and loc.API.RenderPolicy and loc.API.RenderPolicy.monitor then loc.API.RenderPolicy.monitor(isOpen) end
         if not isOpen and wasOpen then
+            if loc.API.AssetBrowserPage then loc.API.AssetBrowserPage.close()end
             if loc.API.UIRecovery and loc.API.UIRecovery.cancelActive then loc.API.UIRecovery.cancelActive() end
             if loc.API.ComposerEditor then loc.API.ComposerEditor.close() end
             if loc.API.AttachmentPicker then loc.API.AttachmentPicker.close() end
@@ -937,6 +939,7 @@ ListLayout(inf2, 0, 5, "HCenter", "VTop", "SLayout", "FillV")
 local oset = false
 
 set.MouseButton1Click:Connect(function()
+  if loc.API.AssetBrowserPage then loc.API.AssetBrowserPage.close()end
   -- Signed UI Policy may restrict chat, but must never restrict Settings/Appeal.
   if loc.API.PolicyReadOnly == true then
     oset = true
@@ -3369,6 +3372,8 @@ loc.ArcsenLucideIcons = {
     ["key"] = "83474888140571",
     ["layout-dashboard"] = "70433574792490",
     ["layout-grid"] = "89644754139307",
+    ["library"] = "114050057679028",
+    ["list-filter"] = "83186010624431",
     ["lightbulb"] = "98419938500979",
     ["line-chart"] = "115214641333880",
     ["link"] = "86131768436965",
@@ -23725,6 +23730,7 @@ do
 end
 
 loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
+    if loc.API.AssetBrowserPage then loc.API.AssetBrowserPage.beforeRender(chatID)end
     if loc.API.AttachmentPicker and tostring(chatID or "")~=tostring(loc.API.ActiveChatID or "") then
         loc.API.AttachmentPicker.close()
     end
@@ -28319,6 +28325,7 @@ loc.API.LoadChats = function()
 end
 
 new.MouseButton1Click:Connect(function()
+    if loc.API.AssetBrowserPage then loc.API.AssetBrowserPage.close()end
     if not loc.API.PolicyReadOnly then loc.API.Workspace.startWelcome() end
 end)
 
@@ -32276,6 +32283,32 @@ loc.API.NativeAssetSearch={}
 do
     local search=loc.API.NativeAssetSearch
     local active,nextAllowed=nil,0
+    local lastDiagnostic={stage="Idle",code="NOT_TESTED",detail="No native request yet."}
+    local function diagnostic(stage,code,detail)
+        lastDiagnostic={stage=stage,code=code,detail=detail}
+    end
+    function search.lastDiagnostic()
+        return {stage=lastDiagnostic.stage,code=lastDiagnostic.code,detail=lastDiagnostic.detail}
+    end
+    local function failure(stage,err)
+        local message=tostring(err or "No error detail returned.")
+        local lower=message:lower()
+        local code="NATIVE_ERROR"
+        if lower:find("permission",1,true) or lower:find("security",1,true) or lower:find("capabilit",1,true) or lower:find("not permitted",1,true) or lower:find("not authorized",1,true) then code="PERMISSION"
+        elseif lower:find("429",1,true) or lower:find("rate limit",1,true) or lower:find("too many requests",1,true) then code="RATE_LIMIT"
+        elseif lower:match("http%s*5%d%d") or lower:match("status%s*5%d%d") then code="UPSTREAM_HTTP"
+        elseif lower:find("http 0",1,true) then code="TRANSPORT"
+        elseif lower:find("valid member",1,true) or lower:find("not available",1,true) or lower:find("not supported",1,true) then code="UNAVAILABLE"
+        elseif lower:find("timeout",1,true) or lower:find("timed out",1,true) then code="TIMEOUT"
+        elseif lower:find("invalid",1,true) or lower:find("argument",1,true) then code="INVALID_REQUEST" end
+        -- Native errors only; do not print stack traces, URLs, credentials, or response bodies.
+        message=message:gsub("https?://%S+","[URL]"):gsub("[%c]"," "):sub(1,160)
+        if not utf8.len(message) then message="Native engine error ("..code..")." end
+        if message:lower():find("token",1,true) or message:lower():find("authorization",1,true) or message:lower():find("api key",1,true) then
+            message="Native engine error ("..code..")."
+        end
+        diagnostic(stage,code,message)
+    end
     local tools=loc.API.NativeTools
     local sorts={Relevance=true,MostUsed=true,Trending=true,RecentlyCreated=true,ShortestToLongest=true,LongestToShortest=true}
     local subtypes={All=true,Music=true,SoundEffect=true}
@@ -32365,22 +32398,26 @@ do
     end
     local function execute(work,callback,config,index,lookupID)
         local scope=lookupID and "Image" or "Audio"
-        if not allowed(scope) then return nil,scope.." search permission is disabled." end
+        if not allowed(scope) then diagnostic("Permission","DENIED","Native scope disabled.");return nil,scope.." search permission is disabled." end
         if active then return nil,"Previous native search is still running." end
         if os.clock()<nextAllowed then return nil,"Please wait a moment before searching again." end
-        local token={cancelled=false,expired=false}
+        local token={cancelled=false,expired=false,stage="Connection"}
+        local function mark(stage)token.stage=stage;diagnostic(stage,"PENDING","Native request in progress.")end
+        mark("Connection")
         active=token
         nextAllowed=os.clock()+5
         task.delay(15,function()
             if active==token and not token.cancelled then
                 token.expired=true
+                diagnostic(token.stage,"TIMEOUT","Engine request did not return within 15 seconds.")
                 callback(nil,"Native search timed out. Wait for the current request to return.")
             end
         end)
         task.spawn(function()
             local ok,page,pages,more=pcall(function()
                 if not allowed(scope) or token.cancelled then return nil end
-                local p=work()
+                local p=work(mark)
+                mark("Response")
                 if lookupID then return p end
                 return p:GetCurrentPage(),p,p.IsFinished==false
             end)
@@ -32388,15 +32425,17 @@ do
             nextAllowed=math.max(nextAllowed,os.clock()+2)
             if token.cancelled or token.expired then return end
             if not allowed(scope) then callback(nil,scope.." search permission is disabled.");return end
-            if not ok then callback(nil,"Roblox "..scope:lower().." search unavailable in this environment or temporarily limited.");return end
+            if not ok then failure(token.stage,page);callback(nil,"Roblox "..scope:lower().." search unavailable · "..lastDiagnostic.code.." ("..token.stage..")");return end
             if lookupID then
                 local item=search.normalizeImage(page,lookupID)
-                if not item then callback({},"Asset is not a verified Image ID or metadata is unavailable.");return end
+                if not item then diagnostic("Parsing","NO_MATCH","Returned metadata is not a verified Image ID.");callback({},"Asset is not a verified Image ID or metadata is unavailable.");return end
+                diagnostic("Parsing","OK","Image metadata validated; native load not verified.")
                 callback({item},"Roblox · Image metadata found (load not verified).")
                 return
             end
             local items=search.normalize(page,config)
-            if not items then callback(nil,"Roblox returned an unsupported result.");return end
+            if not items then diagnostic("Parsing","SCHEMA_ERROR","Response is not a supported audio result list.");callback(nil,"Roblox returned an unsupported result.");return end
+            diagnostic("Parsing",#items==0 and "NO_MATCH" or "OK",tostring(#items).." endorsed audio results; media not loaded.")
             -- A continuation can advance only its own native Pages object, at most four pages.
             -- Consume it only once a request is admitted; never retry an uncertain advance.
             local nextPage
@@ -32404,8 +32443,8 @@ do
                 local consumed=false
                 nextPage=function(done)
                     if consumed then return nil,"Page already requested. Search again." end
-                    local handle,reason=execute(function()
-                        pages:AdvanceToNextPageAsync()
+                    local handle,reason=execute(function(markStage)
+                        markStage("Pagination");pages:AdvanceToNextPageAsync()
                         return pages
                     end,done,config,index+1)
                     if handle then consumed=true end
@@ -32416,489 +32455,610 @@ do
         end)
         return function()token.cancelled=true end
     end
-    function search.start(raw,callback,filters)
-        local q,config=search.query(raw),search.filters(filters)
-        if not q then return nil,"Enter a keyword (1–80 bytes)." end
-        if not config then return nil,"Unsupported audio filter." end
-        return execute(function()
+    local function audioRequest(q,callback,config)
+        return execute(function(mark)
+            mark("Parameters")
             local params=Instance.new("AudioSearchParams")
             local ok,pages=pcall(function()
-                params.SearchKeyword=q
+                if q~=nil then params.SearchKeyword=q end
                 if config.sort~="Relevance" then params.SortType=Enum.AudioSortType[config.sort] end
                 if config.subtype~="All" then params.AudioSubType=Enum.AudioSubType[config.subtype] end
                 local range=durations[config.duration]
                 if range.min then params.MinDuration=range.min end
                 if range.max then params.MaxDuration=range.max end
-                return game:GetService("AssetService"):SearchAudioAsync(params)
+                mark("Connection")
+                local service=game:GetService("AssetService")
+                mark("SearchAudioAsync")
+                return service:SearchAudioAsync(params)
             end)
             pcall(function()params:Destroy()end)
-            if not ok then error("Native audio search unavailable.",0)end
+            if not ok then error(pages,0)end
             return pages
         end,callback,config,1)
+    end
+    function search.start(raw,callback,filters)
+        local q,config=search.query(raw),search.filters(filters)
+        if not q then return nil,"Enter a keyword (1–80 bytes)." end
+        if not config then return nil,"Unsupported audio filter." end
+        return audioRequest(q,callback,config)
+    end
+    -- Attempt one documented Trending-sort request with no keyword; engine support for
+    -- a keywordless search is not assumed. The caller retains the saved-library fallback.
+    function search.discover(callback)
+        return audioRequest(nil,callback,{sort="Trending",subtype="All",duration="All"})
     end
     function search.lookupImage(raw,callback)
         local id=search.imageID(raw)
         if not id then return nil,"Online image keyword search is unavailable; enter a numeric Roblox Image Asset ID." end
-        return execute(function()
-            return game:GetService("MarketplaceService"):GetProductInfoAsync(tonumber(id),Enum.InfoType.Asset)
+        return execute(function(mark)
+            mark("Connection")
+            local service=game:GetService("MarketplaceService")
+            mark("GetProductInfoAsync")
+            return service:GetProductInfoAsync(tonumber(id),Enum.InfoType.Asset)
         end,callback,nil,1,id)
     end
 end
 
-loc.API.BuildAssetBrowser=function(frame,chatMode,record)
+-- Dedicated page within the existing Chat page container; does not replace chat state.
+loc.API.AssetBrowserPage={}
+do
     local api=loc.API
-    local tools,ui,library=api.NativeTools,api.LocalToolUI,api.AssetLibrary
-    ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
-    local state=record and record.assetBrowser or {kind="Audio",source="Roblox",query=""}
-    if record then record.assetBrowser=state end
-    state.filters=api.NativeAssetSearch.filters(state.filters) or api.NativeAssetSearch.filters()
-    state.savedFilter=state.savedFilter or "All"
-    local onlinePages,continuation={},nil
-    local dead,cancel,serial,waiting=false,nil,0,false
-    local items,selected,page={},nil,1
-    local function permitted()
-        return not dead and frame.Parent~=nil and api.PolicyReadOnly~=true and tools.allowed(state.kind)
-            and loc.CharacterArt.visibleTree(frame) and (chatMode or tools.panelOpen())
+    local page=api.AssetBrowserPage
+    local native,library,tools,ui=api.NativeAssetSearch,api.AssetLibrary,api.NativeTools,api.LocalToolUI
+    local mounted,discoverCache,discoverAttempted=nil,{},false
+    local connections={}
+    local function clearCache()discoverCache={};discoverAttempted=false end
+    tools.watch("Reset",clearCache)
+    tools.watch("Audio",function()if not tools.allowed("Audio") then clearCache()end end)
+    function page.isOpen()return mounted~=nil end
+    local function disconnect()
+        for _,c in ipairs(connections)do c:Disconnect()end
+        connections={}
     end
-    local function pane(parent,name,class,color)
+    function page.close()
+        local old=mounted
+        if not old then return end
+        mounted=nil
+        if old.dispose then old.dispose()end
+        disconnect()
+        if old.root.Parent then old.root:Destroy()end
+        if c_fr.Parent then c_fr.Visible=old.chatVisible end
+        if c_input.Parent then c_input.Visible=old.inputVisible end
+    end
+    function page.beforeRender(chatID)
+        if mounted and tostring(chatID or "")~=mounted.chatID then page.close()end
+    end
+    local function gui(parent,name,class,background)
         local f=Instance.new(class or "Frame")
-        f.Name=name;f.BackgroundColor3=color or Color3.fromRGB(29,39,49);f.BorderSizePixel=0
-        f.ClipsDescendants=true;f.Parent=parent;Corner(0,6,f)
+        f.Name=name;f.BorderSizePixel=0
+        f.BackgroundColor3=background or Color3.fromRGB(28,39,50)
+        f.Parent=parent
         return f
     end
-    local function pad(parent)
-        local p=Instance.new("UIPadding")
-        p.PaddingLeft=UDim.new(0,6);p.PaddingRight=UDim.new(0,6)
-        p.PaddingTop=UDim.new(0,6);p.PaddingBottom=UDim.new(0,6);p.Parent=parent
-    end
-    local function label(parent,name,value,height)
-        local l=Instance.new("TextLabel")
-        l.Name=name;l.Text=value;l.Size=UDim2.new(1,0,0,height);l.BackgroundTransparency=1
-        l.TextColor3=Color3.fromRGB(187,206,219);l.TextSize=13;l.RichText=false;l.TextWrapped=true;l.Parent=parent
+    local function textLabel(parent,name,text,size)
+        local l=gui(parent,name,"TextLabel")
+        l.BackgroundTransparency=1;l.Text=text;l.TextSize=size or 14
+        l.TextColor3=Color3.fromRGB(228,237,246);l.TextWrapped=true;l.RichText=false
         return l
     end
-    local shell=pane(frame,"BrowserWorkspace","Frame",Color3.fromRGB(20,28,38))
-    local nav=pane(shell,"BrowserNavigation");pad(nav)
-    ListLayout(nav,0,5,"HLeft","VTop","SLayout","FillV")
-    local center=pane(shell,"BrowserSearchPane")
-    local detailPane=pane(shell,"BrowserDetailsPane","ScrollingFrame");pad(detailPane)
-    detailPane.CanvasSize=UDim2.fromOffset(0,0);detailPane.AutomaticCanvasSize=Enum.AutomaticSize.Y
-    detailPane.ScrollingDirection=Enum.ScrollingDirection.Y;detailPane.ScrollBarThickness=4
-    ListLayout(detailPane,0,6,"HLeft","VTop","SLayout","FillV")
-    local footer=pane(shell,"BrowserActionBar")
-    local searchbar=pane(center,"BrowserSearchBar","Frame",Color3.fromRGB(29,39,49))
-    local resultsBody=pane(center,"BrowserResultBody","Frame",Color3.fromRGB(22,30,40))
-    local navTitle=label(nav,"BrowserNavTitle","Browser",25);navTitle.TextSize=17
-    local typeButtons,sourceButtons,refresh,reset,run,nextOnline,layout,input
-    local previewImage,previewState,previewKey,previewEpoch,previewConnection
-    previewEpoch=0
-    local filterOpen,historyOpen=false,false
-    typeButtons=ui.row(nav,"AssetBrowserTypes",{
-        {"BrowserImage","Image",function()if state.kind~="Image" then state.kind="Image";state.source="Saved";reset()end end},
-        {"BrowserAudio","Audio",function()if state.kind~="Audio" then state.kind="Audio";state.source="Roblox";reset()end end}
-    })
-    sourceButtons=ui.row(nav,"AssetBrowserSources",{
-        {"BrowserSaved","Library",function()
-            state.source="Saved";state.savedFilter="All";filterOpen=false;historyOpen=false;reset()
-        end},
-        {"BrowserRoblox","Search",function()
-            state.source="Roblox";filterOpen=false;historyOpen=false;reset()
-        end}
-    })
-    local shortcuts=ui.row(nav,"BrowserShortcuts",{
-        {"BrowserNavFavorites","Favorites",function()
-            state.source="Saved";state.savedFilter="Favorites";filterOpen=false;historyOpen=false;input.Text="";run()
-        end},
-        {"BrowserNavRecent","Recent",function()
-            state.source="Saved";state.savedFilter="Recent";filterOpen=false;historyOpen=false;input.Text="";run()
-        end}
-    })
-    local historyButton=ui.button(nav,"BrowserHistory","History",function()
-        historyOpen=not historyOpen;filterOpen=false;refresh()
-    end)
-    historyButton.Size=UDim2.new(1,0,0,34)
-    local inputRow=ui.option(searchbar,nil,"Search keywords",false,false,"",false,true,"Name, tag or Asset ID",nil)
-    input=inputRow.Input
-    local inputLabel=inputRow.Frame:FindFirstChild("Label")
-    if inputLabel then inputLabel.Visible=false end
-    input.Position=UDim2.fromOffset(0,0);input.Size=UDim2.new(1,0,1,0)
-    input.Text=state.query or ""
-    local filterPanel=Instance.new("ScrollingFrame")
-    local historyPanel=Instance.new("ScrollingFrame")
-    local filterButton=ui.button(searchbar,"BrowserFilters","Filters",function()
-        filterOpen=not filterOpen;historyOpen=false;refresh()
-    end)
-    filterPanel.Name="BrowserFilterPanel";filterPanel.BackgroundTransparency=1
-    filterPanel.Size=UDim2.new(1,0,1,0);filterPanel.CanvasSize=UDim2.fromOffset(0,0)
-    filterPanel.AutomaticCanvasSize=Enum.AutomaticSize.Y;filterPanel.ScrollBarThickness=4
-    filterPanel.ScrollingDirection=Enum.ScrollingDirection.Y;filterPanel.Parent=resultsBody;pad(filterPanel)
-    ListLayout(filterPanel,0,4,"HLeft","VTop","SLayout","FillV")
-    local filterChoices={}
-    local function options(name,caption,group,choices)
-        local holder=Instance.new("Frame")
-        holder.Name=name;holder.Size=UDim2.new(1,0,0,0);holder.AutomaticSize=Enum.AutomaticSize.Y
-        holder.BackgroundTransparency=1;holder.Parent=filterPanel
-        ListLayout(holder,0,3,"HLeft","VTop","SLayout","FillV")
-        local heading=label(holder,name.."Label",caption,20);heading.TextXAlignment=Enum.TextXAlignment.Left
-        for i=1,#choices,2 do
-            local controls,values={},{}
-            for j=i,math.min(i+1,#choices)do
-                local item=choices[j];local value=item[1]
-                controls[#controls+1]={name..value,item[2],function()
-                    if group=="saved" then state.savedFilter=value else state.filters[group]=value end
-                    reset()
-                end}
-                values[#values+1]=value
-            end
-            local row=ui.row(holder,name.."Choices"..i,controls)
-            for j,button in ipairs(row)do
-                filterChoices[#filterChoices+1]={button=button,group=group,value=values[j]}
-            end
+    local function icon(parent,name,iconName,size)
+        local i=gui(parent,name,"ImageLabel")
+        i.BackgroundTransparency=1;i.Image=loc.ResolveArcsenIcon(iconName) or ""
+        i.ImageColor3=Color3.fromRGB(230,240,249);i.ScaleType=Enum.ScaleType.Fit
+        i.Size=UDim2.fromOffset(size or 18,size or 18)
+        return i
+    end
+    local function button(parent,name,caption,symbol,cb)
+        local b=ui.button(parent,name,caption,cb)
+        b.RichText=false;b.TextSize=13
+        if symbol then
+            local i=icon(b,"LucideIcon",symbol,18)
+            i.Position=UDim2.new(0,7,0.5,-9)
+            local padding=Instance.new("UIPadding")
+            padding.PaddingLeft=UDim.new(0,25);padding.Parent=b
         end
-        return holder
+        return b
     end
-    local savedRow=options("BrowserSavedFilterRow","Library","saved",{
-        {"All","All"},{"Favorites","Favorites"},{"Recent","Recent"},{"Loaded","Loaded"}
-    })
-    local audioRow=options("BrowserAudioFilterRow","Audio type","subtype",{
-        {"All","All"},{"Music","Music"},{"SoundEffect","SFX"}
-    })
-    local durationRow=options("BrowserDurationRow","Duration","duration",{
-        {"All","Any"},{"Short","≤1 min"},{"Medium","1–3 min"},{"Long","≥3 min"}
-    })
-    local sortRow=options("BrowserSortRow","Sort","sort",{
-        {"Relevance","Relevance"},{"MostUsed","Popular"},{"Trending","Trending"},{"RecentlyCreated","Newest"},
-        {"ShortestToLongest","Shortest"},{"LongestToShortest","Longest"}
-    })
-    local clear=ui.button(filterPanel,"BrowserClearFilters","Clear filters",function()
-        state.filters=api.NativeAssetSearch.filters();state.savedFilter="All";reset()
-    end)
-    clear.Size=UDim2.new(1,0,0,34)
-    historyPanel.Name="BrowserHistoryPanel";historyPanel.BackgroundTransparency=1
-    historyPanel.Size=UDim2.new(1,0,1,0);historyPanel.CanvasSize=UDim2.fromOffset(0,0)
-    historyPanel.AutomaticCanvasSize=Enum.AutomaticSize.Y;historyPanel.ScrollBarThickness=4
-    historyPanel.ScrollingDirection=Enum.ScrollingDirection.Y;historyPanel.Parent=resultsBody;pad(historyPanel)
-    ListLayout(historyPanel,0,4,"HLeft","VTop","SLayout","FillV")
-    local updateHistory=ui.selection(historyPanel,"BrowserRecentQueries",function(key)
-        if type(key)=="string" then historyOpen=false;input.Text=key;reset()end
-    end)
-    local historyClear=ui.button(historyPanel,"BrowserClearHistory","Clear history",function()
-        api.NativeAssetSearch.clearHistory();refresh()
-    end);historyClear.Size=UDim2.new(1,0,0,34)
-    local status=label(footer,"AssetBrowserStatus","Manual search · no AI tokens",44)
-    local find=ui.button(searchbar,"BrowserSearch","Search",function()filterOpen=false;historyOpen=false;run()end)
-    local updateList=ui.selection(resultsBody,"BrowserResults",function(key)selected=key;refresh()end)
-    local resultList=resultsBody:FindFirstChild("BrowserResults")
-    local pager=ui.row(center,"BrowserPages",{
-        {"BrowserPrev","Previous",function()
-            if not waiting and page>1 then page=page-1;selected=nil;refresh()end
-        end},
-        {"BrowserNext","Next",function()
-            if waiting then return end
-            if state.source=="Saved" then
-                if page*8<#items then page=page+1;selected=nil;refresh()end
-            elseif page<#onlinePages then page=page+1;selected=nil;refresh()
-            elseif continuation then nextOnline()end
-        end}
-    })
-    local pageLabel=label(center,"BrowserPageLabel","",20)
-    local previewHeader=pane(detailPane,"BrowserPreviewHeader","Frame",Color3.fromRGB(24,33,43))
-    previewHeader.Size=UDim2.new(1,0,0,108)
-    local tile=pane(previewHeader,"BrowserPreviewTile","Frame",Color3.fromRGB(38,53,67))
-    tile.Size=UDim2.fromOffset(94,94);tile.Position=UDim2.fromOffset(5,7)
-    local tileText=label(tile,"BrowserPreviewType","No selection",94)
-    previewImage=Instance.new("ImageLabel")
-    previewImage.Name="BrowserPreviewImage";previewImage.Image="";previewImage.BackgroundTransparency=1
-    previewImage.ScaleType=Enum.ScaleType.Fit;previewImage.Size=UDim2.new(1,0,1,0);previewImage.Visible=false;previewImage.Parent=tile
-    previewState=label(previewHeader,"BrowserPreviewState","Select a result to see details.",94)
-    previewState.Position=UDim2.fromOffset(106,7);previewState.Size=UDim2.new(1,-112,0,94)
-    local detail=label(detailPane,"AssetBrowserDetails","Select an asset.",110)
-    detail.TextXAlignment=Enum.TextXAlignment.Left
-    detail.AutomaticSize=Enum.AutomaticSize.Y
-    local availability=label(detailPane,"AssetBrowserAvailability","Roblox audio keywords · Image ID lookup only. External and AI search not connected.",54)
-    local function clearPreview()
-        previewEpoch=previewEpoch+1;previewKey=nil
-        if previewConnection then previewConnection:Disconnect();previewConnection=nil end
-        previewImage.Visible=false;previewImage.Image=""
+    local function scroll(parent,name)
+        local v=gui(parent,name,"ScrollingFrame")
+        v.ScrollBarThickness=4;v.ClipsDescendants=true
+        v.ScrollingDirection=Enum.ScrollingDirection.Y
+        v.CanvasSize=UDim2.fromOffset(0,0)
+        return v
     end
-    local function chosen()
-        if waiting or not permitted() then return nil end
-        for i=1,#items do if items[i].key==selected and items[i].kind==state.kind then return items[i] end end
-    end
-    local buttons=ui.row(footer,"BrowserActions",{
-        {"BrowserSave","Save to library",function()
-            local item=chosen()
-            if not item then status.Text="Select a permitted result first.";return end
+    local function mount()
+        if mounted then return true end
+        if api.PolicyReadOnly==true or api.EditingMessage or not c_fr.Parent or not c_input.Parent then return false end
+        local chatID=tostring(api.ActiveChatID or "")
+        if not loc.CharacterArt.visibleTree(c_fr) and not oset then return false end
+        if oset then
+            oset=false;loc.SettingsIndex.lifecycle(false)
+            set.Image="rbxassetid://109951202940492";Tween(inf2,{Position=UDim2.new(0,0,0,0)})
+        end
+        loc.CloseComposerMore()
+        local root=gui(c_fr.Parent,"AssetBrowserPage","Frame",Color3.fromRGB(18,26,36))
+        root.Size=UDim2.new(1,0,1,0);root.Active=true;root.ClipsDescendants=true
+        local old={root=root,chatVisible=c_fr.Visible,inputVisible=c_input.Visible,chatID=chatID}
+        mounted=old;c_fr.Visible=false;c_input.Visible=false
+        local dead=false
+        local serial,cancel,waiting,adjustingInput=0,nil,false,false
+        local mode,kind,view="Discover","All","Grid"
+        local filters=native.filters()
+        local localFilter="All"
+        local rows,nativePages,continuation={}, {},nil
+        local current,localPage=1,1
+        local nativeMode=false
+        local selected,detailsOpen,filterOpen,diagOpen=nil,false,false,false
+        local scrollPosition=Vector2.new(0,0)
+        local previewEpoch,previewConnection=0,nil
+        local tiles={}
+        local rowLimit=12
+        local refresh,run,choose,showDiagnostics,layout,discover,navGo,list
+        local header=gui(root,"BrowserHeader")
+        local back=button(header,"BrowserBack","Back","log-out",function()
+            if detailsOpen then
+                detailsOpen=false;selected=nil;previewEpoch=previewEpoch+1
+                if previewConnection then previewConnection:Disconnect();previewConnection=nil end
+                refresh(false);list.CanvasPosition=scrollPosition
+            elseif filterOpen or diagOpen then filterOpen=false;diagOpen=false;refresh(false)
+            else page.close()end
+        end)
+        local title=textLabel(header,"BrowserTitle","Asset Browser",18)
+        local diagButton=button(header,"BrowserDiagnostics","API","info",function()
+            detailsOpen=false;filterOpen=false;diagOpen=not diagOpen;refresh(false)
+        end)
+        local nav=gui(root,"BrowserNavigation")
+        local destinations={{"Discover","compass"},{"Search","search"},{"Library","library"},{"Favorites","heart"},{"Recent","history"},{"History","list"}}
+        local navButtons={}
+        for i,d in ipairs(destinations)do
+            local key=d[1]
+            navButtons[i]=button(nav,"BrowserNav"..key,key,d[2],function()navGo(key)end)
+        end
+        local main=gui(root,"BrowserMain","Frame",Color3.fromRGB(20,29,39))
+        local searchbar=gui(main,"BrowserSearchBar")
+        local input=gui(searchbar,"BrowserQuery","TextBox",Color3.fromRGB(39,53,67))
+        input.Text="";input.PlaceholderText="Search assets...";input.TextColor3=Color3.fromRGB(235,245,255)
+        input.TextSize=16;input.ClearTextOnFocus=false;input.RichText=false;input.MultiLine=false;Corner(0,6,input)
+        local go=button(searchbar,"BrowserSearch","Search","search",function()run()end)
+        local filterButton=button(searchbar,"BrowserFilters","Filters","list-filter",function()
+            if mode=="History" then return end
+            filterOpen=not filterOpen;diagOpen=false;detailsOpen=false;refresh(false)
+        end)
+        local typebar=gui(main,"BrowserTypeBar")
+        local kinds={"All","Image","Audio"}
+        local kindButtons={}
+        for i,k in ipairs(kinds)do
+            kindButtons[i]=button(typebar,"BrowserType"..k,k,i==2 and "image" or i==3 and "music" or "layout-grid",function()
+                kind=k
+                if mode=="Search" then
+                    serial=serial+1;if cancel then cancel();cancel=nil end
+                    waiting=false;rows={};nativePages={};continuation=nil;nativeMode=false
+                    refresh(true)
+                else navGo(mode,true)end
+            end)
+        end
+        local viewButton=button(typebar,"BrowserView","List","list",function()
+            view=view=="Grid" and "List" or "Grid";refresh(true)
+        end)
+        list=scroll(main,"BrowserResults")
+        local filter=scroll(main,"BrowserFilterPanel")
+        filter.AutomaticCanvasSize=Enum.AutomaticSize.Y
+        ListLayout(filter,0,6,"HLeft","VTop","SLayout","FillV")
+        local filterChoices={}
+        local function choices(name,caption,field,options)
+            local holder=gui(filter,name);holder.BackgroundTransparency=1
+            holder.Size=UDim2.new(1,-6,0,0);holder.AutomaticSize=Enum.AutomaticSize.Y
+            ListLayout(holder,0,4,"HLeft","VTop","SLayout","FillV")
+            local label=textLabel(holder,name.."Title",caption,14);label.Size=UDim2.new(1,0,0,24)
+            for i=1,#options,2 do
+                local c,values={},{}
+                for j=i,math.min(i+1,#options)do
+                    local option=options[j];local value=option[1]
+                    c[#c+1]={name..value,option[2],function()
+                        if field=="local" then localFilter=value else filters[field]=value end
+                        refresh(false)
+                    end}
+                    values[#values+1]=value
+                end
+                local row=ui.row(holder,name.."Row"..i,c)
+                for j,b in ipairs(row)do filterChoices[#filterChoices+1]={b=b,field=field,value=values[j]}end
+            end
+            return holder
+        end
+        local savedFilters=choices("BrowserLocalFilter","Saved library","local",{{"All","All"},{"Loaded","Loaded"},{"Favorites","Favorites"},{"Recent","Recent"}})
+        local audioFilters=choices("BrowserAudioType","Audio type","subtype",{{"All","All"},{"Music","Music"},{"SoundEffect","SFX"}})
+        local durationFilters=choices("BrowserDuration","Duration","duration",{{"All","Any"},{"Short","Under 1 min"},{"Medium","1–3 min"},{"Long","Over 3 min"}})
+        local sortFilters=choices("BrowserSort","Sort","sort",{{"Relevance","Relevance"},{"MostUsed","Popular"},{"Trending","Trending"},{"RecentlyCreated","Newest"},{"ShortestToLongest","Shortest"},{"LongestToShortest","Longest"}})
+        local apply=button(filter,"BrowserApplyFilters","Apply","filter",function()
+            filterOpen=false
+            if mode=="Search" and input.Text:match("%S") then run()else navGo(mode,true)end
+        end);apply.Size=UDim2.new(1,-6,0,38)
+        local clear=button(filter,"BrowserClearFilters","Clear filters","refresh-cw",function()
+            filters=native.filters();localFilter="All";refresh(false)
+        end);clear.Size=UDim2.new(1,-6,0,38)
+        local diagnostics=textLabel(main,"BrowserDiagnosticDetails","",15)
+        diagnostics.TextXAlignment=Enum.TextXAlignment.Left;diagnostics.TextYAlignment=Enum.TextYAlignment.Top
+        local details=scroll(root,"BrowserDetailsPage")
+        details.AutomaticCanvasSize=Enum.AutomaticSize.Y
+        ListLayout(details,0,8,"HLeft","VTop","SLayout","FillV")
+        local preview=gui(details,"BrowserDetailPreview","Frame",Color3.fromRGB(29,43,57))
+        preview.Size=UDim2.new(1,-8,0,132)
+        local mediaIcon=icon(preview,"BrowserDetailType","image",42);mediaIcon.Position=UDim2.new(0.5,-21,0.5,-21)
+        local image=gui(preview,"BrowserPreviewImage","ImageLabel");image.BackgroundTransparency=1
+        image.Size=UDim2.new(1,0,1,0);image.ScaleType=Enum.ScaleType.Fit;image.Visible=false;image.Image=""
+        local detailText=textLabel(details,"AssetBrowserDetails","Select an asset.",16)
+        detailText.Size=UDim2.new(1,-8,0,78);detailText.AutomaticSize=Enum.AutomaticSize.Y
+        local previewStatus=textLabel(details,"BrowserPreviewState","",13);previewStatus.Size=UDim2.new(1,-8,0,30)
+        local function clearPreview()
+            previewEpoch=previewEpoch+1
+            if previewConnection then previewConnection:Disconnect();previewConnection=nil end
+            image.Image="";image.Visible=false;mediaIcon.Visible=true
+        end
+        local function permitted(item)
+            return not dead and mounted==old and api.PolicyReadOnly~=true and loc.CharacterArt.visibleTree(root)
+                and (not item or tools.allowed(item.kind))
+        end
+        local previewButton=button(details,"BrowserPreview","Preview image","image",function()
+            local item=selected
+            if not item or item.kind~="Image" or not permitted(item) then return end
+            clearPreview()
+            local revision=previewEpoch;local target="rbxassetid://"..item.id
+            previewStatus.Text="Loading image...";image.Visible=true;mediaIcon.Visible=false
+            local recorded=false
+            local function loaded()
+                if revision==previewEpoch and permitted(item) and image.Image==target and image.IsLoaded then
+                    previewStatus.Text="Image loaded"
+                    if not recorded then recorded=true;library.remember("Image",item.id,item.title,true)end
+                end
+            end
+            previewConnection=image:GetPropertyChangedSignal("IsLoaded"):Connect(loaded)
+            image.Image=target;loaded()
+            task.delay(12,function()
+                if revision==previewEpoch and permitted(item) and not image.IsLoaded then previewStatus.Text="Image unavailable or still loading."end
+            end)
+        end);previewButton.Size=UDim2.new(1,-8,0,38)
+        local actionRow=ui.row(details,"BrowserActions",{
+            {"BrowserSave","Save",function()
+                if not selected or not permitted(selected) then return end
+                local item=selected;local existing=library.get(item.key)
+                local key,reason
+                if existing then key=existing.key else key,reason=library.add(item.kind,item.id,item.title,"")end
+                previewStatus.Text=key and "Saved to library." or (reason or "Could not save.")
+            end},
+            {"BrowserUse","Use",function()
+                local item=selected
+                if not item or not permitted(item) then return end
+                local target,chooser
+                if item.kind=="Image" then target,chooser=api.ImageAssetPreviewFrame,api.ChooseLibraryImage
+                else target,chooser=api.AudioAssetPlayerFrame,api.ChooseLibraryAudio end
+                if not target or not chooser then previewStatus.Text="Native tool unavailable.";return end
+                if api.OpenLocalSettingsTool(target) then chooser(item)end
+            end}
+        })
+        local favorite=button(details,"BrowserFavorite","Favorite","heart",function()
+            local item=selected
+            if not item or not permitted(item) then return end
             local existing=library.get(item.key)
-            local key,reason
-            if existing then key=existing.key else key,reason=library.add(item.kind,item.id,item.title,"") end
-            status.Text=key and "Saved to session library." or (reason or "Could not save.")
-        end},
-        {"BrowserUse","Use selected",function()
-            local item=chosen()
-            if not item then status.Text="Select a permitted result first.";return end
-            local target,choose
-            if item.kind=="Audio" then target,choose=api.AudioAssetPlayerFrame,api.ChooseLibraryAudio
-            else target,choose=api.ImageAssetPreviewFrame,api.ChooseLibraryImage end
-            if not target or not choose or not api.OpenLocalSettingsTool then status.Text="Native preview tool unavailable.";return end
-            if not api.OpenLocalSettingsTool(target) then status.Text="Could not open the native tool.";return end
-            choose(item) -- Stages metadata only; explicit Preview/Add/Play is still required.
-        end}
-    })
-    local favorite=ui.button(footer,"BrowserFavorite","Favorite",function()
-        local item=chosen()
-        if not item then status.Text="Select a permitted result first.";return end
-        local existing=library.get(item.key)
-        if not existing then
-            local key,reason=library.add(item.kind,item.id,item.title,"")
-            if not key then status.Text=reason or "Could not save.";return end
-            existing=library.get(key)
-        end
-        if library.favorite(item.key,not existing.favorite) then
-            status.Text=existing.favorite and "Removed from favorites." or "Added to favorites."
-            if state.source=="Saved" and state.savedFilter=="Favorites" and existing.favorite then reset()
-            else refresh()end
-        end
-    end)
-    local previewButton=ui.button(detailPane,"BrowserPreview","Preview image",function()
-        local item=chosen()
-        if not item or item.kind~="Image" then return end
-        clearPreview()
-        local revision=previewEpoch
-        previewKey=item.key
-        previewState.Text="Loading image..."
-        previewImage.Visible=true;tileText.Visible=false
-        local contentID="rbxassetid://"..item.id
-        local recorded=false
-        local function loaded()
-            if not dead and revision==previewEpoch and previewImage.Image==contentID and previewImage.IsLoaded and permitted() then
-                previewState.Text="Image loaded"
-                if not recorded then recorded=true;library.remember("Image",item.id,item.title,true) end
+            if not existing then
+                local key,reason=library.add(item.kind,item.id,item.title,"")
+                if not key then previewStatus.Text=reason or "Could not save.";return end
+                existing=library.get(key)
             end
-        end
-        previewConnection=previewImage:GetPropertyChangedSignal("IsLoaded"):Connect(loaded)
-        previewImage.Image=contentID
-        loaded()
-        task.delay(12,function()
-            if dead or revision~=previewEpoch or not permitted() then return end
-            if not previewImage.IsLoaded then previewState.Text="Image unavailable or still loading." end
+            library.favorite(item.key,not existing.favorite)
+            previewStatus.Text=existing.favorite and "Removed from favorites." or "Added to favorites."
+            refresh(false)
+        end);favorite.Size=UDim2.new(1,-8,0,38)
+        local footer=gui(main,"BrowserFooter")
+        local status=textLabel(footer,"AssetBrowserStatus","Saved library",12);status.TextXAlignment=Enum.TextXAlignment.Left
+        local prev=button(footer,"BrowserPrev","Prev",nil,function()
+            if waiting then return end
+            if nativeMode and current>1 then current=current-1;rows=nativePages[current];refresh(true)
+            elseif not nativeMode and localPage>1 then localPage=localPage-1;refresh(true)end
         end)
-    end)
-    previewButton.Size=UDim2.new(1,0,0,34)
-    previewHeader.LayoutOrder=1;previewButton.LayoutOrder=2;detail.LayoutOrder=3;availability.LayoutOrder=4
-    local lastWidth
-    layout=function()
-        if dead then return end
-        local width=frame.AbsoluteSize.X
-        if width==lastWidth then return end
-        lastWidth=width
-        local wide=width>=650
-        shell.Size=UDim2.new(1,0,0,wide and 438 or 766)
-        local centerW
-        local function navigationRow(row)
-            row[1].Parent.Size=UDim2.new(1,0,0,wide and 74 or 34)
-            for i,button in ipairs(row)do
-                button.Size=wide and UDim2.new(1,0,0,34) or UDim2.new(0.5,-2,1,0)
-                button.Position=wide and UDim2.fromOffset(0,(i-1)*40) or UDim2.new((i-1)*0.5,(i-1)*4,0,0)
+        local nextButton=button(footer,"BrowserNext","Next",nil,function()
+            if waiting then return end
+            if not nativeMode then if localPage*rowLimit<#rows then localPage=localPage+1;refresh(true)end;return end
+            if current<#nativePages then current=current+1;rows=nativePages[current];refresh(true);return end
+            if not continuation then return end
+            waiting=true;status.Text="Loading next page...";refresh(false)
+            local sequence=serial
+            local handle,reason=continuation(function(result,message,nextPage)
+                if dead or sequence~=serial then return end
+                waiting=false;continuation=nextPage;status.Text=message
+                if result then
+                    local seen,unique={},{}
+                    for _,p in ipairs(nativePages)do for _,item in ipairs(p)do seen[item.key]=true end end
+                    for _,item in ipairs(result)do if not seen[item.key] then item.source="Roblox";unique[#unique+1]=item;seen[item.key]=true end end
+                    nativePages[#nativePages+1]=unique;current=#nativePages;rows=unique
+                end
+                refresh(true)
+            end)
+            if handle then cancel=handle else waiting=false;status.Text=reason or "Unavailable";refresh(false)end
+        end)
+        local countLabel=textLabel(footer,"BrowserPageLabel","",12)
+        local refreshButton=button(footer,"BrowserRefresh","Refresh","refresh-cw",function()
+            if waiting then return end
+            if mode=="Discover" then discover(true)else run()end
+        end)
+        local function stop()
+            serial=serial+1;waiting=false
+            if cancel then cancel();cancel=nil end
+            continuation=nil;nativePages={};nativeMode=false;current=1;localPage=1
+        end
+        local function localRows(query,scope,filterMode)
+            local found=library.search(query,scope,filterMode=="Loaded" and "All" or filterMode)
+            local result={}
+            for _,item in ipairs(found)do
+                if tools.allowed(item.kind) and (filterMode~="Loaded" or item.loaded) then
+                    item.source="Saved";result[#result+1]=item
+                end
+            end
+            return result
+        end
+        local function mergeDiscover()
+            local found,seen={},{}
+            for _,item in ipairs(discoverCache)do
+                if localFilter=="All" and tools.allowed(item.kind) and (kind=="All" or kind==item.kind) then
+                    item.source="Roblox trending";found[#found+1]=item;seen[item.key]=true
+                end
+            end
+            for _,item in ipairs(localRows("",kind,localFilter))do
+                if not seen[item.key] then found[#found+1]=item end
+            end
+            rows=found
+        end
+        local function updateThumbnails()
+            if dead or detailsOpen or not permitted() or not list.Visible then return end
+            local y=list.CanvasPosition.Y
+            local height=list.AbsoluteSize.Y
+            local loaded=0
+            for _,tile in ipairs(tiles)do
+                if tile.item.kind=="Image" and tile.item.source=="Saved" and tools.allowed("Image")
+                    and tile.y+tile.height>=y and tile.y<=y+height and loaded<6 then
+                    local expected="rbxassetid://"..tile.item.id
+                    if tile.picture.Image~=expected then tile.picture.Image=expected end
+                    tile.picture.Visible=true;tile.symbol.Visible=false;loaded=loaded+1
+                else
+                    tile.picture.Image="";tile.picture.Visible=false;tile.symbol.Visible=true
+                end
             end
         end
-        navigationRow(sourceButtons);navigationRow(shortcuts)
-        if wide then
-            centerW=width*0.43
-            nav.Position=UDim2.fromOffset(4,4);nav.Size=UDim2.new(0.19,-8,1,-8)
-            center.Position=UDim2.new(0.19,4,0,4);center.Size=UDim2.new(0.43,-8,0,350)
-            detailPane.Position=UDim2.new(0.62,4,0,4);detailPane.Size=UDim2.new(0.38,-8,0,350)
-            footer.Position=UDim2.new(0.19,4,0,360);footer.Size=UDim2.new(0.81,-8,0,74)
-            navTitle.Visible=true
-        else
-            nav.Position=UDim2.fromOffset(4,4);nav.Size=UDim2.new(1,-8,0,170)
-            center.Position=UDim2.fromOffset(4,180);center.Size=UDim2.new(1,-8,0,282)
-            detailPane.Position=UDim2.fromOffset(4,468);detailPane.Size=UDim2.new(1,-8,0,206)
-            footer.Position=UDim2.fromOffset(4,680);footer.Size=UDim2.new(1,-8,0,82)
-            navTitle.Visible=false
-            centerW=math.max(0,width-8)
+        choose=function(item)
+            if not permitted(item) then return end
+            selected=item;detailsOpen=true;filterOpen=false;diagOpen=false
+            scrollPosition=list.CanvasPosition;clearPreview()
+            detailText.Text=item.title.."\n"..item.kind.." · Roblox ID: "..item.id..(item.creator and ("\nCreator: "..item.creator) or "")..(native.durationText(item.duration) and ("\nDuration: "..native.durationText(item.duration)) or "")
+            mediaIcon.Image=loc.ResolveArcsenIcon(item.kind=="Image" and "image" or "music") or ""
+            previewStatus.Text=item.kind=="Image" and "Image has not been loaded." or "Use opens the audio player; no automatic playback."
+            refresh(false)
         end
-        -- One persistent control tree, with an explicit narrow search header.
-        local stacked=centerW<280
-        local headerHeight=stacked and 76 or 40
-        searchbar.Position=UDim2.fromOffset(5,4);searchbar.Size=UDim2.new(1,-10,0,headerHeight)
-        inputRow.Frame.Position=UDim2.fromOffset(0,0)
-        inputRow.Frame.Size=stacked and UDim2.new(1,0,0,34) or UDim2.new(1,-132,0,34)
-        find.Position=stacked and UDim2.new(0,0,0,40) or UDim2.new(1,-126,0,0)
-        find.Size=stacked and UDim2.new(0.5,-3,0,34) or UDim2.fromOffset(62,34)
-        filterButton.Position=stacked and UDim2.new(0.5,3,0,40) or UDim2.new(1,-60,0,0)
-        filterButton.Size=stacked and UDim2.new(0.5,-3,0,34) or UDim2.fromOffset(60,34)
-        resultsBody.Position=UDim2.fromOffset(5,headerHeight+8);resultsBody.Size=UDim2.new(1,-10,1,-headerHeight-52)
-        pager[1].Parent.Position=UDim2.new(0,5,1,-38);pager[1].Parent.Size=UDim2.new(0.67,-8,0,32)
-        pageLabel.Position=UDim2.new(0.67,0,1,-38);pageLabel.Size=UDim2.new(0.33,-5,0,32)
-        if wide then
-            status.Position=UDim2.fromOffset(5,4);status.Size=UDim2.new(0.46,-8,1,-8)
-            buttons[1].Parent.Position=UDim2.new(0.46,0,0,4);buttons[1].Parent.Size=UDim2.new(0.54,-5,0,32)
-            favorite.Position=UDim2.new(0.46,0,0,40);favorite.Size=UDim2.new(0.54,-5,0,30)
-        else
-            status.Position=UDim2.fromOffset(5,2);status.Size=UDim2.new(1,-10,0,38)
-            buttons[1].Parent.Position=UDim2.fromOffset(5,44);buttons[1].Parent.Size=UDim2.new(0.67,-8,0,32)
-            favorite.Position=UDim2.new(0.67,0,0,44);favorite.Size=UDim2.new(0.33,-5,0,32)
-        end
-    end
-    local function rememberQuery(q)api.NativeAssetSearch.remember(q)end
-    local function stop()
-        serial=serial+1;waiting=false
-        if cancel then cancel();cancel=nil end
-    end
-    refresh=function()
-        if dead then return end
-        local rows={}
-        local first,last=(page-1)*8+1,math.min(page*8,#items)
-        if state.source=="Roblox" then
-            items=onlinePages[page] or {}
-            first,last=1,#items
-        end
-        for i=first,last do
-            local item=items[i]
-            local time=api.NativeAssetSearch.durationText(item.duration)
-            rows[#rows+1]={key=item.key,text=item.title..(time and (" · "..time) or "")}
-        end
-        updateList(rows,selected)
-        if resultList then resultList.Size=UDim2.new(1,0,1,0);resultList.Visible=not filterOpen and not historyOpen end
-        local item=chosen()
-        if previewKey and (not item or item.key~=previewKey) then clearPreview()end
-        tileText.Text=item and item.kind or "No selection"
-        tileText.Visible=not previewImage.Visible
-        if not previewKey then previewState.Text=item and (item.kind=="Image" and "Native image preview\nPress Preview image" or "Audio metadata\nUse to open Music") or "Select a result to see details." end
-        previewButton.Visible=item~=nil and item.kind=="Image"
-        previewButton.Active=previewButton.Visible
-        if item then
-            local d=api.NativeAssetSearch.durationText(item.duration)
-            detail.Text=item.title.."\nRoblox ID: "..item.id..(item.creator and ("\nCreator: "..item.creator) or "")..(d and (" · "..d) or "")
-        else detail.Text="Select an asset." end
-        local existing=item and library.get(item.key)
-        favorite.Text=existing and existing.favorite and "Remove favorite" or "Favorite"
-        favorite.Active=item~=nil
-        local native=state.source=="Roblox" and state.kind=="Audio"
-        local hasFilters=native or state.source=="Saved"
-        filterPanel.Visible=filterOpen and hasFilters
-        filterButton.Visible=hasFilters
-        if not hasFilters and filterOpen then filterOpen=false end
-        if resultList then resultList.Visible=not filterPanel.Visible and not historyOpen end
-        input.PlaceholderText=state.source=="Roblox" and state.kind=="Image" and "Image Asset ID" or "Search assets..."
-        savedRow.Visible=state.source=="Saved"
-        audioRow.Visible=native;durationRow.Visible=native;sortRow.Visible=native
-        filterButton.Text=filterOpen and "Done" or "Filters"
-        historyButton.Text=historyOpen and "Results" or "History"
-        for _,choice in ipairs(filterChoices)do
-            local value=choice.group=="saved" and state.savedFilter or state.filters[choice.group]
-            choice.button.BackgroundColor3=value==choice.value and Color3.fromRGB(53,113,141) or Color3.fromRGB(54,67,82)
-        end
-        historyPanel.Visible=historyOpen
-        if historyOpen then
-            local historyRows={}
-            for _,q in ipairs(api.NativeAssetSearch.history())do historyRows[#historyRows+1]={key=q,text=q}end
-            updateHistory(historyRows,nil)
-        end
-        for i,mode in ipairs({"Image","Audio"})do
-            typeButtons[i].BackgroundColor3=state.kind==mode and Color3.fromRGB(53,113,141) or Color3.fromRGB(54,67,82)
-        end
-        for i,source in ipairs({"Saved","Roblox"})do
-            local activeSource=state.source==source and (source~="Saved" or state.savedFilter=="All")
-            sourceButtons[i].BackgroundColor3=activeSource and Color3.fromRGB(53,113,141) or Color3.fromRGB(54,67,82)
-        end
-        for i,mode in ipairs({"Favorites","Recent"})do
-            shortcuts[i].BackgroundColor3=state.source=="Saved" and state.savedFilter==mode and Color3.fromRGB(53,113,141) or Color3.fromRGB(54,67,82)
-        end
-        local total=state.source=="Saved" and math.max(1,math.ceil(#items/8)) or math.max(1,#onlinePages)
-        pager[1].Parent.Visible=total>1 or continuation~=nil
-        pageLabel.Visible=pager[1].Parent.Visible
-        pageLabel.Text="Page "..page.." / "..total..(continuation and "+" or "")
-        pager[1].Active=not waiting and page>1
-        pager[2].Active=not waiting and (page<total or continuation~=nil)
-        find.Text=waiting and "Searching..." or "Search"
-        find.Active=not waiting
-        buttons[1].Active=item~=nil;buttons[2].Active=item~=nil
-    end
-    reset=function()
-        stop();clearPreview();items={};selected=nil;page=1;onlinePages={};continuation=nil
-        status.Text=(state.source=="Roblox" and state.kind=="Image") and "Enter an Image Asset ID. Keyword search is unavailable." or "Enter a keyword and press Search."
-        refresh()
-    end
-    run=function()
-        if waiting then return end -- duplicate taps must not cancel the first search
-        stop();clearPreview();items={};selected=nil;page=1;onlinePages={};continuation=nil
-        filterOpen=false;historyOpen=false
-        state.query=input.Text:sub(1,120)
-        refresh()
-        if not permitted() then status.Text="Native search permission is disabled or this panel is closed.";return end
-        if state.source=="Saved" then
-            if #input.Text>120 then status.Text="Search text is too long.";return end
-            local mode=state.savedFilter
-            items=library.search(input.Text,state.kind,mode=="Loaded" and "All" or mode)
-            if mode=="Loaded" then
-                local loaded={}
-                for _,item in ipairs(items)do if item.loaded then loaded[#loaded+1]=item end end
-                items=loaded
+        local function buildTiles()
+            for _,tile in ipairs(tiles)do tile.button:Destroy()end
+            tiles={}
+            local first,last=1,#rows
+            if not nativeMode then first=(localPage-1)*rowLimit+1;last=math.min(localPage*rowLimit,#rows)end
+            local cols=view=="Grid" and (list.AbsoluteSize.X>=540 and 3 or 2) or 1
+            if mode=="History" then cols=1 end
+            local h=cols==1 and 48 or 100
+            local n=0
+            for i=first,last do
+                local item=rows[i];n=n+1
+                local y=math.floor((n-1)/cols)*(h+4)
+                local b=ui.button(list,"BrowserResult"..n,item.title,function()
+                    if item.kind=="History" then
+                        input.Text=item.title;mode="Search";kind="Audio";run()
+                    else choose(item)end
+                end)
+                b.Text="";b.RichText=false;b.Size=UDim2.new(1/cols,-5,0,h)
+                b.Position=UDim2.new(((n-1)%cols)/cols,2,0,y)
+                local glyph=icon(b,"AssetIcon",item.kind=="Image" and "image" or item.kind=="History" and "history" or "music",cols==1 and 30 or 38)
+                glyph.Position=cols==1 and UDim2.fromOffset(8,8) or UDim2.new(0.5,-19,0,8)
+                local pic=gui(b,"AssetThumbnail","ImageLabel");pic.Image="";pic.BackgroundTransparency=1
+                pic.ScaleType=Enum.ScaleType.Fit;pic.Visible=false;pic.Size=glyph.Size;pic.Position=glyph.Position
+                local caption=textLabel(b,"AssetCaption",item.title..(item.source and ("\n"..item.kind.." · "..item.source) or ""),13)
+                caption.TextXAlignment=cols==1 and Enum.TextXAlignment.Left or Enum.TextXAlignment.Center
+                caption.Size=cols==1 and UDim2.new(1,-50,1,-4) or UDim2.new(1,-8,0,47)
+                caption.Position=cols==1 and UDim2.fromOffset(46,2) or UDim2.fromOffset(4,49)
+                tiles[#tiles+1]={button=b,picture=pic,symbol=glyph,item=item,y=y,height=h}
             end
-            rememberQuery(input.Text)
-            status.Text="Saved Library · "..#items.." results";refresh();return
+            if n==0 then
+                local b=ui.button(list,"BrowserEmpty","No matching assets",function()end)
+                b.Size=UDim2.new(1,-6,0,42);b.Active=false
+                tiles[#tiles+1]={button=b,item={kind="Empty"},picture=gui(b,"EmptyPicture","ImageLabel"),symbol=gui(b,"EmptySymbol","ImageLabel"),y=0,height=42}
+                tiles[1].picture.Visible=false;tiles[1].symbol.Visible=false
+            end
+            list.CanvasSize=UDim2.fromOffset(0,math.max(44,math.ceil(n/cols)*(h+4)))
+            list.CanvasPosition=Vector2.new(0,0)
+            updateThumbnails()
         end
-        local request=serial
-        status.Text="Searching Roblox...";waiting=true;refresh()
-        local startSearch=state.kind=="Image" and api.NativeAssetSearch.lookupImage or api.NativeAssetSearch.start
-        local handle,reason=startSearch(input.Text,function(results,message,nextPage)
-            if serial~=request then return end
-            waiting=false
+        local lastWidth
+        layout=function()
+            if dead then return end
+            local width=root.AbsoluteSize.X
+            local wide=width>=560
+            header.Size=UDim2.new(1,0,0,40)
+            back.Size=UDim2.fromOffset(76,34);back.Position=UDim2.fromOffset(3,3)
+            title.Position=UDim2.fromOffset(84,0);title.Size=UDim2.new(1,-168,1,0)
+            diagButton.Size=UDim2.fromOffset(72,34);diagButton.Position=UDim2.new(1,-75,0,3)
+            nav.Position=UDim2.fromOffset(3,43)
+            nav.Size=wide and UDim2.new(0.22,-6,1,-46) or UDim2.new(1,-6,0,72)
+            for i,b in ipairs(navButtons)do
+                if wide then b.Position=UDim2.fromOffset(3,(i-1)*38+3);b.Size=UDim2.new(1,-6,0,34)
+                else b.Position=UDim2.new(((i-1)%3)/3,2,0,math.floor((i-1)/3)*35+2);b.Size=UDim2.new(1/3,-4,0,32)end
+            end
+            main.Position=wide and UDim2.new(0.22,0,0,43) or UDim2.fromOffset(3,118)
+            main.Size=wide and UDim2.new(0.78,-3,1,-46) or UDim2.new(1,-6,1,-121)
+            searchbar.Position=UDim2.fromOffset(2,2);searchbar.Size=UDim2.new(1,-4,0,36)
+            input.Position=UDim2.fromOffset(0,0);input.Size=UDim2.new(1,-148,1,0)
+            go.Position=UDim2.new(1,-144,0,0);go.Size=UDim2.fromOffset(72,36)
+            filterButton.Position=UDim2.new(1,-68,0,0);filterButton.Size=UDim2.fromOffset(68,36)
+            typebar.Position=UDim2.fromOffset(2,42);typebar.Size=UDim2.new(1,-4,0,32)
+            for i,b in ipairs(kindButtons)do b.Position=UDim2.new((i-1)/4,2,0,0);b.Size=UDim2.new(0.25,-4,1,0)end
+            viewButton.Position=UDim2.new(0.75,2,0,0);viewButton.Size=UDim2.new(0.25,-4,1,0)
+            for _,panel in ipairs({list,filter,diagnostics})do panel.Position=UDim2.fromOffset(2,78);panel.Size=UDim2.new(1,-4,1,-152)end
+            details.Position=UDim2.fromOffset(3,43);details.Size=UDim2.new(1,-6,1,-46)
+            footer.Position=UDim2.new(0,2,1,-70);footer.Size=UDim2.new(1,-4,0,68)
+            status.Position=UDim2.fromOffset(4,0);status.Size=UDim2.new(1,-8,0,32)
+            prev.Position=UDim2.new(0,2,0,34);prev.Size=UDim2.new(0.25,-4,0,32)
+            countLabel.Position=UDim2.new(0.25,0,0,34);countLabel.Size=UDim2.new(0.25,0,0,32)
+            nextButton.Position=UDim2.new(0.5,2,0,34);nextButton.Size=UDim2.new(0.25,-4,0,32)
+            refreshButton.Position=UDim2.new(0.75,2,0,34);refreshButton.Size=UDim2.new(0.25,-4,0,32)
+            if lastWidth~=width then lastWidth=width;if refresh and not detailsOpen then refresh(true)end end
+        end
+        showDiagnostics=function()
+            local d=native.lastDiagnostic()
+            diagnostics.Text="Native Roblox API\nStage: "..d.stage.."\nStatus: "..d.code.."\n"..d.detail.."\n\nImage keyword, external media and AI search are not connected."
+        end
+        refresh=function(rebuild)
+            if dead then return end
+            nav.Visible=not detailsOpen;main.Visible=not detailsOpen;details.Visible=detailsOpen
+            title.Text=detailsOpen and "Asset details" or "Asset Browser"
+            if not detailsOpen then clearPreview()end
+            list.Visible=not filterOpen and not diagOpen
+            filter.Visible=filterOpen;diagnostics.Visible=diagOpen
+            if diagOpen then showDiagnostics()end
+            for i,d in ipairs(destinations)do navButtons[i].BackgroundColor3=d[1]==mode and Color3.fromRGB(49,111,142) or Color3.fromRGB(54,67,82)end
+            for i,k in ipairs(kinds)do kindButtons[i].BackgroundColor3=k==kind and Color3.fromRGB(49,111,142) or Color3.fromRGB(54,67,82)end
+            viewButton.Text=view=="Grid" and "List" or "Grid"
+            local viewIcon=viewButton:FindFirstChild("LucideIcon")
+            if viewIcon then viewIcon.Image=loc.ResolveArcsenIcon(view=="Grid" and "list" or "layout-grid") or "" end
+            input.PlaceholderText=mode=="Search" and kind=="Image" and "Image Asset ID" or "Search assets..."
+            go.Active=not waiting;go.Text=waiting and "Wait" or "Search"
+            local online=mode=="Search" and kind~="Image"
+            savedFilters.Visible=not online;audioFilters.Visible=online;durationFilters.Visible=online;sortFilters.Visible=online
+            for _,choice in ipairs(filterChoices)do
+                local value=choice.field=="local" and localFilter or filters[choice.field]
+                choice.b.BackgroundColor3=value==choice.value and Color3.fromRGB(49,111,142) or Color3.fromRGB(54,67,82)
+            end
+            if selected and detailsOpen then
+                previewButton.Visible=selected.kind=="Image"
+                local existing=library.get(selected.key)
+                favorite.Text=existing and existing.favorite and "Unfavorite" or "Favorite"
+            end
+            local total=nativeMode and math.max(1,#nativePages) or math.max(1,math.ceil(#rows/rowLimit))
+            local index=nativeMode and current or localPage
+            countLabel.Text=tostring(index).."/"..tostring(total)..(continuation and "+" or "")
+            prev.Active=not waiting and index>1;nextButton.Active=not waiting and (index<total or continuation~=nil)
+            if rebuild then buildTiles()elseif not detailsOpen then updateThumbnails()end
+        end
+        discover=function(force)
+            stop();mode="Discover";detailsOpen=false;filterOpen=false;diagOpen=false
+            mergeDiscover();status.Text=#discoverCache>0 and "Roblox trending + Saved" or "Saved library · native discovery pending";refresh(true)
+            if kind=="Image" or not tools.allowed("Audio") or (discoverAttempted and not force) then
+                if #discoverCache==0 then status.Text="Saved library · online discovery unavailable"end
+                return
+            end
+            waiting=true;status.Text="Saved library · checking Roblox...";refresh(false)
+            local sequence=serial
+            local handle,reason=native.discover(function(result,message)
+                if dead or sequence~=serial then return end
+                waiting=false
+                if result then discoverCache=result end
+                mergeDiscover()
+                status.Text=result and #result>0 and "Roblox trending + Saved" or ("Saved library · "..message)
+                refresh(true)
+            end)
+            if handle then discoverAttempted=true;cancel=handle
+            else waiting=false;status.Text="Saved library · "..(reason or "unavailable");refresh(false)end
+        end
+        navGo=function(target,keepQuery)
             if not permitted() then return end
-            onlinePages=results and {results} or {};continuation=nextPage
-            items=results or {};selected=nil;page=1;status.Text=message;refresh()
-        end,state.filters)
-        if not handle then waiting=false;status.Text=reason;refresh()
-        else cancel=handle;rememberQuery(input.Text);refresh()end
-    end
-    nextOnline=function()
-        if waiting or not continuation or not permitted() then return end
-        selected=nil;waiting=true;status.Text="Loading next page...";refresh()
-        local request=serial
-        local handle,reason=continuation(function(results,message,nextPage)
-            if serial~=request then return end
-            waiting=false
-            if not permitted() then return end
-            continuation=nextPage
-            if results then
-                local seen,unique={},{}
-                for _,previous in ipairs(onlinePages)do
-                    for _,item in ipairs(previous)do seen[item.key]=true end
-                end
-                for _,item in ipairs(results)do
-                    if not seen[item.key] then unique[#unique+1]=item;seen[item.key]=true end
-                end
-                if #unique~=#results then
-                    message=#unique==0 and "No new endorsed audio matches on this page." or ("Roblox · "..#unique.." new endorsed audio results")
-                end
-                onlinePages[#onlinePages+1]=unique;page=#onlinePages
+            stop();detailsOpen=false;filterOpen=false;diagOpen=false;selected=nil
+            mode=target
+            if not keepQuery then adjustingInput=true;input.Text="";adjustingInput=false end
+            if mode=="Discover" then discover(false);return end
+            if mode=="Search" then
+                if kind=="All" then kind="Audio"end
+                rows={};status.Text="Search Roblox · audio keyword or image ID"
+            elseif mode=="History" then
+                rows={}
+                for _,q in ipairs(native.history())do rows[#rows+1]={title=q,kind="History"}end
+                status.Text="Search history"
+            else
+                local filterMode=mode=="Favorites" and "Favorites" or mode=="Recent" and "Recent" or localFilter
+                rows=localRows(input.Text,kind,filterMode);status.Text=mode.." · "..#rows.." saved assets"
             end
-            status.Text=message;refresh()
+            refresh(true)
+        end
+        run=function()
+            if waiting or not permitted() then return end
+            if mode=="History" then mode="Search"end
+            local q=input.Text
+            if mode=="Library" or mode=="Favorites" or mode=="Recent" then navGo(mode,true);return end
+            if not q:match("%S") then discover(false);return end
+            stop();mode="Search";if kind=="All" then kind="Audio"end
+            filterOpen=false;diagOpen=false;detailsOpen=false;rows={};status.Text="Searching Roblox...";waiting=true;refresh(true)
+            local sequence=serial
+            local scope=kind
+            local provider=kind=="Image" and native.lookupImage or native.start
+            local handle,reason=provider(q,function(result,message,nextPage)
+                if dead or sequence~=serial then return end
+                waiting=false
+                if result then
+                    for _,item in ipairs(result)do item.source="Roblox"end
+                    rows=result;nativeMode=true;nativePages={rows};current=1;continuation=nextPage
+                    status.Text=message
+                else
+                    rows=localRows(q,scope,"All");nativeMode=false
+                    status.Text=message.." · Saved fallback"
+                end
+                refresh(true)
+            end,filters)
+            if handle then cancel=handle;native.remember(q)
+            else waiting=false;rows=localRows(q,scope,"All");status.Text=(reason or "Unavailable").." · Saved fallback";refresh(true)end
+        end
+        old.dispose=function()
+            dead=true;stop();clearPreview()
+        end
+        connections[#connections+1]=root.Destroying:Connect(function()
+            if mounted==old then mounted=nil;old.dispose();disconnect()
+                if c_fr.Parent then c_fr.Visible=old.chatVisible end
+                if c_input.Parent then c_input.Visible=old.inputVisible end
+            end
         end)
-        if not handle then waiting=false;status.Text=reason;refresh()
-        else cancel=handle end
-    end
-    input:GetPropertyChangedSignal("Text"):Connect(function()
-        state.query=input.Text:sub(1,120);reset()
-    end)
-    input.FocusLost:Connect(function(enter)if enter then run()end end)
-    local sizeConnection=frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
-    local watches={}
-    for _,scope in ipairs({"Audio","Image","Reset","PanelClosed"})do
-        watches[#watches+1]=tools.watch(scope,function()
-            if scope~="PanelClosed" or not chatMode then reset()end
+        connections[#connections+1]=root:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
+        connections[#connections+1]=list:GetPropertyChangedSignal("CanvasPosition"):Connect(updateThumbnails)
+        connections[#connections+1]=list:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()if not detailsOpen then refresh(true)end end)
+        connections[#connections+1]=input.FocusLost:Connect(function(enter)if enter then run()end end)
+        connections[#connections+1]=input:GetPropertyChangedSignal("Text"):Connect(function()
+            if adjustingInput then return end
+            if input.Text=="" and mode=="Search" then discover(false);return end
+            if waiting then
+                stop()
+                if mode=="Discover" then mergeDiscover()else rows={}end
+                status.Text="Query changed · previous native request may still be running."
+                refresh(true)
+            end
         end)
+        old.unwatch={}
+        for _,scope in ipairs({"Audio","Image","Reset"})do
+            old.unwatch[#old.unwatch+1]=tools.watch(scope,function()
+                if not dead then
+                    stop();clearPreview();mode="Discover";detailsOpen=false;filterOpen=false;diagOpen=false;selected=nil
+                    mergeDiscover();status.Text="Saved library · permissions changed";refresh(true)
+                end
+            end)
+        end
+        local dispose=old.dispose
+        old.dispose=function()dispose();for _,f in ipairs(old.unwatch)do f()end end
+        layout();discover(false)
+        return true
     end
-    frame.Destroying:Connect(function()
-        dead=true;stop();clearPreview();sizeConnection:Disconnect()
-        for _,unwatch in ipairs(watches)do unwatch()end
-    end)
-    layout();reset()
+    function page.open()
+        local ok,result=pcall(mount)
+        if not ok then
+            page.close()
+            warn("[Arcsen] Asset Browser Page could not be opened.")
+            return false
+        end
+        return result
+    end
 end
+-- A Settings launcher, not another copy of the browser controller.
 loc.API.AssetBrowserFrame=addset("AssetBrowser","Asset Browser",130,190,255,function(frame)
-    loc.API.BuildAssetBrowser(frame,false)
+    ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
+    local b=loc.API.LocalToolUI.button(frame,"OpenAssetBrowser","Open Asset Browser",function()loc.API.AssetBrowserPage.open()end)
+    b.Size=UDim2.new(1,0,0,40)
 end,loc.API.ToolsRoot)
 
 loc.API.LearningLabFrame=addset("LearningLab","Learning Lab",125,205,185,function(frame)
@@ -33837,7 +33997,7 @@ do
     local commands=loc.API.LocalCommands
     local nativeUI=loc.API.LocalToolUI
     local active
-    local titles={["/cal"]="Calculator",["/help"]="Local Commands",["/music"]="Music",["/asset"]="Image Asset Preview",["/assetbrowser"]="Asset Browser"}
+    local titles={["/cal"]="Calculator",["/help"]="Local Commands",["/music"]="Music",["/asset"]="Image Asset Preview"}
     local function chatKey() return tostring(loc.API.ActiveChatID or "") end
     local function refreshWelcome()
         local workspace=loc.API.Workspace
@@ -33958,7 +34118,6 @@ do
             if record.name=="/cal" then calculator(content,record)
             elseif record.name=="/help" then help(content)
             elseif record.name=="/music" then loc.API.BuildAudioAssetPlayer(content,true,record)
-            elseif record.name=="/assetbrowser" then loc.API.BuildAssetBrowser(content,true,record)
             else loc.API.BuildImageAssetPreview(content,true) end
         end)
         if not ok then
@@ -34006,6 +34165,8 @@ end
 -- Settings-only tools keep their existing controllers and saved session state.
 loc.API.OpenLocalSettingsTool=function(frame)
     if loc.API.PolicyReadOnly==true or not frame or not frame.Parent then return false end
+    if frame==loc.API.AssetBrowserFrame then return loc.API.AssetBrowserPage.open()end
+    if loc.API.AssetBrowserPage then loc.API.AssetBrowserPage.close()end
     loc.API.ChatLocalTools.close()
     oset=true;loc.SettingsIndex.lifecycle(true);loc.SettingsIndex.clear()
     set.Image="rbxassetid://99070092445366";Tween(inf2,{Position=UDim2.new(0,0,-1,-5)})
@@ -34028,6 +34189,8 @@ end
 loc.API.OpenLocalCommand=function(name,args)
     local active=loc.API.ActiveChatID and loc.API.ChatData[tostring(loc.API.ActiveChatID)]
     if loc.API.PolicyReadOnly==true or loc.API.EditingMessage or (active and active.IsHereChat) then return false end
+    if name=="/assetbrowser" then return loc.API.AssetBrowserPage.open()end
+    if loc.API.AssetBrowserPage then loc.API.AssetBrowserPage.close()end
     if name=="/lab" then return loc.API.OpenLocalSettingsTool(loc.API.LearningLabFrame) end
     if name=="/projects" then return loc.API.OpenLocalSettingsTool(loc.API.LearningProjectsFrame) end
     return loc.API.ChatLocalTools.open(name,args)
@@ -38693,6 +38856,7 @@ More information in discord you can find the link at About or on the ScriptBlox/
     local function apply(status, reason)
         local restricted = status ~= "not_banned"
         loc.API.PolicyReadOnly = restricted
+        if restricted and loc.API.AssetBrowserPage then loc.API.AssetBrowserPage.close()end
         if restricted and loc.API.Scene3D then loc.API.Scene3D.close() end
         if restricted and loc.API.NativeAudioSession then loc.API.NativeAudioSession.stop("Audio playback restricted.") end
         if restricted and loc.API.ChatLocalTools then loc.API.ChatLocalTools.close() end
