@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.6.5 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.6.6 ",
 	channel = "Development",
 	logs = [[
 (Pre: 19/12/2026) Pre.5.8: Pet response-status projection and owned gradient, opt-in character action sounds; Android acceptance pending.
@@ -9,6 +9,7 @@ local ver = {
 (Pre: 19/12/2026) Pre.6.3: grouped Tools, local commands, calculator, compact media transport and direct-select project/playlist UX.
 (Pre: 19/12/2026) Pre.6.4: use the existing Command menus; mount trusted local Calculator and Music in normal chat Body/Direction rows with scoped stacking and cleanup.
 (Pre: 19/12/2026) Pre.6.5: session-owned native music playback while window is hidden, loop, precise volume/speed, responsive loudness history, minute formatting and ASCII Del key.
+(Pre: 19/12/2026) Pre.6.6: shared bounded offline Asset Library, native Image/Audio and character frame pickers, favorites, recent metadata, manual descriptor transfer and native compatibility presence diagnostics.
 (Pre: 19/12/2026) Pre.5.7: Heartbeat-based character playback independent of texture readiness, native Activated fallback, layered image candidates and local runtime diagnostics. Android acceptance pending.
 (Pre: 19/12/2026) Pre.5.6: native character playback and touch interaction, compact Custom editor, equal History controls, and targeted sibling-layer cleanup. Android acceptance pending.
 (Pre: 19/12/2026) Pre.5.5: independent Custom Mascot/Pet variant menus, lazy native frame editors, per-character session packs and asset diagnostics; Android acceptance pending.
@@ -30958,6 +30959,22 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
     frameInput.MultiLine=false; frameInput.ClearTextOnFocus=false
     frameInput.PlaceholderText="Selected frame Image Asset ID"
     frameInput.PlaceholderColor3=Color3.fromRGB(181,189,211)
+    local libraryHost=Instance.new("Frame")
+    libraryHost.Name="CharacterAssetPickerHost";libraryHost.BackgroundTransparency=1
+    libraryHost.Size=UDim2.new(1,0,0,0);libraryHost.AutomaticSize=Enum.AutomaticSize.Y;libraryHost.Visible=false
+    local libraryPicker
+    o(frame,nil,"Browse frame library",false,true,"Browse",false,false,nil,nil,function(_,source)
+        if source~="button" or not loc.API.BuildAssetPicker then return end
+        libraryHost.Visible=not libraryHost.Visible
+        if libraryHost.Visible and not libraryPicker then
+            libraryPicker=loc.API.BuildAssetPicker(libraryHost,"Image",function(item)
+                if dead or not canPreview() then return false end
+                frameInput.Text=item.id
+                ding("Image selected. Press Set, then Apply.",3,120,220,180);return true
+            end,false,true)
+        end
+    end)
+    libraryHost.Parent=frame
     local renderGrid
     local function tileStatus(tile)
         if not tile.source then return end
@@ -31074,6 +31091,7 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         if not art.setFrame(editorFrames,selectedFrame,frameInput.Text) then
             ding("Enter a valid numeric Roblox Image Asset ID.",3,255,190,80); return
         end
+        if loc.API.AssetLibrary then loc.API.AssetLibrary.remember("Image",editorFrames[selectedFrame],selectedCharacter.." "..selectedAction.." "..selectedFrame,false)end
         if #editorFrames>1 and tonumber(fpsRow.Input.Text)==0 then
             fpsRow.Input.Text=(selectedAction=="When Click" or selectedAction=="When Hold") and "10" or "3"
         end
@@ -31124,6 +31142,7 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
             if not art.setFrame(editorFrames,selectedFrame,typed) then
                 ding("Enter a valid numeric Roblox Image Asset ID.",3,255,190,80); return
             end
+            if loc.API.AssetLibrary then loc.API.AssetLibrary.remember("Image",editorFrames[selectedFrame],selectedCharacter.." "..selectedAction.." "..selectedFrame,false)end
             if #editorFrames>1 and tonumber(fpsRow.Input.Text)==0 then
                 fpsRow.Input.Text=(selectedAction=="When Click" or selectedAction=="When Hold") and "10" or "3"
             end
@@ -31279,6 +31298,20 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         idRow=o(soundFrame,nil,"Sound Asset ID",false,false,"",false,true,"Numeric ID",function(ui)
             ui.Input.ClearTextOnFocus=false
         end)
+        local libraryHost=Instance.new("Frame")
+        libraryHost.Name="CharacterSoundPickerHost";libraryHost.BackgroundTransparency=1
+        libraryHost.Size=UDim2.new(1,0,0,0);libraryHost.AutomaticSize=Enum.AutomaticSize.Y;libraryHost.Visible=false
+        local libraryPicker
+        o(soundFrame,nil,"Browse sound library",false,true,"Browse",false,false,nil,nil,function(_,source)
+            if source~="button" or not loc.API.BuildAssetPicker then return end
+            libraryHost.Visible=not libraryHost.Visible
+            if libraryHost.Visible and not libraryPicker then
+                libraryPicker=loc.API.BuildAssetPicker(libraryHost,"Audio",function(item)
+                    idRow.Input.Text=item.id;ding("Audio selected. Press Apply to set the sound.",3,120,220,180);return true
+                end,false,true)
+            end
+        end)
+        libraryHost.Parent=soundFrame
         volumeRow=o(soundFrame,nil,"Volume (0–50%)",false,false,"",false,true,"%",function(ui)
             ui.Input.ClearTextOnFocus=false
         end)
@@ -31291,6 +31324,8 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
             end
             audio.stop()
             if audio.setID(character,action,raw) and audio.setVolume(percent) then
+                local id=audio.ids[character][action]
+                if id and loc.API.AssetLibrary then loc.API.AssetLibrary.remember("Audio",id,character.." "..action.." sound",false)end
                 syncSound(); ding("Sound settings applied for this session.",3)
             end
         end)
@@ -31894,9 +31929,341 @@ do
 end
 
 
+-- Session asset metadata catalog. It stores numeric platform asset IDs only.
+-- No asset bytes, arbitrary locations, filesystem access or network search.
+loc.API.AssetLibrary={}
+do
+    local library=loc.API.AssetLibrary
+    local art=loc.CharacterArt
+    local records,listeners={},{}
+    local serial=0
+    library.MAX=192
+    local function clean(value,max,empty)
+        if type(value)~="string" or #value>max or value:find("[%c|;]") or not utf8.len(value) then return nil end
+        value=value:match("^%s*(.-)%s*$")
+        if value=="" and not empty then return nil end
+        return value
+    end
+    local function keyOf(kind,id)
+        if kind~="Image" and kind~="Audio" then return nil end
+        local valid=art.assetID(id)
+        return valid and kind..":"..valid or nil,valid
+    end
+    local function count()local n=0;for _ in pairs(records) do n+=1 end;return n end
+    local function copy(record)
+        if not record then return nil end
+        return {key=record.key,kind=record.kind,id=record.id,title=record.title,tags=record.tags,
+            builtIn=record.builtIn==true,favorite=record.favorite==true,recent=record.recent or 0,loaded=record.loaded==true}
+    end
+    local function notify()
+        local snapshot={}
+        for token,fn in pairs(listeners)do snapshot[token]=fn end
+        for token,fn in pairs(snapshot)do if listeners[token]==fn then pcall(fn)end end
+    end
+    function library.watch(fn)
+        local token={};listeners[token]=fn
+        return function()listeners[token]=nil end
+    end
+    function library.count()return count()end
+    function library.get(key)return copy(records[key])end
+    function library.add(kind,id,title,tags)
+        local key,valid=keyOf(kind,id)
+        if not key then return nil,"Enter a numeric Roblox "..tostring(kind).." Asset ID."end
+        title=clean(title or "",144,true);tags=clean(tags or "",120,true)
+        if not title or not tags then return nil,"Name/tags are invalid or too long."end
+        if title=="" then title=kind.." "..valid end
+        local existing=records[key]
+        if existing then
+            if not existing.builtIn then existing.title=title;existing.tags=tags;notify()end
+            return key
+        end
+        if count()>=library.MAX then return nil,"Asset library is full."end
+        records[key]={key=key,kind=kind,id=valid,title=title,tags=tags,builtIn=false}
+        notify();return key
+    end
+    function library.remember(kind,id,title,loaded)
+        local key=keyOf(kind,id)
+        if not key then return nil end
+        if not records[key] then key=library.add(kind,id,title or "","")end
+        if not key then return nil end
+        local entry=records[key]
+        serial+=1;entry.recent=serial
+        if loaded==true then entry.loaded=true end
+        notify();return key
+    end
+    function library.favorite(key,value)
+        local entry=records[key]
+        if not entry or type(value)~="boolean" then return false end
+        if entry.favorite~=value then entry.favorite=value;notify()end
+        return true
+    end
+    function library.remove(key)
+        local entry=records[key]
+        if not entry or entry.builtIn then return false end
+        records[key]=nil;notify();return true
+    end
+    function library.search(query,kind,filter)
+        if kind~="All" and kind~="Image" and kind~="Audio" then return {} end
+        if filter~="All" and filter~="Favorites" and filter~="Recent" then return {} end
+        if type(query)~="string" or #query>120 then return {} end
+        local words={}
+        for token in query:lower():gmatch("%S+") do words[#words+1]=token end
+        local result={}
+        for _,entry in pairs(records)do
+            if (kind=="All" or entry.kind==kind) and (filter=="All" or filter=="Favorites" and entry.favorite or filter=="Recent" and (entry.recent or 0)>0) then
+                local hay=(entry.title.." "..entry.tags.." "..entry.id.." "..entry.kind):lower()
+                local match=true
+                for _,word in ipairs(words)do if not hay:find(word,1,true)then match=false;break end end
+                if match then result[#result+1]=copy(entry)end
+            end
+        end
+        table.sort(result,function(a,b)
+            if filter=="Recent" and a.recent~=b.recent then return a.recent>b.recent end
+            local x,y=a.title:lower(),b.title:lower()
+            if x~=y then return x<y end
+            return a.key<b.key
+        end)
+        return result
+    end
+    -- Manual text descriptor, not a file reader. Only user metadata and favorites are exported.
+    function library.export()
+        local lines={"ARC-ASSET/1"}
+        for _,item in ipairs(library.search("","All","All"))do
+            if not item.builtIn or item.favorite then
+                lines[#lines+1]=table.concat({item.kind,item.id,item.title,item.tags,item.favorite and "1" or "0"},"|")
+            end
+        end
+        return table.concat(lines,"\n")
+    end
+    function library.import(raw)
+        if type(raw)~="string" or #raw>65536 then return false,"Invalid or oversized descriptor."end
+        raw=raw:gsub("\r\n","\n"):gsub("\n$","")
+        local pending,seen={},{}
+        local first=true
+        local newCount=0
+        for line in (raw.."\n"):gmatch("(.-)\n")do
+            if first then
+                first=false;if line~="ARC-ASSET/1" then return false,"Use an ARC-ASSET/1 descriptor."end
+            else
+                local kind,id,title,tags,favorite=line:match("^([^|]+)|([^|]+)|([^|]*)|([^|]*)|([01])$")
+                local key,valid=keyOf(kind,id)
+                title=clean(title,144,false);tags=clean(tags,120,true)
+                if not key or not title or not tags or seen[key] or #pending>=library.MAX then return false,"Invalid or duplicate asset entry."end
+                seen[key]=true
+                if not records[key] then newCount+=1 end
+                pending[#pending+1]={key=key,kind=kind,id=valid,title=title,tags=tags,favorite=favorite=="1"}
+            end
+        end
+        if first or count()+newCount>library.MAX then return false,"Asset library is full."end
+        for _,entry in ipairs(pending)do
+            local old=records[entry.key]
+            if old then
+                if not old.builtIn then old.title=entry.title;old.tags=entry.tags end
+                old.favorite=entry.favorite
+            else records[entry.key]=entry end
+        end
+        notify();return true
+    end
+    local function seed()
+        local registry=art.registry
+        if not registry or not registry.order then return end
+        for _,character in ipairs({"Mascot","Pet"})do
+            for _,action in ipairs(registry.order[character] or {})do
+                local spec=registry[character][action]
+                for index,id in ipairs(spec.frames or {})do
+                    local key,valid=keyOf("Image",id)
+                    if key and not records[key] and count()<library.MAX then
+                        records[key]={key=key,kind="Image",id=valid,title=character.." "..action.." "..index,tags=character.." "..action,builtIn=true}
+                    elseif key and records[key].builtIn then
+                        local extra=" "..character.." "..action
+                        if #records[key].tags+#extra<=120 and not records[key].tags:find(extra,1,true) then records[key].tags=records[key].tags..extra end
+                    end
+                end
+            end
+        end
+    end
+    function library.reset()
+        records={};serial=0;seed();notify()
+    end
+    seed()
+    loc.API.NativeTools.watch("Reset",library.reset)
+end
+
+
+-- One reusable, paginated native picker for Image, Music and character frames.
+loc.API.BuildAssetPicker=function(parent,initialKind,onPick,manage,startOpen)
+    local library=loc.API.AssetLibrary
+    local ui=loc.API.LocalToolUI
+    local tools=loc.API.NativeTools
+    local art=loc.CharacterArt
+    local root=Instance.new("Frame")
+    root.Name="AssetLibraryPicker";root.Size=UDim2.new(1,0,0,0);root.AutomaticSize=Enum.AutomaticSize.Y
+    root.BackgroundTransparency=1;root.ClipsDescendants=false;root.Parent=parent
+    ListLayout(root,0,4,"HLeft","VTop","SLayout","FillV")
+    local settingsIndex=loc.SettingsIndex
+    if settingsIndex and settingsIndex.categoryFor and settingsIndex.register then
+        local category=settingsIndex.categoryFor(parent)
+        if category then settingsIndex.register(category,root,nil,"Asset Library Search Favorites Recent")end
+    end
+    local expanded=startOpen==true
+    local kind,filter=initialKind or "All","All"
+    local selected,page=nil,1
+    local refresh=function()end
+    local body=Instance.new("Frame")
+    local toggle
+    toggle=ui.button(root,"AssetPickerToggle",expanded and "Hide Asset Library" or "Browse "..(kind=="All" and "assets" or kind:lower()),function()
+        expanded=not expanded;body.Visible=expanded
+        toggle.Text=expanded and "Hide Asset Library" or "Browse "..((initialKind or "All")=="All" and "assets" or initialKind:lower())
+        if expanded then refresh()end
+    end)
+    -- Keep title above content in the ordinary layout; no overlapping overlay.
+    toggle.Size=UDim2.new(1,0,0,34);toggle.LayoutOrder=1
+    body.Name="AssetPickerContent";body.Size=UDim2.new(1,0,0,0);body.AutomaticSize=Enum.AutomaticSize.Y
+    body.BackgroundTransparency=1;body.Visible=expanded;body.LayoutOrder=2;body.Parent=root
+    ListLayout(body,0,4,"HLeft","VTop","SLayout","FillV")
+    local search=ui.option(body,nil,"Search assets",false,false,"",false,true,"Name, tag or Asset ID",nil)
+    local kindButton,filterButton
+    local function cycle(value,options)
+        for i,v in ipairs(options)do if v==value then return options[i%#options+1]end end
+        return options[1]
+    end
+    if initialKind=="All" then
+        local buttons=ui.row(body,"AssetPickerFilters",{
+            {"AssetKind","Type: All",function()kind=cycle(kind,{"All","Image","Audio"});page=1;selected=nil;refresh()end},
+            {"AssetFilter","All",function()filter=cycle(filter,{"All","Favorites","Recent"});page=1;selected=nil;refresh()end}
+        })
+        kindButton,filterButton=buttons[1],buttons[2]
+    else
+        filterButton=ui.button(body,"AssetFilter","All",function()
+            filter=cycle(filter,{"All","Favorites","Recent"});page=1;selected=nil;refresh()
+        end)
+        filterButton.Size=UDim2.new(1,0,0,34)
+    end
+    local count=Instance.new("TextLabel")
+    count.Name="AssetSearchCount";count.Size=UDim2.new(1,0,0,22)
+    count.BackgroundTransparency=1;count.TextColor3=Color3.fromRGB(187,206,219);count.TextSize=13;count.Parent=body
+    local updateList=ui.selection(body,"AssetResults",function(key)selected=key;refresh()end)
+    local pager=ui.row(body,"AssetPages",{
+        {"AssetPreviousPage","Previous",function()page=math.max(1,page-1);selected=nil;refresh()end},
+        {"AssetNextPage","Next",function()page+=1;selected=nil;refresh()end}
+    })
+    local detail=Instance.new("TextLabel")
+    detail.Name="AssetDetails";detail.Size=UDim2.new(1,0,0,66)
+    detail.BackgroundTransparency=1;detail.TextWrapped=true;detail.TextColor3=Color3.fromRGB(225,235,247);detail.TextSize=13
+    detail.RichText=false;detail.Parent=body
+    local status=Instance.new("TextLabel")
+    status.Name="AssetLibraryStatus";status.Size=UDim2.new(1,0,0,34);status.BackgroundTransparency=1
+    status.TextWrapped=true;status.TextSize=13;status.TextColor3=Color3.fromRGB(187,206,219)
+    status.Text="Session library · metadata only";status.Parent=body
+    local favoriteButton
+    local actions=ui.row(body,"AssetPickerActions",{
+        {"AssetUse","Use selected",function()
+            local item=selected and library.get(selected)
+            if not item or loc.API.PolicyReadOnly==true or not tools.allowed(item.kind) then status.Text="Select an asset with native permission enabled.";return end
+            if onPick and onPick(item)~=false then library.remember(item.kind,item.id,item.title,false);status.Text="Selected · "..item.title end
+        end},
+        {"AssetFavorite","Favorite",function()
+            if loc.API.PolicyReadOnly==true then return end
+            local item=selected and library.get(selected)
+            if item then library.favorite(item.key,not item.favorite);refresh()end
+        end}
+    })
+    favoriteButton=actions[2]
+    if manage then
+        local addKind="Image"
+        local mode
+        mode=ui.button(body,"AssetAddKind","Add: Image",function()addKind=addKind=="Image" and "Audio" or "Image";mode.Text="Add: "..addKind end)
+        mode.Size=UDim2.new(1,0,0,34)
+        local id=ui.option(body,nil,"Library Asset ID",false,false,"",false,true,"Numeric ID",nil)
+        local name=ui.option(body,nil,"Asset name",false,false,"",false,true,"Optional name",nil)
+        local tags=ui.option(body,nil,"Asset tags",false,false,"",false,true,"Optional tags",nil)
+        local function add()
+            if loc.API.PolicyReadOnly==true then return end
+            local key,reason=library.add(addKind,id.Input.Text,name.Input.Text,tags.Input.Text)
+            if not key then status.Text=reason;return end
+            kind="All";filter="All";page=1;search.Input.Text="";selected=key;refresh(true);status.Text="Saved for this session."
+        end
+        ui.row(body,"AssetManage",{
+            {"AssetSave","Save asset",add},
+            {"AssetRemove","Remove",function()
+                if loc.API.PolicyReadOnly==true then return end
+                if selected and library.remove(selected)then selected=nil;status.Text="Removed from library.";refresh()
+                else status.Text="Select a user asset. Built-in assets cannot be removed."end
+            end}
+        })
+        local transfer=ui.option(body,nil,"Library descriptor",false,false,"",false,true,"ARC-ASSET/1",nil)
+        transfer.Input.MultiLine=true;transfer.Input.TextWrapped=false
+        transfer.Frame.Size=UDim2.new(1,0,0,100);transfer.Input.Size=UDim2.new(1,0,0,78)
+        ui.row(body,"AssetTransfer",{
+            {"AssetExport","Export",function()transfer.Input.Text=library.export();status.Text="Select and copy the descriptor."end},
+            {"AssetImport","Import",function()
+                if loc.API.PolicyReadOnly==true then return end
+                local ok,reason=library.import(transfer.Input.Text);status.Text=ok and "Library imported." or reason
+                if ok then page=1;selected=nil;refresh()end
+            end}
+        })
+    end
+    local dead=false
+    refresh=function(focus)
+        if dead or not expanded or not art.visibleTree(root) then return end
+        local entries=library.search(search.Input.Text,kind,filter)
+        local pages=math.max(1,math.ceil(#entries/8))
+        if focus==true and selected then for i,item in ipairs(entries)do if item.key==selected then page=math.ceil(i/8);break end end end
+        page=math.clamp(page,1,pages)
+        local slice,found={},false
+        for i=(page-1)*8+1,math.min(page*8,#entries)do
+            local item=entries[i]
+            slice[#slice+1]={key=item.key,text=(item.favorite and "* " or "")..item.title.." · "..item.kind}
+            if item.key==selected then found=true end
+        end
+        if not found then selected=nil end
+        count.Text=string.format("%d assets · Page %d/%d",#entries,page,pages)
+        if kindButton then kindButton.Text="Type: "..kind end
+        filterButton.Text=filter
+        pager[1].Text="Previous";pager[2].Text="Next"
+        updateList(slice,selected)
+        local item=selected and library.get(selected)
+        detail.Text=item and (item.title.." · "..item.kind.."\nID "..item.id.."\n"..(item.loaded and "Previously loaded" or "Load unverified")..(item.tags~="" and " · "..item.tags or "")) or "Select a result."
+        favoriteButton.Text=item and item.favorite and "Unfavorite" or "Favorite"
+    end
+    local connections={}
+    connections[#connections+1]=search.Input:GetPropertyChangedSignal("Text"):Connect(function()page=1;selected=nil;refresh()end)
+    local node=root
+    while node do
+        local property=node:IsA("GuiObject") and "Visible" or (node:IsA("LayerCollector") and "Enabled")
+        if property then connections[#connections+1]=node:GetPropertyChangedSignal(property):Connect(function()refresh()end)end
+        node=node.Parent
+    end
+    local unwatch=library.watch(function()refresh()end)
+    local unopen=tools.watch("PanelOpened",function()refresh()end)
+    local unreset=tools.watch("Reset",function()
+        selected=nil;page=1;status.Text="Library reset · built-in assets retained.";refresh()
+    end)
+    root.Destroying:Connect(function()
+        dead=true;unwatch();unopen();unreset()
+        for _,connection in ipairs(connections)do connection:Disconnect()end
+    end)
+    refresh()
+    return root
+end
+
+
 loc.API.ToolsRoot=addset("LocalTools","Tools",130,190,255,function(frame)
     ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
 end)
+loc.API.AssetLibraryFrame=addset("AssetLibrary","Asset Library",130,190,255,function(frame)
+    ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
+    loc.API.BuildAssetPicker(frame,"All",function(item)
+        if item.kind=="Image" and loc.API.ChooseLibraryImage and loc.API.OpenLocalSettingsTool then
+            if not loc.API.OpenLocalSettingsTool(loc.API.ImageAssetPreviewFrame) then return false end
+            return loc.API.ChooseLibraryImage(item)
+        elseif item.kind=="Audio" and loc.API.ChooseLibraryAudio and loc.API.OpenLocalSettingsTool then
+            if not loc.API.OpenLocalSettingsTool(loc.API.AudioAssetPlayerFrame) then return false end
+            return loc.API.ChooseLibraryAudio(item)
+        end
+        return false
+    end,true,true)
+end,loc.API.ToolsRoot)
 loc.API.LearningLabFrame=addset("LearningLab","Learning Lab",125,205,185,function(frame)
     ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
     local lab=loc.API.LearningModels
@@ -32194,6 +32561,12 @@ loc.API.BuildImageAssetPreview=function(frame,chatMode)
     local idRow=makeRow(frame,nil,"Image Asset ID",false,false,"",false,true,"Numeric ID",function(ui)
         ui.Input.ClearTextOnFocus=false
     end)
+    local function choose(item)
+        if item.kind~="Image" then return false end
+        idRow.Input.Text=item.id;status.Text="Selected · press Preview to load.";return true
+    end
+    if not chatMode then loc.API.ChooseLibraryImage=choose end
+    loc.API.BuildAssetPicker(frame,"Image",choose,false,false)
     local activeId
     local loadConnection
     local function clear(message)
@@ -32213,9 +32586,13 @@ loc.API.BuildImageAssetPreview=function(frame,chatMode)
         local source="rbxassetid://"..id
         status.Text="Loading image…"
         -- A native IsLoaded observation is the only success signal.
+        local recorded=false
         local function loaded()
             if dead or ticket~=revision or activeId~=id or preview.Image~=source then return end
-            if preview.IsLoaded then status.Text="Loaded · "..id end
+            if preview.IsLoaded then
+                status.Text="Loaded · "..id
+                if not recorded then recorded=true;loc.API.AssetLibrary.remember("Image",id,"",true)end
+            end
         end
         loadConnection=preview:GetPropertyChangedSignal("IsLoaded"):Connect(loaded)
         local ok=pcall(function() preview.Image=source; preview.Visible=true end)
@@ -32370,13 +32747,17 @@ do
             sound.Looped=loop;sound.Volume=volume;sound.PlaybackSpeed=speed
             sound.SoundId="rbxassetid://"..item.id;sound.Parent=s.SoundService
             local owned=sound
-            loadConnection=owned:GetPropertyChangedSignal("IsLoaded"):Connect(function()
-                if sound==owned and revision==ticket then notify() end
-            end)
+            local recorded=false
+            local function loaded()
+                if sound~=owned or revision~=ticket then return end
+                if owned.IsLoaded and not recorded then recorded=true;loc.API.AssetLibrary.remember("Audio",item.id,item.title,true)end
+                notify()
+            end
+            loadConnection=owned:GetPropertyChangedSignal("IsLoaded"):Connect(loaded)
             endConnection=owned.Ended:Connect(function()
                 if sound==owned and revision==ticket and not loop then audio.stop("Finished · select or play a track.") end
             end)
-            owned:Play()
+            owned:Play();loaded()
         end)
         if not ok then audio.stop("Audio preview could not be opened.");return false end
         notify()
@@ -32528,10 +32909,19 @@ loc.API.BuildAudioAssetPlayer=function(frame,chatMode,viewState)
     listUpdate=nativeUI.selection(frame,"PlaylistList",selectTrack)
     rows.id=makeRow(frame,nil,"Audio Asset ID",false,false,"",false,true,"Numeric ID",function(ui)ui.Input.ClearTextOnFocus=false end)
     rows.name=makeRow(frame,nil,"Track title",false,false,"",false,true,"Optional title",nil)
+    local function choose(item)
+        if item.kind~="Audio" then return false end
+        rows.id.Input.Text=item.id;rows.name.Input.Text=item.title;status.Text="Selected · press Add to add the track.";return true
+    end
+    if not chatMode then loc.API.ChooseLibraryAudio=choose end
+    loc.API.BuildAssetPicker(frame,"Audio",choose,false,false)
     makeRow(frame,nil,"Add audio track",false,true,"Add",false,false,nil,nil,function(_,source)
         if source~="button" then return end
         local index,reason=playlist.add(rows.id.Input.Text,rows.name.Input.Text)
-        if index then audio.stop("Track added.");selected=index;refreshSelection()else status.Text=reason end
+        if index then
+            local item=playlist.get(index);loc.API.AssetLibrary.remember("Audio",item.id,item.title,false)
+            audio.stop("Track added.");selected=index;refreshSelection()
+        else status.Text=reason end
     end)
     makeRow(frame,nil,"Remove audio track",false,true,"Remove",false,false,nil,nil,function(_,source)
         if source=="button" and playlist.remove(selected) then audio.stop("Track removed.");refreshSelection()end
@@ -32547,7 +32937,10 @@ loc.API.BuildAudioAssetPlayer=function(frame,chatMode,viewState)
     makeRow(frame,nil,"Import playlist",false,true,"Import",false,false,nil,nil,function(_,source)
         if source~="button" then return end
         local index,reason=playlist.import(rows.transfer.Input.Text)
-        if index then audio.stop("Playlist imported.");selected=index;refreshSelection()else status.Text=reason end
+        if index then
+            for i=index,playlist.count()do local item=playlist.get(i);loc.API.AssetLibrary.remember("Audio",item.id,item.title,false)end
+            audio.stop("Playlist imported.");selected=index;refreshSelection()
+        else status.Text=reason end
     end)
     local lastVolume,lastSpeed,lastLoop
     local function syncControls(state,force)
@@ -32715,7 +33108,7 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
         note.TextSize=13; note.TextColor3=Color3.fromRGB(250,190,190); note.Parent=panel
         local function cancel()
             armed=false; if resetRow then resetRow.Button.Text="Reset" end
-            note.Text="Clears session Learning Lab projects and playlist, and revokes native tool permissions. Chats and files are untouched."
+            note.Text="Clears session Learning Lab projects, playlist and user asset metadata, and revokes native tool permissions. Built-in assets, chats and files are untouched."
         end
         enableRow=o(panel,nil,"Enable local reset",false,true,"Off",false,false,nil,nil,function(_,source,ui)
             if source=="button" then enabled=not enabled; ui.SetToggle(enabled); cancel() end
@@ -32745,6 +33138,59 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
         cancel()
     end,frame)
 end,loc.API.ToolsRoot)
+
+-- Native API presence only: inspect declared members, never invoke inspected APIs.
+-- No executor globals, sUNC runner, network, loading or test Instances.
+loc.API.NativeCompatibility={}
+do
+    local compatibility=loc.API.NativeCompatibility
+    local probes={
+        {"Instance.new",function()return type(Instance.new)=="function"end},
+        {"UDim2.new",function()return type(UDim2.new)=="function"end},
+        {"Color3.fromRGB",function()return type(Color3.fromRGB)=="function"end},
+        {"ContentProvider.PreloadAsync",function()return s.ContentProvider~=nil and type(s.ContentProvider.PreloadAsync)=="function"end},
+        {"RunService.Heartbeat",function()return s.RunService~=nil and s.RunService.Heartbeat~=nil end},
+        {"SoundService",function()return s.SoundService~=nil end},
+        {"Native image preview",function()return type(loc.API.BuildImageAssetPreview)=="function"end},
+        {"Native audio player",function()return type(loc.API.BuildAudioAssetPlayer)=="function"end},
+        {"Character animation registry",function()return type(loc.CharacterArt.registry)=="table"end},
+        {"Offline asset library",function()return type(loc.API.AssetLibrary.search)=="function"end}
+    }
+    function compatibility.snapshot()
+        local result={}
+        for _,probe in ipairs(probes)do
+            local ok,present=pcall(probe[2])
+            result[#result+1]={name=probe[1],status=ok and present==true and "Declared" or "Unavailable",runtime="Unverified"}
+        end
+        return result
+    end
+end
+
+loc.API.DiagnosticsFrame=addset("Diagnostics","Diagnostics",130,190,255,function(frame)
+    ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
+    addset("NativeCompatibility","Compatibility",130,190,255,function(panel)
+        ListLayout(panel,0,5,"HLeft","VTop","SLayout","FillV")
+        local note=Instance.new("TextLabel")
+        note.Name="CompatibilityNote";note.Size=UDim2.new(1,0,0,54);note.BackgroundTransparency=1
+        note.TextSize=13;note.TextWrapped=true;note.TextColor3=Color3.fromRGB(187,206,219)
+        note.Text="Native API presence only. No runtime tests or sUNC score. Asset access and playback remain unverified.";note.Parent=panel
+        local results=Instance.new("TextLabel")
+        results.Name="CompatibilityResults";results.Size=UDim2.new(1,0,0,0);results.AutomaticSize=Enum.AutomaticSize.Y
+        results.BackgroundTransparency=1;results.TextWrapped=true;results.TextSize=13
+        results.TextXAlignment=Enum.TextXAlignment.Left;results.TextColor3=Color3.fromRGB(225,235,247);results.Parent=panel
+        local function refresh()
+            local lines={}
+            for _,item in ipairs(loc.API.NativeCompatibility.snapshot())do lines[#lines+1]=item.name.." · "..item.status end
+            lines[#lines+1]="Runtime: Unverified"
+            results.Text=table.concat(lines,"\n")
+        end
+        o(panel,nil,"Refresh compatibility",false,true,"Refresh",false,false,nil,nil,function(_,source)
+            if source=="button" then refresh()end
+        end)
+        refresh()
+    end,frame)
+end)
+
 
 -- Trusted local Native UI components use the same Body/Direction chat flow as generated UI.
 -- No provider descriptor, message serialization, generated code, or new overlay is involved.
