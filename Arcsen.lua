@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.6.11 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.6.12 ",
 	channel = "Development",
 	logs = [[
 (Pre: 19/12/2026) Pre.5.8: Pet response-status projection and owned gradient, opt-in character action sounds; Android acceptance pending.
@@ -9,6 +9,7 @@ local ver = {
 (Pre: 19/12/2026) Pre.6.3: grouped Tools, local commands, calculator, compact media transport and direct-select project/playlist UX.
 (Pre: 19/12/2026) Pre.6.4: use the existing Command menus; mount trusted local Calculator and Music in normal chat Body/Direction rows with scoped stacking and cleanup.
 (Pre: 19/12/2026) Pre.6.5: session-owned native music playback while window is hidden, loop, precise volume/speed, responsive loudness history, minute formatting and ASCII Del key.
+(Pre: 19/12/2026) Pre.6.12: separated In-Script Assets, Roblox-only Discover, documented native audio filters and scoped local search; live API and Android acceptance pending.
 (Pre: 19/12/2026) Pre.6.11: full-window Browser Page, independent icon and caption layout, scoped API diagnostics, raw audio result counts and saved image name filtering; Android UAT pending.
 (Pre: 19/12/2026) Pre.6.10: dedicated Asset Browser Page, Discover-first saved fallback, native API stage diagnostics and Lucide navigation; physical runtime pending.
 (Pre: 19/12/2026) Pre.6.9: responsive three-pane asset workspace, navigation and explicit native Image ID metadata/preview; live Android UAT pending.
@@ -31949,7 +31950,7 @@ loc.API.AssetLibrary={}
 do
     local library=loc.API.AssetLibrary
     local art=loc.CharacterArt
-    local records,listeners={},{}
+    local records,scriptRecords,listeners={},{},{}
     local serial=0
     library.MAX=192
     local function clean(value,max,empty)
@@ -31963,11 +31964,12 @@ do
         local valid=art.assetID(id)
         return valid and kind..":"..valid or nil,valid
     end
-    local function count()local n=0;for _ in pairs(records) do n+=1 end;return n end
+    local function entryFor(key)return records[key] or scriptRecords[key]end
+    local function count()local n=0;for _ in pairs(records) do n=n+(1) end;return n end
     local function copy(record)
         if not record then return nil end
         return {key=record.key,kind=record.kind,id=record.id,title=record.title,tags=record.tags,
-            builtIn=record.builtIn==true,favorite=record.favorite==true,recent=record.recent or 0,loaded=record.loaded==true}
+            builtIn=record.builtIn==true,category=record.category,favorite=record.favorite==true,recent=record.recent or 0,loaded=record.loaded==true}
     end
     local function notify()
         local snapshot={}
@@ -31979,14 +31981,14 @@ do
         return function()listeners[token]=nil end
     end
     function library.count()return count()end
-    function library.get(key)return copy(records[key])end
+    function library.get(key)return copy(entryFor(key))end
     function library.add(kind,id,title,tags)
         local key,valid=keyOf(kind,id)
         if not key then return nil,"Enter a numeric Roblox "..tostring(kind).." Asset ID."end
         title=clean(title or "",144,true);tags=clean(tags or "",120,true)
         if not title or not tags then return nil,"Name/tags are invalid or too long."end
         if title=="" then title=kind.." "..valid end
-        local existing=records[key]
+        local existing=entryFor(key)
         if existing then
             if not existing.builtIn then existing.title=title;existing.tags=tags;notify()end
             return key
@@ -31998,39 +32000,43 @@ do
     function library.remember(kind,id,title,loaded)
         local key=keyOf(kind,id)
         if not key then return nil end
-        if not records[key] then key=library.add(kind,id,title or "","")end
+        if not entryFor(key) then key=library.add(kind,id,title or "","")end
         if not key then return nil end
-        local entry=records[key]
-        serial+=1;entry.recent=serial
+        local entry=entryFor(key)
+        serial=serial+(1);entry.recent=serial
         if loaded==true then entry.loaded=true end
         notify();return key
     end
     function library.favorite(key,value)
-        local entry=records[key]
+        local entry=entryFor(key)
         if not entry or type(value)~="boolean" then return false end
         if entry.favorite~=value then entry.favorite=value;notify()end
         return true
     end
     function library.remove(key)
-        local entry=records[key]
+        local entry=entryFor(key)
         if not entry or entry.builtIn then return false end
         records[key]=nil;notify();return true
     end
-    function library.search(query,kind,filter)
+    function library.search(query,kind,filter,scope)
         if kind~="All" and kind~="Image" and kind~="Audio" then return {} end
         if filter~="All" and filter~="Favorites" and filter~="Recent" then return {} end
         if type(query)~="string" or #query>120 then return {} end
         local words={}
         for token in query:lower():gmatch("%S+") do words[#words+1]=token end
         local result={}
-        for _,entry in pairs(records)do
-            if (kind=="All" or entry.kind==kind) and (filter=="All" or filter=="Favorites" and entry.favorite or filter=="Recent" and (entry.recent or 0)>0) then
+        local function collect(source)
+        for _,entry in pairs(source)do
+            if (scope==nil or scope=="Combined" or scope=="Script" and entry.builtIn or scope=="User" and not entry.builtIn) and (kind=="All" or entry.kind==kind) and (filter=="All" or filter=="Favorites" and entry.favorite or filter=="Recent" and (entry.recent or 0)>0) then
                 local hay=(entry.title.." "..entry.tags.." "..entry.id.." "..entry.kind):lower()
                 local match=true
                 for _,word in ipairs(words)do if not hay:find(word,1,true)then match=false;break end end
                 if match then result[#result+1]=copy(entry)end
             end
         end
+        end
+        collect(records)
+        if scope=="Script" or scope=="Combined" then collect(scriptRecords)end
         table.sort(result,function(a,b)
             if filter=="Recent" and a.recent~=b.recent then return a.recent>b.recent end
             local x,y=a.title:lower(),b.title:lower()
@@ -32042,7 +32048,7 @@ do
     -- Manual text descriptor, not a file reader. Only user metadata and favorites are exported.
     function library.export()
         local lines={"ARC-ASSET/1"}
-        for _,item in ipairs(library.search("","All","All"))do
+        for _,item in ipairs(library.search("","All","All","Combined"))do
             if not item.builtIn or item.favorite then
                 lines[#lines+1]=table.concat({item.kind,item.id,item.title,item.tags,item.favorite and "1" or "0"},"|")
             end
@@ -32062,15 +32068,15 @@ do
                 local kind,id,title,tags,favorite=line:match("^([^|]+)|([^|]+)|([^|]*)|([^|]*)|([01])$")
                 local key,valid=keyOf(kind,id)
                 title=clean(title,144,false);tags=clean(tags,120,true)
-                if not key or not title or not tags or seen[key] or #pending>=library.MAX then return false,"Invalid or duplicate asset entry."end
+                if not key or not title or not tags or seen[key] or #pending>=library.MAX+256 then return false,"Invalid or duplicate asset entry."end
                 seen[key]=true
-                if not records[key] then newCount+=1 end
+                if not entryFor(key) then newCount=newCount+(1) end
                 pending[#pending+1]={key=key,kind=kind,id=valid,title=title,tags=tags,favorite=favorite=="1"}
             end
         end
         if first or count()+newCount>library.MAX then return false,"Asset library is full."end
         for _,entry in ipairs(pending)do
-            local old=records[entry.key]
+            local old=entryFor(entry.key)
             if old then
                 if not old.builtIn then old.title=entry.title;old.tags=entry.tags end
                 old.favorite=entry.favorite
@@ -32080,14 +32086,14 @@ do
     end
     local function seed()
         local registry=art.registry
-        if not registry or not registry.order then return end
+        if registry and registry.order then
         for _,character in ipairs({"Mascot","Pet"})do
             for _,action in ipairs(registry.order[character] or {})do
                 local spec=registry[character][action]
                 for index,id in ipairs(spec.frames or {})do
                     local key,valid=keyOf("Image",id)
                     if key and not records[key] and count()<library.MAX then
-                        records[key]={key=key,kind="Image",id=valid,title=character.." "..action.." "..index,tags=character.." "..action,builtIn=true}
+                        records[key]={key=key,kind="Image",id=valid,title=character.." "..action.." "..index,tags=character.." "..action,builtIn=true,category=character}
                     elseif key and records[key].builtIn then
                         local extra=" "..character.." "..action
                         if #records[key].tags+#extra<=120 and not records[key].tags:find(extra,1,true) then records[key].tags=records[key].tags..extra end
@@ -32095,9 +32101,17 @@ do
                 end
             end
         end
+        end
+        local function register(kind,id,title,category)
+            local key,valid=keyOf(kind,id)
+            if key and not entryFor(key) then scriptRecords[key]={key=key,kind=kind,id=valid,title=title,tags=category,builtIn=true,category=category}end
+        end
+        for name,id in pairs(loc.ArcsenLucideIcons or {})do register("Image",id,"Lucide "..name,"Lucide Icons")end
+        register("Image","102724716852923","Arcsen Logo","Branding")
+        register("Audio","127152747046965","Mascot Click","Character Sounds")
     end
     function library.reset()
-        records={};serial=0;seed();notify()
+        records={};scriptRecords={};serial=0;seed();notify()
     end
     seed()
     loc.API.NativeTools.watch("Reset",library.reset)
@@ -32314,9 +32328,14 @@ do
         diagnostic(scope,stage,code,message)
     end
     local tools=loc.API.NativeTools
+    local function filterText(value)
+        if value==nil or value=="" then return "" end
+        if type(value)~="string" or #value>80 or value:find("[%c]") or value:find("://",1,true) or not utf8.len(value) then return nil end
+        return value:match("^%s*(.-)%s*$")
+    end
     local sorts={Relevance=true,MostUsed=true,Trending=true,RecentlyCreated=true,ShortestToLongest=true,LongestToShortest=true}
     local subtypes={All=true,Music=true,SoundEffect=true}
-    local durations={All={},Short={max=60},Medium={min=60,max=180},Long={min=180}}
+    local durations={All={},Short={max=60},Medium={min=60,max=180},Long={min=180},Custom={}}
     local function allowed(kind)
         return loc.API.PolicyReadOnly~=true and tools.allowed(kind or "Audio")
     end
@@ -32344,11 +32363,29 @@ do
     function search.clearHistory()history={}end
     tools.watch("Reset",search.clearHistory)
     function search.filters(raw)
-        if raw==nil then return {sort="Relevance",subtype="All",duration="All"} end
+        if raw==nil then raw={}end
         if type(raw)~="table" then return nil end
         local sort,subtype,duration=raw.sort or "Relevance",raw.subtype or "All",raw.duration or "All"
         if not sorts[sort] or not subtypes[subtype] or not durations[duration] then return nil end
-        return {sort=sort,subtype=subtype,duration=duration}
+        local config={sort=sort,subtype=subtype,duration=duration}
+        for _,name in ipairs({"artist","album","title","tag","creator"})do
+            config[name]=filterText(raw[name]);if config[name]==nil then return nil end
+        end
+        local function seconds(v)
+            if v==nil or v=="" then return nil,true end
+            if type(v)=="string" and not v:match("^%d+$") then return nil,false end
+            local n=tonumber(v)
+            return n,n~=nil and n>=0 and n<=86400 and n%1==0
+        end
+        if duration=="Custom" then
+            local min,ok1=seconds(raw.min);local max,ok2=seconds(raw.max)
+            if not ok1 or not ok2 or (min and max and min>max) then return nil end
+            config.min=min;config.max=max
+        end
+        return config
+    end
+    local function durationRange(config)
+        return config.duration=="Custom" and {min=config.min,max=config.max} or durations[config.duration]
     end
     local function clean(value,max)
         if type(value)~="string" or #value>max or value:find("[%c|;<>&]") or not value:match("%S") then return nil end
@@ -32368,8 +32405,8 @@ do
         local out,seen={},{}
         local config=search.filters(filters)
         if type(page)~="table" or not config or (#page==0 and next(page)~=nil) then return nil end
-        local range=durations[config.duration]
-        local stats={raw=#page,inspected=math.min(#page,40),invalid=0,notEndorsed=0,missingEndorsement=0,duration=0,duplicate=0,limited=0}
+        local range=durationRange(config)
+        local stats={raw=#page,inspected=math.min(#page,40),invalid=0,notEndorsed=0,missingEndorsement=0,duration=0,duplicate=0,limited=0,creator=0}
         for i=1,stats.inspected do
             local v=page[i]
             if type(v)~="table" then stats.invalid=stats.invalid+1
@@ -32383,6 +32420,7 @@ do
                 if not id then stats.invalid=stats.invalid+1
                 elseif seen[id] then stats.duplicate=stats.duplicate+1
                 elseif not matches then stats.duration=stats.duration+1
+                elseif config.creator~="" and (type(v.Creator)~="table" or type(v.Creator.Name)~="string" or not v.Creator.Name:lower():find(config.creator:lower(),1,true)) then stats.creator=stats.creator+1
                 else
                     seen[id]=true
                     if #out>=8 then stats.limited=stats.limited+1
@@ -32450,8 +32488,8 @@ do
             local items,stats=search.normalize(page,config)
             if not items then diagnostic(scope,"Parsing","SCHEMA_ERROR","Response is not a supported audio result list.");callback(nil,"Roblox returned an unsupported result.");return end
             local code=#items>0 and "OK" or stats.raw==0 and "EMPTY_RESPONSE" or "FILTERED_EMPTY"
-            local detail=string.format("Received: %d | Inspected: %d | Displayed: %d\nNot endorsed: %d | Missing endorsement: %d\nInvalid: %d | Duration: %d | Duplicate: %d | Display limit: %d | Uninspected: %d\nMore pages: %s. Media load not verified.",
-                stats.raw,stats.inspected,#items,stats.notEndorsed,stats.missingEndorsement,stats.invalid,stats.duration,stats.duplicate,stats.limited,stats.raw-stats.inspected,more and "Yes" or "No")
+            local detail=string.format("Received: %d | Inspected: %d | Displayed: %d\nNot endorsed: %d | Missing endorsement: %d\nInvalid: %d | Duration: %d | Duplicate: %d | Display limit: %d | Creator: %d | Uninspected: %d\nMore pages: %s. Media load not verified.",
+                stats.raw,stats.inspected,#items,stats.notEndorsed,stats.missingEndorsement,stats.invalid,stats.duration,stats.duplicate,stats.limited,stats.creator,stats.raw-stats.inspected,more and "Yes" or "No")
             diagnostic(scope,"Parsing",code,detail)
             -- A continuation can advance only its own native Pages object, at most four pages.
             -- Consume it only once a request is admitted; never retry an uncertain advance.
@@ -32483,9 +32521,12 @@ do
             local params=Instance.new("AudioSearchParams")
             local ok,pages=pcall(function()
                 if q~=nil then params.SearchKeyword=q end
+                for _,entry in ipairs({{"artist","Artist"},{"album","Album"},{"title","Title"},{"tag","Tag"}})do
+                    if config[entry[1]]~="" then params[entry[2]]=config[entry[1]] end
+                end
                 if config.sort~="Relevance" then params.SortType=Enum.AudioSortType[config.sort] end
                 if config.subtype~="All" then params.AudioSubType=Enum.AudioSubType[config.subtype] end
-                local range=durations[config.duration]
+                local range=durationRange(config)
                 if range.min then params.MinDuration=range.min end
                 if range.max then params.MaxDuration=range.max end
                 mark("Connection")
@@ -32507,7 +32548,7 @@ do
     -- Attempt one documented Trending-sort request with no keyword; engine support for
     -- a keywordless search is not assumed. The caller retains the saved-library fallback.
     function search.discover(callback)
-        return audioRequest(nil,callback,{sort="Trending",subtype="All",duration="All"})
+        return audioRequest(nil,callback,search.filters({sort="Trending"}))
     end
     function search.lookupImage(raw,callback)
         local id=search.imageID(raw)
@@ -32638,7 +32679,14 @@ do
         local serial,cancel,waiting,adjustingInput=0,nil,false,false
         local mode,kind,view="Discover","All","Grid"
         local filters=native.filters()
-        local localFilter="All"
+        local localFilter,localSort,scriptCategory="All","NameAZ","All"
+        local draft,draftLocal,draftSort,draftCategory=native.filters(),"All","NameAZ","All"
+        local filterInputs={}
+        local function resetDraft()
+            draft={};for k,v in pairs(filters)do draft[k]=v end
+            draftLocal=localFilter;draftSort=localSort;draftCategory=scriptCategory
+            for k,box in pairs(filterInputs)do box.Text=tostring(draft[k] or "")end
+        end
         local rows,nativePages,continuation={}, {},nil
         local pageDiagnostics={}
         local current,localPage=1,1
@@ -32666,11 +32714,11 @@ do
         end,true)
         local nav=scroll(root,"BrowserNavigation")
         nav.ScrollBarThickness=3
-        local destinations={{"Discover","compass"},{"Search","search"},{"Library","library"},{"Favorites","heart"},{"Recent","history"},{"History","list"}}
+        local destinations={{"Discover","compass"},{"Search","search"},{"Library","library"},{"InScript","folder"},{"Favorites","heart"},{"Recent","history"},{"History","list"}}
         local navButtons={}
         for i,d in ipairs(destinations)do
             local key=d[1]
-            navButtons[i]=button(nav,"BrowserNav"..key,key,d[2],function()navGo(key)end)
+            navButtons[i]=button(nav,"BrowserNav"..key,key=="InScript" and "In-Script Assets" or key,d[2],function()navGo(key)end)
         end
         local main=gui(root,"BrowserMain","Frame",Color3.fromRGB(20,29,39))
         local searchbar=gui(main,"BrowserSearchBar")
@@ -32680,8 +32728,11 @@ do
         local go=button(searchbar,"BrowserSearch","Go","search",function()run()end,true)
         local filterButton=button(searchbar,"BrowserFilters","Filter","list-filter",function()
             if mode=="History" then return end
-            filterOpen=not filterOpen;diagOpen=false;detailsOpen=false;refresh(false)
+            filterOpen=not filterOpen;if filterOpen then resetDraft()end;diagOpen=false;detailsOpen=false;refresh(false)
         end,true)
+        local filterCount=textLabel(filterButton,"BrowserFilterCount","",10)
+        filterCount.Position=UDim2.new(1,-14,0,0);filterCount.Size=UDim2.fromOffset(14,12)
+        filterCount.Active=false;filterCount.Interactable=false
         local typebar=gui(main,"BrowserTypeBar")
         local kinds={"All","Image","Audio"}
         local kindButtons={}
@@ -32709,7 +32760,7 @@ do
                 for j=i,math.min(i+1,#options)do
                     local option=options[j];local value=option[1]
                     c[#c+1]={name..value,option[2],function()
-                        if field=="local" then localFilter=value else filters[field]=value end
+                        if field=="local" then draftLocal=value elseif field=="localSort" then draftSort=value elseif field=="category" then draftCategory=value else draft[field]=value end
                         refresh(false)
                     end}
                     values[#values+1]=value
@@ -32720,15 +32771,40 @@ do
             return holder
         end
         local savedFilters=choices("BrowserLocalFilter","Saved library","local",{{"All","All"},{"Loaded","Loaded"},{"Favorites","Favorites"},{"Recent","Recent"}})
+        local localSorts=choices("BrowserLocalSort","Local sort","localSort",{{"NameAZ","Name A–Z"},{"NameZA","Name Z–A"},{"ID","Asset ID"},{"Recent","Recently used"}})
+        local scriptCategories=choices("BrowserScriptCategory","In-Script category","category",{{"All","All"},{"Mascot","Mascot"},{"Pet","Pet"},{"Character Sounds","Character Sounds"},{"Lucide Icons","Lucide Icons"},{"Branding","Branding"}})
         local audioFilters=choices("BrowserAudioType","Audio type","subtype",{{"All","All"},{"Music","Music"},{"SoundEffect","SFX"}})
-        local durationFilters=choices("BrowserDuration","Duration","duration",{{"All","Any"},{"Short","Under 1 min"},{"Medium","1–3 min"},{"Long","Over 3 min"}})
+        local durationFilters=choices("BrowserDuration","Duration","duration",{{"All","Any"},{"Short","Under 1 min"},{"Medium","1–3 min"},{"Long","Over 3 min"},{"Custom","Custom"}})
         local sortFilters=choices("BrowserSort","Sort","sort",{{"Relevance","Relevance"},{"MostUsed","Popular"},{"Trending","Trending"},{"RecentlyCreated","Newest"},{"ShortestToLongest","Shortest"},{"LongestToShortest","Longest"}})
+        local advanced=gui(filter,"BrowserAdvancedFilters");advanced.Size=UDim2.new(1,-6,0,0);advanced.AutomaticSize=Enum.AutomaticSize.Y
+        ListLayout(advanced,0,4,"HLeft","VTop","SLayout","FillV")
+        local durationCustom=gui(advanced,"BrowserCustomDuration");durationCustom.Size=UDim2.new(1,0,0,0);durationCustom.AutomaticSize=Enum.AutomaticSize.Y
+        ListLayout(durationCustom,0,4,"HLeft","VTop","SLayout","FillV")
+        local function field(parent,key,caption,placeholder)
+            local holder=gui(parent,"BrowserFilterField_"..key);holder.Size=UDim2.new(1,0,0,54)
+            local l=textLabel(holder,"Label",caption,12);l.TextXAlignment=Enum.TextXAlignment.Left;l.Size=UDim2.new(1,0,0,20)
+            local box=gui(holder,"BrowserFilterInput_"..key,"TextBox",Color3.fromRGB(39,53,67))
+            box.Position=UDim2.fromOffset(2,20);box.Size=UDim2.new(1,-4,0,32)
+            box.Text="";box.PlaceholderText=placeholder;box.TextSize=14;box.TextColor3=Color3.fromRGB(235,245,255)
+            box.ClearTextOnFocus=false;box.MultiLine=false;box.RichText=false;Corner(0,4,box)
+            filterInputs[key]=box
+        end
+        field(durationCustom,"min","Minimum seconds","Any");field(durationCustom,"max","Maximum seconds","Any")
+        field(advanced,"artist","Artist","Optional exact name");field(advanced,"album","Album","Optional exact name")
+        field(advanced,"title","Title","Optional");field(advanced,"tag","Tag","Optional")
+        field(advanced,"creator","Creator name (current result page only)","Optional")
+        local filterError=textLabel(filter,"BrowserFilterError","",13);filterError.Size=UDim2.new(1,-6,0,0);filterError.AutomaticSize=Enum.AutomaticSize.Y
         local apply=button(filter,"BrowserApplyFilters","Apply","filter",function()
+            for k,box in pairs(filterInputs)do draft[k]=box.Text end
+            local config=native.filters(draft)
+            if not config then filterError.Text="Invalid filter: seconds must be 0–86400, min ≤ max, names at most 80 bytes.";return end
+            filterError.Text="";filters=config;localFilter=draftLocal;localSort=draftSort;scriptCategory=draftCategory
             filterOpen=false
             if mode=="Search" and input.Text:match("%S") then run()else navGo(mode,true)end
         end);apply.Size=UDim2.new(1,-6,0,38)
-        local clear=button(filter,"BrowserClearFilters","Clear filters","refresh-cw",function()
-            filters=native.filters();localFilter="All";refresh(false)
+        local clear=button(filter,"BrowserClearFilters","Reset all","refresh-cw",function()
+            draft=native.filters();draftLocal="All";draftSort="NameAZ";draftCategory="All"
+            for _,box in pairs(filterInputs)do box.Text=""end;filterError.Text="";refresh(false)
         end);clear.Size=UDim2.new(1,-6,0,38)
         local diagnosticPage=scroll(root,"BrowserDiagnosticsPage")
         diagnosticPage.AutomaticCanvasSize=Enum.AutomaticSize.Y
@@ -32781,7 +32857,7 @@ do
                 local item=selected;local existing=library.get(item.key)
                 local key,reason
                 if existing then key=existing.key else key,reason=library.add(item.kind,item.id,item.title,"")end
-                previewStatus.Text=key and "Saved to library." or (reason or "Could not save.")
+                previewStatus.Text=key and (existing and existing.builtIn and "Already in In-Script Assets." or "Saved to library.") or (reason or "Could not save.")
             end},
             {"BrowserUse","Use",function()
                 local item=selected
@@ -32848,24 +32924,31 @@ do
             continuation=nil;nativePages={};pageDiagnostics={};nativeMode=false;current=1;localPage=1
         end
         local function localRows(query,scope,filterMode)
-            local found=library.search(query,scope,filterMode=="Loaded" and "All" or filterMode)
+            local origin=mode=="InScript" and "Script" or (mode=="Favorites" or mode=="Recent") and "Combined" or "User"
+            local found=library.search(query,scope,filterMode=="Loaded" and "All" or filterMode,origin)
             local result={}
             for _,item in ipairs(found)do
-                if tools.allowed(item.kind) and (filterMode~="Loaded" or item.loaded) then
-                    item.source="Saved";result[#result+1]=item
+                local catOk=origin~="Script" or scriptCategory=="All" or item.category==scriptCategory
+                    or (scriptCategory=="Mascot" or scriptCategory=="Pet") and item.tags:find(scriptCategory,1,true)
+                if catOk and tools.allowed(item.kind) and (filterMode~="Loaded" or item.loaded) then
+                    item.source=item.builtIn and "In-Script" or "Saved";result[#result+1]=item
                 end
             end
+            table.sort(result,function(a,b)
+                if localSort=="NameZA" and a.title:lower()~=b.title:lower() then return a.title:lower()>b.title:lower()end
+                if localSort=="ID" and a.id~=b.id then return #a.id==#b.id and a.id<b.id or #a.id<#b.id end
+                if (localSort=="Recent" or mode=="Recent") and a.recent~=b.recent then return a.recent>b.recent end
+                if a.title:lower()~=b.title:lower() then return a.title:lower()<b.title:lower()end
+                return a.key<b.key
+            end)
             return result
         end
         local function mergeDiscover()
             local found,seen={},{}
             for _,item in ipairs(discoverCache)do
-                if localFilter=="All" and tools.allowed(item.kind) and (kind=="All" or kind==item.kind) then
+                if tools.allowed(item.kind) and (kind=="All" or kind==item.kind) then
                     item.source="Roblox trending";found[#found+1]=item;seen[item.key]=true
                 end
-            end
-            for _,item in ipairs(localRows("",kind,localFilter))do
-                if not seen[item.key] then found[#found+1]=item end
             end
             rows=found
         end
@@ -32875,7 +32958,7 @@ do
             local height=list.AbsoluteSize.Y
             local loaded=0
             for _,tile in ipairs(tiles)do
-                if tile.item.kind=="Image" and tile.item.source=="Saved" and tools.allowed("Image")
+                if tile.item.kind=="Image" and (tile.item.source=="Saved" or tile.item.source=="In-Script") and tools.allowed("Image")
                     and tile.y+tile.height>=y and tile.y<=y+height and loaded<6 then
                     local expected="rbxassetid://"..tile.item.id
                     if tile.picture.Image~=expected then tile.picture.Image=expected end
@@ -32946,7 +33029,7 @@ do
             local compactNav=not wide and height<350
             local headerH=40
             local headerPad=43
-            local navH=wide and 0 or compactNav and 36 or 72
+            local navH=wide and 0 or compactNav and 36 or 107
             local contentY=wide and headerPad or headerPad+navH+4
             local sidebar=wide and math.clamp(math.floor(width*0.22),134,188) or 0
             header.Size=UDim2.new(1,0,0,headerH)
@@ -32956,7 +33039,7 @@ do
             nav.Position=UDim2.fromOffset(3,headerPad)
             nav.Size=wide and UDim2.new(0,sidebar-6,1,-headerPad-3) or UDim2.new(1,-6,0,navH)
             nav.ScrollingDirection=compactNav and Enum.ScrollingDirection.X or Enum.ScrollingDirection.Y
-            nav.CanvasSize=wide and UDim2.fromOffset(0,#navButtons*38+6) or compactNav and UDim2.fromOffset(#navButtons*96,0) or UDim2.fromOffset(0,72)
+            nav.CanvasSize=wide and UDim2.fromOffset(0,#navButtons*38+6) or compactNav and UDim2.fromOffset(#navButtons*96,0) or UDim2.fromOffset(0,107)
             for i,b in ipairs(navButtons)do
                 if wide then b.Position=UDim2.fromOffset(3,(i-1)*38+3);b.Size=UDim2.new(1,-8,0,34)
                 elseif compactNav then b.Position=UDim2.fromOffset((i-1)*96+2,2);b.Size=UDim2.fromOffset(92,32)
@@ -33006,9 +33089,19 @@ do
             input.PlaceholderText=mode=="Search" and kind=="Image" and "Image ID / saved name" or "Search assets..."
             go.Active=not waiting;go.Interactable=not waiting;setCaption(go,waiting and "Wait" or "Go")
             local online=mode=="Search" and kind~="Image"
-            savedFilters.Visible=not online;audioFilters.Visible=online;durationFilters.Visible=online;sortFilters.Visible=online
+            savedFilters.Visible=not online;localSorts.Visible=not online;scriptCategories.Visible=mode=="InScript"
+            audioFilters.Visible=online;durationFilters.Visible=online;sortFilters.Visible=online;advanced.Visible=online
+            durationCustom.Visible=draft.duration=="Custom"
+            local n=0
+            if online then
+                if filters.sort~="Relevance" then n=n+1 end;if filters.subtype~="All" then n=n+1 end;if filters.duration~="All" then n=n+1 end
+                for _,k in ipairs({"artist","album","title","tag","creator"})do if filters[k]~="" then n=n+1 end end
+            else
+                if localFilter~="All" then n=n+1 end;if localSort~="NameAZ" then n=n+1 end;if mode=="InScript" and scriptCategory~="All" then n=n+1 end
+            end
+            filterCount.Text=tostring(n);filterCount.Visible=n>0 and mode~="Discover" and mode~="History"
             for _,choice in ipairs(filterChoices)do
-                local value=choice.field=="local" and localFilter or filters[choice.field]
+                local value=choice.field=="local" and draftLocal or choice.field=="localSort" and draftSort or choice.field=="category" and draftCategory or draft[choice.field]
                 choice.b.BackgroundColor3=value==choice.value and Color3.fromRGB(49,111,142) or Color3.fromRGB(54,67,82)
             end
             if selected and detailsOpen then
@@ -33021,29 +33114,26 @@ do
             countLabel.Text=tostring(index).."/"..tostring(total)..(continuation and "+" or "")
             prev.Active=not waiting and index>1;prev.Interactable=prev.Active
             nextButton.Active=not waiting and (index<total or continuation~=nil);nextButton.Interactable=nextButton.Active
-            filterButton.Active=mode~="History";filterButton.Interactable=filterButton.Active
+            filterButton.Active=mode~="History" and mode~="Discover";filterButton.Interactable=filterButton.Active
             if rebuild then buildTiles()elseif not detailsOpen then updateThumbnails()end
         end
         discover=function(force)
             stop();mode="Discover";detailsOpen=false;filterOpen=false;diagOpen=false
-            mergeDiscover();status.Text=#discoverCache>0 and "Roblox trending + Saved" or "Saved library";refresh(true)
-            if kind=="Image" then status.Text="Saved images · enter an Image ID for online lookup";return end
-            if not tools.allowed("Audio") or (discoverAttempted and not force) then
-                if #discoverCache==0 then status.Text="Saved library · no online discovery results"end
-                return
-            end
-            waiting=true;pendingScope="Audio";status.Text="Saved library · checking Roblox...";refresh(false)
+            mergeDiscover();status.Text=#discoverCache>0 and "Roblox trending" or "No online discovery results";refresh(true)
+            if kind=="Image" then status.Text="Online Image discovery unavailable · Search by Image ID";return end
+            if not tools.allowed("Audio") or (discoverAttempted and not force) then return end
+            waiting=true;pendingScope="Audio";status.Text="Checking Roblox...";refresh(false)
             local sequence=serial
             local handle,reason=native.discover(function(result,message)
                 if dead or sequence~=serial then return end
                 waiting=false;pendingScope=nil;viewDiagnostic=native.lastDiagnostic("Audio")
-                if result then discoverCache=result end
+                if result then discoverCache=result else discoverCache={} end
                 mergeDiscover()
-                status.Text=result and #result>0 and "Roblox trending + Saved" or ("Saved library · "..message)
+                status.Text=result and #result>0 and "Roblox trending" or message
                 refresh(true)
             end)
             if handle then discoverAttempted=true;cancel=handle
-            else waiting=false;pendingScope=nil;viewDiagnostic=native.lastDiagnostic("Audio");status.Text="Saved library · "..(reason or "unavailable");refresh(false)end
+            else waiting=false;pendingScope=nil;viewDiagnostic=native.lastDiagnostic("Audio");status.Text=reason or "Discovery unavailable";refresh(false)end
         end
         navGo=function(target,keepQuery)
             if not permitted() then return end
@@ -33053,7 +33143,7 @@ do
             if mode=="Discover" then discover(false);return end
             if mode=="Search" then
                 if kind=="All" then kind="Audio"end
-                rows=localRows(input.Text,kind,"All")
+                rows=localRows(input.Text,kind,localFilter)
                 status.Text=kind=="Image" and "Saved image names or exact Roblox Image ID" or "Audio keyword · tap Search for Roblox results"
             elseif mode=="History" then
                 rows={}
@@ -33061,7 +33151,7 @@ do
                 status.Text="Search history"
             else
                 local filterMode=mode=="Favorites" and "Favorites" or mode=="Recent" and "Recent" or localFilter
-                rows=localRows(input.Text,kind,filterMode);status.Text=mode.." · "..#rows.." saved assets"
+                rows=localRows(input.Text,kind,filterMode);status.Text=(mode=="InScript" and "In-Script Assets" or mode).." · "..#rows.." assets"
             end
             refresh(true)
         end
@@ -33069,7 +33159,7 @@ do
             if waiting or not permitted() then return end
             if mode=="History" then mode="Search"end
             local q=input.Text
-            if mode=="Library" or mode=="Favorites" or mode=="Recent" then navGo(mode,true);return end
+            if mode=="Library" or mode=="InScript" or mode=="Favorites" or mode=="Recent" then navGo(mode,true);return end
             if not q:match("%S") then discover(false);return end
             stop();mode="Search";if kind=="All" then kind="Audio"end
             filterOpen=false;diagOpen=false;detailsOpen=false;rows={};status.Text="Searching Roblox...";waiting=true
@@ -33084,13 +33174,13 @@ do
                     rows=result;nativeMode=true;nativePages={rows};pageDiagnostics={viewDiagnostic};current=1;continuation=nextPage
                     status.Text=message
                 else
-                    rows=localRows(q,scope,"All");nativeMode=false
+                    rows=localRows(q,scope,localFilter);nativeMode=false
                     status.Text=message.." · Saved fallback"
                 end
                 refresh(true)
             end,filters)
             if handle then cancel=handle;native.remember(q,scope)
-            else waiting=false;pendingScope=nil;viewDiagnostic=native.lastDiagnostic(scope);rows=localRows(q,scope,"All");status.Text=(reason or "Unavailable").." · "..#rows.." saved matches";refresh(true)end
+            else waiting=false;pendingScope=nil;viewDiagnostic=native.lastDiagnostic(scope);rows=localRows(q,scope,localFilter);status.Text=(reason or "Unavailable").." · "..#rows.." saved matches";refresh(true)end
         end
         old.dispose=function()
             dead=true;stop();clearPreview()
@@ -33110,7 +33200,7 @@ do
             if input.Text=="" and mode=="Search" then discover(false);return end
             if mode=="Search" then
                 local wasWaiting=waiting;stop()
-                rows=localRows(input.Text,kind,"All")
+                rows=localRows(input.Text,kind,localFilter)
                 status.Text=wasWaiting and "Query changed · previous native result discarded." or "Saved matches · tap Search for Roblox results."
                 refresh(true)
             elseif waiting then
@@ -33124,7 +33214,7 @@ do
             old.unwatch[#old.unwatch+1]=tools.watch(scope,function()
                 if not dead then
                     stop();clearPreview();mode="Discover";detailsOpen=false;filterOpen=false;diagOpen=false;selected=nil
-                    mergeDiscover();status.Text="Saved library · permissions changed";refresh(true)
+                    mergeDiscover();status.Text="Permissions changed";refresh(true)
                 end
             end)
         end
