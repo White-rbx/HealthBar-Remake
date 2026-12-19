@@ -1,10 +1,11 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.6.1 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.6.2 ",
 	channel = "Development",
 	logs = [[
 (Pre: 19/12/2026) Pre.5.8: Pet response-status projection and owned gradient, opt-in character action sounds; Android acceptance pending.
 (Pre: 19/12/2026) Pre.5.9: Default Mascot click sound and non-blocking native audio warmup; Android acceptance pending.
 (Pre: 19/12/2026) Pre.6.1: bounded session Learning Lab projects and native Image Asset Preview; no expanded permissions or live connections.
+(Pre: 19/12/2026) Pre.6.2: authorized native audio playlist, owned UI registry, local permission revocation and confirmed session reset.
 (Pre: 19/12/2026) Pre.5.7: Heartbeat-based character playback independent of texture readiness, native Activated fallback, layered image candidates and local runtime diagnostics. Android acceptance pending.
 (Pre: 19/12/2026) Pre.5.6: native character playback and touch interaction, compact Custom editor, equal History controls, and targeted sibling-layer cleanup. Android acceptance pending.
 (Pre: 19/12/2026) Pre.5.5: independent Custom Mascot/Pet variant menus, lazy native frame editors, per-character session packs and asset diagnostics; Android acceptance pending.
@@ -3937,6 +3938,7 @@ do
     function index.hasQuery() return #words>0 end
     function index.isActive() return active end
     function index.lifecycle(open)
+        if loc.API.NativeTools then loc.API.NativeTools.panelChanged(open==true) end
         if active==open then return end
         active=open
         if open then
@@ -27963,6 +27965,13 @@ loc.API.SendMessage = function(rawText)
     if loc.API.EditingMessage and type(loc.API.SubmitMessageEdit) == "function" then
         return loc.API.SubmitMessageEdit(rawText)
     end
+    if type(rawText)=="string" and rawText:match("^%s*(.-)%s*$"):lower()=="/music" then
+        if #(loc.API.PendingInputFiles or {})>0 then
+            meg("Remove attachments before opening the local audio player.",nil,"Center",true,255,180,80); return false
+        end
+        if not loc.API.OpenAudioAssetPlayer or not loc.API.OpenAudioAssetPlayer() then return false end
+        loc.API.ComposerEditor.reset(); return true
+    end
     loc.API.UserText = tostring(rawText or "")
     loc.API.PendingCount = #loc.API.PendingInputFiles
     if loc.API.PendingCount > loc.API.MaxAttachmentsPerRequest then
@@ -31340,6 +31349,172 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
     refresh()
 end)
 
+-- Native tool scopes are independent of AI/external sandbox permissions.
+loc.API.NativeTools={}
+do
+    local tools=loc.API.NativeTools
+    local allowed={Image=true,Audio=true,Inspector=true}
+    local listeners={Image={},Audio={},Inspector={},Reset={},PanelOpened={},PanelClosed={}}
+    local panelOpen=false
+    function tools.allowed(scope)
+        return allowed[scope]==true
+    end
+    function tools.watch(scope,callback)
+        if not listeners[scope] or type(callback)~="function" then return function()end end
+        local token={}
+        listeners[scope][token]=callback
+        return function() listeners[scope][token]=nil end
+    end
+    local function notify(scope,value)
+        -- A listener may disconnect during notification.
+        local snapshot={}
+        for token,callback in pairs(listeners[scope]) do snapshot[token]=callback end
+        for token,callback in pairs(snapshot) do
+            if listeners[scope][token]==callback then pcall(callback,value) end
+        end
+    end
+    function tools.setAllowed(scope,value)
+        if allowed[scope]==nil or type(value)~="boolean" then return false end
+        if allowed[scope]~=value then allowed[scope]=value; notify(scope,value) end
+        return true
+    end
+    function tools.revokeAll()
+        for _,scope in ipairs({"Image","Audio","Inspector"}) do tools.setAllowed(scope,false) end
+    end
+    function tools.notifyReset()
+        notify("Reset",true)
+    end
+    function tools.panelOpen() return panelOpen end
+    function tools.panelChanged(open)
+        if type(open)~="boolean" or panelOpen==open then return end
+        panelOpen=open; notify(open and "PanelOpened" or "PanelClosed",open)
+    end
+end
+
+-- Session playlist, numeric Roblox asset IDs only. No paths, URLs, downloads or code.
+loc.API.NativePlaylist={}
+do
+    local playlist=loc.API.NativePlaylist
+    local tracks={}
+    playlist.MAX=16
+    local function trackOf(id,title)
+        id=loc.CharacterArt.assetID(id)
+        if not id or type(title)~="string" or #title>144 or title:find("[%c|;]") then return nil end
+        title=title:match("^%s*(.-)%s*$")
+        if title=="" then title="Audio "..id end
+        local length=utf8.len(title)
+        if not length or length>48 then return nil end
+        return {id=id,title=title}
+    end
+    function playlist.count() return #tracks end
+    function playlist.get(index)
+        local item=tracks[index]
+        return item and {id=item.id,title=item.title} or nil
+    end
+    function playlist.add(id,title)
+        local item=trackOf(id,title)
+        if not item then return nil,"Enter a valid Audio Asset ID and title." end
+        if #tracks>=playlist.MAX then return nil,"Playlist is full (16 tracks)." end
+        for _,track in ipairs(tracks) do if track.id==item.id then return nil,"Asset already in playlist." end end
+        tracks[#tracks+1]=item
+        return #tracks
+    end
+    function playlist.remove(index)
+        if not tracks[index] then return false end
+        table.remove(tracks,index); return true
+    end
+    function playlist.clear() tracks={} end
+    function playlist.export()
+        if #tracks==0 then return nil end
+        local parts={"ARC-PLAYLIST/1"}
+        for _,item in ipairs(tracks) do parts[#parts+1]=item.id.."|"..item.title end
+        return table.concat(parts,";")
+    end
+    function playlist.import(raw)
+        if type(raw)~="string" or #raw>2800 or raw:sub(1,15)~="ARC-PLAYLIST/1;" then
+            return nil,"Invalid or oversized playlist descriptor."
+        end
+        local seen={}
+        for _,item in ipairs(tracks) do seen[item.id]=true end
+        local pending={}
+        local data=raw:sub(16)
+        if data=="" or data:sub(-1)==";" or data:find(";;",1,true) then return nil,"Invalid playlist descriptor." end
+        for entry in data:gmatch("[^;]+") do
+            local id,title=entry:match("^(%d+)|([^|]+)$")
+            local item=id and trackOf(id,title)
+            if not item or seen[item.id] then return nil,"Invalid or duplicate track." end
+            if #tracks+#pending>=playlist.MAX then return nil,"Playlist is full (16 tracks)." end
+            seen[item.id]=true; pending[#pending+1]=item
+        end
+        local first=#tracks+1
+        for _,item in ipairs(pending) do tracks[#tracks+1]=item end
+        return first
+    end
+end
+
+
+-- Curated registry of explicitly created Arcsen UI surfaces, not a Workspace/Service explorer.
+do
+    local tools=loc.API.NativeTools
+    local owned,order={},{}
+    local api={
+        Frame={icon="layout-grid",base="GuiObject",properties="Visible · AbsoluteSize · BackgroundColor3",events="GetPropertyChangedSignal"},
+        TextLabel={icon="file-text",base="GuiObject",properties="Visible · AbsoluteSize · TextSize · TextColor3",events="GetPropertyChangedSignal"},
+        ImageLabel={icon="image",base="GuiObject",properties="Visible · AbsoluteSize · ScaleType · IsLoaded",events="GetPropertyChangedSignal"}
+    }
+    local function snapshot(key)
+        local item=owned[key]
+        if not item or not tools.allowed("Inspector") then return nil end
+        local ref=item.ref
+        local ok,visible,x,y=pcall(function()
+            if not ref.Parent then return false,0,0 end
+            return ref.Visible,ref.AbsoluteSize.X,ref.AbsoluteSize.Y
+        end)
+        local meta=api[item.class]
+        return {key=key,parent=item.parent,label=item.label,class=item.class,icon=meta.icon,
+            base=meta.base,properties=meta.properties,events=meta.events,
+            visible=ok and visible==true,width=ok and tonumber(x) or 0,height=ok and tonumber(y) or 0}
+    end
+    function tools.registerOwned(key,label,instance,parent)
+        if owned[key] or not instance or (parent and not owned[parent]) or #order>=24 then return false end
+        local class=instance.ClassName
+        if not api[class] then return false end
+        local entry={ref=instance,label=label,class=class,parent=parent}
+        owned[key]=entry
+        instance.Destroying:Connect(function()entry.ref=nil end)
+        order[#order+1]=key
+        return true
+    end
+    function tools.sealOwned()
+        tools.registerOwned=nil; tools.sealOwned=nil
+    end
+    function tools.describeOwned(key) return snapshot(key) end
+    function tools.ownedTree(query,expanded)
+        local out={}
+        if not tools.allowed("Inspector") then return out end
+        query=type(query)=="string" and query:sub(1,80):lower() or ""
+        expanded=type(expanded)=="table" and expanded or {}
+        for _,key in ipairs(order) do
+            local item=owned[key]
+            local depth,hidden=0,false
+            local parent=item.parent
+            while parent do
+                depth+=1
+                if not expanded[parent] then hidden=true end
+                parent=owned[parent].parent
+            end
+            local match=item.label:lower():find(query,1,true) or item.class:lower():find(query,1,true)
+            if (query~="" and match) or (query=="" and not hidden) then
+                local view=snapshot(key); view.depth=depth; view.children=false
+                for _,childKey in ipairs(order) do if owned[childKey].parent==key then view.children=true; break end end
+                out[#out+1]=view
+            end
+        end
+        return out
+    end
+end
+
+
 -- Offline educational models, independent of provider, environment state and chat input.
 loc.API.LearningModels={}
 do
@@ -31443,6 +31618,7 @@ do
         if not item then return nil,"Choose a project first." end
         return projects.create(name,item.model,item.parameter,item.elapsed)
     end
+    function projects.clear() items={}; revision+=1 end
     function projects.delete(id)
         if not items[id] then return false end
         items[id]=nil; return true
@@ -31493,6 +31669,9 @@ loc.API.LearningLabFrame=addset("LearningLab","Learning Lab",125,205,185,functio
     status.Size=UDim2.new(1,0,0,42); status.TextSize=14
     status.Font=Enum.Font.SourceSans; status.TextColor3=Color3.fromRGB(225,235,247)
     status.TextWrapped=true; status.Parent=frame
+    loc.API.NativeTools.registerOwned("lab","Learning Lab",frame)
+    loc.API.NativeTools.registerOwned("labBoard","Simulation surface",board,"lab")
+    loc.API.NativeTools.registerOwned("labStatus","Simulation status",status,"lab")
     local function mark(name,size,color)
         local item=Instance.new("Frame")
         item.Name=name; item.BorderSizePixel=0
@@ -31613,6 +31792,8 @@ loc.API.LearningLabFrame=addset("LearningLab","Learning Lab",125,205,185,functio
         label.BackgroundTransparency=1; label.TextWrapped=true; label.RichText=false
         label.TextSize=14; label.Font=Enum.Font.SourceSans
         label.TextColor3=Color3.fromRGB(225,235,247); label.Parent=projectFrame
+        loc.API.NativeTools.registerOwned("projects","Saved Projects",projectFrame,"lab")
+        loc.API.NativeTools.registerOwned("projectStatus","Project selection",label,"projects")
         local note=Instance.new("TextLabel")
         note.Name="ProjectFeedback"; note.Size=UDim2.new(1,0,0,34)
         note.BackgroundTransparency=1; note.TextWrapped=true; note.RichText=false
@@ -31718,7 +31899,13 @@ loc.API.LearningLabFrame=addset("LearningLab","Learning Lab",125,205,185,functio
         watchers[#watchers+1]=projectFrame:GetPropertyChangedSignal("Visible"):Connect(function()
             if projectFrame.Visible then refresh(selected,index) end
         end)
+        local unclose=loc.API.NativeTools.watch("PanelClosed",disarm)
+        local unreset=loc.API.NativeTools.watch("Reset",function()
+            rows.transfer.Input.Text=""; rows.name.Input.Text=""; rows.search.Input.Text=""
+            query=""; refresh(nil,1); feedback("Session projects cleared.")
+        end)
         projectFrame.Destroying:Connect(function()
+            unreset(); unclose()
             for _,connection in ipairs(watchers) do connection:Disconnect() end
         end)
         refresh(nil,1)
@@ -31734,6 +31921,7 @@ end)
 loc.API.ImageAssetPreviewFrame=addset("ImageAssetPreview","Image Asset Preview",130,190,255,function(frame)
     ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
     local art=loc.CharacterArt
+    local tools=loc.API.NativeTools
     local revision=0
     local dead=false
     local watches={}
@@ -31749,6 +31937,9 @@ loc.API.ImageAssetPreviewFrame=addset("ImageAssetPreview","Image Asset Preview",
     status.Font=Enum.Font.SourceSans; status.TextSize=13
     status.TextColor3=Color3.fromRGB(225,235,247)
     status.Text="Enter a permitted Image Asset ID. Preview uses Roblox's normal asset loading."; status.Parent=frame
+    tools.registerOwned("image","Image Asset Preview",frame)
+    tools.registerOwned("imagePreview","Image preview",preview,"image")
+    tools.registerOwned("imageStatus","Image status",status,"image")
     local idRow=o(frame,nil,"Image Asset ID",false,false,"",false,true,"Numeric ID",function(ui)
         ui.Input.ClearTextOnFocus=false
     end)
@@ -31761,7 +31952,8 @@ loc.API.ImageAssetPreviewFrame=addset("ImageAssetPreview","Image Asset Preview",
         if message then status.Text=message end
     end
     local function show()
-        if dead or not art.visibleTree(frame) then return end
+        if dead or not art.visibleTree(frame) or not tools.panelOpen() then return end
+        if not tools.allowed("Image") then clear("Image preview permission is disabled."); return end
         local id=art.assetID(idRow.Input.Text)
         if not id then clear("Enter a valid numeric Image Asset ID."); return end
         clear()
@@ -31799,10 +31991,374 @@ loc.API.ImageAssetPreviewFrame=addset("ImageAssetPreview","Image Asset Preview",
         end
         node=node.Parent
     end
+    local unwatch=tools.watch("Image",function(value)if not value then clear("Image preview revoked.") end end)
+    local unreset=tools.watch("Reset",function()idRow.Input.Text=""; clear("Preview reset.") end)
+    local unclose=tools.watch("PanelClosed",function()clear("Preview closed.")end)
     frame.Destroying:Connect(function()
-        dead=true; clear()
+        dead=true; clear(); unwatch(); unreset(); unclose()
         for _,connection in ipairs(watches) do connection:Disconnect() end
     end)
+end)
+
+
+-- Native, manually selected audio previews; one owned Sound, no automatic playback.
+loc.API.AudioAssetPlayerFrame=addset("AudioAssetPlayer","Audio Asset Player",130,190,255,function(frame)
+    ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
+    local tools=loc.API.NativeTools
+    local playlist=loc.API.NativePlaylist
+    local art=loc.CharacterArt
+    local selected,volume,speed=1,0.25,1
+    local sound,beat,loadConnection,endConnection
+    local dead,paused,requested=false,false,false
+    local revision=0
+    local elapsedSample=0
+    local rows={}
+    local title=Instance.new("TextLabel")
+    title.Name="AudioSelection"; title.Size=UDim2.new(1,0,0,46)
+    title.BackgroundTransparency=1; title.TextWrapped=true; title.RichText=false
+    title.TextSize=14; title.Font=Enum.Font.SourceSans
+    title.TextColor3=Color3.fromRGB(225,235,247); title.Parent=frame
+    local status=Instance.new("TextLabel")
+    status.Name="AudioStatus"; status.Size=UDim2.new(1,0,0,36)
+    status.BackgroundTransparency=1; status.TextWrapped=true; status.RichText=false
+    status.TextSize=13; status.TextColor3=Color3.fromRGB(187,206,219); status.Parent=frame
+    local meter=Instance.new("Frame")
+    meter.Name="LoudnessHistory"; meter.Size=UDim2.new(1,0,0,38)
+    meter.BackgroundColor3=Color3.fromRGB(22,30,39); meter.ClipsDescendants=true; meter.Parent=frame
+    Corner(0,6,meter)
+    tools.registerOwned("audio","Audio Asset Player",frame)
+    tools.registerOwned("audioTitle","Track label",title,"audio")
+    tools.registerOwned("audioStatus","Audio status",status,"audio")
+    tools.registerOwned("audioMeter","Loudness history",meter,"audio")
+    local bars,history={},{}
+    for i=1,18 do
+        local bar=Instance.new("Frame")
+        bar.Name="LoudnessSample"; bar.BorderSizePixel=0
+        bar.BackgroundColor3=Color3.fromRGB(102,199,226)
+        bar.AnchorPoint=Vector2.new(0,0.5)
+        bar.Position=UDim2.new((i-1)/18,2,0.5,0); bar.Size=UDim2.new(1/18,-4,0,0)
+        bar.Parent=meter; bars[i]=bar; history[i]=0
+    end
+    local function clearMeter()
+        for i,bar in ipairs(bars) do history[i]=0; bar.Size=UDim2.new(1/18,-4,0,0) end
+    end
+    local function stopBeat()
+        if beat then beat:Disconnect(); beat=nil end
+    end
+    local function refreshSelection()
+        selected=math.max(1,math.min(selected,playlist.count()))
+        local item=playlist.get(selected)
+        title.Text=item and string.format("%d/%d · %s\nAsset %s",selected,playlist.count(),item.title,item.id) or "No tracks · add a permitted Audio Asset ID"
+    end
+    local function cleanup(message)
+        revision+=1; requested=false; paused=false
+        stopBeat()
+        if loadConnection then loadConnection:Disconnect(); loadConnection=nil end
+        if endConnection then endConnection:Disconnect(); endConnection=nil end
+        local old=sound; sound=nil
+        if old then pcall(function() old:Stop() end); pcall(function() old:Destroy() end) end
+        clearMeter()
+        if rows.play then rows.play.Button.Text="Play" end
+        if message then status.Text=message end
+    end
+    local function allowed()
+        return not dead and tools.panelOpen() and tools.allowed("Audio") and art.visibleTree(frame)
+    end
+    local function timeText()
+        if not sound then return "" end
+        local p,d=math.max(0,sound.TimePosition),math.max(0,sound.TimeLength)
+        return string.format("%.1fs / %.1fs",p,d)
+    end
+    local function update()
+        if not sound then return end
+        if not sound.IsLoaded then status.Text="Loading audio…"
+        elseif paused then status.Text="Paused · "..timeText()
+        elseif requested then status.Text=(sound.Playing and "Playing · " or "Ready · ")..timeText()
+        else status.Text="Ready · "..timeText() end
+    end
+    local function sample(dt)
+        if not allowed() or not requested or not sound then cleanup("Audio closed."); return end
+        elapsedSample+=math.min(math.max(dt,0),0.25)
+        if elapsedSample<0.15 then return end
+        elapsedSample=0; update()
+        -- This is a history of native loudness samples, not a frequency spectrum/waveform.
+        local value=sound.IsLoaded and sound.Playing and tonumber(sound.PlaybackLoudness) or 0
+        if not value or value~=value then value=0 end
+        table.remove(history,1); history[#history+1]=math.clamp(value/1000,0,1)
+        for i,bar in ipairs(bars) do bar.Size=UDim2.new(1/18,-4,history[i],0) end
+    end
+    local function startBeat()
+        stopBeat(); elapsedSample=0; beat=s.RunService.Heartbeat:Connect(sample)
+    end
+    local function play()
+        if not allowed() then status.Text="Audio playback is disabled or closed."; return end
+        local item=playlist.get(selected)
+        if not item then status.Text="Add a track first."; return end
+        if requested then
+            if sound and sound.IsLoaded then
+                local ok=pcall(function() sound:Pause() end)
+                if not ok then cleanup("Audio could not be paused."); return end
+                paused=true; requested=false; stopBeat(); rows.play.Button.Text="Resume"; update()
+            else cleanup("Loading cancelled.") end
+            return
+        end
+        if sound and paused then
+            local ok=pcall(function() sound:Resume() end)
+            if not ok then cleanup("Audio could not be resumed."); return end
+            paused=false; requested=true; rows.play.Button.Text="Pause"; startBeat(); update(); return
+        end
+        cleanup()
+        local ok=pcall(function()
+            sound=Instance.new("Sound"); sound.Name="ArcsenAudioPreview"
+            sound.Looped=false; sound.Volume=volume; sound.PlaybackSpeed=speed
+            sound.SoundId="rbxassetid://"..item.id; sound.Parent=s.SoundService
+            local owned=sound; local ticket=revision
+            loadConnection=owned:GetPropertyChangedSignal("IsLoaded"):Connect(function()
+                if sound==owned and revision==ticket then update() end
+            end)
+            endConnection=owned.Ended:Connect(function()
+                if sound==owned and revision==ticket then cleanup("Finished · select or play a track.") end
+            end)
+            requested=true; paused=false; owned:Play()
+        end)
+        if not ok then cleanup("Audio preview could not be opened."); return end
+        rows.play.Button.Text="Pause"; startBeat(); update()
+        local ticket=revision
+        task.delay(8,function()
+            if dead or ticket~=revision or not sound or not requested then return end
+            if not sound.IsLoaded then cleanup("Audio unavailable · check asset access or type.") end
+        end)
+    end
+    rows.id=o(frame,nil,"Audio Asset ID",false,false,"",false,true,"Numeric ID",function(ui)ui.Input.ClearTextOnFocus=false end)
+    rows.name=o(frame,nil,"Track title",false,false,"",false,true,"Optional title",nil)
+    o(frame,nil,"Add audio track",false,true,"Add",false,false,nil,nil,function(_,source)
+        if source~="button" then return end
+        local index,reason=playlist.add(rows.id.Input.Text,rows.name.Input.Text)
+        if index then cleanup("Track added."); selected=index; refreshSelection() else status.Text=reason end
+    end)
+    o(frame,nil,"Previous audio track",false,true,"Previous",false,false,nil,nil,function(_,source)
+        if source=="button" and selected>1 then cleanup("Track selected."); selected-=1; refreshSelection() end
+    end)
+    o(frame,nil,"Next audio track",false,true,"Next",false,false,nil,nil,function(_,source)
+        if source=="button" and selected<playlist.count() then cleanup("Track selected."); selected+=1; refreshSelection() end
+    end)
+    rows.play=o(frame,nil,"Audio playback",false,true,"Play",false,false,nil,nil,function(_,source)
+        if source=="button" then play() end
+    end)
+    o(frame,nil,"Stop audio",false,true,"Stop",false,false,nil,nil,function(_,source)
+        if source=="button" then cleanup("Stopped.") end
+    end)
+    rows.seek=o(frame,nil,"Seek position (%)",false,false,"",false,true,"0–100",nil)
+    o(frame,nil,"Apply seek",false,true,"Seek",false,false,nil,nil,function(_,source)
+        if source~="button" then return end
+        local value=tonumber(rows.seek.Input.Text)
+        if not sound or not sound.IsLoaded or sound.TimeLength<=0 or not value or value~=value or value<0 or value>100 then
+            status.Text="Load a track and enter a seek percentage (0–100)."; return
+        end
+        local ok=pcall(function()sound.TimePosition=math.min(sound.TimeLength*value/100,math.max(0,sound.TimeLength-0.01))end)
+        if ok then update() else status.Text="Seek unavailable." end
+    end)
+    o(frame,nil,"Audio volume",false,false,"25%",true,false,nil,function(ui)
+        for _,value in ipairs({"0%","10%","25%","50%"}) do ui.AddSelect(value) end
+    end,function(value,source,ui)
+        local choices={["0%"]=0,["10%"]=0.1,["25%"]=0.25,["50%"]=0.5}
+        if source=="select" and choices[value]~=nil then
+            volume=choices[value]; ui.Button.Text=value
+            if sound then pcall(function()sound.Volume=volume end) end
+        end
+    end)
+    o(frame,nil,"Playback speed",false,false,"1x",true,false,nil,function(ui)
+        for _,value in ipairs({"0.5x","0.75x","1x","1.25x","1.5x","2x"}) do ui.AddSelect(value) end
+    end,function(value,source,ui)
+        local choices={["0.5x"]=0.5,["0.75x"]=0.75,["1x"]=1,["1.25x"]=1.25,["1.5x"]=1.5,["2x"]=2}
+        if source=="select" and choices[value] then
+            speed=choices[value]; ui.Button.Text=value
+            if sound then pcall(function()sound.PlaybackSpeed=speed end) end
+        end
+    end)
+    o(frame,nil,"Remove audio track",false,true,"Remove",false,false,nil,nil,function(_,source)
+        if source=="button" and playlist.remove(selected) then cleanup("Track removed."); refreshSelection() end
+    end)
+    rows.transfer=o(frame,nil,"Playlist descriptor",false,false,"",false,true,"ARC-PLAYLIST/1;…",function(ui)ui.Input.ClearTextOnFocus=false end)
+    o(frame,nil,"Export playlist",false,true,"Export",false,false,nil,nil,function(_,source)
+        if source=="button" then
+            local raw=playlist.export()
+            if raw then rows.transfer.Input.Text=raw; status.Text="Descriptor ready to select and copy."
+            else status.Text="Playlist is empty." end
+        end
+    end)
+    o(frame,nil,"Import playlist",false,true,"Import",false,false,nil,nil,function(_,source)
+        if source~="button" then return end
+        local index,reason=playlist.import(rows.transfer.Input.Text)
+        if index then cleanup("Playlist imported."); selected=index; refreshSelection() else status.Text=reason end
+    end)
+    local watches={}
+    local node=frame
+    while node do
+        local property=node:IsA("GuiObject") and "Visible" or (node:IsA("LayerCollector") and "Enabled")
+        if property then watches[#watches+1]=node:GetPropertyChangedSignal(property):Connect(function()
+            if not allowed() then cleanup("Audio closed.") end
+        end) end
+        node=node.Parent
+    end
+    local unwatch=tools.watch("Audio",function(value)if not value then cleanup("Audio playback revoked.") end end)
+    local unreset=tools.watch("Reset",function()
+        cleanup("Playlist reset."); selected=1
+        rows.transfer.Input.Text=""; rows.id.Input.Text=""; rows.name.Input.Text=""; rows.seek.Input.Text=""
+        refreshSelection()
+    end)
+    local unclose=tools.watch("PanelClosed",function()cleanup("Audio closed.")end)
+    frame.Destroying:Connect(function()
+        dead=true; cleanup(); unwatch(); unreset(); unclose()
+        for _,connection in ipairs(watches) do connection:Disconnect() end
+    end)
+    refreshSelection(); status.Text="Session playlist · manual playback only."
+end)
+
+
+-- Local command navigation only: does not generate a chat request or change provider state.
+loc.API.OpenAudioAssetPlayer=function()
+    local frame=loc.API.AudioAssetPlayerFrame
+    if loc.API.PolicyReadOnly==true or not frame or not frame.Parent then return false end
+    oset=true; loc.SettingsIndex.lifecycle(true); loc.SettingsIndex.clear()
+    set.Image="rbxassetid://99070092445366"
+    Tween(inf2,{Position=UDim2.new(0,0,-1,-5)})
+    loc.SettingsIndex.setAvailable(frame,true)
+    local more=frame.Parent:FindFirstChild("more")
+    if more and more:IsA("ImageButton") then more.Image="rbxassetid://76063966669126" end
+    task.delay(0.25,function()
+        if not oset or not frame.Parent or not settings.Parent then return end
+        local row=frame.Parent
+        local offset=settings.CanvasPosition.Y+row.AbsolutePosition.Y-settings.AbsolutePosition.Y
+        settings.CanvasPosition=Vector2.new(0,math.max(0,offset))
+    end)
+    return true
+end
+loc.API.NativeTools.sealOwned()
+loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,function(frame)
+    ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
+    local tools=loc.API.NativeTools
+    local info=Instance.new("TextLabel")
+    info.Name="NativeScopeInfo"; info.Size=UDim2.new(1,0,0,60)
+    info.BackgroundTransparency=1; info.TextWrapped=true; info.RichText=false
+    info.TextColor3=Color3.fromRGB(225,235,247); info.TextSize=13
+    info.Text="These controls apply only to Arcsen's native previews and owned UI inspector. They do not grant AI, network, camera or file access."; info.Parent=frame
+    addset("NativePermissions","Native Permissions",130,190,255,function(panel)
+        ListLayout(panel,0,5,"HLeft","VTop","SLayout","FillV")
+        local rows,unwatch={},{}
+        for _,scope in ipairs({"Image","Audio","Inspector"}) do
+            rows[scope]=o(panel,nil,scope=="Image" and "Image preview" or (scope=="Audio" and "Audio playback permission" or "Owned UI inspection"),false,true,"On",false,false,nil,nil,function(_,source)
+                if source=="button" then tools.setAllowed(scope,not tools.allowed(scope)) end
+            end)
+            rows[scope].SetToggle(tools.allowed(scope))
+            unwatch[#unwatch+1]=tools.watch(scope,function(value)rows[scope].SetToggle(value)end)
+        end
+        o(panel,nil,"Revoke native permissions",false,true,"Revoke all",false,false,nil,nil,function(_,source)
+            if source=="button" then tools.revokeAll() end
+        end)
+        panel.Destroying:Connect(function()for _,disconnect in ipairs(unwatch) do disconnect() end end)
+    end,frame)
+    addset("OwnedUIInspector","Owned UI Inspector",130,190,255,function(panel)
+        ListLayout(panel,0,5,"HLeft","VTop","SLayout","FillV")
+        local expanded={}
+        local query,pos="",1
+        local selected
+        local list=Instance.new("TextLabel")
+        list.Name="OwnedTree"; list.Size=UDim2.new(1,0,0,124)
+        list.TextSize=14; list.Font=Enum.Font.SourceSans; list.TextWrapped=true; list.RichText=false
+        list.TextColor3=Color3.fromRGB(225,235,247); list.BackgroundTransparency=1; list.Parent=panel
+        local icon=Instance.new("ImageLabel")
+        icon.Name="OwnedClassIcon"; icon.BackgroundTransparency=1; icon.ScaleType=Enum.ScaleType.Fit
+        icon.Size=UDim2.fromOffset(24,24); icon.Visible=false; icon.Parent=panel
+        local detail=Instance.new("TextLabel")
+        detail.Name="OwnedDetails"; detail.Size=UDim2.new(1,0,0,112)
+        detail.TextSize=13; detail.TextWrapped=true; detail.RichText=false
+        detail.TextColor3=Color3.fromRGB(187,206,219); detail.BackgroundTransparency=1; detail.Parent=panel
+        local function refresh(position,key)
+            local entries=tools.ownedTree(query,expanded)
+            if key then for i,item in ipairs(entries) do if item.key==key then position=i; break end end end
+            pos=math.max(1,math.min(position or pos,#entries))
+            selected=entries[pos] and entries[pos].key or nil
+            if not selected then
+                list.Text=tools.allowed("Inspector") and "No matching owned UI." or "Owned UI inspection is disabled."
+                detail.Text=""; icon.Visible=false; icon.Image=""; return
+            end
+            local start=math.floor((pos-1)/5)*5+1
+            local lines={}
+            for i=start,math.min(start+4,#entries) do
+                local item=entries[i]
+                local mark=item.children and (expanded[item.key] and "− " or "+ ") or "· "
+                lines[#lines+1]=(i==pos and "› " or "  ")..string.rep("  ",item.depth)..mark..item.label.." ["..item.class.."]"
+            end
+            list.Text=string.format("%d/%d\n",pos,#entries)..table.concat(lines,"\n")
+            local item=tools.describeOwned(selected)
+            icon.Image=item and (loc.ResolveArcsenIcon(item.icon) or loc.ResolveArcsenIcon("info") or "") or ""
+            icon.Visible=icon.Image~=""
+            detail.Text=item and string.format("%s · %s\n%s × %s · %s\nProperties: %s\nEvent: %s",item.class,item.base,
+                tostring(item.width),tostring(item.height),item.visible and "Visible" or "Hidden",item.properties,item.events) or ""
+        end
+        local search=o(panel,nil,"Search owned UI",false,false,"",false,true,"Name or class",nil)
+        search.Input:GetPropertyChangedSignal("Text"):Connect(function() query=search.Input.Text; refresh(1) end)
+        o(panel,nil,"Previous owned UI",false,true,"Previous",false,false,nil,nil,function(_,source)
+            if source=="button" then refresh(pos-1) end
+        end)
+        o(panel,nil,"Next owned UI",false,true,"Next",false,false,nil,nil,function(_,source)
+            if source=="button" then refresh(pos+1) end
+        end)
+        o(panel,nil,"Expand or collapse",false,true,"Toggle",false,false,nil,nil,function(_,source)
+            if source=="button" and selected then expanded[selected]=not expanded[selected]; refresh(pos,selected) end
+        end)
+        o(panel,nil,"Refresh owned UI",false,true,"Refresh",false,false,nil,nil,function(_,source)
+            if source=="button" then refresh(pos,selected) end
+        end)
+        local unwatch=tools.watch("Inspector",function()refresh(1)end)
+        local unclose=tools.watch("PanelClosed",function()selected=nil;list.Text="";detail.Text="";icon.Image="";icon.Visible=false end)
+        local unopen=tools.watch("PanelOpened",function()if panel.Visible then refresh(pos,selected) end end)
+        local visible=panel:GetPropertyChangedSignal("Visible"):Connect(function()
+            if panel.Visible then refresh(pos,selected) else selected=nil;list.Text="";detail.Text="";icon.Visible=false;icon.Image="" end
+        end)
+        panel.Destroying:Connect(function()unwatch();unclose();unopen();visible:Disconnect()end)
+        refresh(1)
+    end,frame)
+    addset("NativeToolReset","Danger Zone · Local Reset",210,100,100,function(panel)
+        ListLayout(panel,0,5,"HLeft","VTop","SLayout","FillV")
+        local enabled,armed=false,false
+        local resetRow,enableRow
+        local note=Instance.new("TextLabel")
+        note.Name="ResetDescription"; note.Size=UDim2.new(1,0,0,62)
+        note.BackgroundTransparency=1; note.RichText=false; note.TextWrapped=true
+        note.TextSize=13; note.TextColor3=Color3.fromRGB(250,190,190); note.Parent=panel
+        local function cancel()
+            armed=false; if resetRow then resetRow.Button.Text="Reset" end
+            note.Text="Clears session Learning Lab projects and playlist, and revokes native tool permissions. Chats and files are untouched."
+        end
+        enableRow=o(panel,nil,"Enable local reset",false,true,"Off",false,false,nil,nil,function(_,source,ui)
+            if source=="button" then enabled=not enabled; ui.SetToggle(enabled); cancel() end
+        end)
+        enableRow.SetToggle(false)
+        resetRow=o(panel,nil,"Reset native tools",false,true,"Reset",false,false,nil,nil,function(_,source,ui)
+            if source~="button" then return end
+            if not enabled then note.Text="Enable local reset first."; return end
+            if not armed then armed=true; ui.Button.Text="Confirm"; note.Text="Press Confirm to reset the local session data."; return end
+            tools.revokeAll()
+            loc.API.LearningProjects.clear(); loc.API.NativePlaylist.clear(); tools.notifyReset()
+            enabled=false; enableRow.SetToggle(false); cancel(); note.Text="Local native data cleared. No chats or files were deleted."
+        end)
+        local watches={}
+        local node=panel
+        while node do
+            local property=node:IsA("GuiObject") and "Visible" or (node:IsA("LayerCollector") and "Enabled")
+            if property then watches[#watches+1]=node:GetPropertyChangedSignal(property):Connect(function()
+                enabled=false; enableRow.SetToggle(false); cancel()
+            end) end
+            node=node.Parent
+        end
+        local unclose=tools.watch("PanelClosed",function()
+            enabled=false; enableRow.SetToggle(false); cancel()
+        end)
+        panel.Destroying:Connect(function()unclose();for _,c in ipairs(watches) do c:Disconnect() end end)
+        cancel()
+    end,frame)
 end)
 
 
