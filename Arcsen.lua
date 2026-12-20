@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.6.13 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.6.14 ",
 	channel = "Development",
 	logs = [[
 (Pre: 19/12/2026) Pre.5.8: Pet response-status projection and owned gradient, opt-in character action sounds; Android acceptance pending.
@@ -10,6 +10,7 @@ local ver = {
 (Pre: 19/12/2026) Pre.6.4: use the existing Command menus; mount trusted local Calculator and Music in normal chat Body/Direction rows with scoped stacking and cleanup.
 (Pre: 19/12/2026) Pre.6.5: session-owned native music playback while window is hidden, loop, precise volume/speed, responsive loudness history, minute formatting and ASCII Del key.
 (Pre: 19/12/2026) Pre.6.13: native Audio metadata compatibility, full bounded result rendering, read-only unknown endorsement, literal Browser matching; runtime acceptance pending.
+(Pre: 20/12/2026) Pre.6.14: Asset Details identifier display and native manual-copy TextBox; no transport, clipboard service or playback changes; runtime acceptance pending.
 (Pre: 19/12/2026) Pre.6.12: separated In-Script Assets, Roblox-only Discover, documented native audio filters and scoped local search; live API and Android acceptance pending.
 (Pre: 19/12/2026) Pre.6.11: full-window Browser Page, independent icon and caption layout, scoped API diagnostics, raw audio result counts and saved image name filtering; Android UAT pending.
 (Pre: 19/12/2026) Pre.6.10: dedicated Asset Browser Page, Discover-first saved fallback, native API stage diagnostics and Lucide navigation; physical runtime pending.
@@ -32686,6 +32687,23 @@ do
         v.CanvasSize=UDim2.fromOffset(0,0)
         return v
     end
+    -- Identifier display only. Metadata supplied by the existing browser is
+    -- never converted to another asset type or resolved through a new API.
+    function page.identifierInfo(item)
+        if type(item)~="table" then return nil end
+        local kind=item.kind
+        if kind~="Audio" and kind~="Image" and kind~="Decal" and kind~="Video"
+            and kind~="Font" and kind~="Fonts" and kind~="FontFamily" then return nil end
+        local function exact(value)
+            if type(value)~="string" or not value:match("^[1-9]%d*$") or #value>20
+                or (#value==20 and value>"18446744073709551615") then return nil end
+            return value
+        end
+        local asset=exact(item.id)
+        if not asset then return nil end
+        local decal=kind=="Decal"
+        return {asset=asset,decal=decal,texture=decal and item.textureVerified==true and exact(item.textureId) or nil}
+    end
     local function mount()
         if mounted then return true end
         if api.PolicyReadOnly==true or api.EditingMessage or not c_fr.Parent or not c_input.Parent then return false end
@@ -32857,6 +32875,67 @@ do
             return not dead and mounted==old and api.PolicyReadOnly~=true and loc.CharacterArt.visibleTree(root)
                 and (not item or tools.allowed(item.kind))
         end
+        -- Pure Native UI manual copy. Never uses or reports a direct OS
+        -- clipboard write, never performs a network request.
+        local identifierCopyPanel=gui(details,"BrowserIdentifierCopyPanel","Frame")
+        identifierCopyPanel.Size=UDim2.new(1,-8,0,0);identifierCopyPanel.AutomaticSize=Enum.AutomaticSize.Y
+        identifierCopyPanel.BackgroundTransparency=1;identifierCopyPanel.Visible=false
+        ListLayout(identifierCopyPanel,0,5,"HLeft","VTop","SLayout","FillV")
+        local identifierLabel=textLabel(identifierCopyPanel,"BrowserIdentifierCopyLabel","",13)
+        identifierLabel.Size=UDim2.new(1,-6,0,22)
+        local identifierBox=gui(identifierCopyPanel,"BrowserIdentifierCopyText","TextBox",Color3.fromRGB(20,29,39))
+        identifierBox.Size=UDim2.new(1,-6,0,44);identifierBox.Text=""
+        identifierBox.TextColor3=Color3.fromRGB(235,245,255);identifierBox.TextSize=16
+        identifierBox.RichText=false;identifierBox.ClearTextOnFocus=false
+        identifierBox.TextEditable=false;identifierBox.TextWrapped=false;identifierBox.MultiLine=false
+        Corner(0,6,identifierBox)
+        local identifierHint=textLabel(identifierCopyPanel,"BrowserIdentifierCopyHint","Select the ID and use your device's Copy action.",12)
+        identifierHint.Size=UDim2.new(1,-6,0,0);identifierHint.AutomaticSize=Enum.AutomaticSize.Y
+        local copyRecord,copyValue=nil,nil
+        local function clearIdentifierCopy()
+            copyRecord=nil;copyValue=nil
+            if identifierCopyPanel.Visible then identifierBox:ReleaseFocus()end
+            identifierCopyPanel.Visible=false;identifierBox.Text="";identifierLabel.Text=""
+        end
+        local closeCopy=button(identifierCopyPanel,"BrowserCloseIdentifierCopy","Close",nil,clearIdentifierCopy)
+        closeCopy.Size=UDim2.new(1,-6,0,42)
+        local function openIdentifierCopy(which)
+            local item=selected
+            if not detailsOpen or diagOpen or not item or not permitted(item) then return end
+            local ids=page.identifierInfo(item)
+            local value=ids and (which=="texture" and ids.texture or which=="asset" and ids.asset) or nil
+            if not value then clearIdentifierCopy();return end
+            clearIdentifierCopy()
+            copyRecord=item;copyValue=value
+            identifierLabel.Text=which=="texture" and "Texture ID" or "Asset ID"
+            identifierBox.Text=value;identifierCopyPanel.Visible=true
+        end
+        local copyAsset=button(details,"BrowserCopyAssetID","Copy Asset ID","copy",function()openIdentifierCopy("asset")end)
+        copyAsset.Size=UDim2.new(1,-8,0,42);copyAsset.Visible=false
+        local copyTexture=button(details,"BrowserCopyTextureID","Copy Texture ID","copy",function()openIdentifierCopy("texture")end)
+        copyTexture.Size=UDim2.new(1,-8,0,42);copyTexture.Visible=false
+        -- Same parent; explicit order keeps the copy field immediately below its actions.
+        preview.LayoutOrder=1;detailText.LayoutOrder=2
+        copyAsset.LayoutOrder=3;copyTexture.LayoutOrder=4;identifierCopyPanel.LayoutOrder=5
+        previewStatus.LayoutOrder=6
+        connections[#connections+1]=identifierBox.Focused:Connect(function()
+            if copyRecord~=selected or not copyValue or not detailsOpen or diagOpen or not permitted(selected) then
+                clearIdentifierCopy();return
+            end
+            identifierBox.CursorPosition=#copyValue+1;identifierBox.SelectionStart=1
+        end)
+        local function refreshIdentifierCopy()
+            local item=selected
+            local allowed=detailsOpen and not diagOpen and item~=nil and permitted(item)
+            local ids=allowed and page.identifierInfo(item) or nil
+            copyAsset.Visible=ids~=nil;copyAsset.Active=ids~=nil;copyAsset.Interactable=ids~=nil
+            copyTexture.Visible=ids~=nil and ids.decal==true
+            copyTexture.Active=copyTexture.Visible and ids.texture~=nil
+            copyTexture.Interactable=copyTexture.Active
+            copyTexture.AutoButtonColor=copyTexture.Active
+            setCaption(copyTexture,copyTexture.Active and "Copy Texture ID" or "Texture ID unavailable")
+            if not ids or copyRecord~=item then clearIdentifierCopy()end
+        end
         local function usable(item)
             return permitted(item) and item~=nil and item.metadataOnly~=true
                 and (item.kind~="Audio" or (item.source~="Roblox" and item.source~="Roblox trending") or item.endorsement=="Endorsed")
@@ -32879,7 +32958,7 @@ do
             task.delay(12,function()
                 if revision==previewEpoch and permitted(item) and not image.IsLoaded then previewStatus.Text="Image unavailable or still loading."end
             end)
-        end);previewButton.Size=UDim2.new(1,-8,0,38)
+        end);previewButton.Size=UDim2.new(1,-8,0,38);previewButton.LayoutOrder=7
         local actionRow=ui.row(details,"BrowserActions",{
             {"BrowserSave","Save",function()
                 if not usable(selected) then return end
@@ -32910,7 +32989,8 @@ do
             library.favorite(item.key,not existing.favorite)
             previewStatus.Text=existing.favorite and "Removed from favorites." or "Added to favorites."
             refresh(false)
-        end);favorite.Size=UDim2.new(1,-8,0,38)
+        end);favorite.Size=UDim2.new(1,-8,0,38);favorite.LayoutOrder=9
+        if actionRow[1] and actionRow[1].Parent then actionRow[1].Parent.LayoutOrder=8 end
         local footer=gui(main,"BrowserFooter")
         local statusArea=scroll(footer,"BrowserStatusScroll")
         statusArea.BackgroundTransparency=1;statusArea.AutomaticCanvasSize=Enum.AutomaticSize.Y
@@ -33000,7 +33080,7 @@ do
         choose=function(item)
             if not permitted(item) then return end
             selected=item;detailsOpen=true;filterOpen=false;diagOpen=false
-            scrollPosition=list.CanvasPosition;clearPreview()
+            scrollPosition=list.CanvasPosition;clearPreview();clearIdentifierCopy()
             detailText.Text=item.title.."\n"..item.kind.." · Roblox ID: "..item.id..(item.creator and ("\nCreator: "..item.creator) or "")..(native.durationText(item.duration) and ("\nDuration: "..native.durationText(item.duration)) or "")
             if item.artist then detailText.Text=detailText.Text.."\nArtist: "..item.artist end
             if item.audioType then detailText.Text=detailText.Text.."\nAudio type: "..item.audioType end
@@ -33119,6 +33199,7 @@ do
             details.Visible=detailsOpen and not diagOpen;diagnosticPage.Visible=diagOpen
             title.Text=diagOpen and "API diagnostics" or detailsOpen and "Asset details" or "Asset Browser"
             if not detailsOpen then clearPreview()end
+            refreshIdentifierCopy()
             list.Visible=not filterOpen and not diagOpen
             filter.Visible=filterOpen;diagnostics.Visible=diagOpen
             if diagOpen then showDiagnostics()end
@@ -33228,7 +33309,7 @@ do
             else waiting=false;pendingScope=nil;viewDiagnostic=native.lastDiagnostic(scope);rows=localRows(q,scope,localFilter);status.Text=(reason or "Unavailable").." · "..#rows.." saved matches";refresh(true)end
         end
         old.dispose=function()
-            dead=true;stop();clearPreview()
+            dead=true;stop();clearPreview();clearIdentifierCopy()
         end
         connections[#connections+1]=root.Destroying:Connect(function()
             if mounted==old then mounted=nil;old.dispose();disconnect()
