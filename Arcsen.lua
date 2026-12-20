@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.6.15 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.6.16 ",
 	channel = "Development",
 	logs = [[
 (Pre: 19/12/2026) Pre.5.8: Pet response-status projection and owned gradient, opt-in character action sounds; Android acceptance pending.
@@ -12,6 +12,7 @@ local ver = {
 (Pre: 19/12/2026) Pre.6.13: native Audio metadata compatibility, full bounded result rendering, read-only unknown endorsement, literal Browser matching; runtime acceptance pending.
 (Pre: 20/12/2026) Pre.6.14: Asset Details identifier display and native manual-copy TextBox; no transport, clipboard service or playback changes; runtime acceptance pending.
 (Pre: 20/12/2026) Pre.6.15: opt-in native exact-ID Decal, Video and FontFamily metadata lookup; no new media loading or external transport; runtime acceptance pending.
+(Pre: 20/12/2026) Pre.6.16: unified asset metadata categories and Browser Filters, portable SavedAsset.json snapshot, explicit JSON restore; device persistence and runtime acceptance pending.
 (Pre: 19/12/2026) Pre.6.12: separated In-Script Assets, Roblox-only Discover, documented native audio filters and scoped local search; live API and Android acceptance pending.
 (Pre: 19/12/2026) Pre.6.11: full-window Browser Page, independent icon and caption layout, scoped API diagnostics, raw audio result counts and saved image name filtering; Android UAT pending.
 (Pre: 19/12/2026) Pre.6.10: dedicated Asset Browser Page, Discover-first saved fallback, native API stage diagnostics and Lucide navigation; physical runtime pending.
@@ -31689,6 +31690,8 @@ loc.API.NativePlaylist={}
 do
     local playlist=loc.API.NativePlaylist
     local tracks={}
+    local revision=0
+    function playlist.revision()return revision end
     playlist.MAX=16
     local function trackOf(id,title)
         id=loc.CharacterArt.assetID(id)
@@ -31698,6 +31701,34 @@ do
         local length=utf8.len(title)
         if not length or length>48 then return nil end
         return {id=id,title=title}
+    end
+    function playlist.snapshot()
+        local result={}
+        for i,item in ipairs(tracks)do result[i]={AssetID=item.id,Name=item.title}end
+        return result
+    end
+    function playlist.validateSnapshot(raw)
+        if type(raw)~="table" or #raw>playlist.MAX then return nil end
+        local pending,seen={},{}
+        local count=0
+        for k in pairs(raw)do
+            if type(k)~="number" or k<1 or k>#raw or k%1~=0 then return nil end
+            count=count+1
+        end
+        if count~=#raw then return nil end
+        for _,record in ipairs(raw)do
+            if type(record)~="table" then return nil end
+            local item=trackOf(record.AssetID,record.Name)
+            if not item or seen[item.id] then return nil end
+            seen[item.id]=true;pending[#pending+1]=item
+        end
+        return pending
+    end
+    function playlist.restoreSnapshot(raw)
+        local validated=playlist.validateSnapshot(raw)
+        if not validated then return false end
+        tracks=validated;revision=revision+1
+        return true
     end
     function playlist.count() return #tracks end
     function playlist.get(index)
@@ -31709,14 +31740,14 @@ do
         if not item then return nil,"Enter a valid Audio Asset ID and title." end
         if #tracks>=playlist.MAX then return nil,"Playlist is full (16 tracks)." end
         for _,track in ipairs(tracks) do if track.id==item.id then return nil,"Asset already in playlist." end end
-        tracks[#tracks+1]=item
+        tracks[#tracks+1]=item;revision=revision+1
         return #tracks
     end
     function playlist.remove(index)
         if not tracks[index] then return false end
-        table.remove(tracks,index); return true
+        table.remove(tracks,index);revision=revision+1; return true
     end
-    function playlist.clear() tracks={} end
+    function playlist.clear() tracks={};revision=revision+1 end
     function playlist.export()
         if #tracks==0 then return nil end
         local parts={"ARC-PLAYLIST/1"}
@@ -31741,6 +31772,7 @@ do
         end
         local first=#tracks+1
         for _,item in ipairs(pending) do tracks[#tracks+1]=item end
+        revision=revision+1
         return first
     end
 end
@@ -31963,7 +31995,7 @@ do
         return value
     end
     local function keyOf(kind,id)
-        if kind~="Image" and kind~="Audio" then return nil end
+        if kind~="Image" and kind~="Audio" and kind~="Decal" and kind~="Video" and kind~="Fonts" then return nil end
         local valid=art.assetID(id)
         return valid and kind..":"..valid or nil,valid
     end
@@ -31972,7 +32004,9 @@ do
     local function copy(record)
         if not record then return nil end
         return {key=record.key,kind=record.kind,id=record.id,title=record.title,tags=record.tags,
-            builtIn=record.builtIn==true,category=record.category,favorite=record.favorite==true,recent=record.recent or 0,loaded=record.loaded==true}
+            builtIn=record.builtIn==true,category=record.category,favorite=record.favorite==true,recent=record.recent or 0,loaded=record.loaded==true,
+            creator=record.creator,duration=record.duration,metadataOnly=record.metadataOnly==true,
+            metadataScope=record.metadataScope,textureId=record.textureId,textureVerified=record.textureVerified==true}
     end
     local function notify()
         local snapshot={}
@@ -31985,7 +32019,16 @@ do
     end
     function library.count()return count()end
     function library.get(key)return copy(entryFor(key))end
-    function library.add(kind,id,title,tags)
+    local function details(record,extra)
+        if type(extra)=="table" then
+            if extra.creator~=nil then record.creator=clean(extra.creator,80,false)end
+            if type(extra.duration)=="number" and extra.duration>=0 and extra.duration<=86400 then record.duration=extra.duration end
+        end
+        if record.kind=="Decal" or record.kind=="Video" or record.kind=="Fonts" then
+            record.metadataOnly=true;record.metadataScope="AssetMetadata"
+        end
+    end
+    function library.add(kind,id,title,tags,extra)
         local key,valid=keyOf(kind,id)
         if not key then return nil,"Enter a numeric Roblox "..tostring(kind).." Asset ID."end
         title=clean(title or "",144,true);tags=clean(tags or "",120,true)
@@ -31993,12 +32036,12 @@ do
         if title=="" then title=kind.." "..valid end
         local existing=entryFor(key)
         if existing then
-            if not existing.builtIn then existing.title=title;existing.tags=tags;notify()end
+            if not existing.builtIn then existing.title=title;existing.tags=tags;details(existing,extra);notify()end
             return key
         end
         if count()>=library.MAX then return nil,"Asset library is full."end
         records[key]={key=key,kind=kind,id=valid,title=title,tags=tags,builtIn=false}
-        notify();return key
+        details(records[key],extra);notify();return key
     end
     function library.remember(kind,id,title,loaded)
         local key=keyOf(kind,id)
@@ -32022,7 +32065,7 @@ do
         records[key]=nil;notify();return true
     end
     function library.search(query,kind,filter,scope)
-        if kind~="All" and kind~="Image" and kind~="Audio" then return {} end
+        if kind~="All" and kind~="Image" and kind~="Audio" and kind~="Decal" and kind~="Video" and kind~="Fonts" then return {} end
         if filter~="All" and filter~="Favorites" and filter~="Recent" then return {} end
         if type(query)~="string" or #query>120 then return {} end
         local words={}
@@ -32094,7 +32137,7 @@ do
             if old then
                 if not old.builtIn then old.title=entry.title;old.tags=entry.tags end
                 old.favorite=entry.favorite
-            else records[entry.key]=entry end
+            else details(entry);records[entry.key]=entry end
         end
         notify();return true
     end
@@ -32123,6 +32166,112 @@ do
         for name,id in pairs(loc.ArcsenLucideIcons or {})do register("Image",id,"Lucide "..name,"Lucide Icons")end
         register("Image","102724716852923","Arcsen Logo","Branding")
         register("Audio","127152747046965","Mascot Click","Character Sounds")
+    end
+    local GROUPS={{"Audio","Audio"},{"Image","Image"},{"Decal","Decal"},{"Video","Video"},{"Font","Fonts"}}
+    local function isArray(raw,max)
+        if type(raw)~="table" or #raw>max then return false end
+        local n=0
+        for k in pairs(raw)do
+            if type(k)~="number" or k<1 or k>#raw or k%1~=0 then return false end
+            n=n+1
+        end
+        return n==#raw
+    end
+    function library.snapshot()
+        local playlist=loc.API.NativePlaylist
+        local result={Version=1,Assets={Audio={},Image={},Decal={},Video={},Font={}},
+            Favorites={},Recent={},Playlists={{Name="Default",Tracks=playlist.snapshot()}},
+            AudioSettings={Volume=playlist.volume or 0.25,PlaybackSpeed=playlist.speed or 1,Loop=playlist.loop==true}}
+        local groupFor={Audio="Audio",Image="Image",Decal="Decal",Video="Video",Fonts="Font"}
+        local recent={}
+        for _,item in ipairs(library.search("","All","All","Combined"))do
+            if not item.builtIn then
+                local row={AssetID=item.id,Name=item.title,Tags=item.tags,Creator=item.creator,Duration=item.duration}
+                if item.kind=="Decal" and item.textureVerified and art.assetID(item.textureId) then row.TextureID=item.textureId end
+                local group=result.Assets[groupFor[item.kind]]
+                if group then group[#group+1]=row end
+            end
+            if item.favorite then result.Favorites[#result.Favorites+1]=item.key end
+            if item.recent>0 then recent[#recent+1]={key=item.key,serial=item.recent} end
+        end
+        table.sort(recent,function(a,b)return a.serial==b.serial and a.key<b.key or a.serial<b.serial end)
+        for _,item in ipairs(recent)do result.Recent[#result.Recent+1]=item.key end
+        table.sort(result.Favorites)
+        return result
+    end
+    -- Validate everything before replacing application-owned session records.
+    -- Imported data is never proof of media permission or texture validation.
+    function library.restoreSnapshot(raw)
+        if type(raw)~="table" or raw.Version~=1 or type(raw.Assets)~="table" then return false,"Unsupported SavedAsset.json version." end
+        local playlist=loc.API.NativePlaylist
+        local pending,known,seen={}, {}, {}
+        local capacity=0
+        for key,entry in pairs(records)do if entry.builtIn then known[key]=true;capacity=capacity+1 end end
+        for key in pairs(scriptRecords)do known[key]=true end
+        for _,group in ipairs(GROUPS)do
+            local items=raw.Assets[group[1]]
+            if not isArray(items,library.MAX) then return false,"Invalid asset group." end
+            for _,row in ipairs(items)do
+                if type(row)~="table" then return false,"Invalid asset entry." end
+                local key,id=keyOf(group[2],row.AssetID)
+                local title=clean(row.Name,144,false)
+                local tags=clean(row.Tags or "",120,true)
+                if not key or not title or not tags or seen[key] then return false,"Invalid or duplicate asset entry." end
+                seen[key]=true
+                if not known[key] then
+                    capacity=capacity+1
+                    if capacity>library.MAX then return false,"Asset library is full." end
+                    local entry={key=key,kind=group[2],id=id,title=title,tags=tags,builtIn=false}
+                    details(entry,{creator=row.Creator,duration=row.Duration})
+                    -- A supplied TextureID is only a recorded hint, not verified.
+                    pending[key]=entry;known[key]=true
+                end
+            end
+        end
+        if not isArray(raw.Favorites,library.MAX+512) or not isArray(raw.Recent,library.MAX+512) then return false,"Invalid saved lists." end
+        local function keyList(values)
+            local checked={}
+            for _,key in ipairs(values)do
+                if type(key)~="string" or #key>64 or checked[key] then return nil end
+                checked[key]=true
+            end
+            return checked
+        end
+        local favorites=keyList(raw.Favorites)
+        if not favorites or not keyList(raw.Recent) then return false,"Invalid saved lists." end
+        if not isArray(raw.Playlists,1) or #raw.Playlists~=1 or type(raw.Playlists[1])~="table"
+            or raw.Playlists[1].Name~="Default" or not playlist.validateSnapshot(raw.Playlists[1].Tracks) then return false,"Invalid playlist." end
+        local settings=raw.AudioSettings
+        local function finiteNumber(v,min,max)return type(v)=="number" and v==v and v>=min and v<=max end
+        if type(settings)~="table" or not finiteNumber(settings.Volume,0,0.5)
+            or not finiteNumber(settings.PlaybackSpeed,0.5,2) or type(settings.Loop)~="boolean" then return false,"Invalid audio settings." end
+        -- All validations completed. No playback starts on restore.
+        local audio=loc.API.NativeAudioSession
+        if audio then audio.stop("Saved asset library restored.")end
+        for key,entry in pairs(records)do if entry.builtIn then pending[key]=entry end end
+        records=pending;serial=0
+        for _,source in ipairs({records,scriptRecords})do
+            for key,entry in pairs(source)do entry.favorite=favorites[key]==true;entry.recent=0;entry.loaded=false end
+        end
+        for _,key in ipairs(raw.Recent)do
+            local entry=entryFor(key)
+            if entry then serial=serial+1;entry.recent=serial end
+        end
+        playlist.restoreSnapshot(raw.Playlists[1].Tracks)
+        playlist.volume=settings.Volume;playlist.speed=settings.PlaybackSpeed;playlist.loop=settings.Loop
+        if audio then audio.setValues(settings.Volume*100,settings.PlaybackSpeed);audio.setLoop(settings.Loop)end
+        notify();return true
+    end
+    function library.exportJSON()
+        local ok,value=pcall(function()return game:GetService("HttpService"):JSONEncode(library.snapshot())end)
+        if not ok or type(value)~="string" or #value>131072 then return nil,"JSON export unavailable or too large." end
+        return value
+    end
+    function library.importJSON(raw)
+        if type(raw)~="string" or #raw==0 or #raw>131072 then return false,"Invalid or oversized SavedAsset.json." end
+        local ok,value=pcall(function()return game:GetService("HttpService"):JSONDecode(raw)end)
+        if not ok then return false,"Could not decode SavedAsset.json." end
+        return library.restoreSnapshot(value)
     end
     function library.reset()
         records={};scriptRecords={};serial=0;seed();notify()
@@ -32171,7 +32320,7 @@ loc.API.BuildAssetPicker=function(parent,initialKind,onPick,manage,startOpen)
     end
     if initialKind=="All" then
         local buttons=ui.row(body,"AssetPickerFilters",{
-            {"AssetKind","Type: All",function()kind=cycle(kind,{"All","Image","Audio"});page=1;selected=nil;refresh()end},
+            {"AssetKind","Type: All",function()kind=cycle(kind,{"All","Image","Audio","Decal","Video","Fonts"});page=1;selected=nil;refresh()end},
             {"AssetFilter","All",function()filter=cycle(filter,{"All","Favorites","Recent"});page=1;selected=nil;refresh()end}
         })
         kindButton,filterButton=buttons[1],buttons[2]
@@ -32201,7 +32350,7 @@ loc.API.BuildAssetPicker=function(parent,initialKind,onPick,manage,startOpen)
     local actions=ui.row(body,"AssetPickerActions",{
         {"AssetUse","Use selected",function()
             local item=selected and library.get(selected)
-            if not item or loc.API.PolicyReadOnly==true or not tools.allowed(item.kind) then status.Text="Select an asset with native permission enabled.";return end
+            if not item or item.metadataOnly or (item.kind~="Image" and item.kind~="Audio") or loc.API.PolicyReadOnly==true or not tools.allowed(item.kind) then status.Text="Select an asset with native permission enabled.";return end
             if onPick and onPick(item)~=false then library.remember(item.kind,item.id,item.title,false);status.Text="Selected · "..item.title end
         end},
         {"AssetFavorite","Favorite",function()
@@ -32214,7 +32363,7 @@ loc.API.BuildAssetPicker=function(parent,initialKind,onPick,manage,startOpen)
     if manage then
         local addKind="Image"
         local mode
-        mode=ui.button(body,"AssetAddKind","Add: Image",function()addKind=addKind=="Image" and "Audio" or "Image";mode.Text="Add: "..addKind end)
+        mode=ui.button(body,"AssetAddKind","Add: Image",function()addKind=cycle(addKind,{"Image","Audio","Decal","Video","Fonts"});mode.Text="Add: "..addKind end)
         mode.Size=UDim2.new(1,0,0,34)
         local id=ui.option(body,nil,"Library Asset ID",false,false,"",false,true,"Numeric ID",nil)
         local name=ui.option(body,nil,"Asset name",false,false,"",false,true,"Optional name",nil)
@@ -32241,6 +32390,24 @@ loc.API.BuildAssetPicker=function(parent,initialKind,onPick,manage,startOpen)
             {"AssetImport","Import",function()
                 if loc.API.PolicyReadOnly==true then return end
                 local ok,reason=library.import(transfer.Input.Text);status.Text=ok and "Library imported." or reason
+                if ok then page=1;selected=nil;refresh()end
+            end}
+        })
+        local pendingRestore
+        ui.row(body,"AssetJSONTransfer",{
+            {"AssetJSONExport","Export JSON",function()
+                pendingRestore=nil
+                local raw,reason=library.exportJSON()
+                if raw then transfer.Input.Text=raw;status.Text="SavedAsset.json ready to select and copy."
+                else status.Text=reason end
+            end},
+            {"AssetJSONRestore","Restore JSON",function()
+                if loc.API.PolicyReadOnly==true then return end
+                local raw=transfer.Input.Text
+                if pendingRestore~=raw then pendingRestore=raw;status.Text="Restore replaces the session library and playlist. Tap Restore JSON again to confirm.";return end
+                pendingRestore=nil
+                local ok,reason=library.importJSON(raw)
+                status.Text=ok and "Saved asset library restored." or reason
                 if ok then page=1;selected=nil;refresh()end
             end}
         })
@@ -32368,7 +32535,7 @@ do
     end
     function search.remember(raw,scope)
         local q=search.query(raw)
-        scope=(scope=="Image" or scope=="AssetMetadata") and scope or "Audio"
+        scope=(scope=="Image" or scope=="AssetMetadata" or scope=="Decal" or scope=="Video" or scope=="Fonts" or scope=="All") and scope or "Audio"
         if not q then return end
         for i=#history,1,-1 do if history[i].query==q and history[i].scope==scope then table.remove(history,i)end end
         table.insert(history,1,{query=q,scope=scope})
@@ -32490,7 +32657,7 @@ do
         return {key=kind..":"..id,kind=kind,id=id,title=title,creator=creator,
             metadataOnly=true,metadataScope="AssetMetadata"}
     end
-    local function execute(work,callback,config,index,lookupID,lookupScope)
+    local function execute(work,callback,config,index,lookupID,lookupScope,expectedKind)
         local scope=lookupID and (lookupScope or "Image") or "Audio"
         if not allowed(scope) then diagnostic(scope,"Permission","DENIED","Native scope disabled.");return nil,scope.." search permission is disabled." end
         if active then diagnostic(scope,"Admission","BUSY","Another native request is still running.");return nil,"Previous native search is still running." end
@@ -32523,7 +32690,7 @@ do
             if lookupID then
                 if scope=="AssetMetadata" then
                     local item=search.normalizeMetadata(page,lookupID)
-                    if not item then diagnostic(scope,"Parsing","NO_MATCH","Expected Decal, Video or FontFamily asset metadata.");callback({},"No supported Decal, Video or FontFamily metadata for this ID.");return end
+                    if not item or (expectedKind and expectedKind~="All" and item.kind~=expectedKind) then diagnostic(scope,"Parsing","NO_MATCH","Expected matching Decal, Video or FontFamily asset metadata.");callback({},"No supported Decal, Video or FontFamily metadata for this ID and type.");return end
                     diagnostic(scope,"Parsing","OK",item.kind.." metadata validated; media access and Texture ID are not verified.")
                     callback({item},"Roblox · "..item.kind.." metadata found (metadata only).")
                     return
@@ -32599,7 +32766,7 @@ do
     function search.discover(callback)
         return audioRequest(nil,callback,search.filters({sort="Trending"}))
     end
-    function search.lookupMetadata(raw,callback)
+    function search.lookupMetadata(raw,callback,expectedKind)
         local scope="AssetMetadata"
         local id=search.imageID(raw)
         if not id then diagnostic(scope,"Parameters","UNSUPPORTED_KEYWORD","Enter an exact Decal, Video or FontFamily asset ID. Keyword lookup is unavailable.");return nil,"Enter the exact Asset ID; keyword lookup is unavailable." end
@@ -32608,7 +32775,7 @@ do
             local service=game:GetService("MarketplaceService")
             mark("GetProductInfoAsync")
             return service:GetProductInfoAsync(tonumber(id),Enum.InfoType.Asset)
-        end,callback,nil,1,id,scope)
+        end,callback,nil,1,id,scope,expectedKind)
     end
     function search.lookupImage(raw,callback)
         local id=search.imageID(raw)
@@ -32757,11 +32924,11 @@ do
         local mode,kind,view="Discover","All","Grid"
         local filters=native.filters()
         local localFilter,localSort,scriptCategory="All","NameAZ","All"
-        local draft,draftLocal,draftSort,draftCategory=native.filters(),"All","NameAZ","All"
+        local draft,draftLocal,draftSort,draftCategory,draftKind=native.filters(),"All","NameAZ","All","All"
         local filterInputs={}
         local function resetDraft()
             draft={};for k,v in pairs(filters)do draft[k]=v end
-            draftLocal=localFilter;draftSort=localSort;draftCategory=scriptCategory
+            draftLocal=localFilter;draftSort=localSort;draftCategory=scriptCategory;draftKind=kind
             for k,box in pairs(filterInputs)do box.Text=tostring(draft[k] or "")end
         end
         local rows,nativePages,continuation={}, {},nil
@@ -32810,18 +32977,15 @@ do
         local filterCount=textLabel(filterButton,"BrowserFilterCount","",10)
         filterCount.Position=UDim2.new(1,-14,0,0);filterCount.Size=UDim2.fromOffset(14,12)
         filterCount.Active=false;filterCount.Interactable=false
-        local typebar=gui(main,"BrowserTypeBar")
-        local kinds={"All","Image","Audio","AssetMetadata"}
-        local kindButtons={}
-        for i,k in ipairs(kinds)do
-            kindButtons[i]=button(typebar,"BrowserType"..k,k=="AssetMetadata" and "Asset ID" or k,i==2 and "image" or i==3 and "music" or i==4 and "search" or "layout-grid",function()
-                kind=k
-                navGo(k=="AssetMetadata" and "Search" or mode,true)
-            end)
+        -- Asset type is a filter, not an independent navigation tab.
+        local function extraType(k)return k=="Decal" or k=="Video" or k=="Fonts"end
+        local function effectiveScope(k,q)
+            if extraType(k) or k=="All" and type(q)=="string" and q:match("^%s*%d+%s*$") then return "AssetMetadata" end
+            return k=="Image" and "Image" or "Audio"
         end
-        local viewButton=button(typebar,"BrowserView","List","list",function()
+        local viewButton=button(searchbar,"BrowserView","List","list",function()
             view=view=="Grid" and "List" or "Grid";refresh(true)
-        end)
+        end,true)
         list=scroll(main,"BrowserResults")
         local filter=scroll(main,"BrowserFilterPanel")
         filter.AutomaticCanvasSize=Enum.AutomaticSize.Y
@@ -32837,7 +33001,7 @@ do
                 for j=i,math.min(i+1,#options)do
                     local option=options[j];local value=option[1]
                     c[#c+1]={name..value,option[2],function()
-                        if field=="local" then draftLocal=value elseif field=="localSort" then draftSort=value elseif field=="category" then draftCategory=value else draft[field]=value end
+                        if field=="kind" then draftKind=value elseif field=="local" then draftLocal=value elseif field=="localSort" then draftSort=value elseif field=="category" then draftCategory=value else draft[field]=value end
                         refresh(false)
                     end}
                     values[#values+1]=value
@@ -32847,6 +33011,9 @@ do
             end
             return holder
         end
+        local assetTypeFilters=choices("BrowserAssetType","Asset Type","kind",{
+            {"All","All"},{"Audio","Audio"},{"Image","Images"},{"Decal","Decals"},{"Video","Videos"},{"Fonts","Fonts"}
+        })
         local savedFilters=choices("BrowserLocalFilter","Saved library","local",{{"All","All"},{"Loaded","Loaded"},{"Favorites","Favorites"},{"Recent","Recent"}})
         local localSorts=choices("BrowserLocalSort","Local sort","localSort",{{"NameAZ","Name A–Z"},{"NameZA","Name Z–A"},{"ID","Asset ID"},{"Recent","Recently used"}})
         local scriptCategories=choices("BrowserScriptCategory","In-Script category","category",{{"All","All"},{"Mascot","Mascot"},{"Pet","Pet"},{"Character Sounds","Character Sounds"},{"Lucide Icons","Lucide Icons"},{"Branding","Branding"}})
@@ -32874,13 +33041,17 @@ do
         local apply=button(filter,"BrowserApplyFilters","Apply","filter",function()
             for k,box in pairs(filterInputs)do draft[k]=box.Text end
             local config=native.filters(draft)
+            if not config and effectiveScope(draftKind,input.Text)~="Audio" then config=filters end
             if not config then filterError.Text="Invalid filter: seconds must be 0–86400, min ≤ max, names at most 80 bytes.";return end
             filterError.Text="";filters=config;localFilter=draftLocal;localSort=draftSort;scriptCategory=draftCategory
+            local changed=kind~=draftKind;kind=draftKind
             filterOpen=false
-            if mode=="Search" and input.Text:match("%S") then run()else navGo(mode,true)end
+            if changed then
+                navGo(mode=="Discover" and extraType(kind) and "Search" or mode,true)
+            elseif mode=="Search" and input.Text:match("%S") then run()else navGo(mode,true)end
         end);apply.Size=UDim2.new(1,-6,0,38)
         local clear=button(filter,"BrowserClearFilters","Reset all","refresh-cw",function()
-            draft=native.filters();draftLocal="All";draftSort="NameAZ";draftCategory="All"
+            draft=native.filters();draftLocal="All";draftSort="NameAZ";draftCategory="All";draftKind="All"
             for _,box in pairs(filterInputs)do box.Text=""end;filterError.Text="";refresh(false)
         end);clear.Size=UDim2.new(1,-6,0,38)
         local diagnosticPage=scroll(root,"BrowserDiagnosticsPage")
@@ -33000,7 +33171,7 @@ do
                 if not usable(selected) then return end
                 local item=selected;local existing=library.get(item.key)
                 local key,reason
-                if existing then key=existing.key else key,reason=library.add(item.kind,item.id,item.title,"")end
+                if existing then key=existing.key else key,reason=library.add(item.kind,item.id,item.title,"",item)end
                 previewStatus.Text=key and (existing and existing.builtIn and "Already in In-Script Assets." or "Saved to library.") or (reason or "Could not save.")
             end},
             {"BrowserUse","Use",function()
@@ -33013,19 +33184,30 @@ do
                 if api.OpenLocalSettingsTool(target) then chooser(item)end
             end}
         })
+        local function canSaveMetadata(item)
+            return item~=nil and extraType(item.kind) and item.metadataScope=="AssetMetadata" and permitted(item)
+        end
+        local saveMetadata=button(details,"BrowserSaveMetadata","Save metadata","save",function()
+            local item=selected
+            if not canSaveMetadata(item) then return end
+            local key,reason=library.add(item.kind,item.id,item.title,"",item)
+            previewStatus.Text=key and "Metadata saved for this session." or (reason or "Could not save metadata.")
+            refresh(false)
+        end)
+        saveMetadata.Size=UDim2.new(1,-8,0,42);saveMetadata.LayoutOrder=9;saveMetadata.Visible=false
         local favorite=button(details,"BrowserFavorite","Favorite","heart",function()
             local item=selected
-            if not usable(item) then return end
+            if not usable(item) and not (canSaveMetadata(item) and library.get(item.key)) then return end
             local existing=library.get(item.key)
             if not existing then
-                local key,reason=library.add(item.kind,item.id,item.title,"")
+                local key,reason=library.add(item.kind,item.id,item.title,"",item)
                 if not key then previewStatus.Text=reason or "Could not save.";return end
                 existing=library.get(key)
             end
             library.favorite(item.key,not existing.favorite)
             previewStatus.Text=existing.favorite and "Removed from favorites." or "Added to favorites."
             refresh(false)
-        end);favorite.Size=UDim2.new(1,-8,0,38);favorite.LayoutOrder=9
+        end);favorite.Size=UDim2.new(1,-8,0,38);favorite.LayoutOrder=10
         if actionRow[1] and actionRow[1].Parent then actionRow[1].Parent.LayoutOrder=8 end
         local footer=gui(main,"BrowserFooter")
         local statusArea=scroll(footer,"BrowserStatusScroll")
@@ -33075,7 +33257,7 @@ do
             for _,item in ipairs(found)do
                 local catOk=origin~="Script" or scriptCategory=="All" or item.category==scriptCategory
                     or (scriptCategory=="Mascot" or scriptCategory=="Pet") and item.tags:find(scriptCategory,1,true)
-                if catOk and tools.allowed(item.kind) and (filterMode~="Loaded" or item.loaded) then
+                if catOk and permitted(item) and (filterMode~="Loaded" or item.loaded) then
                     item.source=item.builtIn and "In-Script" or "Saved";result[#result+1]=item
                 end
             end
@@ -33123,7 +33305,7 @@ do
             if item.endorsement then detailText.Text=detailText.Text.."\nEndorsement: "..item.endorsement end
             if type(item.tags)=="table" and #item.tags>0 then detailText.Text=detailText.Text.."\nTags: "..table.concat(item.tags,", ")end
             mediaIcon.Image=loc.ResolveArcsenIcon((item.kind=="Image" or item.kind=="Decal") and "image" or item.kind=="Video" and "video" or item.kind=="Fonts" and "type" or "music") or ""
-            previewStatus.Text=item.metadataScope=="AssetMetadata" and ("Metadata only; use, save and favorite unavailable."..(item.kind=="Decal" and " Texture ID unavailable." or "")) or item.kind=="Image" and "Image has not been loaded." or (item.metadataOnly and "Endorsement not supplied. Metadata only; use, save and favorite unavailable." or "Use opens the native audio player; media access is not verified.")
+            previewStatus.Text=item.metadataScope=="AssetMetadata" and ("Metadata only; save the metadata separately."..(item.kind=="Decal" and " Texture ID unavailable." or "")) or item.kind=="Image" and "Image has not been loaded." or (item.metadataOnly and "Endorsement not supplied. Metadata only; use, save and favorite unavailable." or "Use opens the native audio player; media access is not verified.")
             refresh(false)
         end
         local function buildTiles()
@@ -33134,7 +33316,7 @@ do
             local width=list.AbsoluteSize.X/loc.API.LayoutUnits.scale(list)
             local cols=view=="Grid" and (width>=540 and 3 or width>=245 and 2 or 1) or 1
             if mode=="History" then cols=1 end
-            local expandedAudio=(mode=="Discover" or nativeMode) and kind~="Image" and kind~="AssetMetadata"
+            local expandedAudio=(mode=="Discover" or nativeMode) and kind~="Image" and not extraType(kind)
             local h=cols==1 and (expandedAudio and 78 or 48) or (expandedAudio and 132 or 100)
             local n=0
             for i=first,last do
@@ -33142,7 +33324,7 @@ do
                 local y=math.floor((n-1)/cols)*(h+4)
                 local b=button(list,"BrowserResult"..n,item.title,nil,function()
                     if item.kind=="History" then
-                        adjustingInput=true;input.Text=item.title;adjustingInput=false;mode="Search";kind=item.scope or "Audio";run()
+                        adjustingInput=true;input.Text=item.title;adjustingInput=false;mode="Search";kind=item.scope=="AssetMetadata" and "All" or item.scope or "Audio";run()
                     else choose(item)end
                 end)
                 b.Text="";b.RichText=false;b.Size=UDim2.new(1/cols,-5,0,h)
@@ -33205,15 +33387,12 @@ do
             main.Position=UDim2.fromOffset(wide and sidebar or 3,contentY)
             main.Size=UDim2.new(1,wide and -sidebar-3 or -6,1,-contentY-3)
             searchbar.Position=UDim2.fromOffset(4,2);searchbar.Size=UDim2.new(1,-8,0,36)
-            input.Position=UDim2.fromOffset(0,0);input.Size=UDim2.new(1,-96,1,0)
-            go.Position=UDim2.new(1,-92,0,0);go.Size=UDim2.fromOffset(44,36)
-            filterButton.Position=UDim2.new(1,-44,0,0);filterButton.Size=UDim2.fromOffset(44,36)
-            typebar.Position=UDim2.fromOffset(4,42);typebar.Size=UDim2.new(1,-8,0,32)
-            local segment=1/(#kindButtons+1)
-            for i,b in ipairs(kindButtons)do b.Position=UDim2.new((i-1)*segment,2,0,0);b.Size=UDim2.new(segment,-4,1,0)end
-            viewButton.Position=UDim2.new(#kindButtons*segment,2,0,0);viewButton.Size=UDim2.new(segment,-4,1,0)
+            input.Position=UDim2.fromOffset(0,0);input.Size=UDim2.new(1,-126,1,0)
+            go.Position=UDim2.new(1,-124,0,0);go.Size=UDim2.fromOffset(40,36)
+            filterButton.Position=UDim2.new(1,-82,0,0);filterButton.Size=UDim2.fromOffset(40,36)
+            viewButton.Position=UDim2.new(1,-40,0,0);viewButton.Size=UDim2.fromOffset(40,36)
             local footerH=height>=460 and 96 or 76
-            for _,panel in ipairs({list,filter})do panel.Position=UDim2.fromOffset(4,78);panel.Size=UDim2.new(1,-8,1,-78-footerH-4)end
+            for _,panel in ipairs({list,filter})do panel.Position=UDim2.fromOffset(4,42);panel.Size=UDim2.new(1,-8,1,-42-footerH-4)end
             for _,panel in ipairs({details,diagnosticPage})do panel.Position=UDim2.fromOffset(3,headerPad);panel.Size=UDim2.new(1,-6,1,-headerPad-3)end
             footer.Position=UDim2.new(0,4,1,-footerH);footer.Size=UDim2.new(1,-8,0,footerH-2)
             statusArea.Position=UDim2.fromOffset(4,0);statusArea.Size=UDim2.new(1,-8,0,footerH-38)
@@ -33225,7 +33404,7 @@ do
             if lastWidth~=width or lastHeight~=height then lastWidth=width;lastHeight=height;if refresh and not detailsOpen and not diagOpen then refresh(true)end end
         end
         showDiagnostics=function()
-            local scope=detailsOpen and selected and (selected.metadataScope or selected.kind) or ((kind=="Image" or kind=="AssetMetadata") and kind or "Audio")
+            local scope=detailsOpen and selected and (selected.metadataScope or selected.kind) or effectiveScope(kind,input.Text)
             local d=pendingScope==scope and native.lastDiagnostic(scope) or viewDiagnostic
             if not d or d.scope~=scope then d={scope=scope,stage="Idle",code="NOT_TESTED",detail="No native request for the current view."}end
             diagnostics.Text="Native Roblox API · "..scope.."\nStage: "..d.stage.."\nStatus: "..d.code.."\n\n"..d.detail.."\n\nImage: exact Roblox Image ID online; keyword matching in Saved Library. Asset ID: exact Decal / Video / FontFamily metadata only. Media access and load are not established by metadata."
@@ -33241,26 +33420,25 @@ do
             filter.Visible=filterOpen;diagnostics.Visible=diagOpen
             if diagOpen then showDiagnostics()end
             for i,d in ipairs(destinations)do navButtons[i].BackgroundColor3=d[1]==mode and Color3.fromRGB(49,111,142) or Color3.fromRGB(54,67,82)end
-            for i,k in ipairs(kinds)do kindButtons[i].BackgroundColor3=k==kind and Color3.fromRGB(49,111,142) or Color3.fromRGB(54,67,82)end
             setCaption(viewButton,view=="Grid" and "List" or "Grid")
             local viewIcon=viewButton:FindFirstChild("LucideIcon")
             if viewIcon then viewIcon.Image=loc.ResolveArcsenIcon(view=="Grid" and "list" or "layout-grid") or "" end
-            input.PlaceholderText=mode=="Search" and kind=="AssetMetadata" and "Decal, Video or Font ID" or mode=="Search" and kind=="Image" and "Image ID / saved name" or "Search assets..."
+            input.PlaceholderText=mode=="Search" and extraType(kind) and (kind.." Asset ID") or mode=="Search" and kind=="Image" and "Image ID / saved name" or "Search assets or ID..."
             go.Active=not waiting;go.Interactable=not waiting;setCaption(go,waiting and "Wait" or "Go")
-            local online=mode=="Search" and kind~="Image" and kind~="AssetMetadata"
+            local online=mode=="Search" and effectiveScope(filterOpen and draftKind or kind,input.Text)=="Audio"
             savedFilters.Visible=not online;localSorts.Visible=not online;scriptCategories.Visible=mode=="InScript"
             audioFilters.Visible=online;durationFilters.Visible=online;sortFilters.Visible=online;advanced.Visible=online
             durationCustom.Visible=draft.duration=="Custom"
-            local n=0
+            local n=kind~="All" and 1 or 0
             if online then
                 if filters.sort~="Relevance" then n=n+1 end;if filters.subtype~="All" then n=n+1 end;if filters.duration~="All" then n=n+1 end
                 for _,k in ipairs({"artist","album","title","tag","creator"})do if filters[k]~="" then n=n+1 end end
             else
                 if localFilter~="All" then n=n+1 end;if localSort~="NameAZ" then n=n+1 end;if mode=="InScript" and scriptCategory~="All" then n=n+1 end
             end
-            filterCount.Text=tostring(n);filterCount.Visible=n>0 and mode~="Discover" and mode~="History"
+            filterCount.Text=tostring(n);filterCount.Visible=n>0 and mode~="History"
             for _,choice in ipairs(filterChoices)do
-                local value=choice.field=="local" and draftLocal or choice.field=="localSort" and draftSort or choice.field=="category" and draftCategory or draft[choice.field]
+                local value=choice.field=="kind" and draftKind or choice.field=="local" and draftLocal or choice.field=="localSort" and draftSort or choice.field=="category" and draftCategory or draft[choice.field]
                 choice.b.BackgroundColor3=value==choice.value and Color3.fromRGB(49,111,142) or Color3.fromRGB(54,67,82)
             end
             if selected and detailsOpen then
@@ -33268,8 +33446,11 @@ do
                 local enabled=usable(selected)
                 for _,b in ipairs(actionRow)do b.Visible=enabled;b.Active=enabled;b.Interactable=enabled end
                 if actionRow[1] and actionRow[1].Parent then actionRow[1].Parent.Visible=enabled end
-                favorite.Visible=enabled;favorite.Active=enabled;favorite.Interactable=enabled
                 local existing=library.get(selected.key)
+                local metadataEnabled=canSaveMetadata(selected)
+                saveMetadata.Visible=metadataEnabled;saveMetadata.Active=metadataEnabled;saveMetadata.Interactable=metadataEnabled
+                local canFavorite=enabled or (metadataEnabled and existing~=nil)
+                favorite.Visible=canFavorite;favorite.Active=canFavorite;favorite.Interactable=canFavorite
                 setCaption(favorite,existing and existing.favorite and "Unfavorite" or "Favorite")
             end
             local total=nativeMode and math.max(1,#nativePages) or math.max(1,math.ceil(#rows/rowLimit))
@@ -33277,14 +33458,14 @@ do
             countLabel.Text=tostring(index).."/"..tostring(total)..(continuation and "+" or "")
             prev.Active=not waiting and index>1;prev.Interactable=prev.Active
             nextButton.Active=not waiting and (index<total or continuation~=nil);nextButton.Interactable=nextButton.Active
-            filterButton.Active=mode~="History" and mode~="Discover";filterButton.Interactable=filterButton.Active
+            filterButton.Active=mode~="History";filterButton.Interactable=filterButton.Active
             if rebuild then buildTiles()elseif not detailsOpen then updateThumbnails()end
         end
         discover=function(force)
             stop();mode="Discover";detailsOpen=false;filterOpen=false;diagOpen=false
             mergeDiscover();status.Text=#discoverCache>0 and "Roblox trending" or "No online discovery results";refresh(true)
             if kind=="Image" then status.Text="Online Image discovery unavailable · Search by Image ID";return end
-            if kind=="AssetMetadata" then status.Text="Asset ID lookup · Decal, Video, Fonts";return end
+            if extraType(kind) then status.Text=kind.." ID lookup · metadata only";return end
             if not tools.allowed("Audio") or (discoverAttempted and not force) then return end
             waiting=true;pendingScope="Audio";status.Text="Checking Roblox...";refresh(false)
             local sequence=serial
@@ -33306,9 +33487,8 @@ do
             if not keepQuery then adjustingInput=true;input.Text="";adjustingInput=false end
             if mode=="Discover" then discover(false);return end
             if mode=="Search" then
-                if kind=="All" then kind="Audio"end
                 rows=localRows(input.Text,kind,localFilter)
-                status.Text=kind=="AssetMetadata" and (tools.allowed("AssetMetadata") and "Exact Decal, Video or Font ID · metadata only" or "Enable Asset ID metadata lookup in Native Permissions") or kind=="Image" and "Saved image names or exact Roblox Image ID" or "Audio keyword · tap Search for Roblox results"
+                status.Text=extraType(kind) and (tools.allowed("AssetMetadata") and ("Exact "..kind.." ID · metadata only") or "Enable Asset ID metadata lookup in Native Permissions") or kind=="Image" and "Saved image names or exact Roblox Image ID" or kind=="All" and "Audio keywords / exact Decal, Video, Font IDs" or "Audio keyword · tap Search for Roblox results"
             elseif mode=="History" then
                 rows={}
                 for _,entry in ipairs(native.history())do rows[#rows+1]={title=entry.query,kind="History",scope=entry.scope,source=entry.scope.." query"}end
@@ -33325,11 +33505,11 @@ do
             local q=input.Text
             if mode=="Library" or mode=="InScript" or mode=="Favorites" or mode=="Recent" then navGo(mode,true);return end
             if not q:match("%S") then discover(false);return end
-            stop();mode="Search";if kind=="All" then kind="Audio"end
+            stop();mode="Search"
             filterOpen=false;diagOpen=false;detailsOpen=false;rows={};status.Text="Searching Roblox...";waiting=true
             local sequence=serial
-            local scope=kind;pendingScope=scope;refresh(true)
-            local provider=kind=="AssetMetadata" and native.lookupMetadata or kind=="Image" and native.lookupImage or native.start
+            local scope=effectiveScope(kind,q);pendingScope=scope;refresh(true)
+            local provider=scope=="AssetMetadata" and native.lookupMetadata or scope=="Image" and native.lookupImage or native.start
             local handle,reason=provider(q,function(result,message,nextPage)
                 if dead or sequence~=serial then return end
                 waiting=false;pendingScope=nil;viewDiagnostic=native.lastDiagnostic(scope)
@@ -33338,13 +33518,13 @@ do
                     rows=result;nativeMode=true;nativePages={rows};pageDiagnostics={viewDiagnostic};current=1;continuation=nextPage
                     status.Text=message
                 else
-                    rows=localRows(q,scope,localFilter);nativeMode=false
+                    rows=localRows(q,kind,localFilter);nativeMode=false
                     status.Text=scope=="AssetMetadata" and message or message.." · Saved fallback"
                 end
                 refresh(true)
-            end,filters)
-            if handle then cancel=handle;native.remember(q,scope)
-            else waiting=false;pendingScope=nil;viewDiagnostic=native.lastDiagnostic(scope);rows=localRows(q,scope,localFilter);status.Text=scope=="AssetMetadata" and (reason or "Unavailable") or (reason or "Unavailable").." · "..#rows.." saved matches";refresh(true)end
+            end,scope=="AssetMetadata" and kind or filters)
+            if handle then cancel=handle;native.remember(q,kind=="All" and (scope=="AssetMetadata" and "All" or "Audio") or kind)
+            else waiting=false;pendingScope=nil;viewDiagnostic=native.lastDiagnostic(scope);rows=localRows(q,kind,localFilter);status.Text=scope=="AssetMetadata" and (reason or "Unavailable") or (reason or "Unavailable").." · "..#rows.." saved matches";refresh(true)end
         end
         old.dispose=function()
             dead=true;stop();clearPreview();clearIdentifierCopy()
@@ -33382,6 +33562,14 @@ do
                 end
             end)
         end
+        old.unwatch[#old.unwatch+1]=library.watch(function()
+            if dead then return end
+            if detailsOpen then refresh(false)
+            elseif mode=="Library" or mode=="Favorites" or mode=="Recent" or mode=="InScript" then
+                local filterMode=mode=="Favorites" and "Favorites" or mode=="Recent" and "Recent" or localFilter
+                rows=localRows(input.Text,kind,filterMode);refresh(true)
+            end
+        end)
         local dispose=old.dispose
         old.dispose=function()dispose();for _,f in ipairs(old.unwatch)do f()end end
         layout();discover(false)
@@ -34114,8 +34302,11 @@ loc.API.BuildAudioAssetPlayer=function(frame,chatMode,viewState)
         table.remove(history,1);history[#history+1]=value
         for i,bar in ipairs(bars) do bar.Size=UDim2.new(barWidth,0,history[i],0)end
     end
+    local playlistRevision=playlist.revision()
     local function sync()
         if not visible() then stopBeat();return end
+        local revision=playlist.revision()
+        if revision~=playlistRevision then playlistRevision=revision;refreshSelection()end
         local state=audio.snapshot()
         if state.id then
             local item=playlist.get(selected)
