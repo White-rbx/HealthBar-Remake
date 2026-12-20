@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.6.14 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.6.15 ",
 	channel = "Development",
 	logs = [[
 (Pre: 19/12/2026) Pre.5.8: Pet response-status projection and owned gradient, opt-in character action sounds; Android acceptance pending.
@@ -11,6 +11,7 @@ local ver = {
 (Pre: 19/12/2026) Pre.6.5: session-owned native music playback while window is hidden, loop, precise volume/speed, responsive loudness history, minute formatting and ASCII Del key.
 (Pre: 19/12/2026) Pre.6.13: native Audio metadata compatibility, full bounded result rendering, read-only unknown endorsement, literal Browser matching; runtime acceptance pending.
 (Pre: 20/12/2026) Pre.6.14: Asset Details identifier display and native manual-copy TextBox; no transport, clipboard service or playback changes; runtime acceptance pending.
+(Pre: 20/12/2026) Pre.6.15: opt-in native exact-ID Decal, Video and FontFamily metadata lookup; no new media loading or external transport; runtime acceptance pending.
 (Pre: 19/12/2026) Pre.6.12: separated In-Script Assets, Roblox-only Discover, documented native audio filters and scoped local search; live API and Android acceptance pending.
 (Pre: 19/12/2026) Pre.6.11: full-window Browser Page, independent icon and caption layout, scoped API diagnostics, raw audio result counts and saved image name filtering; Android UAT pending.
 (Pre: 19/12/2026) Pre.6.10: dedicated Asset Browser Page, Discover-first saved fallback, native API stage diagnostics and Lucide navigation; physical runtime pending.
@@ -31637,8 +31638,8 @@ end
 loc.API.NativeTools={}
 do
     local tools=loc.API.NativeTools
-    local allowed={Image=true,Audio=true,Inspector=true}
-    local listeners={Image={},Audio={},Inspector={},Reset={},PanelOpened={},PanelClosed={}}
+    local allowed={Image=true,Audio=true,Inspector=true,AssetMetadata=false}
+    local listeners={Image={},Audio={},Inspector={},AssetMetadata={},Reset={},PanelOpened={},PanelClosed={}}
     local panelOpen=false
     local activeAudio
     function tools.allowed(scope)
@@ -31664,7 +31665,7 @@ do
         return true
     end
     function tools.revokeAll()
-        for _,scope in ipairs({"Image","Audio","Inspector"}) do tools.setAllowed(scope,false) end
+        for _,scope in ipairs({"Image","Audio","Inspector","AssetMetadata"}) do tools.setAllowed(scope,false) end
     end
     function tools.notifyReset()
         notify("Reset",true)
@@ -32317,7 +32318,7 @@ do
         diagnostics[scope]={scope=scope,stage=stage,code=code,detail=detail}
     end
     function search.lastDiagnostic(scope)
-        scope=scope=="Image" and "Image" or scope=="Audio" and "Audio" or lastScope
+        scope=(scope=="Image" or scope=="Audio" or scope=="AssetMetadata") and scope or lastScope
         local d=diagnostics[scope] or {scope=scope,stage="Idle",code="NOT_TESTED",detail="No native request yet."}
         return {scope=d.scope,stage=d.stage,code=d.code,detail=d.detail}
     end
@@ -32367,7 +32368,7 @@ do
     end
     function search.remember(raw,scope)
         local q=search.query(raw)
-        scope=scope=="Image" and "Image" or "Audio"
+        scope=(scope=="Image" or scope=="AssetMetadata") and scope or "Audio"
         if not q then return end
         for i=#history,1,-1 do if history[i].query==q and history[i].scope==scope then table.remove(history,i)end end
         table.insert(history,1,{query=q,scope=scope})
@@ -32474,8 +32475,23 @@ do
         local creator=type(info.Creator)=="table" and clean(info.Creator.Name,80) or nil
         return {key="Image:"..id,kind="Image",id=id,title=title,creator=creator}
     end
-    local function execute(work,callback,config,index,lookupID)
-        local scope=lookupID and "Image" or "Audio"
+    -- Exact public metadata lookup only. The existing image and audio
+    -- permissions are not reused for new media types.
+    function search.normalizeMetadata(info,id)
+        if not id or search.imageID(id)~=id or type(info)~="table" then return nil end
+        local kinds={[13]="Decal",[62]="Video",[73]="Fonts"}
+        local kind=kinds[info.AssetTypeId]
+        if not kind then return nil end
+        if info.AssetId~=nil and (type(info.AssetId)~="number" or info.AssetId~=tonumber(id)) then return nil end
+        local title=clean(info.Name,144) or (kind.." "..id)
+        local creator=type(info.Creator)=="table" and clean(info.Creator.Name,80) or nil
+        -- GetProductInfoAsync metadata is not a verified texture ID or media
+        -- authorization. Never use an incidental/undocumented response field.
+        return {key=kind..":"..id,kind=kind,id=id,title=title,creator=creator,
+            metadataOnly=true,metadataScope="AssetMetadata"}
+    end
+    local function execute(work,callback,config,index,lookupID,lookupScope)
+        local scope=lookupID and (lookupScope or "Image") or "Audio"
         if not allowed(scope) then diagnostic(scope,"Permission","DENIED","Native scope disabled.");return nil,scope.." search permission is disabled." end
         if active then diagnostic(scope,"Admission","BUSY","Another native request is still running.");return nil,"Previous native search is still running." end
         if os.clock()<nextAllowed then diagnostic(scope,"Admission","COOLDOWN","Wait before another native request.");return nil,"Please wait a moment before searching again." end
@@ -32505,6 +32521,13 @@ do
             if not allowed(scope) then diagnostic(scope,"Permission","DENIED","Native scope disabled.");callback(nil,scope.." search permission is disabled.");return end
             if not ok then failure(scope,token.stage,page);callback(nil,"Roblox "..scope:lower().." search unavailable · "..search.lastDiagnostic(scope).code.." ("..token.stage..")");return end
             if lookupID then
+                if scope=="AssetMetadata" then
+                    local item=search.normalizeMetadata(page,lookupID)
+                    if not item then diagnostic(scope,"Parsing","NO_MATCH","Expected Decal, Video or FontFamily asset metadata.");callback({},"No supported Decal, Video or FontFamily metadata for this ID.");return end
+                    diagnostic(scope,"Parsing","OK",item.kind.." metadata validated; media access and Texture ID are not verified.")
+                    callback({item},"Roblox · "..item.kind.." metadata found (metadata only).")
+                    return
+                end
                 local item=search.normalizeImage(page,lookupID)
                 if not item then diagnostic(scope,"Parsing","NO_MATCH","Returned metadata is not a verified Image ID.");callback({},"Asset is not a verified Image ID or metadata is unavailable.");return end
                 diagnostic(scope,"Parsing","OK","Image metadata validated; native load not verified.")
@@ -32575,6 +32598,17 @@ do
     -- a keywordless search is not assumed. The caller retains the saved-library fallback.
     function search.discover(callback)
         return audioRequest(nil,callback,search.filters({sort="Trending"}))
+    end
+    function search.lookupMetadata(raw,callback)
+        local scope="AssetMetadata"
+        local id=search.imageID(raw)
+        if not id then diagnostic(scope,"Parameters","UNSUPPORTED_KEYWORD","Enter an exact Decal, Video or FontFamily asset ID. Keyword lookup is unavailable.");return nil,"Enter the exact Asset ID; keyword lookup is unavailable." end
+        return execute(function(mark)
+            mark("Connection")
+            local service=game:GetService("MarketplaceService")
+            mark("GetProductInfoAsync")
+            return service:GetProductInfoAsync(tonumber(id),Enum.InfoType.Asset)
+        end,callback,nil,1,id,scope)
     end
     function search.lookupImage(raw,callback)
         local id=search.imageID(raw)
@@ -32777,12 +32811,12 @@ do
         filterCount.Position=UDim2.new(1,-14,0,0);filterCount.Size=UDim2.fromOffset(14,12)
         filterCount.Active=false;filterCount.Interactable=false
         local typebar=gui(main,"BrowserTypeBar")
-        local kinds={"All","Image","Audio"}
+        local kinds={"All","Image","Audio","AssetMetadata"}
         local kindButtons={}
         for i,k in ipairs(kinds)do
-            kindButtons[i]=button(typebar,"BrowserType"..k,k,i==2 and "image" or i==3 and "music" or "layout-grid",function()
+            kindButtons[i]=button(typebar,"BrowserType"..k,k=="AssetMetadata" and "Asset ID" or k,i==2 and "image" or i==3 and "music" or i==4 and "search" or "layout-grid",function()
                 kind=k
-                navGo(mode,true)
+                navGo(k=="AssetMetadata" and "Search" or mode,true)
             end)
         end
         local viewButton=button(typebar,"BrowserView","List","list",function()
@@ -32873,7 +32907,9 @@ do
         end
         local function permitted(item)
             return not dead and mounted==old and api.PolicyReadOnly~=true and loc.CharacterArt.visibleTree(root)
-                and (not item or tools.allowed(item.kind))
+                and (not item or ((item.kind=="Decal" or item.kind=="Video" or item.kind=="Fonts")
+                    and item.metadataOnly==true and item.metadataScope=="AssetMetadata" and tools.allowed("AssetMetadata")
+                    or (item.kind=="Image" or item.kind=="Audio") and tools.allowed(item.kind)))
         end
         -- Pure Native UI manual copy. Never uses or reports a direct OS
         -- clipboard write, never performs a network request.
@@ -32937,7 +32973,7 @@ do
             if not ids or copyRecord~=item then clearIdentifierCopy()end
         end
         local function usable(item)
-            return permitted(item) and item~=nil and item.metadataOnly~=true
+            return permitted(item) and item~=nil and (item.kind=="Image" or item.kind=="Audio") and item.metadataOnly~=true
                 and (item.kind~="Audio" or (item.source~="Roblox" and item.source~="Roblox trending") or item.endorsement=="Endorsed")
         end
         local previewButton=button(details,"BrowserPreview","Preview image","image",function()
@@ -33086,8 +33122,8 @@ do
             if item.audioType then detailText.Text=detailText.Text.."\nAudio type: "..item.audioType end
             if item.endorsement then detailText.Text=detailText.Text.."\nEndorsement: "..item.endorsement end
             if type(item.tags)=="table" and #item.tags>0 then detailText.Text=detailText.Text.."\nTags: "..table.concat(item.tags,", ")end
-            mediaIcon.Image=loc.ResolveArcsenIcon(item.kind=="Image" and "image" or "music") or ""
-            previewStatus.Text=item.kind=="Image" and "Image has not been loaded." or (item.metadataOnly and "Endorsement not supplied. Metadata only; use, save and favorite unavailable." or "Use opens the native audio player; media access is not verified.")
+            mediaIcon.Image=loc.ResolveArcsenIcon((item.kind=="Image" or item.kind=="Decal") and "image" or item.kind=="Video" and "video" or item.kind=="Fonts" and "type" or "music") or ""
+            previewStatus.Text=item.metadataScope=="AssetMetadata" and ("Metadata only; use, save and favorite unavailable."..(item.kind=="Decal" and " Texture ID unavailable." or "")) or item.kind=="Image" and "Image has not been loaded." or (item.metadataOnly and "Endorsement not supplied. Metadata only; use, save and favorite unavailable." or "Use opens the native audio player; media access is not verified.")
             refresh(false)
         end
         local function buildTiles()
@@ -33098,7 +33134,7 @@ do
             local width=list.AbsoluteSize.X/loc.API.LayoutUnits.scale(list)
             local cols=view=="Grid" and (width>=540 and 3 or width>=245 and 2 or 1) or 1
             if mode=="History" then cols=1 end
-            local expandedAudio=(mode=="Discover" or nativeMode) and kind~="Image"
+            local expandedAudio=(mode=="Discover" or nativeMode) and kind~="Image" and kind~="AssetMetadata"
             local h=cols==1 and (expandedAudio and 78 or 48) or (expandedAudio and 132 or 100)
             local n=0
             for i=first,last do
@@ -33111,7 +33147,7 @@ do
                 end)
                 b.Text="";b.RichText=false;b.Size=UDim2.new(1/cols,-5,0,h)
                 b.Position=UDim2.new(((n-1)%cols)/cols,2,0,y)
-                local glyph=icon(b,"AssetIcon",item.kind=="Image" and "image" or item.kind=="History" and "history" or "music",cols==1 and 30 or 38)
+                local glyph=icon(b,"AssetIcon",(item.kind=="Image" or item.kind=="Decal") and "image" or item.kind=="Video" and "video" or item.kind=="Fonts" and "type" or item.kind=="History" and "history" or "music",cols==1 and 30 or 38)
                 glyph.Position=cols==1 and UDim2.fromOffset(8,8) or UDim2.new(0.5,-19,0,8)
                 local pic=gui(b,"AssetThumbnail","ImageLabel");pic.Image="";pic.BackgroundTransparency=1
                 pic.ScaleType=Enum.ScaleType.Fit;pic.Visible=false;pic.Size=glyph.Size;pic.Position=glyph.Position
@@ -33173,8 +33209,9 @@ do
             go.Position=UDim2.new(1,-92,0,0);go.Size=UDim2.fromOffset(44,36)
             filterButton.Position=UDim2.new(1,-44,0,0);filterButton.Size=UDim2.fromOffset(44,36)
             typebar.Position=UDim2.fromOffset(4,42);typebar.Size=UDim2.new(1,-8,0,32)
-            for i,b in ipairs(kindButtons)do b.Position=UDim2.new((i-1)/4,2,0,0);b.Size=UDim2.new(0.25,-4,1,0)end
-            viewButton.Position=UDim2.new(0.75,2,0,0);viewButton.Size=UDim2.new(0.25,-4,1,0)
+            local segment=1/(#kindButtons+1)
+            for i,b in ipairs(kindButtons)do b.Position=UDim2.new((i-1)*segment,2,0,0);b.Size=UDim2.new(segment,-4,1,0)end
+            viewButton.Position=UDim2.new(#kindButtons*segment,2,0,0);viewButton.Size=UDim2.new(segment,-4,1,0)
             local footerH=height>=460 and 96 or 76
             for _,panel in ipairs({list,filter})do panel.Position=UDim2.fromOffset(4,78);panel.Size=UDim2.new(1,-8,1,-78-footerH-4)end
             for _,panel in ipairs({details,diagnosticPage})do panel.Position=UDim2.fromOffset(3,headerPad);panel.Size=UDim2.new(1,-6,1,-headerPad-3)end
@@ -33188,10 +33225,10 @@ do
             if lastWidth~=width or lastHeight~=height then lastWidth=width;lastHeight=height;if refresh and not detailsOpen and not diagOpen then refresh(true)end end
         end
         showDiagnostics=function()
-            local scope=detailsOpen and selected and selected.kind or (kind=="Image" and "Image" or "Audio")
+            local scope=detailsOpen and selected and (selected.metadataScope or selected.kind) or ((kind=="Image" or kind=="AssetMetadata") and kind or "Audio")
             local d=pendingScope==scope and native.lastDiagnostic(scope) or viewDiagnostic
             if not d or d.scope~=scope then d={scope=scope,stage="Idle",code="NOT_TESTED",detail="No native request for the current view."}end
-            diagnostics.Text="Native Roblox API · "..scope.."\nStage: "..d.stage.."\nStatus: "..d.code.."\n\n"..d.detail.."\n\nImage: exact Roblox Image ID online; keyword matching in Saved Library. Media access and load are not established by metadata."
+            diagnostics.Text="Native Roblox API · "..scope.."\nStage: "..d.stage.."\nStatus: "..d.code.."\n\n"..d.detail.."\n\nImage: exact Roblox Image ID online; keyword matching in Saved Library. Asset ID: exact Decal / Video / FontFamily metadata only. Media access and load are not established by metadata."
         end
         refresh=function(rebuild)
             if dead then return end
@@ -33208,9 +33245,9 @@ do
             setCaption(viewButton,view=="Grid" and "List" or "Grid")
             local viewIcon=viewButton:FindFirstChild("LucideIcon")
             if viewIcon then viewIcon.Image=loc.ResolveArcsenIcon(view=="Grid" and "list" or "layout-grid") or "" end
-            input.PlaceholderText=mode=="Search" and kind=="Image" and "Image ID / saved name" or "Search assets..."
+            input.PlaceholderText=mode=="Search" and kind=="AssetMetadata" and "Decal, Video or Font ID" or mode=="Search" and kind=="Image" and "Image ID / saved name" or "Search assets..."
             go.Active=not waiting;go.Interactable=not waiting;setCaption(go,waiting and "Wait" or "Go")
-            local online=mode=="Search" and kind~="Image"
+            local online=mode=="Search" and kind~="Image" and kind~="AssetMetadata"
             savedFilters.Visible=not online;localSorts.Visible=not online;scriptCategories.Visible=mode=="InScript"
             audioFilters.Visible=online;durationFilters.Visible=online;sortFilters.Visible=online;advanced.Visible=online
             durationCustom.Visible=draft.duration=="Custom"
@@ -33247,6 +33284,7 @@ do
             stop();mode="Discover";detailsOpen=false;filterOpen=false;diagOpen=false
             mergeDiscover();status.Text=#discoverCache>0 and "Roblox trending" or "No online discovery results";refresh(true)
             if kind=="Image" then status.Text="Online Image discovery unavailable · Search by Image ID";return end
+            if kind=="AssetMetadata" then status.Text="Asset ID lookup · Decal, Video, Fonts";return end
             if not tools.allowed("Audio") or (discoverAttempted and not force) then return end
             waiting=true;pendingScope="Audio";status.Text="Checking Roblox...";refresh(false)
             local sequence=serial
@@ -33270,7 +33308,7 @@ do
             if mode=="Search" then
                 if kind=="All" then kind="Audio"end
                 rows=localRows(input.Text,kind,localFilter)
-                status.Text=kind=="Image" and "Saved image names or exact Roblox Image ID" or "Audio keyword · tap Search for Roblox results"
+                status.Text=kind=="AssetMetadata" and (tools.allowed("AssetMetadata") and "Exact Decal, Video or Font ID · metadata only" or "Enable Asset ID metadata lookup in Native Permissions") or kind=="Image" and "Saved image names or exact Roblox Image ID" or "Audio keyword · tap Search for Roblox results"
             elseif mode=="History" then
                 rows={}
                 for _,entry in ipairs(native.history())do rows[#rows+1]={title=entry.query,kind="History",scope=entry.scope,source=entry.scope.." query"}end
@@ -33291,7 +33329,7 @@ do
             filterOpen=false;diagOpen=false;detailsOpen=false;rows={};status.Text="Searching Roblox...";waiting=true
             local sequence=serial
             local scope=kind;pendingScope=scope;refresh(true)
-            local provider=kind=="Image" and native.lookupImage or native.start
+            local provider=kind=="AssetMetadata" and native.lookupMetadata or kind=="Image" and native.lookupImage or native.start
             local handle,reason=provider(q,function(result,message,nextPage)
                 if dead or sequence~=serial then return end
                 waiting=false;pendingScope=nil;viewDiagnostic=native.lastDiagnostic(scope)
@@ -33301,12 +33339,12 @@ do
                     status.Text=message
                 else
                     rows=localRows(q,scope,localFilter);nativeMode=false
-                    status.Text=message.." · Saved fallback"
+                    status.Text=scope=="AssetMetadata" and message or message.." · Saved fallback"
                 end
                 refresh(true)
             end,filters)
             if handle then cancel=handle;native.remember(q,scope)
-            else waiting=false;pendingScope=nil;viewDiagnostic=native.lastDiagnostic(scope);rows=localRows(q,scope,localFilter);status.Text=(reason or "Unavailable").." · "..#rows.." saved matches";refresh(true)end
+            else waiting=false;pendingScope=nil;viewDiagnostic=native.lastDiagnostic(scope);rows=localRows(q,scope,localFilter);status.Text=scope=="AssetMetadata" and (reason or "Unavailable") or (reason or "Unavailable").." · "..#rows.." saved matches";refresh(true)end
         end
         old.dispose=function()
             dead=true;stop();clearPreview();clearIdentifierCopy()
@@ -33336,7 +33374,7 @@ do
             end
         end)
         old.unwatch={}
-        for _,scope in ipairs({"Audio","Image","Reset"})do
+        for _,scope in ipairs({"Audio","Image","AssetMetadata","Reset"})do
             old.unwatch[#old.unwatch+1]=tools.watch(scope,function()
                 if not dead then
                     stop();clearPreview();mode="Discover";detailsOpen=false;filterOpen=false;diagOpen=false;selected=nil
@@ -34122,12 +34160,12 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
     info.Name="NativeScopeInfo"; info.Size=UDim2.new(1,0,0,60)
     info.BackgroundTransparency=1; info.TextWrapped=true; info.RichText=false
     info.TextColor3=Color3.fromRGB(225,235,247); info.TextSize=13
-    info.Text="These controls apply only to Arcsen's native previews and owned UI inspector. They do not grant AI, network, camera or file access."; info.Parent=frame
+    info.Text="These controls apply to native previews, exact-ID metadata and the owned UI inspector. They do not grant AI, network, camera or file access."; info.Parent=frame
     addset("NativePermissions","Native Permissions",130,190,255,function(panel)
         ListLayout(panel,0,5,"HLeft","VTop","SLayout","FillV")
         local rows,unwatch={},{}
-        for _,scope in ipairs({"Image","Audio","Inspector"}) do
-            rows[scope]=o(panel,nil,scope=="Image" and "Image preview" or (scope=="Audio" and "Audio playback permission" or "Owned UI inspection"),false,true,"On",false,false,nil,nil,function(_,source)
+        for _,scope in ipairs({"Image","Audio","Inspector","AssetMetadata"}) do
+            rows[scope]=o(panel,nil,scope=="Image" and "Image preview" or scope=="Audio" and "Audio playback permission" or scope=="AssetMetadata" and "Asset ID metadata lookup" or "Owned UI inspection",false,true,"On",false,false,nil,nil,function(_,source)
                 if source=="button" then tools.setAllowed(scope,not tools.allowed(scope)) end
             end)
             rows[scope].SetToggle(tools.allowed(scope))
