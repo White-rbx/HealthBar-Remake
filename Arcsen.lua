@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.6.17 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.6.18 ",
 	channel = "Development",
 	logs = [[
 (Pre: 19/12/2026) Pre.5.8: Pet response-status projection and owned gradient, opt-in character action sounds; Android acceptance pending.
@@ -32764,14 +32764,20 @@ do
     end
     function search.start(raw,callback,filters)
         local q,config=search.query(raw),search.filters(filters)
-        if not q then diagnostic("Audio","Parameters","INVALID_REQUEST","Enter a valid keyword (1–80 bytes).");return nil,"Enter a keyword (1–80 bytes)." end
+        local blank=type(raw)=="string" and #raw<=80 and not raw:find("[%c]") and not raw:match("%S")
+        if not q and not blank then diagnostic("Audio","Parameters","INVALID_REQUEST","Enter a valid optional query (up to 80 bytes).");return nil,"Invalid query (up to 80 bytes)." end
         if not config then diagnostic("Audio","Parameters","INVALID_REQUEST","Unsupported audio filter.");return nil,"Unsupported audio filter." end
+        -- Empty input deliberately leaves SearchKeyword unset; no synthetic keyword.
+        if blank and config.sort=="Relevance" then config.sort="Trending" end
         return audioRequest(q,callback,config)
     end
-    -- Attempt one documented Trending-sort request with no keyword; engine support for
-    -- a keywordless search is not assumed. The caller retains the saved-library fallback.
-    function search.discover(callback)
-        return audioRequest(nil,callback,search.filters({sort="Trending"}))
+    -- Native keywordless request with the selected audio filters. Support on
+    -- the actual engine is not assumed; diagnostics report real results.
+    function search.discover(callback,filters)
+        local config=search.filters(filters)
+        if not config then diagnostic("Audio","Parameters","INVALID_REQUEST","Unsupported audio filter.");return nil,"Unsupported audio filter." end
+        if config.sort=="Relevance" then config.sort="Trending" end
+        return audioRequest(nil,callback,config)
     end
     function search.lookupMetadata(raw,callback,expectedKind)
         local scope="AssetMetadata"
@@ -32912,6 +32918,30 @@ do
         local decal=kind=="Decal"
         return {asset=asset,decal=decal,texture=decal and item.textureVerified==true and exact(item.textureId) or nil}
     end
+    -- Order is independent of provider response order. Keep every result;
+    -- empty sections are omitted and unfamiliar kinds remain in Other.
+    local categoryOrder={"Image","Audio","Decal","Video","Fonts","Other"}
+    function page.groupResults(items)
+        local groups,byKind={},{}
+        for _,key in ipairs(categoryOrder)do byKind[key]={kind=key,items={}}end
+        for _,item in ipairs(items)do
+            local group=byKind[item.kind] or byKind.Other
+            group.items[#group.items+1]=item
+        end
+        for _,key in ipairs(categoryOrder)do if #byKind[key].items>0 then groups[#groups+1]=byKind[key]end end
+        return groups
+    end
+    -- Merge real results with matching local records, without claiming that
+    -- local records were returned by the online provider.
+    function page.mergeResults(primary,localItems)
+        local result,seen={},{}
+        for _,items in ipairs({primary,localItems})do
+            for _,item in ipairs(items)do
+                if item.key and not seen[item.key] then seen[item.key]=true;result[#result+1]=item end
+            end
+        end
+        return result
+    end
     local function mount()
         if mounted then return true end
         if api.PolicyReadOnly==true or api.EditingMessage or not c_fr.Parent or not c_input.Parent then return false end
@@ -32946,7 +32976,8 @@ do
         local selected,detailsOpen,filterOpen,diagOpen=nil,false,false,false
         local scrollPosition=Vector2.new(0,0)
         local previewEpoch,previewConnection=0,nil
-        local tiles={}
+        local tiles,sectionHeaders={},{}
+        local categoryFocus,categoryScroll=nil,nil
         local rowLimit=12
         local refresh,run,choose,showDiagnostics,layout,discover,navGo,list
         local header=gui(root,"BrowserHeader")
@@ -32957,6 +32988,9 @@ do
                 if previewConnection then previewConnection:Disconnect();previewConnection=nil end
                 refresh(false);list.CanvasPosition=scrollPosition
             elseif filterOpen then filterOpen=false;refresh(false)
+            elseif categoryFocus then
+                categoryFocus=nil;refresh(true)
+                if categoryScroll then list.CanvasPosition=categoryScroll;categoryScroll=nil end
             else page.close()end
         end,true)
         local title=textLabel(header,"BrowserTitle","Asset Browser",18)
@@ -33046,16 +33080,18 @@ do
         field(advanced,"creator","Creator name (current result page only)","Optional")
         local filterError=textLabel(filter,"BrowserFilterError","",13);filterError.Size=UDim2.new(1,-6,0,0);filterError.AutomaticSize=Enum.AutomaticSize.Y
         local apply=button(filter,"BrowserApplyFilters","Apply","filter",function()
+            if waiting then filterError.Text="Wait for the current search to finish.";return end
             for k,box in pairs(filterInputs)do draft[k]=box.Text end
             local config=native.filters(draft)
             if not config and effectiveScope(draftKind,input.Text)~="Audio" then config=filters end
             if not config then filterError.Text="Invalid filter: seconds must be 0–86400, min ≤ max, names at most 80 bytes.";return end
             filterError.Text="";filters=config;localFilter=draftLocal;localSort=draftSort;scriptCategory=draftCategory
-            local changed=kind~=draftKind;kind=draftKind
+            kind=draftKind
             filterOpen=false
-            if changed then
-                navGo(mode=="Discover" and extraType(kind) and "Search" or mode,true)
-            elseif mode=="Search" and input.Text:match("%S") then run()else navGo(mode,true)end
+            categoryFocus=nil
+            if mode=="Discover" then clearCache();discover(true)
+            elseif mode=="Search" then run()
+            else navGo(mode,true)end
         end);apply.Size=UDim2.new(1,-6,0,38)
         local clear=button(filter,"BrowserClearFilters","Reset all","refresh-cw",function()
             draft=native.filters();draftLocal="All";draftSort="NameAZ";draftCategory="All";draftKind="All"
@@ -33295,12 +33331,12 @@ do
         status.TextXAlignment=Enum.TextXAlignment.Left;status.TextYAlignment=Enum.TextYAlignment.Top
         status.AutomaticSize=Enum.AutomaticSize.Y;status.Size=UDim2.new(1,-6,0,0)
         local prev=button(footer,"BrowserPrev","Prev",nil,function()
-            if waiting then return end
+            if waiting or categoryFocus and categoryFocus~="Audio" then return end
             if nativeMode and current>1 then current=current-1;rows=nativePages[current];viewDiagnostic=pageDiagnostics[current];status.Text="Roblox · page "..current;refresh(true)
             elseif not nativeMode and localPage>1 then localPage=localPage-1;refresh(true)end
         end)
         local nextButton=button(footer,"BrowserNext","Next",nil,function()
-            if waiting then return end
+            if waiting or categoryFocus and categoryFocus~="Audio" or not nativeMode and kind=="All" and mode~="History" then return end
             if not nativeMode then if localPage*rowLimit<#rows then localPage=localPage+1;refresh(true)end;return end
             if current<#nativePages then current=current+1;rows=nativePages[current];viewDiagnostic=pageDiagnostics[current];status.Text="Roblox · page "..current;refresh(true);return end
             if not continuation or current>=3 or #nativePages>=3 then return end
@@ -33328,6 +33364,7 @@ do
             serial=serial+1;waiting=false;pendingScope=nil;viewDiagnostic=nil
             if cancel then cancel();cancel=nil end
             continuation=nil;nativePages={};pageDiagnostics={};nativeMode=false;current=1;localPage=1
+            categoryFocus=nil;categoryScroll=nil
         end
         local function localRows(query,scope,filterMode)
             local origin=mode=="InScript" and "Script" or (mode=="Favorites" or mode=="Recent") and "Combined" or "User"
@@ -33350,13 +33387,13 @@ do
             return result
         end
         local function mergeDiscover()
-            local found,seen={},{}
+            local found={}
             for _,item in ipairs(discoverCache)do
-                if tools.allowed(item.kind) and (kind=="All" or kind==item.kind) then
-                    item.source="Roblox trending";found[#found+1]=item;seen[item.key]=true
+                if permitted(item) and (kind=="All" or kind==item.kind) then
+                    item.source="Roblox trending";found[#found+1]=item
                 end
             end
-            rows=found
+            rows=page.mergeResults(found,localRows("",kind,localFilter))
         end
         local function updateThumbnails()
             if dead or detailsOpen or diagOpen or not permitted() or not list.Visible then return end
@@ -33391,25 +33428,28 @@ do
         end
         local function buildTiles()
             for _,tile in ipairs(tiles)do tile.button:Destroy()end
-            tiles={}
+            for _,headerButton in ipairs(sectionHeaders)do headerButton:Destroy()end
+            tiles={};sectionHeaders={}
+            local grouped=kind=="All" and mode~="History"
+            local visibleRows={}
             local first,last=1,#rows
-            if not nativeMode then first=(localPage-1)*rowLimit+1;last=math.min(localPage*rowLimit,#rows)end
+            if not nativeMode and not grouped then first=(localPage-1)*rowLimit+1;last=math.min(localPage*rowLimit,#rows)end
+            for i=first,last do visibleRows[#visibleRows+1]=rows[i]end
+            local groups=grouped and page.groupResults(visibleRows) or {{kind=kind,items=visibleRows}}
             local width=list.AbsoluteSize.X/loc.API.LayoutUnits.scale(list)
             local cols=view=="Grid" and (width>=540 and 3 or width>=245 and 2 or 1) or 1
             if mode=="History" then cols=1 end
-            local expandedAudio=(mode=="Discover" or nativeMode) and kind~="Image" and not extraType(kind)
-            local h=cols==1 and (expandedAudio and 78 or 48) or (expandedAudio and 132 or 100)
-            local n=0
-            for i=first,last do
-                local item=rows[i];n=n+1
-                local y=math.floor((n-1)/cols)*(h+4)
+            local n,yBase=0,0
+            local function tileFor(item,index,h)
+                n=n+1
+                local y=yBase+math.floor((index-1)/cols)*(h+4)
                 local b=button(list,"BrowserResult"..n,item.title,nil,function()
                     if item.kind=="History" then
                         adjustingInput=true;input.Text=item.title;adjustingInput=false;mode="Search";kind=item.scope=="AssetMetadata" and "All" or item.scope or "Audio";run()
                     else choose(item)end
                 end)
                 b.Text="";b.RichText=false;b.Size=UDim2.new(1/cols,-5,0,h)
-                b.Position=UDim2.new(((n-1)%cols)/cols,2,0,y)
+                b.Position=UDim2.new(((index-1)%cols)/cols,2,0,y)
                 local glyph=icon(b,"AssetIcon",(item.kind=="Image" or item.kind=="Decal") and "image" or item.kind=="Video" and "video" or item.kind=="Fonts" and "type" or item.kind=="History" and "history" or "music",cols==1 and 30 or 38)
                 glyph.Position=cols==1 and UDim2.fromOffset(8,8) or UDim2.new(0.5,-19,0,8)
                 local pic=gui(b,"AssetThumbnail","ImageLabel");pic.Image="";pic.BackgroundTransparency=1
@@ -33430,13 +33470,34 @@ do
                     if pic.Parent and not dead then updateThumbnails()end
                 end)
             end
+            for _,group in ipairs(groups)do
+                if not categoryFocus or group.kind==categoryFocus then
+                    if grouped and not categoryFocus then
+                        local key=group.kind
+                        local heading=button(list,"BrowserSection"..key,key.."  ·  "..#group.items.."   >",nil,function()
+                            if waiting or not permitted() then return end
+                            categoryFocus=key;categoryScroll=list.CanvasPosition;refresh(true)
+                        end)
+                        heading.Position=UDim2.fromOffset(2,yBase);heading.Size=UDim2.new(1,-6,0,36)
+                        heading.TextXAlignment=Enum.TextXAlignment.Left
+                        heading.BackgroundColor3=Color3.fromRGB(39,53,67)
+                        sectionHeaders[#sectionHeaders+1]=heading
+                        yBase+=40
+                    end
+                    local expanded=group.kind=="Audio" and (mode=="Discover" or nativeMode)
+                    local h=cols==1 and (expanded and 78 or 48) or (expanded and 132 or 100)
+                    for index,item in ipairs(group.items)do tileFor(item,index,h)end
+                    yBase+=math.ceil(#group.items/cols)*(h+4)
+                    if grouped and not categoryFocus then yBase+=8 end
+                end
+            end
             if n==0 then
                 local b=button(list,"BrowserEmpty","No matching assets",nil,function()end)
                 b.Size=UDim2.new(1,-6,0,42);b.Active=false;b.Interactable=false
                 tiles[#tiles+1]={button=b,item={kind="Empty"},picture=gui(b,"EmptyPicture","ImageLabel"),symbol=gui(b,"EmptySymbol","ImageLabel"),y=0,height=42}
                 tiles[1].picture.Visible=false;tiles[1].symbol.Visible=false
             end
-            list.CanvasSize=UDim2.fromOffset(0,math.max(44,math.ceil(n/cols)*(h+4)))
+            list.CanvasSize=UDim2.fromOffset(0,math.max(44,yBase))
             list.CanvasPosition=Vector2.new(0,0)
             updateThumbnails()
         end
@@ -33494,7 +33555,7 @@ do
             if dead then return end
             nav.Visible=not detailsOpen and not diagOpen;main.Visible=not detailsOpen and not diagOpen
             details.Visible=detailsOpen and not diagOpen;diagnosticPage.Visible=diagOpen
-            title.Text=diagOpen and "API diagnostics" or detailsOpen and "Asset details" or "Asset Browser"
+            title.Text=diagOpen and "API diagnostics" or detailsOpen and "Asset details" or categoryFocus and (categoryFocus.." · "..mode) or "Asset Browser"
             if not detailsOpen then clearPreview()end
             refreshIdentifierCopy()
             list.Visible=not filterOpen and not diagOpen
@@ -33504,7 +33565,7 @@ do
             setCaption(viewButton,view=="Grid" and "List" or "Grid")
             local viewIcon=viewButton:FindFirstChild("LucideIcon")
             if viewIcon then viewIcon.Image=loc.ResolveArcsenIcon(view=="Grid" and "list" or "layout-grid") or "" end
-            input.PlaceholderText=mode=="Search" and extraType(kind) and (kind.." Asset ID") or mode=="Search" and kind=="Image" and "Image ID / saved name" or "Search assets or ID..."
+            input.PlaceholderText=mode=="Search" and extraType(kind) and (kind.." Asset ID / saved name") or mode=="Search" and kind=="Image" and "Image ID / saved name" or "Search assets or ID (optional)..."
             go.Active=not waiting;go.Interactable=not waiting;setCaption(go,waiting and "Wait" or "Go")
             local online=mode=="Search" and effectiveScope(filterOpen and draftKind or kind,input.Text)=="Audio"
             savedFilters.Visible=not online;localSorts.Visible=not online;scriptCategories.Visible=mode=="InScript"
@@ -33545,22 +33606,25 @@ do
                 favorite.Visible=canFavorite;favorite.Active=canFavorite;favorite.Interactable=canFavorite
                 setCaption(favorite,existing and existing.favorite and "Unfavorite" or "Favorite")
             end
-            local total=nativeMode and math.max(1,#nativePages) or math.max(1,math.ceil(#rows/rowLimit))
-            local index=nativeMode and current or localPage
+            local groupedLocal=not nativeMode and kind=="All" and mode~="History"
+            local total=nativeMode and math.max(1,#nativePages) or groupedLocal and 1 or math.max(1,math.ceil(#rows/rowLimit))
+            local index=nativeMode and current or groupedLocal and 1 or localPage
+            local categoryPage=not categoryFocus or categoryFocus=="Audio"
             countLabel.Text=tostring(index).."/"..tostring(total)..(continuation and "+" or "")
             if nativeMode and continuation then countLabel.Text=tostring(index).."/3 max" end
-            prev.Active=not waiting and index>1;prev.Interactable=prev.Active
-            nextButton.Active=not waiting and (index<total or nativeMode and index<3 and continuation~=nil);nextButton.Interactable=nextButton.Active
+            if not categoryPage then countLabel.Text="Category" end
+            prev.Active=not waiting and categoryPage and index>1;prev.Interactable=prev.Active
+            nextButton.Active=not waiting and categoryPage and (index<total or nativeMode and index<3 and continuation~=nil);nextButton.Interactable=nextButton.Active
             filterButton.Active=mode~="History";filterButton.Interactable=filterButton.Active
             if rebuild then buildTiles()elseif not detailsOpen then updateThumbnails()end
         end
         discover=function(force)
             stop();mode="Discover";detailsOpen=false;filterOpen=false;diagOpen=false
-            mergeDiscover();status.Text=#discoverCache>0 and "Roblox trending" or "No online discovery results"
-            if #rows>0 then nativeMode=true;nativePages={rows} end
+            mergeDiscover();status.Text=#discoverCache>0 and "Roblox trending + saved matches" or "Saved assets · online results not loaded"
+            if #discoverCache>0 then nativeMode=true;nativePages={rows} end
             refresh(true)
-            if kind=="Image" then status.Text="Online Image discovery unavailable · Search by Image ID";return end
-            if extraType(kind) then status.Text=kind.." ID lookup · metadata only";return end
+            if kind=="Image" then status.Text="Saved Images · online lookup by exact Image ID";return end
+            if extraType(kind) then status.Text="Saved "..kind.." · online lookup by exact Asset ID";return end
             if not tools.allowed("Audio") or (discoverAttempted and not force) then return end
             waiting=true;pendingScope="Audio";status.Text="Checking Roblox...";refresh(false)
             local sequence=serial
@@ -33570,9 +33634,9 @@ do
                 if result then discoverCache=result else discoverCache={} end
                 mergeDiscover()
                 if result then nativeMode=true;nativePages={rows};pageDiagnostics={viewDiagnostic};current=1;continuation=nextPage end
-                status.Text=result and #result>0 and ("Roblox trending · "..message) or message
+                status.Text=result and ("Roblox · "..message.." · Saved matches included") or (message.." · Saved assets")
                 refresh(true)
-            end)
+            end,filters)
             if handle then discoverAttempted=true;cancel=handle
             else waiting=false;pendingScope=nil;viewDiagnostic=native.lastDiagnostic("Audio");status.Text=reason or "Discovery unavailable";refresh(false)end
         end
@@ -33584,7 +33648,7 @@ do
             if mode=="Discover" then discover(false);return end
             if mode=="Search" then
                 rows=localRows(input.Text,kind,localFilter)
-                status.Text=extraType(kind) and (tools.allowed("AssetMetadata") and ("Exact "..kind.." ID · metadata only") or "Enable Asset ID metadata lookup in Native Permissions") or kind=="Image" and "Saved image names or exact Roblox Image ID" or kind=="All" and "Audio keywords / exact Image, Decal, Video, Font IDs" or "Audio keyword · tap Search for Roblox results"
+                status.Text=extraType(kind) and (tools.allowed("AssetMetadata") and ("Exact "..kind.." ID · metadata only") or "Enable Asset ID metadata lookup in Native Permissions") or kind=="Image" and "Saved image names or exact Roblox Image ID" or kind=="All" and "Optional query · online Audio + saved categories · exact ID lookup" or "Optional Audio query · tap Search"
             elseif mode=="History" then
                 rows={}
                 for _,entry in ipairs(native.history())do rows[#rows+1]={title=entry.query,kind="History",scope=entry.scope,source=entry.scope.." query"}end
@@ -33600,19 +33664,27 @@ do
             if mode=="History" then mode="Search"end
             local q=input.Text
             if mode=="Library" or mode=="InScript" or mode=="Favorites" or mode=="Recent" then navGo(mode,true);return end
-            if not q:match("%S") then discover(false);return end
+            if mode=="Discover" and not q:match("%S") then discover(true);return end
             stop();mode="Search"
-            filterOpen=false;diagOpen=false;detailsOpen=false;rows={};status.Text="Searching Roblox...";waiting=true
+            filterOpen=false;diagOpen=false;detailsOpen=false
+            local saved=localRows(q,kind,localFilter)
+            rows=saved
+            local scope=effectiveScope(kind,q)
+            if not q:match("%S") and scope~="Audio" then
+                status.Text="Saved "..kind.." · online lookup requires Asset ID";refresh(true);return
+            end
+            status.Text="Searching Roblox · saved matches shown...";waiting=true
             local sequence=serial
-            local scope=effectiveScope(kind,q);pendingScope=scope;refresh(true)
+            pendingScope=scope;refresh(true)
             local provider=scope=="AssetMetadata" and native.lookupMetadata or scope=="Image" and native.lookupImage or native.start
             local handle,reason=provider(q,function(result,message,nextPage)
                 if dead or sequence~=serial then return end
                 waiting=false;pendingScope=nil;viewDiagnostic=native.lastDiagnostic(scope)
                 if result and (#result>0 or nextPage) then
                     for _,item in ipairs(result)do item.source="Roblox"end
-                    rows=result;nativeMode=true;nativePages={rows};pageDiagnostics={viewDiagnostic};current=1;continuation=nextPage
-                    status.Text=message
+                    if kind=="All" then rows=page.mergeResults(result,localRows(q,kind,localFilter)) else rows=result end
+                    nativeMode=true;nativePages={rows};pageDiagnostics={viewDiagnostic};current=1;continuation=nextPage
+                    status.Text=message..(kind=="All" and " · Saved matches included" or "")
                 else
                     rows=localRows(q,kind,localFilter);nativeMode=false
                     status.Text=scope=="AssetMetadata" and message or message.." · Saved fallback"
@@ -33637,7 +33709,6 @@ do
         connections[#connections+1]=input.FocusLost:Connect(function(enter)if enter then run()end end)
         connections[#connections+1]=input:GetPropertyChangedSignal("Text"):Connect(function()
             if adjustingInput then return end
-            if input.Text=="" and mode=="Search" then discover(false);return end
             if mode=="Search" then
                 local wasWaiting=waiting;stop()
                 rows=localRows(input.Text,kind,localFilter)
