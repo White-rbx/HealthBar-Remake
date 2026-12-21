@@ -1,5 +1,5 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.6.16 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.6.17 ",
 	channel = "Development",
 	logs = [[
 (Pre: 19/12/2026) Pre.5.8: Pet response-status projection and owned gradient, opt-in character action sounds; Android acceptance pending.
@@ -32589,7 +32589,7 @@ do
         local config=search.filters(filters)
         if type(page)~="table" or not config or (#page==0 and next(page)~=nil) then return nil end
         local range=durationRange(config)
-        local stats={raw=#page,inspected=math.min(#page,40),invalid=0,notEndorsed=0,missingEndorsement=0,unknownDisplayed=0,endorsedDisplayed=0,duration=0,duplicate=0,limited=0,creator=0}
+        local stats={raw=#page,inspected=#page,invalid=0,notEndorsed=0,missingEndorsement=0,unknownDisplayed=0,endorsedDisplayed=0,duration=0,duplicate=0,limited=0,creator=0}
         for i=1,stats.inspected do
             local v=page[i]
             if type(v)~="table" then stats.invalid=stats.invalid+1
@@ -32690,7 +32690,11 @@ do
             if lookupID then
                 if scope=="AssetMetadata" then
                     local item=search.normalizeMetadata(page,lookupID)
-                    if not item or (expectedKind and expectedKind~="All" and item.kind~=expectedKind) then diagnostic(scope,"Parsing","NO_MATCH","Expected matching Decal, Video or FontFamily asset metadata.");callback({},"No supported Decal, Video or FontFamily metadata for this ID and type.");return end
+                    if not item and expectedKind=="All" and allowed("Image") then
+                        item=search.normalizeImage(page,lookupID)
+                        if item then item.metadataScope="AssetMetadata" end
+                    end
+                    if not item or (expectedKind and expectedKind~="All" and item.kind~=expectedKind) then diagnostic(scope,"Parsing","NO_MATCH","Expected matching Image, Decal, Video or FontFamily asset metadata.");callback({},"No supported asset metadata for this ID and type (check Asset Type and Native Permissions).");return end
                     diagnostic(scope,"Parsing","OK",item.kind.." metadata validated; media access and Texture ID are not verified.")
                     callback({item},"Roblox · "..item.kind.." metadata found (metadata only).")
                     return
@@ -32705,12 +32709,12 @@ do
             if not items then diagnostic(scope,"Parsing","SCHEMA_ERROR","Response is not a supported audio result list.");callback(nil,"Roblox returned an unsupported result.");return end
             local code=#items>0 and "OK" or stats.raw==0 and "EMPTY_RESPONSE" or "FILTERED_EMPTY"
             local detail=string.format("Received: %d | Inspected: %d | Displayed: %d\nNot endorsed (excluded): %d | Missing endorsement: %d\nMetadata-only displayed: %d | Endorsed displayed: %d\nInvalid: %d | Duration: %d | Duplicate: %d | Display limit: %d | Creator: %d | Uninspected: %d\nMore pages: %s. Media load not verified.",
-                stats.raw,stats.inspected,#items,stats.notEndorsed,stats.missingEndorsement,stats.unknownDisplayed,stats.endorsedDisplayed,stats.invalid,stats.duration,stats.duplicate,stats.limited,stats.creator,stats.raw-stats.inspected,more and "Yes" or "No")
+                stats.raw,stats.inspected,#items,stats.notEndorsed,stats.missingEndorsement,stats.unknownDisplayed,stats.endorsedDisplayed,stats.invalid,stats.duration,stats.duplicate,stats.limited,stats.creator,stats.raw-stats.inspected,more and (index>=3 and "Yes (3-page limit reached)" or "Yes") or "No")
             diagnostic(scope,"Parsing",code,detail)
-            -- A continuation can advance only its own native Pages object, at most four pages.
+            -- A continuation can advance only its own native Pages object, at most three pages.
             -- Consume it only once a request is admitted; never retry an uncertain advance.
             local nextPage
-            if more and index<4 then
+            if more and index<3 then
                 local consumed=false
                 nextPage=function(done)
                     if consumed then return nil,"Page already requested. Search again." end
@@ -32724,6 +32728,7 @@ do
             end
             local caption=#items>0 and ("Received: "..stats.raw.." | Displayed: "..#items..(stats.unknownDisplayed>0 and (" | Metadata only: "..stats.unknownDisplayed) or "")) or stats.raw==0 and "Roblox returned no audio results." or "Roblox results did not pass the asset filters."
             if #items==0 and nextPage then caption=caption.." Next page available." end
+            if index==3 and more then caption=caption.." · Page limit reached." end
             callback(items,caption,nextPage)
         end)
         return function()
@@ -32737,6 +32742,8 @@ do
             local params=Instance.new("AudioSearchParams")
             local ok,pages=pcall(function()
                 if q~=nil then params.SearchKeyword=q end
+                -- Request a larger native page; older clients may not expose this property.
+                pcall(function()params.MaxPageSize=50 end)
                 for _,entry in ipairs({{"artist","Artist"},{"album","Album"},{"title","Title"},{"tag","Tag"}})do
                     if config[entry[1]]~="" then params[entry[2]]=config[entry[1]] end
                 end
@@ -32769,7 +32776,7 @@ do
     function search.lookupMetadata(raw,callback,expectedKind)
         local scope="AssetMetadata"
         local id=search.imageID(raw)
-        if not id then diagnostic(scope,"Parameters","UNSUPPORTED_KEYWORD","Enter an exact Decal, Video or FontFamily asset ID. Keyword lookup is unavailable.");return nil,"Enter the exact Asset ID; keyword lookup is unavailable." end
+        if not id then diagnostic(scope,"Parameters","UNSUPPORTED_KEYWORD","Enter an exact Image (All), Decal, Video or FontFamily asset ID. Keyword lookup is unavailable.");return nil,"Enter the exact Asset ID; keyword lookup is unavailable." end
         return execute(function(mark)
             mark("Connection")
             local service=game:GetService("MarketplaceService")
@@ -33017,7 +33024,7 @@ do
         local savedFilters=choices("BrowserLocalFilter","Saved library","local",{{"All","All"},{"Loaded","Loaded"},{"Favorites","Favorites"},{"Recent","Recent"}})
         local localSorts=choices("BrowserLocalSort","Local sort","localSort",{{"NameAZ","Name A–Z"},{"NameZA","Name Z–A"},{"ID","Asset ID"},{"Recent","Recently used"}})
         local scriptCategories=choices("BrowserScriptCategory","In-Script category","category",{{"All","All"},{"Mascot","Mascot"},{"Pet","Pet"},{"Character Sounds","Character Sounds"},{"Lucide Icons","Lucide Icons"},{"Branding","Branding"}})
-        local audioFilters=choices("BrowserAudioType","Audio type","subtype",{{"All","All"},{"Music","Music"},{"SoundEffect","SFX"}})
+        local audioFilters=choices("BrowserAudioType","Audio type","subtype",{{"All","Default"},{"Music","Music"},{"SoundEffect","SFX"}})
         local durationFilters=choices("BrowserDuration","Duration","duration",{{"All","Any"},{"Short","Under 1 min"},{"Medium","1–3 min"},{"Long","Over 3 min"},{"Custom","Custom"}})
         local sortFilters=choices("BrowserSort","Sort","sort",{{"Relevance","Relevance"},{"MostUsed","Popular"},{"Trending","Trending"},{"RecentlyCreated","Newest"},{"ShortestToLongest","Shortest"},{"LongestToShortest","Longest"}})
         local advanced=gui(filter,"BrowserAdvancedFilters");advanced.Size=UDim2.new(1,-6,0,0);advanced.AutomaticSize=Enum.AutomaticSize.Y
@@ -33068,6 +33075,9 @@ do
         local mediaIcon=icon(preview,"BrowserDetailType","image",42);mediaIcon.Position=UDim2.new(0.5,-21,0.5,-21)
         local image=gui(preview,"BrowserPreviewImage","ImageLabel");image.BackgroundTransparency=1
         image.Size=UDim2.new(1,0,1,0);image.ScaleType=Enum.ScaleType.Fit;image.Visible=false;image.Image=""
+        local fontSample=textLabel(preview,"BrowserFontSample","",26)
+        fontSample.Size=UDim2.new(1,-16,1,-12);fontSample.Position=UDim2.fromOffset(8,6)
+        fontSample.Visible=false;fontSample.Active=false;fontSample.Interactable=false
         local detailText=textLabel(details,"AssetBrowserDetails","Select an asset.",16)
         detailText.Size=UDim2.new(1,-8,0,78);detailText.AutomaticSize=Enum.AutomaticSize.Y
         local previewStatus=textLabel(details,"BrowserPreviewState","",13);previewStatus.Size=UDim2.new(1,-8,0,30);previewStatus.AutomaticSize=Enum.AutomaticSize.Y
@@ -33075,6 +33085,7 @@ do
             previewEpoch=previewEpoch+1
             if previewConnection then previewConnection:Disconnect();previewConnection=nil end
             image.Image="";image.Visible=false;mediaIcon.Visible=true
+            fontSample.Visible=false;fontSample.Text=""
         end
         local function permitted(item)
             return not dead and mounted==old and api.PolicyReadOnly~=true and loc.CharacterArt.visibleTree(root)
@@ -33147,24 +33158,92 @@ do
             return permitted(item) and item~=nil and (item.kind=="Image" or item.kind=="Audio") and item.metadataOnly~=true
                 and (item.kind~="Audio" or (item.source~="Roblox" and item.source~="Roblox trending") or item.endorsement=="Endorsed")
         end
-        local previewButton=button(details,"BrowserPreview","Preview image","image",function()
-            local item=selected
-            if not item or item.kind~="Image" or not permitted(item) then return end
+        -- Only native content identifiers from the selected validated record.
+        -- Metadata permission does not authorize original decal texture or arbitrary media.
+        local fontPending=false
+        local browserAudioID
+        local function previewCurrent(item,revision)
+            return revision==previewEpoch and selected==item and detailsOpen and permitted(item)
+        end
+        local function startImagePreview(item)
+            if not permitted(item) or not tools.allowed("Image") then
+                previewStatus.Text="Image preview permission is disabled.";return
+            end
+            if item.kind~="Image" and item.kind~="Decal" then return end
+            local ids=page.identifierInfo(item)
+            if not ids then previewStatus.Text="Invalid Asset ID.";return end
             clearPreview()
-            local revision=previewEpoch;local target="rbxassetid://"..item.id
-            previewStatus.Text="Loading image...";image.Visible=true;mediaIcon.Visible=false
+            local revision=previewEpoch
+            local thumbnail=item.kind=="Decal"
+            local target=thumbnail and ("rbxthumb://type=Asset&id="..ids.asset.."&w=420&h=420") or ("rbxassetid://"..ids.asset)
+            local label=thumbnail and "Decal thumbnail" or "Image"
+            previewStatus.Text="Loading "..label:lower().."...";image.Visible=true;mediaIcon.Visible=false
             local recorded=false
             local function loaded()
-                if revision==previewEpoch and permitted(item) and image.Image==target and image.IsLoaded then
-                    previewStatus.Text="Image loaded"
-                    if not recorded then recorded=true;library.remember("Image",item.id,item.title,true)end
+                if previewCurrent(item,revision) and tools.allowed("Image") and image.Image==target and image.IsLoaded then
+                    previewStatus.Text=label.." loaded"..(thumbnail and " · Texture ID not verified." or "")
+                    if not recorded and not thumbnail then recorded=true;library.remember("Image",item.id,item.title,true)end
                 end
             end
             previewConnection=image:GetPropertyChangedSignal("IsLoaded"):Connect(loaded)
-            image.Image=target;loaded()
+            local ok=pcall(function()image.Image=target end)
+            if not ok then clearPreview();previewStatus.Text=label.." unavailable.";return end
+            loaded()
             task.delay(12,function()
-                if revision==previewEpoch and permitted(item) and not image.IsLoaded then previewStatus.Text="Image unavailable or still loading."end
+                if previewCurrent(item,revision) and not image.IsLoaded then
+                    previewStatus.Text=label.." unavailable or still loading."
+                end
             end)
+        end
+        local function startFontPreview(item)
+            if not permitted(item) or item.kind~="Fonts" then return end
+            if fontPending then previewStatus.Text="Previous font request is still running.";return end
+            local ids=page.identifierInfo(item)
+            if not ids then previewStatus.Text="Invalid font family ID.";return end
+            clearPreview()
+            local revision=previewEpoch
+            local target="rbxassetid://"..ids.asset
+            fontPending=true;previewStatus.Text="Loading font family..."
+            -- Query the engine for the family before showing a sample; never show
+            -- the default font as a successful preview when the request fails.
+            task.spawn(function()
+                local ok,info=pcall(function()return game:GetService("TextService"):GetFamilyInfoAsync(target)end)
+                fontPending=false
+                if not previewCurrent(item,revision) then return end
+                if not ok or type(info)~="table" or type(info.Faces)~="table" or #info.Faces==0 then
+                    previewStatus.Text="Font family unavailable.";return
+                end
+                local applied=pcall(function()
+                    fontSample.FontFace=Font.new(target)
+                    fontSample.Text="Hello, ABC abc 123 !?#"
+                end)
+                if not applied then previewStatus.Text="FontFace unavailable.";return end
+                mediaIcon.Visible=false;fontSample.Visible=true
+                previewStatus.Text="Font family resolved · sample requested."
+            end)
+            task.delay(12,function()
+                if previewCurrent(item,revision) and fontPending then previewStatus.Text="Font family is still loading."end
+            end)
+        end
+        local function audioPreviewState()
+            local item=selected;local audio=api.NativeAudioSession
+            if not audio or not item or item.kind~="Audio" or not detailsOpen or not usable(item) then return end
+            local state=audio.snapshot()
+            if state.id==item.id or (not state.id and browserAudioID==item.id) then previewStatus.Text=state.message end
+        end
+        local previewButton=button(details,"BrowserPreview","Preview","image",function()
+            local item=selected
+            if not item or not detailsOpen or diagOpen or not permitted(item) then return end
+            if item.kind=="Image" or item.kind=="Decal" then startImagePreview(item)
+            elseif item.kind=="Fonts" then startFontPreview(item)
+            elseif item.kind=="Audio" and usable(item) then
+                local audio=api.NativeAudioSession
+                if not audio then previewStatus.Text="Native audio player unavailable.";return end
+                browserAudioID=item.id
+                local ok,reason=audio.preview(item)
+                if not ok then previewStatus.Text=reason or "Audio preview unavailable." else previewStatus.Text=audio.snapshot().message end
+                refresh(false)
+            end
         end);previewButton.Size=UDim2.new(1,-8,0,38);previewButton.LayoutOrder=7
         local actionRow=ui.row(details,"BrowserActions",{
             {"BrowserSave","Save",function()
@@ -33172,7 +33251,7 @@ do
                 local item=selected;local existing=library.get(item.key)
                 local key,reason
                 if existing then key=existing.key else key,reason=library.add(item.kind,item.id,item.title,"",item)end
-                previewStatus.Text=key and (existing and existing.builtIn and "Already in In-Script Assets." or "Saved to library.") or (reason or "Could not save.")
+                previewStatus.Text=key and (existing and existing.builtIn and "Already in In-Script Assets." or "Saved for this session · export to preserve.") or (reason or "Could not save.")
             end},
             {"BrowserUse","Use",function()
                 local item=selected
@@ -33191,7 +33270,7 @@ do
             local item=selected
             if not canSaveMetadata(item) then return end
             local key,reason=library.add(item.kind,item.id,item.title,"",item)
-            previewStatus.Text=key and "Metadata saved for this session." or (reason or "Could not save metadata.")
+            previewStatus.Text=key and "Metadata saved for this session · export to preserve." or (reason or "Could not save metadata.")
             refresh(false)
         end)
         saveMetadata.Size=UDim2.new(1,-8,0,42);saveMetadata.LayoutOrder=9;saveMetadata.Visible=false
@@ -33224,7 +33303,7 @@ do
             if waiting then return end
             if not nativeMode then if localPage*rowLimit<#rows then localPage=localPage+1;refresh(true)end;return end
             if current<#nativePages then current=current+1;rows=nativePages[current];viewDiagnostic=pageDiagnostics[current];status.Text="Roblox · page "..current;refresh(true);return end
-            if not continuation then return end
+            if not continuation or current>=3 or #nativePages>=3 then return end
             waiting=true;pendingScope="Audio";viewDiagnostic=nil;status.Text="Loading next page...";refresh(false)
             local sequence=serial
             local handle,reason=continuation(function(result,message,nextPage)
@@ -33233,7 +33312,7 @@ do
                 if result then
                     local seen,unique={},{}
                     for _,p in ipairs(nativePages)do for _,item in ipairs(p)do seen[item.key]=true end end
-                    for _,item in ipairs(result)do if not seen[item.key] then item.source="Roblox";unique[#unique+1]=item;seen[item.key]=true end end
+                    for _,item in ipairs(result)do if not seen[item.key] then item.source=mode=="Discover" and "Roblox trending" or "Roblox";unique[#unique+1]=item;seen[item.key]=true end end
                     nativePages[#nativePages+1]=unique;current=#nativePages;rows=unique;pageDiagnostics[current]=viewDiagnostic
                 end
                 refresh(true)
@@ -33285,9 +33364,9 @@ do
             local height=list.AbsoluteSize.Y
             local loaded=0
             for _,tile in ipairs(tiles)do
-                if tile.item.kind=="Image" and (tile.item.source=="Saved" or tile.item.source=="In-Script") and tools.allowed("Image")
-                    and tile.y+tile.height>=y and tile.y<=y+height and loaded<6 then
-                    local expected="rbxassetid://"..tile.item.id
+                if (tile.item.kind=="Image" or tile.item.kind=="Decal") and permitted(tile.item) and tools.allowed("Image")
+                    and page.identifierInfo(tile.item) and tile.y+tile.height>=y and tile.y<=y+height and loaded<6 then
+                    local expected=tile.item.kind=="Decal" and ("rbxthumb://type=Asset&id="..tile.item.id.."&w=150&h=150") or ("rbxassetid://"..tile.item.id)
                     if tile.picture.Image~=expected then tile.picture.Image=expected end
                     tile.picture.Visible=tile.picture.IsLoaded;tile.symbol.Visible=not tile.picture.IsLoaded;loaded=loaded+1
                 else
@@ -33305,8 +33384,10 @@ do
             if item.endorsement then detailText.Text=detailText.Text.."\nEndorsement: "..item.endorsement end
             if type(item.tags)=="table" and #item.tags>0 then detailText.Text=detailText.Text.."\nTags: "..table.concat(item.tags,", ")end
             mediaIcon.Image=loc.ResolveArcsenIcon((item.kind=="Image" or item.kind=="Decal") and "image" or item.kind=="Video" and "video" or item.kind=="Fonts" and "type" or "music") or ""
-            previewStatus.Text=item.metadataScope=="AssetMetadata" and ("Metadata only; save the metadata separately."..(item.kind=="Decal" and " Texture ID unavailable." or "")) or item.kind=="Image" and "Image has not been loaded." or (item.metadataOnly and "Endorsement not supplied. Metadata only; use, save and favorite unavailable." or "Use opens the native audio player; media access is not verified.")
+            previewStatus.Text=item.metadataScope=="AssetMetadata" and ("Metadata only; save the metadata separately."..(item.kind=="Decal" and " Texture ID unavailable." or "")) or item.kind=="Image" and "Image has not been loaded." or (item.metadataOnly and "Endorsement not supplied. Metadata only; use, save and favorite unavailable." or "Tap Play preview to load audio through Roblox.")
             refresh(false)
+            if item.kind=="Image" or item.kind=="Decal" then startImagePreview(item)
+            elseif item.kind=="Fonts" then previewStatus.Text="Tap Preview font to load the font family."end
         end
         local function buildTiles()
             for _,tile in ipairs(tiles)do tile.button:Destroy()end
@@ -33339,7 +33420,7 @@ do
                     if item.artist or duration then captionText=captionText.."\n"..(item.artist or "Audio")..(duration and (" · "..duration) or "")end
                 end
                 if item.source then captionText=captionText.."\n"..item.kind.." · "..item.source end
-                if item.metadataOnly then captionText=captionText.." · Metadata only"end
+                if item.metadataOnly then captionText=captionText..(item.kind=="Decal" and " · Thumbnail" or item.kind=="Fonts" and " · Font sample" or " · Metadata only")end
                 local caption=textLabel(b,"AssetCaption",captionText,13)
                 caption.TextXAlignment=cols==1 and Enum.TextXAlignment.Left or Enum.TextXAlignment.Center
                 caption.Size=cols==1 and UDim2.new(1,-50,1,-4) or UDim2.new(1,-8,0,h-53)
@@ -33407,7 +33488,7 @@ do
             local scope=detailsOpen and selected and (selected.metadataScope or selected.kind) or effectiveScope(kind,input.Text)
             local d=pendingScope==scope and native.lastDiagnostic(scope) or viewDiagnostic
             if not d or d.scope~=scope then d={scope=scope,stage="Idle",code="NOT_TESTED",detail="No native request for the current view."}end
-            diagnostics.Text="Native Roblox API · "..scope.."\nStage: "..d.stage.."\nStatus: "..d.code.."\n\n"..d.detail.."\n\nImage: exact Roblox Image ID online; keyword matching in Saved Library. Asset ID: exact Decal / Video / FontFamily metadata only. Media access and load are not established by metadata."
+            diagnostics.Text="Native Roblox API · "..scope.."\nStage: "..d.stage.."\nStatus: "..d.code.."\n\n"..d.detail.."\n\nAudio: online keywords, up to 3 native pages. Image / Decal / Video / Font: exact Asset ID lookup; keyword API unavailable. Metadata does not verify media access. Image previews use native content; Decal thumbnails are not Texture IDs."
         end
         refresh=function(rebuild)
             if dead then return end
@@ -33442,8 +33523,19 @@ do
                 choice.b.BackgroundColor3=value==choice.value and Color3.fromRGB(49,111,142) or Color3.fromRGB(54,67,82)
             end
             if selected and detailsOpen then
-                previewButton.Visible=selected.kind=="Image"
                 local enabled=usable(selected)
+                local canPreview=enabled or selected.kind=="Decal" and permitted(selected) and tools.allowed("Image") or selected.kind=="Fonts" and permitted(selected)
+                previewButton.Visible=canPreview;previewButton.Active=canPreview;previewButton.Interactable=canPreview
+                local previewGlyph=previewButton:FindFirstChild("LucideIcon")
+                if previewGlyph then
+                    local glyph=selected.kind=="Audio" and "play" or selected.kind=="Fonts" and "type" or "image"
+                    local uri=loc.ResolveArcsenIcon(glyph) or ""
+                    if previewGlyph.Image~=uri then previewGlyph.Image=uri end
+                end
+                if selected.kind=="Audio" then
+                    local a=api.NativeAudioSession;local state=a and a.snapshot()
+                    setCaption(previewButton,state and state.id==selected.id and state.requested and (state.loaded and "Pause preview" or "Cancel loading") or state and state.id==selected.id and state.paused and "Resume preview" or "Play preview")
+                else setCaption(previewButton,selected.kind=="Fonts" and "Preview font" or "Reload preview")end
                 for _,b in ipairs(actionRow)do b.Visible=enabled;b.Active=enabled;b.Interactable=enabled end
                 if actionRow[1] and actionRow[1].Parent then actionRow[1].Parent.Visible=enabled end
                 local existing=library.get(selected.key)
@@ -33456,24 +33548,28 @@ do
             local total=nativeMode and math.max(1,#nativePages) or math.max(1,math.ceil(#rows/rowLimit))
             local index=nativeMode and current or localPage
             countLabel.Text=tostring(index).."/"..tostring(total)..(continuation and "+" or "")
+            if nativeMode and continuation then countLabel.Text=tostring(index).."/3 max" end
             prev.Active=not waiting and index>1;prev.Interactable=prev.Active
-            nextButton.Active=not waiting and (index<total or continuation~=nil);nextButton.Interactable=nextButton.Active
+            nextButton.Active=not waiting and (index<total or nativeMode and index<3 and continuation~=nil);nextButton.Interactable=nextButton.Active
             filterButton.Active=mode~="History";filterButton.Interactable=filterButton.Active
             if rebuild then buildTiles()elseif not detailsOpen then updateThumbnails()end
         end
         discover=function(force)
             stop();mode="Discover";detailsOpen=false;filterOpen=false;diagOpen=false
-            mergeDiscover();status.Text=#discoverCache>0 and "Roblox trending" or "No online discovery results";refresh(true)
+            mergeDiscover();status.Text=#discoverCache>0 and "Roblox trending" or "No online discovery results"
+            if #rows>0 then nativeMode=true;nativePages={rows} end
+            refresh(true)
             if kind=="Image" then status.Text="Online Image discovery unavailable · Search by Image ID";return end
             if extraType(kind) then status.Text=kind.." ID lookup · metadata only";return end
             if not tools.allowed("Audio") or (discoverAttempted and not force) then return end
             waiting=true;pendingScope="Audio";status.Text="Checking Roblox...";refresh(false)
             local sequence=serial
-            local handle,reason=native.discover(function(result,message)
+            local handle,reason=native.discover(function(result,message,nextPage)
                 if dead or sequence~=serial then return end
                 waiting=false;pendingScope=nil;viewDiagnostic=native.lastDiagnostic("Audio")
                 if result then discoverCache=result else discoverCache={} end
                 mergeDiscover()
+                if result then nativeMode=true;nativePages={rows};pageDiagnostics={viewDiagnostic};current=1;continuation=nextPage end
                 status.Text=result and #result>0 and ("Roblox trending · "..message) or message
                 refresh(true)
             end)
@@ -33488,7 +33584,7 @@ do
             if mode=="Discover" then discover(false);return end
             if mode=="Search" then
                 rows=localRows(input.Text,kind,localFilter)
-                status.Text=extraType(kind) and (tools.allowed("AssetMetadata") and ("Exact "..kind.." ID · metadata only") or "Enable Asset ID metadata lookup in Native Permissions") or kind=="Image" and "Saved image names or exact Roblox Image ID" or kind=="All" and "Audio keywords / exact Decal, Video, Font IDs" or "Audio keyword · tap Search for Roblox results"
+                status.Text=extraType(kind) and (tools.allowed("AssetMetadata") and ("Exact "..kind.." ID · metadata only") or "Enable Asset ID metadata lookup in Native Permissions") or kind=="Image" and "Saved image names or exact Roblox Image ID" or kind=="All" and "Audio keywords / exact Image, Decal, Video, Font IDs" or "Audio keyword · tap Search for Roblox results"
             elseif mode=="History" then
                 rows={}
                 for _,entry in ipairs(native.history())do rows[#rows+1]={title=entry.query,kind="History",scope=entry.scope,source=entry.scope.." query"}end
@@ -33560,6 +33656,11 @@ do
                     stop();clearPreview();mode="Discover";detailsOpen=false;filterOpen=false;diagOpen=false;selected=nil
                     mergeDiscover();status.Text="Permissions changed";refresh(true)
                 end
+            end)
+        end
+        if api.NativeAudioSession then
+            old.unwatch[#old.unwatch+1]=api.NativeAudioSession.watch(function()
+                if not dead and detailsOpen and selected and selected.kind=="Audio" then audioPreviewState();refresh(false)end
             end)
         end
         old.unwatch[#old.unwatch+1]=library.watch(function()
@@ -34048,13 +34149,11 @@ do
         if ok then notify();return true end
         return false,"Seek unavailable."
     end
-    function audio.toggle(id)
+    local function toggleItem(item)
         if destroyed or loc.API.PolicyReadOnly==true or not tools.allowed("Audio") then
             return false,"Audio playback is disabled."
         end
-        local item
-        for i=1,playlist.count() do local candidate=playlist.get(i);if candidate.id==id then item=candidate;break end end
-        if not item then return false,"Add a track first." end
+        if not item or loc.CharacterArt.assetID(item.id)~=item.id then return false,"Invalid Audio Asset ID."end
         if sound and trackID==item.id then
             if requested then
                 if not sound.IsLoaded then audio.stop("Loading cancelled.");return true end
@@ -34094,6 +34193,16 @@ do
             if not sound.IsLoaded then audio.stop("Audio unavailable · check asset access or type.") end
         end)
         return true
+    end
+    function audio.toggle(id)
+        for i=1,playlist.count() do local candidate=playlist.get(i);if candidate.id==id then return toggleItem(candidate)end end
+        return false,"Add a track first."
+    end
+    -- Manual browser preview only, reusing the existing native Sound lifecycle.
+    function audio.preview(item)
+        if type(item)~="table" or item.kind~="Audio" or item.metadataOnly==true then return false,"Audio preview not permitted."end
+        if (item.source=="Roblox" or item.source=="Roblox trending") and item.endorsement~="Endorsed" then return false,"Audio endorsement unavailable."end
+        return toggleItem(item)
     end
     local unwatch=tools.watch("Audio",function(value)if not value then audio.stop("Audio playback revoked.") end end)
     local unreset=tools.watch("Reset",function()
