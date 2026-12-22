@@ -28,10 +28,9 @@ end
 """ + section("    function art.assetID(", "    function art.frameSlots(") + section(
     "loc.API.NativeTools={}", "-- Curated registry"
 ) + section("loc.API.AssetLibrary={}", "-- One reusable, paginated") + """
-local tools,web,search=api.NativeTools,{},{}
-api.WebTurn=web
+local tools,search=api.NativeTools,{}
 api.NativeAssetSearch=search
-""" + section("    function web.url(raw)", "    function web.urlBody(") + section(
+""" + section("loc.API.WebTurn={}", "loc.API.ThinkingPreference={}") + "\nlocal web=api.WebTurn\n" + section(
     "    function search.query(raw)", "    function search.filters("
 ) + section("    local function clean(value,max)\n", "    local function durationOf(") + section(
     "    function search.imageID(", "    function search.normalizeImage("

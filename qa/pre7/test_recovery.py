@@ -126,7 +126,7 @@ do
     local schema=api.NativeSchema
 ''' + part('    schema.walkLeaves=function','\nend\n\ndo') + '\nend\n' + part(
     'function loc.API.NativeSchema.probePanel','loc.API.ValidateNativeInteractivePanel ='
-) + r'''
+) + r"""
 local schema=api.NativeSchema
 local defs={n={id="n",value=2,min=0,max=4,kind="number"},x={expr={op="divide",args={4,{ref="n"}}}}}
 local d={rows={{{}}},states={defs.n}}
@@ -165,8 +165,73 @@ data.candidates={}
 check(not pcall(search) and usage==2)
 api.WebSearchMode="Don't"
 check(not pcall(search) and usage==2)
+check(web.native({Model="g",WebSearchKey="   "}))
+web.set(chat,"Search")
+check(not web.confirm(chat,url))
+web.cancelConfirmation()
+check(not web.confirm(chat,url))
+web.authorize(msg,url)
+web.clearConnections()
+check(not web.takeApproval(msg,url) and not web.confirm(chat,url))
+api.WebSearchMode="Allow"
+msg.text="changed"
+check(not pcall(search) and usage==2)
+msg.text=meta.NativeQuery
+meta.Cancelled=true
+check(not pcall(search) and usage==2)
+schema.recompute=recompute
+local link={Message={text=url},PublicURL=url,WebSearchMode="Allow",AttachmentCount=0}
+check(web.currentRequest(link))
+link.Message.text=url.."2"
+check(not web.currentRequest(link))
+link.Message.text=url
+api.WebSearchMode="Don't"
+check(not web.currentRequest(link))
+api.WebSearchMode="Allow"
+local color={id="c",kind="color",value={10,20,30}}
+local picked={}
+local branch=schema.branch
+schema.branch=function(rule,v,fallback)
+    if rule then table.insert(picked,v.c[1]) end
+    return branch(rule,v,fallback)
+end
+local panel={states={color},rows={{{textWhen={["if"]=true,["then"]="ok",["else"]="skip"}}}}}
+check(schema.probePanel(panel,{c=color},{})==2)
+check(picked[1]==10 and picked[2]==245 and color.value[1]==10)
+local function images(raw)
+    api.ParsedText=raw
+""" + part('    loc.API.ParsedImageSources = {}\n    loc.API.ParsedImageSeen = {}', '    loc.API.ParsedDownloadRequests = {}') + part(
+    '    loc.API.ParsedText = loc.API.ParsedText:gsub("%[%[ARCSEN_IMAGE:', '    loc.API.ParsedRichText = false'
+) + r"""
+    return api.ParsedText,api.ParsedImageSources
+end
+local t,urls=images("<https://example.org/a.png?id=1> <https://example.org/a.png?id=2>")
+check(t==" " and #urls==2 and urls[2]:find("id=2",1,true))
+check(images("<https://example.org/doc>")=="<https://example.org/doc>")
+local _,dups=images("https://example.org/a.png#one https://example.org/a.png#two")
+check(#dups==1)
+local cache,folder,grants={}, "fixture",{}
+local w={shareText=function(v)return v end,messageID=function(m)return m.WorkspaceID end}
+""" + part('    function tab.inspect(chat)','    local function equal(x,y,depth)') + part(
+    '    local function quote(data,row)','    function tab.timeline('
+) + r"""
+local current={ID="c",Messages={}}
+local edited={WorkspaceID="m",role="user",text="garden"}
+local sourceChat={ID="s",Messages={edited}}
+api.ChatData={c=current,s=sourceChat}
+cache[sourceChat]={ChatId="s",Title="",Messages={{Index=1,ID="m",Content="SECRET"}}}
+local function recall()return tab.matches(current,"inspect other chats garden") end
+check(recall()[1].Content=="garden")
+edited.attachments="bad record"
+check(not recall())
+edited.attachments=nil
+edited.text="garden password"
+check(not recall())
+edited.text="garden"
+sourceChat.NoSessionMemory=true
+check(not recall())
 print(count,"recovery checks passed")
-'''
+"""
 with TemporaryDirectory() as folder:
     script = Path(folder) / "recovery.luau"
     script.write_text(suite, encoding="utf-8")
