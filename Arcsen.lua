@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.7.10 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.7.11 ",
 	channel = "Development",
 	logs = [[
+(Pre: 22/12/2026) Pre.7.11: separate confirmed session history and URL cleanup, bounded Creator Store paging and stale-result handling. Android UAT pending.
 (Pre: 19/12/2026) Pre.5.8: Pet response-status projection and owned gradient, opt-in character action sounds; Android acceptance pending.
 (Pre: 19/12/2026) Pre.5.9: Default Mascot click sound and non-blocking native audio warmup; Android acceptance pending.
 (Pre: 19/12/2026) Pre.6.1: bounded session Learning Lab projects and native Image Asset Preview; no expanded permissions or live connections.
@@ -4923,6 +4924,9 @@ do
         if remove then return nil,"Not in this session" end
         connections[#connections+1]=url
         return url,"Added"
+    end
+    function web.clearConnections()
+        table.clear(connections)
     end
     function web.connections()return table.clone(connections)end
     function web.urlBody(url)
@@ -32673,7 +32677,7 @@ loc.API.NativeTools={}
 do
     local tools=loc.API.NativeTools
     local allowed={Image=true,Audio=true,Inspector=true,AssetMetadata=false,CreatorStore=false}
-    local listeners={Image={},Audio={},Inspector={},AssetMetadata={},CreatorStore={},Reset={},PanelOpened={},PanelClosed={}}
+    local listeners={Image={},Audio={},Inspector={},AssetMetadata={},CreatorStore={},HistoryCleared={},Reset={},PanelOpened={},PanelClosed={}}
     local panelOpen=false
     local activeAudio
     function tools.allowed(scope)
@@ -32700,6 +32704,9 @@ do
     end
     function tools.revokeAll()
         for _,scope in ipairs({"Image","Audio","Inspector","AssetMetadata","CreatorStore"}) do tools.setAllowed(scope,false) end
+    end
+    function tools.historyCleared()
+        notify("HistoryCleared",true)
     end
     function tools.notifyReset()
         notify("Reset",true)
@@ -33179,12 +33186,12 @@ do
         if registry and registry.order then
         for _,character in ipairs({"Mascot","Pet"})do
             for _,action in ipairs(registry.order[character] or {})do
-                local spec=registry[character][action]
-                for index,id in ipairs(spec.frames or {})do
+                local spec=registry[character] and registry[character][action]
+                for index,id in ipairs(spec and spec.frames or {})do
                     local key,valid=keyOf("Image",id)
                     if key and not records[key] and count()<library.MAX then
                         records[key]={key=key,kind="Image",id=valid,title=character.." "..action.." "..index,tags=character.." "..action,builtIn=true,category=character}
-                    elseif key and records[key].builtIn then
+                    elseif key and records[key] and records[key].builtIn then
                         local extra=" "..character.." "..action
                         if #records[key].tags+#extra<=120 and not records[key].tags:find(extra,1,true) then records[key].tags=records[key].tags..extra end
                     end
@@ -33315,8 +33322,9 @@ do
     local ready,writing,dirty=false,false,false
     local status="Session only · export to keep changes."
     function library.storageStatus()return status end
+    local resetting=false
     local function persist()
-        if not ready or loc.API.PolicyReadOnly then return end
+        if resetting or not ready or loc.API.PolicyReadOnly then return end
         dirty=true
         if writing then return end
         writing=true
@@ -33354,7 +33362,19 @@ do
         if ready then persist() end
         return status
     end
-    loc.API.NativeTools.watch("Reset",library.reset)
+    -- Commit only the final snapshot, after audio defaults and assets agree.
+    function library.resetNativeData()
+        if resetting or loc.API.PolicyReadOnly then return false end
+        resetting=true
+        local ok=pcall(function()
+            loc.API.NativePlaylist.clear()
+            library.reset()
+            loc.API.NativeTools.notifyReset()
+        end)
+        resetting=false
+        if ok then persist() end
+        return ok
+    end
 end
 
 
@@ -33618,8 +33638,10 @@ do
         table.insert(history,1,{query=q,scope=scope})
         while #history>6 do table.remove(history)end
     end
-    function search.clearHistory()history={}end
-    tools.watch("Reset",search.clearHistory)
+    function search.clearHistory()
+        history={}
+        tools.historyCleared()
+    end
     function search.filters(raw)
         if raw==nil then raw={}end
         if type(raw)~="table" then return nil end
@@ -33877,7 +33899,7 @@ do
         if not categories[kind] or type(data)~="table" or type(data.creatorStoreAssets)~="table" then return nil,"Invalid response" end
         local out,seen={},{}
         for index,item in ipairs(data.creatorStoreAssets)do
-            if index>100 then break end
+            if index>24 then break end
             local a=type(item)=="table" and item.asset
             if type(a)~="table" then continue end
             local rawID=a.id
@@ -33890,7 +33912,7 @@ do
             end
         end
         local token=data.nextPageToken
-        if type(token)~="string" or #token==0 or #token>2048 or token:find("[%c]") then token=nil end
+        if type(token)~="string" or #token==0 or #token>2048 or token:find("[%c]") or not utf8.len(token) then token=nil end
         return out,#out>0 and (#out.." found") or "No verified results",token
     end
     function search.store(kind,raw,token,current)
@@ -34575,9 +34597,23 @@ do
                 end
             end
         end
+        -- Track successful pages per category. Failed requests remain retryable.
+        local function acceptStorePage(state,key,result,token)
+            state.pages=state.pages or {}
+            local pages=state.pages[key] or {count=0,seen={}}
+            state.pages[key]=pages
+            pages.count+=1
+            state.items=page.mergeResults(state.items,result)
+            if token and (pages.seen[token] or pages.count>=10) then
+                state.notes[key]=pages.seen[token] and "Repeated page token" or "Page limit reached"
+                token=nil
+            end
+            if token then pages.seen[token]=true end
+            state.nextPage[key]=token
+        end
         local function loadStore(key,q,more)
             local state=store
-            if not extraType(key) or state.pending[key] or not tools.allowed("CreatorStore") or not tools.allowed("AssetMetadata") then return end
+            if not permitted() or not extraType(key) or state.pending[key] or not tools.allowed("CreatorStore") or not tools.allowed("AssetMetadata") then return end
             local function alive()
                 return not dead and state==store and mounted==old and not api.PolicyReadOnly and tools.allowed("CreatorStore") and tools.allowed("AssetMetadata")
             end
@@ -34586,20 +34622,21 @@ do
             state.pending[key]=true;state.notes[key]="Loading Creator Store…"
             task.defer(function()
                 while state.busy and alive() do task.wait(0.1) end
-                if not alive() then return end
+                if not alive() then state.pending[key]=nil;return end
                 state.busy=true
                 local ok,result,message,token
                 if state.blocked then ok,message=true,state.blocked
                 else ok,result,message,token=pcall(native.store,key,q,cursor,alive) end
                 state.busy=false
                 if message=="Store HTTP 429" or message=="Roblox requires authorization" then state.blocked=message end
-                if not alive() then return end
                 state.pending[key]=nil
+                if not alive() then return end
                 if not ok then result=nil;message="Store unavailable" end
                 state.notes[key]=message or "Unavailable"
                 if result then
-                    state.items=page.mergeResults(state.items,result)
-                    state.nextPage[key]=token~=cursor and token or nil
+                    acceptStorePage(state,key,result,token)
+                elseif state.blocked then
+                    table.clear(state.nextPage)
                 end
                 if kind==key or categoryFocus==key then status.Text=key.." · "..state.notes[key] end
                 if detailsOpen or filterOpen or diagOpen then state.dirty=true;return end
@@ -34701,7 +34738,7 @@ do
                     local heading=button(list,(count>0 and "BrowserSection" or "BrowserEmptyHeader")..key,
                         "  "..key.."  ·  "..count.."   >",nil,function()
                             if not permitted() then return end
-                            if count==0 then
+                            if count==0 and not store.nextPage[key] then
                                 if waiting then return end
                                 kind=key;stop();mode="Search"
                                 adjustingInput=true;input.Text="";adjustingInput=false
@@ -34731,6 +34768,7 @@ do
                             or (mode~="Discover" and mode~="Search") and "No matching assets"
                             or key=="Image" and "Search by image ID · for pictures by name, try Decal"
                             or store.notes[key] or "No results · tap the heading to search"
+                        if store.nextPage[key] then msg="Tap the heading for more results" end
                         local hint=textLabel(strip,"Empty"..key,msg,13)
                         hint.Size=UDim2.new(1,-8,0,42);hint.TextXAlignment=Enum.TextXAlignment.Left
                     else
@@ -34892,8 +34930,8 @@ do
             refresh(true)
             if kind=="Image" then status.Text="Saved Images · search by Image ID or try Decal by name";return end
             browseStore("")
-            if extraType(kind) then status.Text=store.notes[kind] or "Saved assets · search by ID";return end
-            if not tools.allowed("Audio") then return end
+            if extraType(kind) then status.Text=store.notes[kind] or "Saved assets · search by ID";refresh(true);return end
+            if not tools.allowed("Audio") then refresh(true);return end
             waiting=true;pendingScope="Audio";status.Text="Checking Roblox...";refresh(false)
             local sequence=serial
             local handle,reason=native.discover(function(result,message,nextPage)
@@ -34969,7 +35007,7 @@ do
                     choose(result[1])
                 end
             end,scope=="AssetMetadata" and kind or filters)
-            if handle then cancel=handle;native.remember(q,kind=="All" and (scope=="AssetMetadata" and "All" or "Audio") or kind)
+            if handle then cancel=handle;native.remember(q,kind)
             else waiting=false;pendingScope=nil;viewDiagnostic=native.lastDiagnostic(scope);rows=localRows(q,kind,localFilter);status.Text=scope=="AssetMetadata" and (reason or "Unavailable") or (reason or "Unavailable").." · "..#rows.." saved matches";refresh(true)end
         end
         old.dispose=function()
@@ -34998,7 +35036,11 @@ do
                 refresh(true)
             end
         end)
-        old.unwatch={}
+        old.unwatch={tools.watch("HistoryCleared",function()
+            if not dead and mode=="History" then
+                rows={};localPage=1;status.Text="Search history cleared";refresh(true)
+            end
+        end)}
         for _,scope in ipairs({"Audio","Image","AssetMetadata","CreatorStore","Reset"})do
             old.unwatch[#old.unwatch+1]=tools.watch(scope,function()
                 if not dead then
@@ -35903,41 +35945,79 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
     end,frame)
     loc.API.DangerZone=addset("NativeToolReset","Danger Zone · Local Reset",210,100,100,function(panel)
         ListLayout(panel,0,5,"HLeft","VTop","SLayout","FillV")
-        local enabled,armed=false,false
-        local resetRow,enableRow
+        local enabled,armed,busy=false,nil,false
+        local rows={}
         local note=Instance.new("TextLabel")
-        note.Name="ResetDescription"; note.Size=UDim2.new(1,0,0,62)
-        note.BackgroundTransparency=1; note.RichText=false; note.TextWrapped=true
-        note.TextSize=13; note.TextColor3=Color3.fromRGB(250,190,190); note.Parent=panel
+        note.Name="ResetDescription";note.Size=UDim2.new(1,-8,0,0)
+        note.AutomaticSize=Enum.AutomaticSize.Y
+        note.BackgroundTransparency=1;note.RichText=false;note.TextWrapped=true
+        note.TextSize=13;note.TextColor3=Color3.fromRGB(250,190,190);note.Parent=panel
         local function cancel()
-            armed=false; if resetRow then resetRow.Button.Text="Reset" end
-            note.Text="Clears Learning Lab projects, playlist and saved asset cache. Revokes native tool permissions. Keeps built-in assets and chats."
+            armed=nil
+            for row,caption in pairs(rows) do row.Button.Text=caption end
+            note.Text="Choose one action and confirm within 10 seconds. Chats and built-in assets are kept."
         end
-        enableRow=o(panel,nil,"Enable local reset",false,true,"Off",false,false,nil,nil,function(_,source,ui)
-            if source=="button" then enabled=not enabled; ui.SetToggle(enabled); cancel() end
+        local function available()
+            return not busy and not loc.API.PolicyReadOnly and loc.CharacterArt.visibleTree(panel)
+        end
+        local enableRow=o(panel,nil,"Enable local reset",false,true,"Off",false,false,nil,nil,function(_,source,ui)
+            if source=="button" and available() then enabled=not enabled;ui.SetToggle(enabled);cancel() end
         end)
         enableRow.SetToggle(false)
-        resetRow=o(panel,nil,"Reset native tools",false,true,"Reset",false,false,nil,nil,function(_,source,ui)
-            if source~="button" or loc.API.PolicyReadOnly then return end
-            if not enabled then note.Text="Enable local reset first."; return end
-            if not armed then armed=true; ui.Button.Text="Confirm"; note.Text="Confirm clears native tools and replaces SavedAsset.json if writable."; return end
+        local function disarm()
+            enabled=false;enableRow.SetToggle(false);cancel()
+        end
+        local function action(title,caption,warning,apply)
+            local row
+            row=o(panel,nil,title,false,true,caption,false,false,nil,nil,function(_,source)
+                if source~="button" or busy then return end
+                if not available() then disarm();return end
+                if not enabled then note.Text="Enable local reset first.";return end
+                if not armed or armed.row~=row or os.clock()>=armed.untilTime then
+                    cancel()
+                    local ticket={row=row,untilTime=os.clock()+10}
+                    armed=ticket;row.Button.Text="Confirm";note.Text=warning
+                    task.delay(10,function()if armed==ticket and panel.Parent then disarm() end end)
+                    return
+                end
+                busy=true;disarm()
+                local ok,message=pcall(apply)
+                busy=false
+                if panel.Parent then note.Text=ok and message or "Reset incomplete. Check local data before retrying." end
+            end)
+            rows[row]=caption
+        end
+        local function clearLinks()
+            loc.API.WebTurn.clearConnections()
+            if loc.API.ChatLocalTools then loc.API.ChatLocalTools.closeURL() end
+        end
+        action("Clear asset search history","Clear","Clear only the Asset Browser search history for this session?",function()
+            loc.API.NativeAssetSearch.clearHistory()
+            return "Asset search history cleared."
+        end)
+        action("Clear URL connections","Clear","Clear session URLs and close the URL panel? Chat text is kept.",function()
+            clearLinks()
+            return "Session URL connections cleared."
+        end)
+        action("Reset native tools","Reset","Clear projects, playlist, saved assets, URL connections and search history? Revokes native permissions and replaces SavedAsset.json if writable.",function()
             tools.revokeAll()
-            loc.API.LearningProjects.clear(); loc.API.NativePlaylist.clear(); tools.notifyReset()
-            enabled=false; enableRow.SetToggle(false); cancel(); note.Text="Native session reset. "..loc.API.AssetLibrary.storageStatus()
+            clearLinks()
+            loc.API.NativeAssetSearch.clearHistory()
+            loc.API.LearningProjects.clear()
+            if not loc.API.AssetLibrary.resetNativeData() then return "Reset incomplete. Check local data." end
+            return "Native session reset. "..loc.API.AssetLibrary.storageStatus()
         end)
         local watches={}
         local node=panel
         while node do
             local property=node:IsA("GuiObject") and "Visible" or (node:IsA("LayerCollector") and "Enabled")
             if property then watches[#watches+1]=node:GetPropertyChangedSignal(property):Connect(function()
-                enabled=false; enableRow.SetToggle(false); cancel()
+                disarm()
             end) end
             node=node.Parent
         end
-        local unclose=tools.watch("PanelClosed",function()
-            enabled=false; enableRow.SetToggle(false); cancel()
-        end)
-        panel.Destroying:Connect(function()unclose();for _,c in ipairs(watches) do c:Disconnect() end end)
+        local unclose=tools.watch("PanelClosed",disarm)
+        panel.Destroying:Connect(function()armed=nil;unclose();for _,c in ipairs(watches) do c:Disconnect() end end)
         cancel()
     end,loc.API.SandboxRoot)
 end,loc.API.ToolsRoot)
@@ -36031,6 +36111,9 @@ do
         detach(record)
         refreshWelcome()
         if loc.API.CommitChatCanvas then loc.API.CommitChatCanvas() end
+    end
+    function panel.closeURL()
+        if active and active.name=="/url" then panel.close() end
     end
     function panel.beforeRender(chatID)
         if not active then return end
