@@ -119,6 +119,17 @@ check(launches==1)
 table.insert(chat.Messages,table.clone(message))
 render()
 check(launches==1)
+table.remove(chat.Messages)
+message.uiComponent.scene3d.motions={{kind="spin"}}
+render()
+check(launches==1)
+message.uiComponent.scene3d.motions=nil
+message.uiComponent.scene3d.interaction={AutoRotate=true}
+render()
+check(launches==1)
+message.uiComponent.scene3d.interaction=nil
+render()
+check(launches==2)
 local gradient={Parent=true,Color="normal"}
 local bar={FindFirstChildOfClass=function()return gradient end}
 local topic={Parent=true,Text="original"}

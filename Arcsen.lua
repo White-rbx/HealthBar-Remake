@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.7.19 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.7.20 ",
 	channel = "Development",
 	logs = [[
+(Pre: 23/12/2026) Pre.7.20: Native geometry, scene intent and mobile rendering stability. QA only.
 (Pre: 23/12/2026) Pre.7.19: prompt capability routing and Explorer permission controls. QA only.
 (Pre: 23/12/2026) Pre.7.18: Explorer selection, Roblox class icons, bounded illustration detail and Native recovery. QA only.
 (Pre: 23/12/2026) Pre.7.17: Provider-drawn portraits, optional memory refresh, flat inspector properties and live preview surfaces. QA only.
@@ -8472,8 +8473,10 @@ do
     local function asset(value) return type(value)=="string" and #value<=20 and value:match("^%d+$")~=nil end
     local function boolean(value) return type(value)=="boolean" end
     local function layer(value) return bounds(value) and value<=12 and value%1==0 end
+    -- Owner-provided white PNG masks. No generated subject/artwork is hardcoded.
+    art.geometryAssets={circle="132538558276679",triangle="71111054673615"}
     local shapeTypes={
-        rectangle="box",["rounded-rectangle"]="box",circle="box",ellipse="box",
+        rectangle="box",["rounded-rectangle"]="box",circle="box",ellipse="box",capsule="box",["triangle-box"]="box",
         triangle="points",polygon="points",line="points",polyline="points",path="points",
         text="box",icon="box",image="box",gradient="box",group="group",layer="group",
     }
@@ -8485,7 +8488,7 @@ do
     }
     local common={opacity=true,layer=true}
     local frameKeys={x=true,y=true,width=true,height=true,rotation=true,scale=true}
-    local colored={rectangle=true,["rounded-rectangle"]=true,circle=true,ellipse=true,gradient=true}
+    local colored={rectangle=true,["rounded-rectangle"]=true,circle=true,ellipse=true,capsule=true,gradient=true}
     local fillable={triangle=true,polygon=true,path=true}
     local function point(value)
         return schema.array(value,2,2) and bounds(value[1]) and bounds(value[2])
@@ -8523,7 +8526,11 @@ do
                     end
                 end
                 if colored[kind] then keys.fill=true; keys.stroke=true; keys.strokeWidth=true end
-                if kind=="ellipse" then ovals+=shape.stroke and 2 or 1 end
+                if kind=="ellipse" then
+                    -- Charge the fallback strips as well as the mask; outlined ellipses retain their geometry.
+                    ovals+=shape.stroke and 2 or 1
+                end
+                if kind=="triangle-box" then keys.fill=true; parts+=8 end
                 if kind=="rounded-rectangle" then keys.radius=true end
                 if kind=="gradient" then keys.endColor=true end
                 if kind=="text" then keys.text=true; keys.textSize=true; keys.fill=true end
@@ -8637,7 +8644,7 @@ do
         local names={}
         for name in pairs(shapeTypes) do names[#names+1]=name end
         table.sort(names)
-        return "\nIMAGE BY LAYOUT: Embed an illustration leaf in interactive-panel.layout (states:[] for static art). Fields: type, label (description), viewBox:[width,height], shapes:[...], optional when/style. Coordinates share viewBox units, x right/y down; use 0–1000 and stay in bounds. Shape types: "..table.concat(names,", ")..". Boxes/groups require x,y,width,height; optional rotation, scale, opacity, layer. Shape-specific fields: fill/stroke RGB and strokeWidth on solid boxes; rounded-rectangle radius; gradient fill and endColor; text text/textSize/fill; icon icon/fill; image digit-only assetId/fill. group/layer use children and optional clip at zero rotation. line needs two points, triangle exactly three, polygon 3–12, polyline/path 2–12; points are [x,y]. These support stroke/strokeWidth; fills on triangles, polygons and closed paths only, using coarse scan strips. Paths use straight segments, no SVG. Max depth 3, 48 shapes, 220 geometry units per illustration and 440 per response. Favor circles and rounded rectangles (1 unit each). Ellipses cost up to 33 units. Use few filled polygons. No scripts or remote image tools.\n"
+        return "\nIMAGE BY LAYOUT: Embed an illustration leaf in interactive-panel.layout (states:[] for static art). Fields: type, label (description), viewBox:[width,height], shapes:[...], optional when/style. Coordinates share viewBox units, x right/y down; use 0–1000 and stay in bounds. Shape types: "..table.concat(names,", ")..". Boxes/groups require x,y,width,height; optional rotation, scale, opacity, layer. Shape-specific fields: fill/stroke RGB and strokeWidth on solid boxes; rounded-rectangle radius; gradient fill and endColor; text text/textSize/fill; icon icon/fill; image digit-only assetId/fill. capsule is a rounded Frame with full corner radius; circle requires equal width/height; ellipse uses a white PNG mask and bounded fallback; triangle-box is a stretchable upright white triangle mask, tint with fill and rotate to orient. Use triangle with three points for exact custom vertices. Images stretch to the requested dimensions; icons retain aspect ratio. group/layer use transparent Frame children, default clip=false, optional clip at zero rotation. line needs two points, triangle exactly three, polygon 3–12, polyline/path 2–12; points are [x,y]. These support stroke/strokeWidth; fills on triangles, polygons and closed paths only, using coarse scan strips. Paths use straight segments, no SVG. Max depth 3, 48 shapes, 220 geometry units per illustration and 440 per response. Favor circles and rounded rectangles (1 unit each). Ellipses cost up to 33 units with their fallback. triangle-box costs 9 units including its fallback. For clean straight silhouettes prefer triangle-box, capsule, circle, and layered rectangles; use points for exact geometry. Compose detailed subjects from many purposeful layers, not a single symbolic blob. Do not substitute stock art. No scripts or remote image tools.\n"
     end
     function art.render(host,descriptor,font,color,connect,watch,read,colors,activate)
         local canvas=Instance.new("Frame")
@@ -8673,7 +8680,7 @@ do
                 local kind=shape.type
                 local family=shapeTypes[kind]
                 local opacity=alpha*(shape.opacity or 1)
-                local class=kind=="text" and "TextLabel" or (kind=="icon" or kind=="image") and "ImageLabel" or "Frame"
+                local class=kind=="text" and "TextLabel" or (kind=="icon" or kind=="image" or kind=="triangle-box" or (kind=="ellipse" and not shape.stroke)) and "ImageLabel" or "Frame"
                 local object=Instance.new(shape.onActivate and "TextButton" or class)
                 if shape.onActivate then
                     object.Text=""; object.AutoButtonColor=false
@@ -8744,10 +8751,22 @@ do
                             end
                         end
                         if shape.stroke and strokes then drawOrder+=1 end
+                        if not shape.stroke then
+                            object.Image="rbxassetid://"..art.geometryAssets.circle
+                            object.ImageColor3=tint(shape.fill)
+                            object.ImageTransparency=1-opacity
+                            object.ScaleType=Enum.ScaleType.Stretch
+                            -- Keep the bounded strip fallback visible until Roblox actually loads the mask.
+                            local function syncMask()
+                                for _,band in ipairs(oval) do band.fill.Visible=not object.IsLoaded end
+                            end
+                            connect(object:GetPropertyChangedSignal("IsLoaded"),syncMask)
+                            syncMask()
+                        end
                     elseif colored[kind] then
                         object.BackgroundTransparency=1-opacity
                         object.BackgroundColor3=kind=="gradient" and gradients and Color3.new(1,1,1) or tint(shape.fill)
-                        if kind=="circle" or kind=="rounded-rectangle" then
+                        if kind=="circle" or kind=="rounded-rectangle" or kind=="capsule" then
                             corner=Instance.new("UICorner"); corner.Parent=object
                             corner.CornerRadius=UDim.new(1,0)
                         end
@@ -8766,10 +8785,28 @@ do
                         object.Text=shape.text; object.Font=font
                         object.TextWrapped=true; object.RichText=false
                         object.TextColor3=tint(shape.fill); object.TextTransparency=1-opacity
-                    elseif kind=="icon" or kind=="image" then
-                        object.Image=kind=="image" and "rbxassetid://"..shape.assetId or loc.ResolveArcsenIcon(shape.icon) or loc.ResolveArcsenIcon("info") or ""
+                    elseif kind=="icon" or kind=="image" or kind=="triangle-box" then
+                        object.Image=kind=="triangle-box" and "rbxassetid://"..art.geometryAssets.triangle or kind=="image" and "rbxassetid://"..shape.assetId or loc.ResolveArcsenIcon(shape.icon) or loc.ResolveArcsenIcon("info") or ""
                         object.ImageColor3=shape.fill and tint(shape.fill) or Color3.new(1,1,1)
-                        object.ImageTransparency=1-opacity; object.ScaleType=Enum.ScaleType.Fit
+                        object.ImageTransparency=1-opacity; object.ScaleType=kind=="icon" and Enum.ScaleType.Fit or Enum.ScaleType.Stretch
+                        if kind=="triangle-box" then
+                            local fallback={}
+                            for i=1,8 do
+                                local strip=Instance.new("Frame")
+                                local width=(i-0.5)/8
+                                strip.Position=UDim2.fromScale((1-width)/2,(i-1)/8)
+                                strip.Size=UDim2.fromScale(width,1/8)
+                                strip.BackgroundColor3=object.ImageColor3
+                                strip.BackgroundTransparency=1-opacity
+                                strip.BorderSizePixel=0;strip.ZIndex=object.ZIndex;strip.Parent=object
+                                fallback[i]=strip
+                            end
+                            local function syncMask()
+                                for _,strip in ipairs(fallback) do strip.Visible=not object.IsLoaded end
+                            end
+                            connect(object:GetPropertyChangedSignal("IsLoaded"),syncMask)
+                            syncMask()
+                        end
                     else
                         object.ClipsDescendants=shape.clip==true
                         drawList(object,shape.children,opacity,inheritedScale*(shape.scale or 1))
@@ -13875,7 +13912,7 @@ loc.API.NativeCapabilityExamples = {
 ]=],
     illustration = [=[
 [[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Signal icon","states":[],"layout":{"type":"group","children":[{"type":"illustration","label":"Yellow sun and waves","viewBox":[240,120],"shapes":[{"type":"circle","x":92,"y":18,"width":56,"height":56,"fill":[252,191,80]},{"type":"polyline","points":[[10,104],[65,88],[120,104],[175,88],[230,104]],"stroke":[93,189,239],"strokeWidth":4}]}]}}[[/ARCSEN_NATIVE]]
-[[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Sunset","states":[],"layout":{"type":"group","children":[{"type":"illustration","label":"Sunset over two mountain ranges","viewBox":[480,260],"shapes":[{"type":"gradient","x":0,"y":0,"width":480,"height":260,"fill":[41,58,120],"endColor":[242,132,111]},{"type":"circle","x":310,"y":46,"width":72,"height":72,"fill":[255,208,138]},{"type":"triangle","points":[[0,260],[174,98],[370,260]],"fill":[43,56,98]},{"type":"polygon","points":[[152,260],[322,138],[480,218],[480,260]],"fill":[23,40,72]}]}]}}[[/ARCSEN_NATIVE]]
+[[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Sunset","states":[],"layout":{"type":"group","children":[{"type":"illustration","label":"Sunset over two mountain ranges","viewBox":[480,260],"shapes":[{"type":"gradient","x":0,"y":0,"width":480,"height":260,"fill":[41,58,120],"endColor":[242,132,111]},{"type":"circle","x":310,"y":46,"width":72,"height":72,"fill":[255,208,138]},{"type":"triangle-box","x":0,"y":98,"width":370,"height":162,"fill":[43,56,98]},{"type":"polygon","points":[[152,260],[322,138],[480,218],[480,260]],"fill":[23,40,72]}]}]}}[[/ARCSEN_NATIVE]]
 ]=],
     animation = [=[
 [[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Animated shape editor","states":[{"id":"width","kind":"number","value":40,"min":20,"max":160,"step":5},{"id":"play","kind":"boolean","value":false},{"id":"tint","kind":"choice","value":"Blue","options":["Blue","Green","Amber"]}],"layout":{"type":"group","children":[{"type":"responsive","children":[{"type":"slider","bind":"width","label":"Width"},{"type":"select","bind":"tint","label":"Color"}]},{"type":"checkbox","bind":"play","label":"Animate"},{"type":"illustration","label":"Press the rectangle to grow it","viewBox":[240,120],"shapes":[{"type":"rounded-rectangle","x":20,"y":44,"width":40,"height":40,"radius":5,"bindings":{"width":"width","fill":"tint"},"onActivate":{"op":"increment","bind":"width"}}]},{"type":"button","op":"reset-all","label":"Reset"}]},"animations":[{"bind":"width","playBind":"play","from":40,"to":160,"duration":3,"easing":"smooth","loop":true}]}[[/ARCSEN_NATIVE]]
@@ -15547,7 +15584,7 @@ do
         local line=Instance.new("TextLabel")
         line.BackgroundTransparency=1;line.Size=UDim2.new(1,-6,0,16)
         line.AutomaticSize=Enum.AutomaticSize.Y;line.TextWrapped=true
-        line.TextColor3=Color3.fromRGB(161,229,122);line.TextSize=13
+        line.TextColor3=Color3.fromRGB(161,229,122);line.TextSize=12;line.Font=Enum.Font.Code
         line.TextXAlignment=Enum.TextXAlignment.Left;line.ZIndex=42
         line.Text=tostring(stage);line.LayoutOrder=r.seq;line.Parent=r.log
         table.insert(r.lines,line)
@@ -18744,6 +18781,7 @@ loc.API.GetSceneIntent=function(value,chatID,userIndex)
     end
     if has({"how to","how do","how can","what is","explain","compare","comparison","tutorial","write code","write a script",
         "source code","in lua","in luau","in roblox studio","story","poem","อธิบาย","วิธี","คืออะไร","เปรียบเทียบ","เขียนโค้ด","เขียนสคริปต์","นิทาน","เล่าเรื่อง"}) then return nil end
+    if has({"no 3d","do not create 3d","do not make 3d","don't create 3d","without 3d","ไม่เอาสามมิติ","ไม่ต้องสร้างสามมิติ"}) then return nil end
     local creation=has({"create","build","make","generate","show","render","design","display","draw",
         "สร้าง","ทำ","แสดง","วาด","ออกแบบ","ขอ"})
     local graph=has({"surface plot","3d graph","3d plot","3d scatter","wireframe plot","กราฟสามมิติ"})
@@ -18775,10 +18813,16 @@ loc.API.GetSceneIntent=function(value,chatID,userIndex)
         "do not use automatic","ไม่ต้องเคลื่อนไหว","ให้อยู่นิ่ง"})
         or has({"without motion tracks","no motion tracks","do not use motion tracks","do not use object motion","ไม่ใช้ motion tracks"})
     motion=motion and not stationary
-    if (creation or graph) and (explicit or graph or (spatial and not twoD)) then
-        local unsupported=has({"import the model","import a model","import an asset","use physics simulation","run a scene script",
+    local unsupported=has({"import the model","import a model","import an asset","use physics simulation","run a scene script",
             "execute lua","นำเข้าโมเดล","จำลองฟิสิกส์จริง"})
             and not has({"without scripts","do not execute lua","ไม่ต้องนำเข้า","ไม่ใช้ฟิสิกส์จริง"})
+    if (creation or graph) and (explicit or graph or (spatial and not twoD)) then
+        return {graph=graph,syntheticTerrain=syntheticTerrain,stationary=stationary,resetView=resetView,orbitCamera=orbitCamera,native=native or cameraBinding or projected or hud or beside,motion=motion,unsupported=unsupported,cameraBinding=cameraBinding,playback=native and playback,move=move,projected=projected,labels=labels,hud=hud,beside=beside,vertical=vertical,boost=boost,zoom=zoom,combinedSpatial=projected and hud}
+    end
+    local newSubject=explicit and has({"now","next","instead","ต่อไป","คราวนี้"}) and not twoD
+        and not has({"don't","do not","no 3d","no viewport","ไม่เอา","ไม่ต้อง","stop","disable","delete","remove","close","ปิด","ลบ"})
+        and has({"mountain","terrain","castle","house","city","forest","tree","planet","cube","sphere","pyramid","ภูเขา","ป่า","บ้าน","เมือง","ต้นไม้","ดาว"})
+    if newSubject then
         return {graph=graph,syntheticTerrain=syntheticTerrain,stationary=stationary,resetView=resetView,orbitCamera=orbitCamera,native=native or cameraBinding or projected or hud or beside,motion=motion,unsupported=unsupported,cameraBinding=cameraBinding,playback=native and playback,move=move,projected=projected,labels=labels,hud=hud,beside=beside,vertical=vertical,boost=boost,zoom=zoom,combinedSpatial=projected and hud}
     end
     local revision=orbitCamera or move or projected or labels or hud or has({"retry","try again","add controls","previous model","make it","rotate faster","rotate slower","zoom",
@@ -21929,7 +21973,9 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
                 for i=#chat.Messages,1,-1 do
                     local m=chat.Messages[i]
                     if m.role=="assistant" and type(m.uiComponent)=="table" and m.uiComponent.scene3d then
-                        if m==message then launch() end
+                        local spec=m.uiComponent.scene3d
+                        -- Continuous scene motion stays lazy even if immediate static rendering is enabled.
+                        if m==message and not spec.motions and not (spec.interaction and spec.interaction.AutoRotate) then launch() end
                         return
                     end
                 end
@@ -38446,7 +38492,7 @@ loc.API.NativeRenderingFrame=addset("NativeRendering","Intelligent and Native UI
     switch("Charts","Native Charts",false,true)
     switch("Illustrations","Image by Layout",false,true)
     switch("Scene3D","Native 3D Rendering",false,true)
-    switch("NoLazyRender","No Lazy Render (latest 3D scene)",false,true)
+    switch("NoLazyRender","No Lazy Render (latest static 3D scene)",false,true)
     section("Visual Effects")
     switch("Animations","UI Animations",false,false)
     switch("SmoothCurves","Smooth Curves",false,false)

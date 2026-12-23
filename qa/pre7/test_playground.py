@@ -10,7 +10,7 @@ local UDim2={new=tuple,fromScale=tuple}
 local UDim={new=tuple}
 local Vector2={new=function(x,y)return {X=x,Y=y} end}
 local Color3={new=tuple,fromRGB=tuple}
-local Enum={AutomaticSize={Y="Y"},ScrollingDirection={Y="Y"},SortOrder={LayoutOrder="LayoutOrder"},TextXAlignment={Left="Left"}}
+local Enum={AutomaticSize={Y="Y"},ScrollingDirection={Y="Y"},SortOrder={LayoutOrder="LayoutOrder"},TextXAlignment={Left="Left"},Font={Code="Code"}}
 local nodes={}
 local Instance={}
 function Instance.new(kind,parent)
@@ -57,6 +57,7 @@ assert(log.AutomaticCanvasSize=="Y" and log.ScrollingDirection=="Y" and log.Scro
 preview.stage(meta,"Request construction")
 preview.stage(meta,"Request construction")
 assert(#r.lines==2 and r.lines[2].Text=="Request construction")
+assert(r.lines[2].Font=="Code" and r.lines[2].TextSize==12)
 log.AbsoluteCanvasSize.Y=315
 log.signals.AbsoluteCanvasSize()
 assert(log.CanvasPosition.Y==65)

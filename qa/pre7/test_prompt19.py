@@ -99,6 +99,15 @@ api.ChatData.a.Messages={{role="user",text="Draw a fox",uiResponseRoute="Native"
 route("Try again","Native","illustration")
 api.ChatData.a.NoSessionMemory=true
 route("Try again","Standard")
+api.ChatData.a.NoSessionMemory=false
+api.ChatData.a.Messages={{role="user",text="Create a 3D house with joystick",uiResponseRoute="Generative",uiSceneIntent={move=true}}}
+check(not route("Now mountain 3d","Generative").move)
+check(not route("Next forest 3D","Generative").move)
+check(route("Now mountain 3D with joystick","Generative").move)
+check(not api.GetSceneIntent("What is a mountain in 3D?","a"))
+check(not api.GetSceneIntent("Don't create 3D mountains","a"))
+check(not api.GetSceneIntent("Draw a mountain without 3D","a"))
+check(not api.GetSceneIntent("Now mountain 3d text only","a"))
 '''+part("function loc.API.imageCapabilities(chat,active,displayOnly)","function loc.API.imageFailure")+r'''
 api.WebTurn={get=function()return "Auto"end}
 api.SearchImages=function()end
