@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.7.20 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.7.21 ",
 	channel = "Development",
 	logs = [[
+(Pre: 23/12/2026) Pre.7.21: bounded native vector/raster graphics and keyframe animation. QA only.
 (Pre: 23/12/2026) Pre.7.20: Native geometry, scene intent and mobile rendering stability. QA only.
 (Pre: 23/12/2026) Pre.7.19: prompt capability routing and Explorer permission controls. QA only.
 (Pre: 23/12/2026) Pre.7.18: Explorer selection, Roblox class icons, bounded illustration detail and Native recovery. QA only.
@@ -7222,7 +7223,7 @@ do
         AnimationFPS={8,30,24},Detail3D={3,5,5},
     }
     policy.switches={NoLazyRender=false,Charts=true,Illustrations=true,Scene3D=true,Animations=true,SmoothCurves=true,
-        Gradients=true,Strokes=true,Adaptive=true,Monitor=false}
+        Gradients=true,Strokes=true,Adaptive=true,Monitor=false,NativeRaster=true,NativeVector=true}
     local tiers={
         Low={CurveResolution=16,IllustrationDetail=8,AnimationFPS=12,Detail3D=3,SmoothCurves=false},
         Medium={CurveResolution=48,IllustrationDetail=16,AnimationFPS=24,Detail3D=5,SmoothCurves=true},
@@ -7233,7 +7234,9 @@ do
     function policy.normalize(raw,strict)
         if strict and type(raw)~="table" then return nil end
         raw=type(raw)=="table" and raw or {}
-        local result={Quality="Auto",Budget="Balanced"}
+        local result={Quality="Auto",Budget="Balanced",RasterResolution="512"}
+        if raw.RasterResolution=="256" or raw.RasterResolution=="512" or raw.RasterResolution=="1024" then result.RasterResolution=raw.RasterResolution
+        elseif strict and raw.RasterResolution~=nil then return nil end
         if table.find(policy.qualities,raw.Quality) then result.Quality=raw.Quality
         elseif strict and raw.Quality~=nil then return nil end
         if table.find(policy.budgets,raw.Budget) then result.Budget=raw.Budget
@@ -8477,7 +8480,7 @@ do
     art.geometryAssets={circle="132538558276679",triangle="71111054673615"}
     local shapeTypes={
         rectangle="box",["rounded-rectangle"]="box",circle="box",ellipse="box",capsule="box",["triangle-box"]="box",
-        triangle="points",polygon="points",line="points",polyline="points",path="points",
+        triangle="points",polygon="points",line="points",polyline="points",path="points",bezier="points",
         text="box",icon="box",image="box",gradient="box",group="group",layer="group",
     }
     local attributes={
@@ -8489,7 +8492,7 @@ do
     local common={opacity=true,layer=true}
     local frameKeys={x=true,y=true,width=true,height=true,rotation=true,scale=true}
     local colored={rectangle=true,["rounded-rectangle"]=true,circle=true,ellipse=true,capsule=true,gradient=true}
-    local fillable={triangle=true,polygon=true,path=true}
+    local fillable={triangle=true,polygon=true,path=true,bezier=true}
     local function point(value)
         return schema.array(value,2,2) and bounds(value[1]) and bounds(value[2])
     end
@@ -8540,7 +8543,8 @@ do
                 if family=="points" then
                     keys.points=true; keys.stroke=true; keys.strokeWidth=true
                     if fillable[kind] then keys.fill=true end
-                    if kind=="path" then keys.closed=true end
+                    if kind=="path" or kind=="bezier" then keys.closed=true end
+                    if kind=="bezier" then keys.tangents=true end
                 end
                 art.bindingFields(keys,kind)
                 if not schema.checkFields(shape,keys,at,fail) then return false end
@@ -8558,7 +8562,7 @@ do
                     if shape.clip and (rotated or (shape.rotation or 0)~=0) then
                         return fail(at,"ART_CLIP_ROTATION","A clipping group and its parent groups must have zero rotation.")
                     end
-                    if not checkList(shape.children,depth+1,at..".children",rotated or (shape.rotation or 0)~=0) then return false end
+                    if not checkList(shape.children,depth+1,at..".children",rotated or (shape.rotation or 0)~=0 or (shape.bindings and shape.bindings.rotation~=nil)) then return false end
                 elseif family=="points" then
                     local min=(kind=="triangle" or kind=="polygon") and 3 or 2
                     local max=kind=="line" and 2 or kind=="triangle" and 3 or art.maxPoints
@@ -8566,11 +8570,20 @@ do
                     for _,value in ipairs(shape.points) do
                         if not point(value) then return fail(at..".points","ART_POINT","Each point is [x,y] in 0–1000.") end
                     end
-                    if shape.fill and kind=="path" and (not shape.closed or #shape.points<3) then
+                    if kind=="bezier" then
+                        local tangents=shape.tangents
+                        if not schema.array(tangents,#shape.points,#shape.points) then return fail(at..".tangents","ART_TANGENTS","Supply [leftX,leftY,rightX,rightY] offsets for each point.") end
+                        for _,tangent in ipairs(tangents) do
+                            if not schema.array(tangent,4,4) then return fail(at..".tangents","ART_TANGENTS","Expected four offsets.") end
+                            for _,v in ipairs(tangent) do if not range(-1000,1000)(v) then return fail(at..".tangents","ART_TANGENTS","Offsets must be between -1000 and 1000.") end end
+                        end
+                        parts+=4*#shape.points
+                    end
+                    if shape.fill and (kind=="path" or kind=="bezier") and (not shape.closed or #shape.points<3) then
                         return fail(at..".fill","ART_PATH_FILL","Fill needs a closed path with at least three points.")
                     end
                     if not shape.fill or shape.stroke then parts+=#shape.points end
-                    if shape.fill then fills+=math.floor(#shape.points/2) end
+                    if shape.fill then fills+=math.floor(#shape.points*(kind=="bezier" and 4 or 1)/2) end
                 end
                 if count>art.maxShapes or cost(8)>art.maxParts then
                     return fail(at,"ART_BUDGET","Use at most 48 shapes and 220 units. Replace ellipses with circles and filled polygons with rounded rectangles.")
@@ -8587,12 +8600,17 @@ do
     local paletteNames={Blue=true,Green=true,Purple=true,Red=true,Amber=true,Muted=true}
     local boundKeys={x="number",y="number",width="number",height="number",rotation="number",opacity="number",fill="choice"}
     function art.bindingFields(keys,kind)
-        if kind=="rectangle" or kind=="rounded-rectangle" then keys.bindings=true; keys.onActivate=true end
+        if kind=="rectangle" or kind=="rounded-rectangle" or kind=="capsule" then keys.bindings=true; keys.onActivate=true
+        elseif kind=="group" or kind=="layer" then keys.bindings=true end
     end
     function art.validateBindings(shape,defs,path,fail)
         if shape.bindings~=nil then
             if not schema.checkFields(shape.bindings,boundKeys,path..".bindings",fail) then return false end
             for key,id in pairs(shape.bindings) do
+                if (shape.type=="group" or shape.type=="layer") and (key~="x" and key~="y" and key~="rotation") then
+                    return fail(path..".bindings."..key,"ART_GROUP_BIND","Groups support x, y and rotation only.")
+                end
+                if shape.clip and key=="rotation" then return fail(path..".bindings.rotation","ART_CLIP_ROTATION","Clipping groups cannot animate rotation.") end
                 local def=schema.id(id) and defs[id]
                 if not def or (def.kind~=boundKeys[key] and not (key=="fill" and def.kind=="color")) then
                     return fail(path..".bindings."..key,"ART_BIND","Bind to a declared numeric state, or use a palette choice or color state for fill.")
@@ -8640,11 +8658,136 @@ do
         end
         return strips
     end
+    -- Local graphics only. The buffer is generated from validated coordinates, never from a URL or uploaded code.
+    art.graphics={liveBytes=0,liveImages=0,maxBytes=8*1024*1024,maxImages=32,rasterBuilt=0,vectorBuilt=0,rasterFallback=0,vectorFallback=0}
+    function art.rasterResolution(value)
+        return value=="256" and 256 or value=="1024" and 1024 or 512
+    end
+    function art.curvePoints(shape,steps)
+        if shape.type~="bezier" then return shape.points end
+        local p,t=shape.points,shape.tangents
+        local result={p[1]}
+        steps=steps or 4
+        for i=1,#p-(shape.closed and 0 or 1) do
+            local j=i%#p+1
+            local a,b=p[i],p[j]
+            for k=1,steps do
+                local u=k/steps;local v=1-u
+                local function axis(n)
+                    return v^3*a[n]+3*v*v*u*(a[n]+t[i][n+2])+3*v*u*u*(b[n]+t[j][n])+u^3*b[n]
+                end
+                result[#result+1]={axis(1),axis(2)}
+            end
+        end
+        return result
+    end
+    function art.polygonBounds(points)
+        local x,y,r,b=math.huge,math.huge,-math.huge,-math.huge
+        for _,p in ipairs(points) do x=math.min(x,p[1]);y=math.min(y,p[2]);r=math.max(r,p[1]);b=math.max(b,p[2]) end
+        if r<=x or b<=y then return nil end
+        return x,y,r-x,b-y
+    end
+    function art.polygonPixels(points,x,y,w,h,pw,ph)
+        local pixels=buffer.create(pw*ph*4)
+        -- Even-odd fill, two vertical samples and fractional horizontal pixel coverage.
+        local coverage=table.create(pw,0)
+        for row=0,ph-1 do
+            for col=1,pw do coverage[col]=0 end
+            for sample=1,2 do
+                local sy=y+(row+(sample-.5)/2)*h/ph
+                local crossings={}
+                for i,p in ipairs(points) do
+                    local q=points[i%#points+1]
+                    if (p[2]<=sy and q[2]>sy) or (q[2]<=sy and p[2]>sy) then
+                        crossings[#crossings+1]=(p[1]+(q[1]-p[1])*(sy-p[2])/(q[2]-p[2])-x)*pw/w
+                    end
+                end
+                table.sort(crossings)
+                for i=1,#crossings-1,2 do
+                    local a,b=math.clamp(crossings[i],0,pw),math.clamp(crossings[i+1],0,pw)
+                    for col=math.floor(a),math.min(pw-1,math.ceil(b)-1) do
+                        coverage[col+1]+=math.max(0,math.min(b,col+1)-math.max(a,col))*.5
+                    end
+                end
+            end
+            for col=0,pw-1 do
+                local alpha=math.floor(255*math.clamp(coverage[col+1],0,1)+.5)
+                if alpha>0 then buffer.writeu32(pixels,(row*pw+col)*4,0xFFFFFF+alpha*0x1000000) end
+            end
+        end
+        return pixels
+    end
+    function art.tryRaster(parent,points,box,quality,fill,opacity)
+        local x,y,w,h=art.polygonBounds(points)
+        if not x then return nil end
+        local factor=art.rasterResolution(quality)/math.max(box[1],box[2],w,h)
+        local pw,ph=math.max(1,math.ceil(w*factor)),math.max(1,math.ceil(h*factor))
+        local g=art.graphics
+        local bytes=pw*ph*4
+        if g.liveBytes+bytes>g.maxBytes or g.liveImages>=g.maxImages then return nil end
+        local image,label
+        local accounted,released=false,false
+        local ok=pcall(function()
+            image=game:GetService("AssetService"):CreateEditableImage({Size=Vector2.new(pw,ph)})
+            if not image then error("Editable memory unavailable") end
+            image:WritePixelsBuffer(Vector2.new(0,0),Vector2.new(pw,ph),art.polygonPixels(points,x,y,w,h,pw,ph))
+            label=Instance.new("ImageLabel")
+            label.Name="NativeRasterPolygon";label.BackgroundTransparency=1;label.BorderSizePixel=0
+            label.ZIndex=parent.ZIndex;label.ScaleType=Enum.ScaleType.Stretch
+            label.ImageContent=Content.fromObject(image);label.ImageColor3=fill;label.ImageTransparency=1-opacity
+            label.Destroying:Connect(function()
+                if released then return end
+                released=true
+                if accounted then g.liveBytes-=bytes;g.liveImages-=1;accounted=false end
+                image:Destroy()
+            end)
+            g.liveBytes+=bytes;g.liveImages+=1;accounted=true
+            label.Parent=parent
+        end)
+        if not ok then
+            if label then pcall(function()label:Destroy()end) end
+            if accounted then g.liveBytes-=bytes;g.liveImages-=1 end
+            if image and not released then pcall(function() image:Destroy() end) end
+            return nil
+        end
+        g.rasterBuilt+=1
+        return {label,x,y,w,h}
+    end
+    function art.tryPath(parent,shape,stroke)
+        local path
+        local ok=pcall(function()
+            path=Instance.new("Path2D")
+            local points={}
+            for i,p in ipairs(shape.points) do
+                local t=shape.tangents and shape.tangents[i]
+                points[i]=Path2DControlPoint.new(UDim2.fromOffset(p[1],p[2]),
+                    UDim2.fromOffset(t and t[1] or 0,t and t[2] or 0),
+                    UDim2.fromOffset(t and t[3] or 0,t and t[4] or 0))
+            end
+            path.Name="NativeVectorPath";path.Color3=stroke;path.Thickness=shape.strokeWidth or 2
+            path.ZIndex=parent.ZIndex;path.Closed=shape.type=="triangle" or shape.type=="polygon" or shape.closed==true
+            path:SetControlPoints(points);path.Parent=parent
+        end)
+        if not ok then if path then pcall(function()path:Destroy()end) end;return nil end
+        art.graphics.vectorBuilt+=1
+        return path
+    end
+    function art.resizePath(path,shape,scale)
+        local points={}
+        for i,p in ipairs(shape.points) do
+            local t=shape.tangents and shape.tangents[i]
+            points[i]=Path2DControlPoint.new(UDim2.fromOffset(p[1]*scale,p[2]*scale),
+                UDim2.fromOffset((t and t[1] or 0)*scale,(t and t[2] or 0)*scale),
+                UDim2.fromOffset((t and t[3] or 0)*scale,(t and t[4] or 0)*scale))
+        end
+        path.Thickness=math.max(1,(shape.strokeWidth or 2)*scale)
+        path:SetControlPoints(points)
+    end
     function art.guide()
         local names={}
         for name in pairs(shapeTypes) do names[#names+1]=name end
         table.sort(names)
-        return "\nIMAGE BY LAYOUT: Embed an illustration leaf in interactive-panel.layout (states:[] for static art). Fields: type, label (description), viewBox:[width,height], shapes:[...], optional when/style. Coordinates share viewBox units, x right/y down; use 0–1000 and stay in bounds. Shape types: "..table.concat(names,", ")..". Boxes/groups require x,y,width,height; optional rotation, scale, opacity, layer. Shape-specific fields: fill/stroke RGB and strokeWidth on solid boxes; rounded-rectangle radius; gradient fill and endColor; text text/textSize/fill; icon icon/fill; image digit-only assetId/fill. capsule is a rounded Frame with full corner radius; circle requires equal width/height; ellipse uses a white PNG mask and bounded fallback; triangle-box is a stretchable upright white triangle mask, tint with fill and rotate to orient. Use triangle with three points for exact custom vertices. Images stretch to the requested dimensions; icons retain aspect ratio. group/layer use transparent Frame children, default clip=false, optional clip at zero rotation. line needs two points, triangle exactly three, polygon 3–12, polyline/path 2–12; points are [x,y]. These support stroke/strokeWidth; fills on triangles, polygons and closed paths only, using coarse scan strips. Paths use straight segments, no SVG. Max depth 3, 48 shapes, 220 geometry units per illustration and 440 per response. Favor circles and rounded rectangles (1 unit each). Ellipses cost up to 33 units with their fallback. triangle-box costs 9 units including its fallback. For clean straight silhouettes prefer triangle-box, capsule, circle, and layered rectangles; use points for exact geometry. Compose detailed subjects from many purposeful layers, not a single symbolic blob. Do not substitute stock art. No scripts or remote image tools.\n"
+        return "\nIMAGE BY LAYOUT: Embed an illustration leaf in interactive-panel.layout (states:[] for static art). Fields: type, label (description), viewBox:[width,height], shapes:[...], optional when/style. Coordinates share viewBox units, x right/y down; use 0–1000 and stay in bounds. Shape types: "..table.concat(names,", ")..". Boxes/groups require x,y,width,height; optional rotation, scale, opacity, layer. Shape-specific fields: fill/stroke RGB and strokeWidth on solid boxes; rounded-rectangle radius; gradient fill and endColor; text text/textSize/fill; icon icon/fill; image digit-only assetId/fill. capsule is a rounded Frame with full corner radius; circle requires equal width/height; ellipse uses a white PNG mask and bounded fallback; triangle-box is a stretchable upright white triangle mask, tint with fill and rotate to orient. Use triangle with three points for exact custom vertices. Images stretch to the requested dimensions; icons retain aspect ratio. group/layer use transparent Frame children, default clip=false, optional clip at zero rotation. line needs two points, triangle exactly three, polygon 3–12, polyline/path 2–12; points are [x,y]. These support stroke/strokeWidth; fills on triangles, polygons and closed paths only, using antialiased local raster fill when available, bounded scan-strip fallback otherwise. For smooth outlines use bezier with points:[[x,y],...] and tangents:[[leftX,leftY,rightX,rightY],...] matching each point; signed offsets within -1000..1000, optional closed, stroke/strokeWidth. For filled freeform shapes use closed:true, fill and at least three bezier points. Opaque strokes use native Path2D when available, otherwise sampled segments. The client chooses the renderer; a successful descriptor does not prove engine API availability. No SVG or raw code. Max depth 3, 48 shapes, 220 geometry units per illustration and 440 per response. Favor circles and rounded rectangles (1 unit each). Ellipses cost up to 33 units with their fallback. triangle-box costs 9 units including its fallback. For clean straight silhouettes prefer triangle-box, capsule, circle, and layered rectangles; use points for exact geometry. Compose detailed subjects from many purposeful layers, not a single symbolic blob. Do not substitute stock art. No scripts or remote image tools.\n"
     end
     function art.render(host,descriptor,font,color,connect,watch,read,colors,activate)
         local canvas=Instance.new("Frame")
@@ -8705,17 +8848,24 @@ do
                         segment.AnchorPoint=center and Vector2.new(0.5,0.5) or Vector2.new(0,0)
                         segment.Rotation=rotation
                         segment.Parent=object
-                        geometry[#geometry+1]={segment,x,y,w,h}
+                        geometry[#geometry+1]={segment,x,y,w,h,not center}
                     end
+                    local raster,vector
+                    local points=art.curvePoints(shape)
+                    local config=policy and policy.settings and policy.settings() or {}
                     if shape.fill then
-                        for _,strip in ipairs(art.fillStrips(shape.points,detail)) do
-                            piece(strip[1],strip[2],strip[3],strip[4],0,shape.fill)
+                        if config.NativeRaster~=false then raster=art.tryRaster(object,kind=="bezier" and art.curvePoints(shape,16) or points,box,config.RasterResolution,tint(shape.fill),opacity) end
+                        if not raster then
+                            art.graphics.rasterFallback+=1
+                            for _,strip in ipairs(art.fillStrips(points,detail)) do
+                                piece(strip[1],strip[2],strip[3],strip[4],0,shape.fill)
+                            end
                         end
                     end
-                    if not shape.fill or shape.stroke then
+                    local function fallbackStroke()
                         local closed=kind=="triangle" or kind=="polygon" or shape.closed==true
-                        for i=1,#shape.points-(closed and 0 or 1) do
-                            local p,q=shape.points[i],shape.points[i%#shape.points+1]
+                        for i=1,#points-(closed and 0 or 1) do
+                            local p,q=points[i],points[i%#points+1]
                             local dx,dy=q[1]-p[1],q[2]-p[2]
                             if dx~=0 or dy~=0 then
                                 piece((p[1]+q[1])/2,(p[2]+q[2])/2,math.sqrt(dx*dx+dy*dy),shape.strokeWidth or 2,
@@ -8723,10 +8873,32 @@ do
                             end
                         end
                     end
+                    if not shape.fill or shape.stroke then
+                        if opacity==1 and config.NativeVector~=false then vector=art.tryPath(object,shape,tint(shape.stroke)) end
+                        if not vector then art.graphics.vectorFallback+=1;fallbackStroke()
+                        elseif shape.fill then vector.ZIndex=object.ZIndex+1;drawOrder+=1 end
+                    end
+                    local lastScale
                     updates[#updates+1]=function(scale)
+                        local factor=scale*inheritedScale
+                        if lastScale==factor then return end
+                        lastScale=factor
+                        if raster then
+                            raster[1].Position=UDim2.fromOffset(raster[2]*factor,raster[3]*factor)
+                            raster[1].Size=UDim2.fromOffset(raster[4]*factor,raster[5]*factor)
+                        end
+                        if vector and not pcall(art.resizePath,vector,shape,factor) then
+                            vector:Destroy();vector=nil;art.graphics.vectorFallback+=1;fallbackStroke()
+                        end
                         for _,part in ipairs(geometry) do
-                            part[1].Position=UDim2.fromOffset(part[2]*scale*inheritedScale,part[3]*scale*inheritedScale)
-                            part[1].Size=UDim2.fromOffset(part[4]*scale*inheritedScale,math.max(0.6,part[5]*scale*inheritedScale))
+                            local px,py,pw,ph=part[2]*factor,part[3]*factor,part[4]*factor,part[5]*factor
+                            if part[6] then
+                                local bottom=math.floor(py+ph+.00001)
+                                py=math.floor(py+.00001);ph=bottom-py
+                                part[1].Visible=ph>0
+                            end
+                            part[1].Position=UDim2.fromOffset(px,py)
+                            part[1].Size=UDim2.fromOffset(pw,part[6] and math.max(0,ph) or math.max(.6,ph))
                         end
                     end
                 else
@@ -8882,7 +9054,7 @@ do
         local writers={}
         for i,track in ipairs(tracks) do
             local path=schema.index("animations",i)
-            if not schema.checkFields(track,{bind=true,playBind=true,from=true,to=true,duration=true,loop=true,easing=true},path,fail) then return false end
+            if not schema.checkFields(track,{bind=true,playBind=true,from=true,to=true,duration=true,loop=true,easing=true,keyframes=true},path,fail) then return false end
             local target=schema.id(track.bind) and defs[track.bind]
             local control=schema.id(track.playBind) and defs[track.playBind]
             if not target or target.kind~="number" or target.expr or writers[track.bind] or not control or control.kind~="boolean" then
@@ -8894,17 +9066,41 @@ do
                 or (track.easing~=nil and track.easing~="linear" and track.easing~="smooth") then
                 return fail(path,"ANIMATION_RANGE","Use endpoints within the state range, duration 0.2–20 seconds, boolean loop and linear/smooth easing.")
             end
+            if track.keyframes~=nil then
+                if not schema.array(track.keyframes,2,8) then return fail(path,"ANIMATION_KEYS","Use 2–8 keyframes.") end
+                local prev=-1
+                for _,key in ipairs(track.keyframes) do
+                    if not schema.checkFields(key,{at=true,value=true},path..".keyframes",fail) or not schema.number(key.at)
+                        or key.at<=prev or key.at<0 or key.at>1 or not inRange(key.value) then
+                        return fail(path,"ANIMATION_KEYS","Use strictly increasing at values 0..1 and bounded numeric values.")
+                    end
+                    prev=key.at
+                end
+                local a,b=track.keyframes[1],track.keyframes[#track.keyframes]
+                if a.at~=0 or b.at~=1 or a.value~=track.from or b.value~=track.to then
+                    return fail(path,"ANIMATION_KEYS","First/last keys must match 0/from and 1/to.")
+                end
+            end
             writers[track.bind]=true
         end
         return true
     end
     function schema.animationValue(track,elapsed)
         local progress=math.clamp(elapsed/track.duration,0,1)
+        local from,to=track.from,track.to
+        if track.keyframes then
+            for i=2,#track.keyframes do
+                local a,b=track.keyframes[i-1],track.keyframes[i]
+                if progress<=b.at then
+                    progress=(progress-a.at)/(b.at-a.at);from,to=a.value,b.value;break
+                end
+            end
+        end
         if track.easing=="smooth" then progress=progress*progress*(3-2*progress) end
-        return track.from+(track.to-track.from)*progress
+        return from+(to-from)*progress
     end
     function schema.animationGuide()
-        return "\nLOCAL BEHAVIOR: Up to three panel animations: animations:[{bind,playBind,from,to,duration,loop?,easing?}]. bind is a unique writable number; playBind is a boolean toggled by a checkbox. Endpoints fit the numeric range, duration 0.2–20 seconds, easing linear/smooth. loop defaults false. reset-all rewinds. Rectangle and rounded-rectangle shapes may use bindings:{x?,y?,width?,height?,rotation?,opacity?,fill?} (each value an exact local state ID; fill uses the named palette) and onActivate:{op,bind} for toggle, increment or decrement. Group and standard leaf styles can use heightBind (local numeric ID, clamped to 0–480 pixels). Use declarative controls and animation for custom behavior.\n"
+        return "\nLOCAL BEHAVIOR: Up to three panel animations: animations:[{bind,playBind,from,to,duration,loop?,easing?}]. bind is a unique writable number; playBind is a boolean toggled by a checkbox. Endpoints fit the numeric range, duration 0.2–20 seconds, easing linear/smooth. loop defaults false. reset-all rewinds. Optional keyframes:[{at:0,value:from},...,{at:1,value:to}] (2–8 strictly increasing normalized times). Group/layer bindings support x,y,rotation (unclipped only for rotation). Rectangle, rounded-rectangle and capsule shapes may use bindings:{x?,y?,width?,height?,rotation?,opacity?,fill?} (each value an exact local state ID; fill uses the named palette) and onActivate:{op,bind} for toggle, increment or decrement. Group and standard leaf styles can use heightBind (local numeric ID, clamped to 0–480 pixels). Use declarative controls and animation for custom behavior.\n"
     end
 end
 
@@ -13911,11 +14107,11 @@ loc.API.NativeCapabilityExamples = {
 [[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Details","states":[{"id":"open","kind":"boolean","value":false}],"layout":{"type":"group","children":[{"type":"checkbox","bind":"open","label":"Show details"},{"type":"card","children":[{"type":"text","label":"Only visible when enabled"}],"label":"Details","when":{"ref":"open"}}]}}[[/ARCSEN_NATIVE]]
 ]=],
     illustration = [=[
-[[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Signal icon","states":[],"layout":{"type":"group","children":[{"type":"illustration","label":"Yellow sun and waves","viewBox":[240,120],"shapes":[{"type":"circle","x":92,"y":18,"width":56,"height":56,"fill":[252,191,80]},{"type":"polyline","points":[[10,104],[65,88],[120,104],[175,88],[230,104]],"stroke":[93,189,239],"strokeWidth":4}]}]}}[[/ARCSEN_NATIVE]]
+[[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Signal icon","states":[],"layout":{"type":"group","children":[{"type":"illustration","label":"Yellow sun and waves","viewBox":[240,120],"shapes":[{"type":"circle","x":92,"y":18,"width":56,"height":56,"fill":[252,191,80]},{"type":"bezier","points":[[10,104],[65,88],[120,104],[175,88],[230,104]],"tangents":[[0,0,18,0],[-18,0,18,0],[-18,0,18,0],[-18,0,18,0],[-18,0,0,0]],"stroke":[93,189,239],"strokeWidth":4}]}]}}[[/ARCSEN_NATIVE]]
 [[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Sunset","states":[],"layout":{"type":"group","children":[{"type":"illustration","label":"Sunset over two mountain ranges","viewBox":[480,260],"shapes":[{"type":"gradient","x":0,"y":0,"width":480,"height":260,"fill":[41,58,120],"endColor":[242,132,111]},{"type":"circle","x":310,"y":46,"width":72,"height":72,"fill":[255,208,138]},{"type":"triangle-box","x":0,"y":98,"width":370,"height":162,"fill":[43,56,98]},{"type":"polygon","points":[[152,260],[322,138],[480,218],[480,260]],"fill":[23,40,72]}]}]}}[[/ARCSEN_NATIVE]]
 ]=],
     animation = [=[
-[[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Animated shape editor","states":[{"id":"width","kind":"number","value":40,"min":20,"max":160,"step":5},{"id":"play","kind":"boolean","value":false},{"id":"tint","kind":"choice","value":"Blue","options":["Blue","Green","Amber"]}],"layout":{"type":"group","children":[{"type":"responsive","children":[{"type":"slider","bind":"width","label":"Width"},{"type":"select","bind":"tint","label":"Color"}]},{"type":"checkbox","bind":"play","label":"Animate"},{"type":"illustration","label":"Press the rectangle to grow it","viewBox":[240,120],"shapes":[{"type":"rounded-rectangle","x":20,"y":44,"width":40,"height":40,"radius":5,"bindings":{"width":"width","fill":"tint"},"onActivate":{"op":"increment","bind":"width"}}]},{"type":"button","op":"reset-all","label":"Reset"}]},"animations":[{"bind":"width","playBind":"play","from":40,"to":160,"duration":3,"easing":"smooth","loop":true}]}[[/ARCSEN_NATIVE]]
+[[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Animated shape editor","states":[{"id":"width","kind":"number","value":40,"min":20,"max":160,"step":5},{"id":"play","kind":"boolean","value":false},{"id":"tint","kind":"choice","value":"Blue","options":["Blue","Green","Amber"]}],"layout":{"type":"group","children":[{"type":"responsive","children":[{"type":"slider","bind":"width","label":"Width"},{"type":"select","bind":"tint","label":"Color"}]},{"type":"checkbox","bind":"play","label":"Animate"},{"type":"illustration","label":"Press the rectangle to grow it","viewBox":[240,120],"shapes":[{"type":"rounded-rectangle","x":20,"y":44,"width":40,"height":40,"radius":5,"bindings":{"width":"width","fill":"tint"},"onActivate":{"op":"increment","bind":"width"}}]},{"type":"button","op":"reset-all","label":"Reset"}]},"animations":[{"bind":"width","playBind":"play","from":40,"to":40,"duration":3,"easing":"smooth","loop":true,"keyframes":[{"at":0,"value":40},{"at":0.5,"value":160},{"at":1,"value":40}]}]}[[/ARCSEN_NATIVE]]
 ]=],
 }
 
@@ -15613,8 +15809,13 @@ do
                         preview.stage(meta,tostring(n).." samples · layout preview")
                         local scale=Instance.new("UIScale");scale.Scale=math.clamp(r.ui.AbsoluteSize.X/480,.35,1);scale.Parent=r.ui
                         r.ui.Size=UDim2.fromScale(1/scale.Scale,1/scale.Scale)
+                        local g=api.NativeIllustration.graphics
+                        local rb,vb,rf,vf=g.rasterBuilt,g.vectorBuilt,g.rasterFallback,g.vectorFallback
                         api.RenderNativeResponse(r.ui,{part},Color3.fromRGB(236,242,255),14,Enum.Font.SourceSans,{})
                         preview.stage(meta,tostring(#r.ui:GetDescendants()-1).." UI descendants")
+                        if g.rasterBuilt>rb or g.vectorBuilt>vb or g.rasterFallback>rf or g.vectorFallback>vf then
+                            preview.stage(meta,string.format("Raster %d · Vector %d · fallback %d",g.rasterBuilt-rb,g.vectorBuilt-vb,g.rasterFallback-rf+g.vectorFallback-vf))
+                        end
                         return
                     end
                 end
@@ -18954,7 +19155,7 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
     if calculator and not explicitGenerative then return "Native",false,false,nil,"composition" end
     if action and not explicitGenerative and not explanatory then
         local art=any({"using shapes","with shapes","image by layout","illustration","landscape","sunset","geometric art","shape editor",
-            "pixel art","flowchart","วาดภาพ","ภาพพระอาทิตย์ตก","วาดรูป","รูปทรง","ผังงาน"})
+            "pixel art","flowchart","path2d","editableimage","bezier curve","bézier curve","วาดภาพ","ภาพพระอาทิตย์ตก","วาดรูป","รูปทรง","ผังงาน"})
         local animate=any({"animate","animated","animation","animate it","แอนิเมชัน","เคลื่อนไหว"})
         local drawing=(token("draw") or token("sketch") or token("paint") or any({"วาด","ภาพประกอบ"}))
             and not any({"draw a conclusion","draw conclusions","draw a card","draw a sword","draw lots","draw attention",
@@ -38453,6 +38654,7 @@ loc.API.NativeRenderingFrame=addset("NativeRendering","Intelligent and Native UI
         local p=preferences()
         for key,row in pairs(rows) do
             local value=p.Rendering[key]
+            if value==nil then value=policy.normalize(p.Rendering)[key] end
             if value==nil then value=p[key] end
             if policy.numbers[key] then
                 row.Input.Text=tostring(value)
@@ -38491,6 +38693,8 @@ loc.API.NativeRenderingFrame=addset("NativeRendering","Intelligent and Native UI
     switch("MarkdownRendering","Native Markdown Rendering",true,true)
     switch("Charts","Native Charts",false,true)
     switch("Illustrations","Image by Layout",false,true)
+    switch("NativeRaster","EditableImage Graphics",false,true)
+    switch("NativeVector","Path2D Graphics",false,true)
     switch("Scene3D","Native 3D Rendering",false,true)
     switch("NoLazyRender","No Lazy Render (latest static 3D scene)",false,true)
     section("Visual Effects")
@@ -38506,12 +38710,13 @@ loc.API.NativeRenderingFrame=addset("NativeRendering","Intelligent and Native UI
             for _,choice in ipairs(choices) do ui.AddSelect(choice) end
         end,function(value,source,ui)
             if source=="select" and table.find(choices,value) and preferences().Rendering[key]~=value then
-                preferences().Rendering[key]=value; ui.MarkUsed(); save(false)
+                preferences().Rendering[key]=value; ui.MarkUsed(); save(key=="RasterResolution")
             end
         end)
     end
     choose("Quality","Rendering Quality",policy.qualities)
     choose("Budget","Resource Budget",policy.budgets)
+    choose("RasterResolution","Raster Resolution (max edge)",{"256","512","1024"})
     section("Customize")
     for _,entry in ipairs({{"CurveResolution","Curve Resolution"},{"ActiveGUIBudget","Active GUI Budget"},
         {"IllustrationDetail","Illustration Detail"},{"AnimationFPS","Animation FPS Cap"},{"Detail3D","3D Detail"}}) do
@@ -38824,7 +39029,7 @@ do
     local policy=loc.API.RenderPolicy
     local monitor=Instance.new("TextLabel")
     monitor.Name="RenderPerformanceMonitor"; monitor.ZIndex=2000
-    monitor.Size=UDim2.new(0,216,0,54); monitor.Position=UDim2.new(1,-221,0,4)
+    monitor.Size=UDim2.new(0,250,0,78); monitor.Position=UDim2.new(1,-221,0,4)
     monitor.TextSize=12; monitor.TextWrapped=true; monitor.BackgroundColor3=Color3.fromRGB(26,36,53)
     monitor.TextColor3=Color3.fromRGB(230,239,249); monitor.Active=false; monitor.Interactable=false
     monitor.Visible=false; monitor.Parent=chat
@@ -38851,6 +39056,8 @@ do
                 monitor.Text=string.format("Frame callbacks ~%.0f/s • %.1f ms\nVisible renderer GUI ~%d • Instances %d\nBuild %s • %s • cap %d",
                     1000/ms,ms,gui,total,policy.lastRenderMs and string.format("%.1f ms",policy.lastRenderMs) or "—",
                     quality.mode,quality.gui)
+                local g=loc.API.NativeIllustration.graphics
+                monitor.Text..=string.format("\nRaster %d live / %.1f MiB • fallback %d\nVector %d built • fallback %d",g.liveImages,g.liveBytes/1048576,g.rasterFallback,g.vectorBuilt,g.vectorFallback)
             end
             time,frames=0,0
         end)

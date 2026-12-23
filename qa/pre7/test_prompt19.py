@@ -64,6 +64,11 @@ for _,personality in ipairs({"Default","Literally Friend","Instructor"}) do
         local prompt,sections=api.BuildSystemPrompt("a",text)
         check(not sections.Native and has(prompt,"CAPABILITY STATUS:"),text)
     end
+    route("Draw a bezier curve using Path2D","Native","illustration")
+    route("Create an animated illustration using EditableImage","Native","animation")
+    route("Explain EditableImage","Standard")
+    local graphicsPrompt=api.BuildSystemPrompt("a","Draw a bezier curve using Path2D")
+    check(has(graphicsPrompt,"Path2D") and has(graphicsPrompt,"tangents"))
     route("Create a color picker","Native","colors")
     route("Make a calculator","Native","composition")
     route("Draw a graph of sales","Native")
