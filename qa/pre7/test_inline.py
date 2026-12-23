@@ -1,0 +1,133 @@
+"""Luau regression for inline Explorer and generation failure, without network or Roblox."""
+from pathlib import Path
+import subprocess
+import tempfile
+
+src = Path("Arcsen.lua").read_text(encoding="utf-8")
+
+def section(a,b):
+    start=src.index(a)
+    return src[start:src.index(b,start)]
+
+suite=r'''
+local n=0
+local function check(ok)n+=1;assert(ok,"inline check "..n)end
+local function noop()end
+local function tuple(...)return {...}end
+local UDim2={new=tuple,fromScale=tuple,fromOffset=tuple}
+local UDim={new=tuple}
+local Color3={fromRGB=tuple}
+local Vector2={zero={}}
+local Enum=setmetatable({},{__index=function()return {}end})
+local nodes={}
+local signal={Connect=function()return {Disconnect=noop}end}
+local Instance={}
+function Instance.new(class,parent)
+    local obj={ClassName=class,Name=class,Parent=parent,Destroying=signal,Text="",Visible=true}
+    function obj:IsA(c)return c==class end
+    function obj:GetPropertyChangedSignal()return signal end
+    function obj:GetDescendants()return {}end
+    function obj:Destroy()self.Parent=nil end
+    table.insert(nodes,obj)
+    return obj
+end
+local function find(name)
+    for i=#nodes,1,-1 do
+        local node=nodes[i]
+        if node.Name==name and node.Parent and node.Visible then return node end
+    end
+    error("missing "..name)
+end
+local function ListLayout(parent)Instance.new("UIListLayout",parent)end
+local Corner=noop
+local function warn(msg)print(msg)end
+local gpt=Instance.new("Frame")
+local c_fr=Instance.new("Frame",gpt)
+local c_scr=Instance.new("ScrollingFrame",c_fr)
+local chat={}
+local api={ChatData={a=chat},ActiveChatID="a",Workspace={},LocalToolUI={}}
+local loc={API=api,CharacterArt={visibleTree=function()return true end},CloseComposerMore=noop,ResolveArcsenIcon=function(k)return k end}
+local function button(parent,name,text,cb)
+    local b=Instance.new("TextButton",parent)
+    b.Name=name;b.Text=text;b.click=cb;return b
+end
+api.LocalToolUI.button=button
+function api.LocalToolUI.option(parent)return {Input=Instance.new("TextBox",parent)}end
+function api.LocalToolUI.row(parent,name,controls)
+    local row=Instance.new("Frame",parent)
+    row.Name=name
+    local t={}
+    for i,c in ipairs(controls)do t[i]=button(row,c[1],c[2],c[3]) end
+    return t
+end
+local tools={allowed=function()return true end,watch=function()return noop end,ownedTree=function()return {}end}
+local game={}
+local ws=Instance.new("Workspace",game)
+local part=Instance.new("Part",ws)
+part.Name="Block";part.Transparency=0
+function part:IsA(c)return c=="BasePart" end
+function part:HasTag(tag)return tag=="ArcsenInspectable" or tag=="ArcsenEditable"end
+function part:GetFullName()return "Workspace.Block"end
+function game:FindFirstChildOfClass(c)if c=="Workspace" then return ws end end
+function game:GetService(c)
+    if c=="CollectionService" then return {GetTagged=function()return {part}end}end
+    error("Studio icons unavailable")
+end
+''' + section('    local explorer={requests=', '    loc.API.OwnedInspector=addset(') + section('loc.API.ChatLocalTools={}', '    local function urlPanel(parent,record)') + section('    function panel.mount()', '-- Settings-only tools') + r'''
+local panel=api.ChatLocalTools
+check(panel.open("/explorer",""))
+local body=find("Body")
+check(body.Parent==c_scr and body.LayoutOrder==1)
+find("TaggedObjects").click()
+local row=find("InspectIn")
+check(row.Text:find("Workspace"))
+row.click()
+row=find("InspectIn")
+check(row.Text:find("Block"))
+row.click()
+check(find("Properties").Parent==find("Explorer").Parent)
+check(explorer.icon("Part").Image=="layout-grid")
+local card=find("Direction")
+find("ExpandExplorer").click()
+check(card.Parent==find("ExpandedExplorer"))
+find("ExpandExplorer").click()
+check(card.Parent==body)
+find("Out").click()
+check(find("InspectIn").Text:find("Block"))
+local p=explorer.proposal(part,.4,chat)
+panel.reviewExplorer(p)
+check(find("AskFirst").Visible and part.Transparency==0)
+find("Deny").click()
+check(part.Transparency==0 and not explorer.approve(p,chat))
+p=explorer.proposal(part,.6,chat)
+panel.reviewExplorer(p)
+find("AllowOnce").click()
+check(part.Transparency==.6 and not explorer.approve(p,chat))
+find("ExpandExplorer").click()
+local expanded=find("ExpandedExplorer")
+panel.beforeRender("b")
+check(not expanded.Parent and not body.Parent and not panel.isOpen())
+local preview={}
+''' + section('    function preview.finish(meta)','    function preview.inspect(meta') + section('loc.API.FailGeneration = function','loc.API.GenerateResponseCore = function') + r'''
+api.Preview17=preview
+local root=Instance.new("Frame",c_scr)
+local meta={preview17={root=root},diagnosticStage="HTTP transport"}
+chat.RequestMeta=meta;chat.Busy=true;chat.RequestGenerationId=3
+chat.Messages={{role="user"}}
+local released,stopped=false,false
+api.Workspace.stopWatchdog=function(m)stopped=m==meta end
+api.Workspace.redact=function(t)return t end
+api.UpdateSendButton=function()released=not chat.Busy end
+api.RenderChat=function()error("render unavailable")end
+api.FailGeneration("a",2,1,"stale")
+check(chat.Busy and root.Parent==c_scr)
+api.FailGeneration("a",3,1,"HTTP_SERVICE_UNAVAILABLE")
+check(not root.Parent and not meta.preview17 and meta.Cancelled)
+check(released and stopped and chat.RequestGenerationId==4)
+check(chat.Messages[1].canRetry and chat.Messages[1].requestError:find("HTTP_SERVICE_UNAVAILABLE"))
+print(n,"inline checks passed")
+'''
+with tempfile.TemporaryDirectory() as tmp:
+    test=Path(tmp)/"inline.luau"
+    test.write_text(suite,encoding="utf-8")
+    subprocess.run(["luau",str(test)],check=True)

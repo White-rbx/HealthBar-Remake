@@ -28,7 +28,7 @@ local function child(parent,name)
 end
 local monitor
 local task={spawn=function(fn)monitor=fn end,wait=function()error("unexpected wait")end}
-local f2={}
+local c_scr={}
 local loc={IsArcsenChatOpen=function()return true end}
 local api={ActiveChatID="a",ChatData={a={Busy=true}}}
 local preview={}
@@ -40,7 +40,8 @@ meta.ChatID="a"
 api.ChatData.a.RequestMeta=meta
 preview.start(meta)
 local r=meta.preview17
-local root=child(f2,"Playground")
+local root=child(c_scr,"Playground")
+assert(root.LayoutOrder==1 and root.Position==nil)
 assert(root.Size[1]==.9 and root.Size[4]==250 and root.BorderSizePixel==10)
 child(root,"UICorner")
 child(root,"UIStroke")

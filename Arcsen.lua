@@ -2812,7 +2812,7 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
           local explorer=loc.API.Explorer
           local proposal=explorer and explorer.requests[offer]
           if loc.API.OpenLocalCommand(offer.name,"") and proposal then
-              task.defer(function()explorer.review(proposal)end)
+              loc.API.ChatLocalTools.reviewExplorer(proposal)
           end
       end
     end)
@@ -15462,8 +15462,9 @@ do
         local root=Instance.new("Frame")
         root.Name="Playground";root.BorderSizePixel=10
         root.Size=UDim2.new(.9,0,0,250)
-        root.AnchorPoint=Vector2.new(.5,.5);root.Position=UDim2.fromScale(.5,.45)
-        root.ZIndex=40;root.BackgroundColor3=Color3.fromRGB(26,36,52)
+        loc.ChatRenderLayoutIndex=(loc.ChatRenderLayoutIndex or 0)+1
+        root.LayoutOrder=loc.ChatRenderLayoutIndex
+        root.BackgroundColor3=Color3.fromRGB(26,36,52)
         Instance.new("UICorner",root)
         local stroke=Instance.new("UIStroke",root)
         stroke.Color=Color3.fromRGB(100,160,230)
@@ -15492,7 +15493,8 @@ do
         end
         log:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(resizeLog)
         log:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(resizeLog)
-        meta.preview17=record;root.Parent=f2
+        meta.preview17=record;root.Parent=c_scr
+        if api.ChatScroll and api.ChatScroll.following then api.ChatScroll.seek("bottom") end
         preview.stage(meta,"Preparing request")
         task.spawn(function()
             while root.Parent do
@@ -25154,6 +25156,10 @@ loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
     if loc.API.AttachmentPicker and tostring(chatID or "")~=tostring(loc.API.ActiveChatID or "") then
         loc.API.AttachmentPicker.close()
     end
+    local previous=loc.API.ChatData[loc.API.ActiveChatID]
+    if previous and tostring(chatID or "")~=tostring(loc.API.ActiveChatID or "") then
+        loc.API.Preview17.finish(previous.RequestMeta)
+    end
     if loc.API.ChatLocalTools then loc.API.ChatLocalTools.beforeRender(chatID) end
     if tostring(chatID or "")~=tostring(loc.API.ActiveChatID or "") and loc.API.UIRecovery and loc.API.UIRecovery.cancelActive then
         loc.API.UIRecovery.cancelActive()
@@ -25307,6 +25313,12 @@ loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
     if w.renderEpoch~=epoch or loc.API.ActiveChatID~=targetID then return end
     if loc.API.ChatData[loc.API.ActiveChatID].Busy then
         loc.API.RefreshThinkingStatus(loc.API.ActiveChatID)
+        local meta=targetChat.RequestMeta
+        local live=meta and meta.preview17
+        if live and live.root.Parent==c_scr then
+            loc.ChatRenderLayoutIndex+=1
+            live.root.LayoutOrder=loc.ChatRenderLayoutIndex
+        end
     end
     if loc.API.ChatLocalTools then loc.API.ChatLocalTools.mount() end
     loc.API.ChatScrollMounting=false
@@ -27880,6 +27892,7 @@ loc.API.FailGeneration = function(chatID, runID, userIndex, reason, issue)
     local chat = loc.API.ChatData[tostring(chatID)]
     if not chat or chat.RequestGenerationId ~= runID or not chat.Busy then return end
     if chat.RequestMeta then chat.RequestMeta.Cancelled = true end
+    if loc.API.Preview17 then pcall(loc.API.Preview17.finish,chat.RequestMeta) end
     loc.API.Workspace.stopWatchdog(chat.RequestMeta)
     chat.RequestGenerationId = runID + 1
     chat.Busy = false
@@ -29538,6 +29551,7 @@ loc.API.CancelGeneration = function(chatID, expectedRun)
     local meta = chat.RequestMeta
     if meta and meta.Committing then return false, "Response is already finishing." end
     if type(meta) == "table" then meta.Cancelled = true end
+    if loc.API.Preview17 then pcall(loc.API.Preview17.finish,meta) end
     loc.API.Workspace.stopWatchdog(meta)
     -- Invalidate before releasing Busy; never release RequestBusy or native slots here.
     local cancelledRun = (tonumber(chat.RequestGenerationId) or 0) + 1
@@ -36719,7 +36733,11 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
     function explorer.icon(class)
         if not explorer.icons[class] then
             local ok,icon=pcall(function()return game:GetService("StudioService"):GetClassIcon(class) end)
-            explorer.icons[class]=ok and type(icon)=="table" and icon or {Image=loc.ResolveArcsenIcon("box") or loc.ResolveArcsenIcon("info") or ""}
+            local fallback={Workspace="globe",Folder="folder",ReplicatedStorage="folder",Model="layout-dashboard",
+                Part="layout-grid",MeshPart="layout-grid",Camera="camera",Sound="music",SoundService="music",
+                ImageButton="image",ImageLabel="image",TextLabel="file-text",TextButton="file-text",Lighting="lightbulb",PointLight="lightbulb"}
+            explorer.icons[class]=ok and type(icon)=="table" and icon.Image and icon.Image~="" and icon
+                or {Image=loc.ResolveArcsenIcon(fallback[class] or "layout-dashboard") or loc.ResolveArcsenIcon("info") or ""}
         end
         return explorer.icons[class]
     end
@@ -36784,14 +36802,17 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
             if ref:IsA(class) then
                 for _,field in ipairs(fields) do
                     local ok,value=pcall(function()return ref[field[1]]end)
-                    if ok then lines[#lines+1]=field[3].." / "..field[1].." ("..field[2]..")  "..tostring(value) end
+                    if ok then lines[#lines+1]={field[3],field[1],tostring(value)} end
                 end
             end
         end
-        table.sort(lines)
-        return table.concat(lines,"\n")
+        table.sort(lines,function(a,b)
+            if a[1]==b[1] then return a[2]<b[2] end
+            return a[1]<b[1]
+        end)
+        return lines
     end
-    loc.API.OwnedInspector=addset("OwnedUIInspector","Explorer · Inspect In / Out",130,190,255,function(panel)
+    function explorer.mount(panel,record)
         ListLayout(panel,0,5,"HLeft","VTop","SLayout","FillV")
         local api,ui=loc.API,loc.API.LocalToolUI
         local stack,rows,page={}, {},1
@@ -36804,17 +36825,33 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
             return v
         end
         local split=Instance.new("Frame")
-        split.Size=UDim2.new(1,0,0,332);split.BackgroundTransparency=1;split.Parent=panel
+        split.Size=UDim2.new(1,0,0,332);split.BackgroundColor3=Color3.fromRGB(38,41,46);split.BorderSizePixel=0;split.Parent=panel
         local left=Instance.new("Frame")
-        left.Size=UDim2.new(.49,-2,1,0);left.BackgroundTransparency=1;left.Parent=split
+        left.Name="Explorer";left.Size=UDim2.new(.49,-2,1,0);left.BackgroundColor3=Color3.fromRGB(47,51,57);left.BorderSizePixel=0;left.Parent=split
         ListLayout(left,0,4,"HLeft","VTop","SLayout","FillV")
         local properties=Instance.new("ScrollingFrame")
         properties.Name="Properties";properties.Size=UDim2.new(.51,-3,1,0);properties.Position=UDim2.new(.49,3,0,0)
         properties.CanvasSize=UDim2.new();properties.AutomaticCanvasSize=Enum.AutomaticSize.Y
-        properties.BackgroundTransparency=.85;properties.ScrollBarThickness=4;properties.Parent=split
-        local detail=label("InstanceProperties",0)
-        detail.AutomaticSize=Enum.AutomaticSize.Y;detail.TextXAlignment=Enum.TextXAlignment.Left
-        detail.TextYAlignment=Enum.TextYAlignment.Top;detail.Parent=properties
+        properties.BackgroundColor3=Color3.fromRGB(47,51,57);properties.BorderSizePixel=0
+        properties.ScrollingDirection=Enum.ScrollingDirection.Y;properties.ScrollBarThickness=3;properties.Parent=split
+        ListLayout(properties,0,1,"HLeft","VTop","SLayout","FillV")
+        local fields={}
+        local function field(key,value)
+            local row=Instance.new("Frame")
+            row.Name="PropertyRow";row.Size=UDim2.new(1,-4,0,24);row.AutomaticSize=Enum.AutomaticSize.Y
+            row.BackgroundColor3=value and Color3.fromRGB(54,58,64) or Color3.fromRGB(34,37,42)
+            row.BorderSizePixel=0;row.LayoutOrder=#fields+1;row.Parent=properties
+            fields[#fields+1]=row
+            local function cell(text,x,width)
+                local t=Instance.new("TextLabel")
+                t.BackgroundTransparency=1;t.Position=UDim2.new(x,3,0,0)
+                t.Size=UDim2.new(width,-6,0,24);t.AutomaticSize=Enum.AutomaticSize.Y
+                t.TextWrapped=true;t.TextXAlignment=Enum.TextXAlignment.Left;t.TextSize=13
+                t.TextColor3=Color3.fromRGB(225,230,238);t.Text=text;t.Parent=row
+            end
+            cell(key,0,value and .49 or 1)
+            if value then cell(value,.49,.51) end
+        end
         local search=ui.option(left,nil,"Explorer · Filter",false,false,"",false,true,"Name or class").Input
         local function live(item)
             if not item or not item.gui or item.chat~=active() or not item.root:IsDescendantOf(c_scr) then return false end
@@ -36834,6 +36871,8 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
                 stack[#stack+1]=item;search.Text="";refresh(1)
             end)
             button.Size=UDim2.new(1,0,0,36);button.RichText=false
+            button.TextXAlignment=Enum.TextXAlignment.Left;button.TextSize=14
+            button.BackgroundColor3=Color3.fromRGB(47,51,57)
             local icon=Instance.new("ImageLabel")
             icon.Size=UDim2.fromOffset(20,20);icon.Position=UDim2.new(0,4,0.5,-10);icon.BackgroundTransparency=1;icon.Parent=button
             rows[i]={button=button,icon=icon}
@@ -36844,7 +36883,7 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
             stack={};shared=nil;undo=nil;table.clear(explorer.requests);refresh(1)
         end)
         toggle.Size=UDim2.new(1,0,0,36)
-        local status=label("ExplorerStatus",74)
+        local status=label("ExplorerStatus",22);status.AutomaticSize=Enum.AutomaticSize.Y
         local input=ui.option(panel,nil,"Transparency · tagged parts only",false,false,"",false,true,"0 to 1").Input
         local review=label("PropertyChangeRequest",84)
         local controls
@@ -36928,7 +36967,7 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
                     refresh(page);status.Text="Applied locally."
                 else status.Text="Expired or changed. Review again." end
             end},
-            {"Deny","Deny",function()show(nil);status.Text="Denied. No changes." end},
+            {"Deny","Deny",function()if pending then pending.used=true end;show(nil);status.Text="Denied. No changes." end},
         })
         local back=ui.button(panel,"Undo","Undo local edit",function()local p=undo;undo=nil;applyManual(p) end)
         back.Size=UDim2.new(1,0,0,34)
@@ -36979,34 +37018,44 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
             page=math.clamp(position,1,math.max(1,math.ceil(#entries/5)))
             local path={"Explorer"}
             for _,item in ipairs(stack) do path[#path+1]=item.label end
-            local info=""
-            if ref then
-                info=ref.ClassName.." · Parent "..ref.Parent.Name
-                if ref:IsA("BasePart") then info..=" · Transparency "..ref.Transparency.." · CanCollide "..tostring(ref.CanCollide) end
-            elseif live(selected) then
-                local gui=selected.gui
-                info=gui.ClassName.." · Parent "..(gui==selected.root and "Explorer" or gui.Parent.Name)
-                if gui:IsA("GuiObject") then info..=" · "..tostring(gui.AbsoluteSize).." · Visible "..tostring(gui.Visible) end
-            elseif selected then
-                local view=tools.describeOwned(selected.key)
-                if view then info=view.class.." · "..view.width.." × "..view.height.." · "..view.properties end
-            end
-            local instance=ref or (live(selected) and selected.gui)
-            if instance then info=instance.ClassName.." · Parent "..instance.Parent.Name.."\n"..explorer.describe(instance) end
+            for _,row in ipairs(fields) do row:Destroy() end
+            table.clear(fields)
             properties.CanvasPosition=Vector2.zero
-            detail.Text=permitted and ("Properties\n"..table.concat(path," / ").."\n"..info.."\n"..#entries.." matches · page "..page) or "Enable Explorer in Native Permissions."
+            field("Properties")
+            if not permitted then field("Enable Explorer in Native Permissions.")
+            else
+                field(table.concat(path," / "))
+                field(#entries.." matches · "..page.." / "..math.max(1,math.ceil(#entries/5)))
+                if selected then
+                    local instance=ref or (live(selected) and selected.gui)
+                    field("Data")
+                    field("Name",instance and instance.Name or selected.label)
+                    field("ClassName",selected.class)
+                    field("Parent",instance and instance.Parent and instance.Parent.Name or path[#path-1] or "Explorer")
+                    if instance then
+                        local group
+                        for _,prop in ipairs(explorer.describe(instance)) do
+                            if prop[1]~=group then group=prop[1];field(group) end
+                            field(prop[2],prop[3])
+                        end
+                    else
+                        local view=tools.describeOwned(selected.key)
+                        if view then field("Size",view.width.." × "..view.height);field(view.properties) end
+                    end
+                else field("Select an instance to inspect.") end
+            end
             for i,row in ipairs(rows) do
                 local item=entries[(page-1)*5+i]
                 row.item=item;row.button.Visible=item~=nil
                 if item then
-                    row.button.Text="       "..item.label.." · "..item.class.."  ›"
+                    row.button.Text="        › "..item.label
                     local icon=explorer.icon(item.class)
                     row.icon.Image=icon.Image or "";row.icon.ImageRectOffset=icon.ImageRectOffset or Vector2.zero
                     row.icon.ImageRectSize=icon.ImageRectSize or Vector2.zero
                 end
             end
         end
-        function explorer.review(p)
+        local function reviewOffer(p)
             if not explorer.world or not p or p.chat~=active() or p.used or p.expires<=os.clock() then return end
             if p.navigate then
                 for i,item in ipairs(p.navigate) do
@@ -37014,7 +37063,9 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
                 end
                 p.used=true;stack=p.navigate;search.Text="";refresh(1)
             elseif explorer.editable(p.ref) then
+                stack={{ref=p.ref,label=p.ref.Name,class=p.ref.ClassName}}
                 refresh(1);show(p)
+                if record and api.ChatScroll then api.ChatScroll.seek("bottom",nil,true) end
             end
         end
         search:GetPropertyChangedSignal("Text"):Connect(function()refresh(1)end)
@@ -37028,7 +37079,11 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
         local close=tools.watch("PanelClosed",function()show(nil)end)
         panel:GetPropertyChangedSignal("Visible"):Connect(function()refresh(1)end)
         panel.Destroying:Connect(function()unwatch();reset();history();close()end)
+        if record then record.review=reviewOffer end
         refresh(1)
+    end
+    loc.API.OwnedInspector=addset("OwnedUIInspector","Explorer · Inspect In / Out",130,190,255,function(panel)
+        explorer.mount(panel)
     end,frame)
     -- Review state controls the warning theme and shortcuts only. Never write a permission here.
     -- Session-only overlay. Track external changes while active so disabling restores the latest theme.
@@ -37274,7 +37329,7 @@ do
     local commands=loc.API.LocalCommands
     local nativeUI=loc.API.LocalToolUI
     local active
-    local titles={["/url"]="URL Connection",["/cal"]="Calculator",["/help"]="Local Commands",["/music"]="Music",["/asset"]="Image Asset Preview"}
+    local titles={["/explorer"]="Explorer",["/url"]="URL Connection",["/cal"]="Calculator",["/help"]="Local Commands",["/music"]="Music",["/asset"]="Image Asset Preview"}
     local function chatKey() return tostring(loc.API.ActiveChatID or "") end
     local function refreshWelcome()
         local workspace=loc.API.Workspace
@@ -37286,10 +37341,19 @@ do
         set.Image="rbxassetid://109951202940492"
         Tween(inf2,{Position=UDim2.new(0,0,0,0)})
     end
+    local function releaseExplorer(record)
+        record.review=nil
+        if record.expanded then record.expanded:Destroy();record.expanded=nil end
+    end
+    function panel.reviewExplorer(proposal)
+        if active and active.name=="/explorer" and active.chatID==chatKey() and active.review
+            and active.body and active.body.Parent==c_scr then active.review(proposal) end
+    end
     local function detach(record)
         local body=record and record.body
         if not body then return end
         record.body=nil
+        releaseExplorer(record)
         for _,connection in ipairs(record.connections) do connection:Disconnect() end
         record.connections={}
         if body.Parent then body:Destroy() end
@@ -37459,7 +37523,31 @@ do
         content.BackgroundTransparency=1;content.Active=false;content.ClipsDescendants=false;content.LayoutOrder=2;content.Parent=card
         local ok,problem=pcall(function()
             if record.name=="/cal" or record.name=="/help" or record.name=="/url" then ListLayout(content,0,5,"HLeft","VTop","SLayout","FillV") end
-            if record.name=="/cal" then calculator(content,record)
+            if record.name=="/explorer" then
+                title.Size=UDim2.new(1,-166,0,34)
+                local expand
+                expand=nativeUI.button(header,"ExpandExplorer","Expand",function()
+                    if active~=record or record.body~=body or record.chatID~=chatKey() then return end
+                    if record.expanded then
+                        card.Parent=body;card.Size=UDim2.new(.9,0,0,0)
+                        record.expanded:Destroy();record.expanded=nil
+                        expand.Text="Expand"
+                        if loc.API.ChatScroll then loc.API.ChatScroll.seek("match",body,true) end
+                    else
+                        local view=Instance.new("ScrollingFrame")
+                        view.Name="ExpandedExplorer";view.Size=UDim2.fromScale(1,1)
+                        view.CanvasSize=UDim2.new();view.AutomaticCanvasSize=Enum.AutomaticSize.Y
+                        view.ScrollingDirection=Enum.ScrollingDirection.Y;view.ScrollBarThickness=4
+                        view.ZIndex=50;view.BackgroundColor3=Color3.fromRGB(29,32,37)
+                        view.BorderSizePixel=0;view.Parent=gpt
+                        record.expanded=view;card.Size=UDim2.new(1,-6,0,0);card.Parent=view
+                        expand.Text="Inline"
+                    end
+                end)
+                expand.Position=UDim2.new(1,-160,0,0);expand.Size=UDim2.fromOffset(78,34)
+                expand.TextSize=14
+                loc.API.Explorer.mount(content,record)
+            elseif record.name=="/cal" then calculator(content,record)
             elseif record.name=="/url" then urlPanel(content,record)
             elseif record.name=="/help" then help(content)
             elseif record.name=="/music" then loc.API.BuildAudioAssetPlayer(content,true,record)
@@ -37480,6 +37568,7 @@ do
         body.Destroying:Connect(function()
             if record.body==body then
                 record.body=nil
+                releaseExplorer(record)
                 for _,connection in ipairs(record.connections) do connection:Disconnect() end
                 record.connections={}
                 if active==record then active=nil;refreshWelcome() end
@@ -37592,7 +37681,7 @@ loc.API.OpenLocalCommand=function(name,args)
             ding("Enable "..scope.." in Native Permissions and reopen the tool.",4,255,190,100)
             return loc.API.OpenLocalSettingsTool(loc.API.NativePermissionsFrame)
         end
-        if name=="/explorer" then return loc.API.OpenLocalSettingsTool(loc.API.OwnedInspector) end
+        if name=="/explorer" then return loc.API.ChatLocalTools.open(name,args) end
     end
     if name=="/url" and args and args~="" and not loc.API.WebTurn.normalize(args) then
         ding("Unsupported public URL. Use /url for supported pages.",4,255,190,100);return false
