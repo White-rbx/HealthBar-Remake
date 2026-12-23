@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.7.18 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.7.19 ",
 	channel = "Development",
 	logs = [[
+(Pre: 23/12/2026) Pre.7.19: prompt capability routing and Explorer permission controls. QA only.
 (Pre: 23/12/2026) Pre.7.18: Explorer selection, Roblox class icons, bounded illustration detail and Native recovery. QA only.
 (Pre: 23/12/2026) Pre.7.17: Provider-drawn portraits, optional memory refresh, flat inspector properties and live preview surfaces. QA only.
 (Pre: 23/12/2026) Pre.7.16: Self-portrait routing, validated Image by Layout portrait and optional /selfref via confirmed Gemini URL Context.
@@ -5584,7 +5585,8 @@ do
     end
     function q.profile(text)
         local t=tostring(text or ""):lower()
-        for _,word in ipairs({"interactive","dashboard","reactive","slider","button","filter","sort","3d","โต้ตอบ","ปุ่ม","ปรับค่า","เรียง","กรอง","code","script"})do
+        for _,word in ipairs({"interactive","dashboard","reactive","slider","button","filter","sort","3d","โต้ตอบ","ปุ่ม","ปรับค่า","เรียง","กรอง","code","script",
+            "layout","animation","illustration","graph","color","colour","ไดนามิก","รูปภาพ","พร้อม","and ","with ","และ"})do
             if t:find(word,1,true) then return end
         end
         local tab=t:find("static table",1,true) or t:find("native table",1,true) or t:find("ตาราง",1,true)
@@ -6927,21 +6929,25 @@ end
 
 -- Public image search using Wikimedia Commons' MediaWiki API.
 -- Search results contain direct thumbnail URLs returned by the API, never guessed URLs.
-function loc.API.imageCapabilities(chat,active)
+function loc.API.imageCapabilities(chat,active,displayOnly)
     local mode=loc.API.WebTurn.get(chat)
-    return {webMode=mode,commonsSearch=mode~="Off" and type(loc.API.SearchImages)=="function",
+    local native=loc.API.ChatPreferences.NewAIResponse==true
+    local policy=loc.API.RenderPolicy
+    return {webMode=mode,commonsSearch=not displayOnly and mode~="Off" and type(loc.API.SearchImages)=="function",
         imageRequest=active==true,renderer=type(getcustomasset)=="function" and type(writefile)=="function"
             and type(isfolder)=="function" and type(makefolder)=="function",
         attachmentInput=type(loc.API.ComposeAttachmentPrompt)=="function",
-        nativeLayout=loc.API.ChatUIMode=="Allow" and loc.API.ChatPreferences.NewAIResponse==true,
-        assetBrowser=loc.API.AssetBrowserPage~=nil}
+        nativeLayout=native,illustrations=native and (not policy or policy.enabled("Illustrations")),
+        nativeCharts=native and (not policy or policy.enabled("Charts")),
+        generativeUI=loc.API.ChatUIMode=="Allow",displayOnly=displayOnly==true,
+        assetBrowser=not displayOnly and loc.API.AssetBrowserPage~=nil}
 end
 loc.API.ShouldSearchImages = function(userText)
     loc.API.ImageIntentText = tostring(userText or ""):lower()
     local t=loc.API.ImageIntentText
     if t:match("^can you send images?[%s%p]*$") or t:match("^can you send pictures?[%s%p]*$")
         or t:match("^ส่งภาพได้ไหม[%s%p]*$") or t:match("^ส่งรูปได้ไหม[%s%p]*$") then return false end
-    for _,word in ipairs({"draw","paint","generate","create","design","render","3d","decal","decals","asset","assets","viewport","layout"}) do
+    for _,word in ipairs({"draw","sketch","paint","generate","create","design","render","3d","decal","decals","asset","assets","viewport","layout"}) do
         if t:match("%f[%w]"..word.."%f[%W]") then return false end
     end
     for _,word in ipairs({"วาด","สร้าง","สามมิติ","ดีคอล","แอสเซ็ต"}) do if t:find(word,1,true) then return false end end
@@ -13906,6 +13912,12 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
     local policy=loc.API.RenderPolicy
     local sceneEnabled=not policy or policy.enabled("Scene3D")
     local mathOn = loc.API.NativeMath.enabled(loc.API.ChatPreferences)
+    local chartsOn=nativeOn and (not policy or policy.enabled("Charts"))
+    local artOn=nativeOn and (not policy or policy.enabled("Illustrations"))
+    local portraitBlocked=nativeIntent=="illustration" and loc.API.Portrait.intent(userText) and not loc.API.Portrait.allowed()
+    local nativeBlocked=portraitBlocked or nativeIntent=="script-disabled" or not nativeOn
+        or ((nativeIntent=="graph" or nativeIntent=="plot" or nativeIntent=="science") and not chartsOn)
+        or ((nativeIntent=="illustration" or nativeIntent=="animation") and not artOn)
     local uiAllowed = tostring(loc.API.ChatUIMode or "Don't") == "Allow"
     loc.API.SystemPromptBase ..= "\n\nRESPONSE ROUTE HINT: " .. route
         .. ". New Look Response: " .. (nativeOn and "ON" or "OFF")
@@ -13913,6 +13925,14 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
         .. ". Math Rendering: " .. (mathOn and "ON" or "OFF")
         .. ". Markdown Rendering: " .. (((loc.API.ChatPreferences or {}).MarkdownRendering~=false) and "ON" or "OFF")
         .. ". The hint is not permission and does not override the user's actual request."
+    local capabilities="\nCAPABILITY STATUS: Native UI tables and controls "..(nativeOn and "available" or "off")
+        .."; charts "..(chartsOn and "available" or "off").."; Image by Layout "..(artOn and "available" or "off")
+        .."; Generative UI "..(uiAllowed and "available" or "off")
+        .."; scene3d "..(uiAllowed and sceneEnabled and "available" or "off").."."
+        .." Image by Layout draws original artwork using declarative shapes; Native controls support local state, formulas and animation."
+        .." Personality changes presentation only. Use only the schema supplied for this turn. Do not claim a capability is unavailable merely because a different image tool or Lua is unavailable."
+    loc.API.SystemPromptBase..=capabilities
+    sections.Capabilities=#capabilities
     if route=="Standard" and not includeGenerative and not sceneIntent and not nativeIntent then
         loc.API.SystemPromptBase ..= "\nUse the format requested in this turn. For ordinary replies use prose, without a UI descriptor."
     end
@@ -13953,6 +13973,8 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
     end
     if nativeIntent=="script-disabled" then
         loc.API.SystemPromptBase ..= "\nLayout With Script is disabled. Explain declarative alternatives in prose without emitting an executable action or descriptor."
+    elseif portraitBlocked then
+        loc.API.SystemPromptBase..="\nThe self-reference image permission is off. Explain how to enable Image preview."
     elseif nativeIntent and not nativeOn then
         loc.API.SystemPromptBase ..= "\nEnable New Look Response for this Native creation; explain the prerequisite without sending a substitute component."
     elseif nativeIntent and policy and (((nativeIntent=="graph" or nativeIntent=="plot" or nativeIntent=="science") and not policy.enabled("Charts"))
@@ -14013,7 +14035,9 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
         end
     elseif route == "Generative" or useGenerativeGuide then
         loc.API.SystemPromptBase ..= uiAllowed and "\n\nFor this request use the Generative wire only; no Native blocks. If creation is impossible, explain without a substitute UI." or "\n\nChat UI Generator is disabled. Do not emit Generative or Native blocks as a replacement for the requested custom UI."
-    elseif nativeOn and route=="Native" and nativeIntent~="script-disabled" then
+    elseif route=="Native" and nativeBlocked then
+        loc.API.SystemPromptBase..="\nDo not emit Native markers for the disabled requested capability. Explain the relevant setting briefly."
+    elseif nativeOn and route=="Native" then
         if not nativeIntent then compactKind=loc.API.ReplyQuality.profile(userText) end
         if compactKind=="bar" and policy and not policy.enabled("Charts") then compactKind=nil end
         if compactKind then
@@ -18727,7 +18751,7 @@ loc.API.GetSceneIntent=function(value,chatID,userIndex)
     graph=graph or syntheticTerrain
     local explicit=has({"3d","3-d","three-dimensional","viewportframe","viewport","สามมิติ"})
     local spatial=has({"castle","house","city","solar system","cube","sphere","pyramid","virtual world","ปราสาท","บ้าน","เมือง","ระบบสุริยะ","ลูกบาศก์","โลกจำลอง"})
-    local twoD=has({"using shapes","image by layout","ภาพวาด","ด้วยรูปทรง","2d","2-d","chart","table","blueprint","diagram","floor plan","text only","สองมิติ","กราฟ","ตาราง","แปลน"})
+    local twoD=has({"draw","sketch","paint","วาด","using shapes","image by layout","ภาพวาด","ด้วยรูปทรง","2d","2-d","chart","table","blueprint","diagram","floor plan","text only","สองมิติ","กราฟ","ตาราง","แปลน"})
     local native=has({"native ui","native controls","native panel","native slider","intelligent ui","native property bindings","แผง native","ปุ่ม native"})
     local cameraBinding=has({"two-way","two way","bidirectional","สองทาง"}) and has({"fov","field of view","fieldofview"})
     local playback=has({"play and pause","playback controls","pause and play","ปุ่มเล่น","ปุ่มพัก"})
@@ -18828,7 +18852,7 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
     local function token(word)
         return t:match("%f[%w]" .. word .. "%f[%W]") ~= nil
     end
-    local action = token("create") or token("make") or token("build") or token("generate") or token("draw") or token("show") or token("display") or token("render") or token("design") or token("animate") or any({"สร้าง","ทำ","วาด","แสดง","ออกแบบ","เพิ่ม","แก้","ปรับ","เคลื่อนไหว"})
+    local action = token("sketch") or token("paint") or token("create") or token("make") or token("build") or token("generate") or token("draw") or token("show") or token("display") or token("render") or token("design") or token("animate") or any({"สร้าง","ทำ","วาด","แสดง","ออกแบบ","เพิ่ม","แก้","ปรับ","เคลื่อนไหว"})
     local explanatory = any({"how to","how do i","how can i","how does","what is","what are","why","explain","tutorial","describe","write code","write a script","source code","code example","อธิบาย","คืออะไร","หมายถึง","ทำไม","วิธีสร้าง","วิธีทำ","ทำยังไง","เขียนโค้ด","เขียนสคริปต์","ตัวอย่างโค้ด"})
     local custom = token("ui") or token("game") or token("button") or token("form") or any({"interface","dashboard","panel","widget","minigame","mini game","flappy bird","interactive","calculator","simulation","custom ui","generative ui","เกม","หน้าต่าง","อินเทอร์เฟซ","ปุ่ม","เครื่องคิดเลข","จำลอง","โต้ตอบ"})
     local data = any({"chart","graph","plot","table","scatter","candlestick","pie chart","bar chart","line chart","statistics","progress bar","compare","comparison","icon","divider","กราฟ","ตาราง","แผนภูมิ","สถิติ","เปรียบเทียบ","ไอคอน","เส้นคั่น","แท่งเทียน"})
@@ -18862,7 +18886,7 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
     if not tutorial and not avoidGenerative then
         local sceneIntent=loc.API.GetSceneIntent(t,chatID,userIndex)
         if sceneIntent then return "Generative",true,true,sceneIntent end
-        if nativeOn and reactive and action then
+        if nativeOn and reactive and action and not explicitGenerative then
             if any({"quadratic","function","ฟังก์ชัน"}) then return "Native",false,false,nil,"plot" end
             return "Native",false,false
         end
@@ -18871,7 +18895,7 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
         if nativeOn and titled and not avoidGenerative then return "Native",false,false,nil,"preview" end
         return "Standard",false,false
     end
-    if not explicitNative and not calculator and (plainFormat or avoidGenerative) then return "Standard",false,false end
+    if not explicitNative and not calculator and plainFormat then return "Standard",false,false end
     if avoidGenerative then explicitGenerative=false end
     if explanatory and not compare and (tutorial or not (nativeOn and asksForNative and action)) then
         return "Standard", false, false
@@ -18879,7 +18903,7 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
     local interactive = any({"interactive","playable","clickable","กดได้","เล่นได้","โต้ตอบ"})
     local gameCreation = any({"create a game","make a game","build a game","create game","make game","create a mini game","make a mini game","make flappy bird","create flappy bird","build flappy bird","สร้างเกม","ทำเกม","สร้างมินิเกม","ทำมินิเกม"})
     local nativeInstead=explicitNative and any({"instead of","rather than","without custom ui","without custom gui","no custom ui","no custom gui","do not use custom","do not generate custom","do not create custom","do not generate lua or custom ui","not generative","ไม่ใช้ generative","ไม่สร้าง custom"})
-    if gameCreation and not nativeInstead then return "Generative", true, true end
+    if gameCreation and not nativeInstead and not avoidGenerative then return "Generative", true, true end
     if any({"layout with script","scripted native layout","สคริปต์ใน native","สคริปต์ในเลย์เอาต์"}) and not explicitGenerative then
         return "Native",false,false,nil,"script-disabled"
     end
@@ -18888,7 +18912,17 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
         local art=any({"using shapes","with shapes","image by layout","illustration","landscape","sunset","geometric art","shape editor",
             "pixel art","flowchart","วาดภาพ","ภาพพระอาทิตย์ตก","วาดรูป","รูปทรง","ผังงาน"})
         local animate=any({"animate","animated","animation","animate it","แอนิเมชัน","เคลื่อนไหว"})
-        if art then return "Native",false,false,nil,animate and "animation" or "illustration" end
+        local drawing=(token("draw") or token("sketch") or token("paint") or any({"วาด","ภาพประกอบ"}))
+            and not any({"draw a conclusion","draw conclusions","draw a card","draw a sword","draw lots","draw attention",
+                "do not draw","don't draw","no drawing","ไม่ต้องวาด","ห้ามวาด"})
+        if (art or (drawing and not data)) and not any({"do not draw","don't draw","no drawing","ไม่ต้องวาด","ห้ามวาด"}) then return "Native",false,false,nil,animate and "animation" or "illustration" end
+        if any({"color picker","colour picker","color swatch","colour swatch","gradient swatch","ตัวเลือกสี","พาเลตสี"}) then
+            return "Native",false,false,nil,"colors"
+        end
+        if any({"plot the function","plot a function","plot y","graph y","function plot","plot the quadratic","plot a quadratic","กราฟฟังก์ชัน","พล็อตฟังก์ชัน"}) then
+            return "Native",false,false,nil,"plot"
+        end
+        if supportedInteractive or (explicitNative and custom and not data) then return "Native",false,false,nil,"composition" end
         if any({"dashboard","calculator","nested layout","responsive layout","conditional layout","แดชบอร์ด","เครื่องคิดเลข","เลย์เอาต์"}) then
             return "Native",false,false,nil,"composition"
         end
@@ -18905,7 +18939,7 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
         local stateful=any({"slider","sliders","local state","sample data","simulated","calculated","conditional","tabs","filter","pagination","reactive","จำลอง"})
         if dashboard and stateful then return "Native", false, false end
     end
-    if action and explicitGenerative then return "Generative", true, true end
+    if action and explicitGenerative and not avoidGenerative then return "Generative", true, true end
     -- Resolve a brief retry/confirmation against the nearest substantive user turn.
     -- Persisted route is only an intent hint; current permission checks still apply.
     local function normalizeShort(value)
@@ -18965,7 +18999,7 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
     if nativeOn and not compare and any({"color picker","colour picker","color swatch","colour swatch","gradient swatch","ตัวเลือกสี","พาเลตสี"}) then
         return "Native",false,false,nil,"colors"
     end
-    if action and (interactive or gameCreation) and not compare and not explicitNative then
+    if action and (interactive or gameCreation) and not compare and not explicitNative and not avoidGenerative then
         return "Generative", true, true
     end
     -- Recognize elliptical chart requests and corrections without granting any custom UI permission.
@@ -18988,7 +19022,8 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
     if nativeOn and (explicitNative or (data and (action or compare))) then
         return "Native", false, false
     end
-    if action and custom and not compare and not explicitNative then return "Generative", true, true end
+    if action and custom and not compare and not explicitNative and not avoidGenerative then return "Generative", true, true end
+    if avoidGenerative then return "Standard",false,false end
     if not nativeOn and loc.API.IsChatUICreationRequest(t) then return "Generative", true, true end
     -- Unclear creation/UI-related phrasing gets the guide without a forced
     -- marker; informational questions remain ordinary text.
@@ -28013,6 +28048,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
     local routeMessage = startingChat.Messages[userIndex]
     if routeMessage and routeMessage.role=="user" then
         if workspaceRetry or manualRetry then
+            local freshRoute,freshIntent=responseRoute,nativeIntent
             local saved=routeMessage.uiResponseRoute
             if saved=="Generative" or saved=="Native" or saved=="Standard" then
                 responseRoute=saved
@@ -28022,7 +28058,11 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
             sceneIntent=loc.API.CopySceneIntent(routeMessage.uiSceneIntent,sceneIntent)
             local savedNative=routeMessage.uiNativeIntent
             if savedNative and (loc.API.NativeCapabilityExamples[savedNative] or savedNative=="script-disabled") then nativeIntent=savedNative end
-            if sceneIntent then responseRoute,expectsGenerativeUI,includeGenerativeGuide="Generative",true,true end
+            if sceneIntent then responseRoute,expectsGenerativeUI,includeGenerativeGuide="Generative",true,true
+            elseif saved=="Standard" and freshRoute=="Native" and freshIntent and not imageTurn
+                and loc.API.WebTurn.get(startingChat)~="Search" then
+                responseRoute,expectsGenerativeUI,includeGenerativeGuide,nativeIntent="Native",false,false,freshIntent
+            end
             local allowed,reason=loc.API.ApplyRetryOptions(startingChat.RequestConfig,routeMessage.uiRequestOptions)
             if not allowed then
                 loc.API.FailGeneration(chatID,runID,userIndex,reason)
@@ -28073,7 +28113,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
     loc.API.ChatLuaScopeForRequest = tostring(loc.API.ChatLuaAccessMode or "Don't")
     if sceneIntent or nativeIntent or responseRoute=="Native" then
         loc.API.ChatUIExplorerSnapshotForRequest=nil
-        startingChat.RequestSystemPrompt ..= "\n\nDISPLAY TURN POLICY: Use the selected local declarative capability. No Lua, character actions, editor/file actions, web search or image tooling."
+        startingChat.RequestSystemPrompt ..= "\n\nDISPLAY TURN POLICY: Use the selected local declarative capability. No Lua, character actions, editor/file actions, or remote image searches/downloads. Local declarative artwork is allowed when its schema and render settings permit it."
     else
         loc.API.ChatUILuaPolicyForRequest = loc.API.GetAllowAIPolicy(loc.API.AllowAIModeForRequest)
         loc.API.ChatData[chatID].RequestSystemPrompt = loc.API.ChatData[chatID].RequestSystemPrompt
@@ -28188,7 +28228,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         if compact then startingChat.RequestSystemPrompt=compact;sections=parts end
     end
     diagnostics.memoryBytes=#s.HttpService:JSONEncode({older=session.olderUserQuotesNewestFirst,other=session.otherChatQuotes})+(sections.Memory or 0)
-    if not recallOnly then session.capabilities=loc.API.imageCapabilities(startingChat,imageTurn) end
+    if not recallOnly then session.capabilities=loc.API.imageCapabilities(startingChat,imageTurn,responseRoute=="Native" or sceneIntent~=nil) end
     if session.recallRequest and not startingChat.NoSessionMemory then
         session.recentMessageTimes=memory.timeline(startingChat,userIndex,omitted)
     end
@@ -28266,7 +28306,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
             .. "\n\nCURRENT REQUEST: Create the requested custom/interactive UI in this response, including for a retry. Use exactly the state marker then [[ARCSEN_UI: followed by one complete JSON object and ]]. No Native blocks, alternate wrappers, waiting messages, or static mockups for playable games. Keep the descriptor within the configured output limit of "
             .. tostring(loc.API.ChatData[chatID].RequestConfig.Token or 4096) .. " tokens by reducing optional decoration and using compact JSON. If a complete working UI cannot fit, explain rather than emit a partial marker. Do not claim rendering success."
     end
-    if responseRoute == "Native" and not compactKind then
+    if responseRoute == "Native" and sections.Native and not compactKind then
         loc.API.ChatData[chatID].RequestSystemPrompt ..= "\n\nCURRENT REQUEST: Use the supplied Native schema for requested local controls, charts and tables. Before output, verify every bind/ref against the panel registry, check nonempty condition branches and numeric chart bounds, and balance every bracket and brace. For a retry emit a complete corrected block; never claim success before validation. Respect the requested chart type. No custom UI or Lua permission is needed for Native. Keep prose outside the markers."
     end
     if not preparing() then return false end
@@ -33520,8 +33560,8 @@ end
 loc.API.NativeTools={}
 do
     local tools=loc.API.NativeTools
-    local allowed={Image=true,Audio=true,Inspector=true,AssetMetadata=false,CreatorStore=false}
-    local listeners={Image={},Audio={},Inspector={},AssetMetadata={},CreatorStore={},HistoryCleared={},Reset={},PanelOpened={},PanelClosed={}}
+    local allowed={Image=true,Audio=true,Inspector=true,ExplorerWorld=false,AssetMetadata=false,CreatorStore=false}
+    local listeners={Image={},Audio={},Inspector={},ExplorerWorld={},AssetMetadata={},CreatorStore={},HistoryCleared={},Reset={},PanelOpened={},PanelClosed={}}
     local panelOpen=false
     local activeAudio
     function tools.allowed(scope)
@@ -33543,11 +33583,13 @@ do
     end
     function tools.setAllowed(scope,value)
         if allowed[scope]==nil or type(value)~="boolean" then return false end
+        if scope=="ExplorerWorld" and value and (not allowed.Inspector or loc.API.PolicyReadOnly) then return false end
         if allowed[scope]~=value then allowed[scope]=value; notify(scope,value) end
+        if scope=="Inspector" and not value then tools.setAllowed("ExplorerWorld",false) end
         return true
     end
     function tools.revokeAll()
-        for _,scope in ipairs({"Image","Audio","Inspector","AssetMetadata","CreatorStore"}) do tools.setAllowed(scope,false) end
+        for _,scope in ipairs({"Image","Audio","Inspector","ExplorerWorld","AssetMetadata","CreatorStore"}) do tools.setAllowed(scope,false) end
     end
     function tools.historyCleared()
         notify("HistoryCleared",true)
@@ -36711,8 +36753,8 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
     loc.API.NativePermissionsFrame=addset("NativePermissions","Native Permissions",130,190,255,function(panel)
         ListLayout(panel,0,5,"HLeft","VTop","SLayout","FillV")
         local rows,unwatch={},{}
-        for _,scope in ipairs({"Image","Audio","Inspector","AssetMetadata","CreatorStore"}) do
-            rows[scope]=o(panel,nil,scope=="Image" and "Image preview" or scope=="Audio" and "Audio playback permission" or scope=="AssetMetadata" and "Asset Metadata · ID lookup" or scope=="CreatorStore" and "Creator Store · online search" or "Explorer · UI and tagged objects",false,true,"On",false,false,nil,nil,function(_,source)
+        for _,scope in ipairs({"Image","Audio","Inspector","ExplorerWorld","AssetMetadata","CreatorStore"}) do
+            rows[scope]=o(panel,nil,scope=="Image" and "Image preview" or scope=="Audio" and "Audio playback permission" or scope=="AssetMetadata" and "Asset Metadata · ID lookup" or scope=="CreatorStore" and "Creator Store · online search" or scope=="ExplorerWorld" and "Explorer · Authorized game objects (session)" or "Explorer · Generated UI",false,true,"On",false,false,nil,nil,function(_,source)
                 if source=="button" then tools.setAllowed(scope,not tools.allowed(scope)) end
             end)
             rows[scope].SetToggle(tools.allowed(scope))
@@ -36887,7 +36929,6 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
             cell(key,0,value and .49 or 1)
             if value then cell(value,.49,.51) end
         end
-        local search=ui.option(left,nil,"Explorer · Filter",false,false,"",false,true,"Name or class").Input
         local function live(item)
             if not item or not item.gui or item.chat~=active() or not item.root:IsDescendantOf(c_scr) then return false end
             return item.gui==item.root or item.gui:IsDescendantOf(item.root)
@@ -36907,7 +36948,7 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
             local now=os.clock()
             local key=item.ref or item.gui
             if not hold and lastTap==key and now-tappedAt<=.36 then
-                stack[#stack+1]=item;search.Text="";refresh(1)
+                stack[#stack+1]=item;refresh(1)
                 return
             end
             refresh(page,item)
@@ -36918,7 +36959,7 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
             else lastTap=key;tappedAt=now end
         end
         ui.row(left,"Navigation",{
-            {"Out","Out",function()if #stack>0 then table.remove(stack) end;search.Text="";refresh(1)end},
+            {"Out","Out",function()if #stack>0 then table.remove(stack) end;refresh(1)end},
             {"Previous","Prev",function()refresh(page-1)end},
             {"Next","Next",function()refresh(page+1)end},
             {"Refresh","Refresh",function()refresh(page)end}
@@ -36973,14 +37014,8 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
             end
         end)
         copy.Size=UDim2.new(1,0,0,32)
-        local toggle=ui.button(panel,"TaggedObjects","Enable tagged objects for this session",function()
-            if not tools.allowed("Inspector") or api.PolicyReadOnly then return end
-            explorer.world=not explorer.world
-            stack={};shared=nil;undo=nil;table.clear(explorer.requests);refresh(1)
-        end)
-        toggle.Size=UDim2.new(1,0,0,36)
         status.AutomaticSize=Enum.AutomaticSize.Y
-        local input=ui.option(panel,nil,"Transparency · tagged parts only",false,false,"",false,true,"0 to 1").Input
+        local input=ui.option(panel,nil,"Transparency · authorized parts",false,false,"",false,true,"0 to 1").Input
         local review=label("PropertyChangeRequest",84)
         local controls
         local function applyManual(p)
@@ -36988,7 +37023,7 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
             if explorer.approve(p,active()) then
                 undo=explorer.proposal(p.ref,p.old,p.chat)
                 refresh(page);status.Text="Changed locally."
-            else status.Text="Select a tagged editable part and enter a different value from 0 to 1." end
+            else status.Text="Select an authorized editable part and enter a different value from 0 to 1." end
         end
         local function show(p)
             pending=p
@@ -37073,15 +37108,11 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
             lastTap=nil;preview=nil
             pathBox.Visible=false;pathBox.Text="";copy.Visible=false
             show(nil);status.Text=""
-            toggle.Text=explorer.world and "Disable tagged objects" or "Enable tagged objects for this session"
             local permitted=tools.allowed("Inspector") and not api.PolicyReadOnly
             local selected=current()
             if not permitted or not selected then stack={};selected=nil end
             local entries={}
-            local q=search.Text:lower()
-            local function add(item)
-                if (item.label.." "..item.class):lower():find(q,1,true) then entries[#entries+1]=item end
-            end
+            local function add(item) entries[#entries+1]=item end
             local ref=selected and selected.ref
             if permitted and live(selected) then
                 for _,child in ipairs(selected.gui:GetChildren()) do
@@ -37138,7 +37169,7 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
                             field(prop[2],prop[3])
                         end
                     end
-                elseif #entries==0 and not explorer.world then field("Enable tagged objects below to inspect Roblox services.")
+                elseif #entries==0 and not explorer.world then field("Game objects are disabled. Enable authorized game objects in Settings → Native Permissions.")
                 else field("Tap to preview · Double tap to open · Hold to copy path") end
             end
             for i,row in ipairs(rows) do
@@ -37160,30 +37191,34 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
                 for i,item in ipairs(p.navigate) do
                     if not explorer.permitted(item.ref) or (i>1 and item.ref.Parent~=p.navigate[i-1].ref) then return end
                 end
-                p.used=true;stack=p.navigate;search.Text="";refresh(1)
+                p.used=true;stack=p.navigate;refresh(1)
             elseif explorer.editable(p.ref) then
                 stack={{ref=p.ref,label=p.ref.Name,class=p.ref.ClassName}}
                 refresh(1);show(p)
                 if record and api.ChatScroll then api.ChatScroll.seek("bottom",nil,true) end
             end
         end
-        search:GetPropertyChangedSignal("Text"):Connect(function()refresh(1)end)
         local function clear()
-            input.Text="";search.Text=""
-            stack={};undo=nil;shared=nil;explorer.world=false;table.clear(explorer.requests);table.clear(docs);refresh(1)
+            input.Text=""
+            stack={};undo=nil;shared=nil;table.clear(explorer.requests);table.clear(docs);refresh(1)
         end
         local unwatch=tools.watch("Inspector",clear)
+        local world=tools.watch("ExplorerWorld",function(value)explorer.world=value==true;clear()end)
         local reset=tools.watch("Reset",clear)
         local history=tools.watch("HistoryCleared",clear)
         local close=tools.watch("PanelClosed",function()show(nil)end)
         panel:GetPropertyChangedSignal("Visible"):Connect(function()refresh(1)end)
-        panel.Destroying:Connect(function()unwatch();reset();history();close()end)
+        panel.Destroying:Connect(function()unwatch();world();reset();history();close()end)
         if record then record.review=reviewOffer end
         refresh(1)
     end
     loc.API.OwnedInspector=addset("OwnedUIInspector","Explorer · Inspect In / Out",130,190,255,function(panel)
         explorer.mount(panel)
     end,frame)
+    explorer.world=tools.allowed("ExplorerWorld")
+    tools.watch("ExplorerWorld",function(value) explorer.world=value==true end)
+    tools.watch("Reset",function()tools.setAllowed("ExplorerWorld",false)end)
+    tools.watch("HistoryCleared",function()tools.setAllowed("ExplorerWorld",false)end)
     -- Review state controls the warning theme and shortcuts only. Never write a permission here.
     -- Session-only overlay. Track external changes while active so disabling restores the latest theme.
     function tools.reviewTheme(root,on)

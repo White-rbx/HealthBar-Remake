@@ -84,7 +84,9 @@ local panel=api.ChatLocalTools
 check(panel.open("/explorer",""))
 local body=find("Body")
 check(body.Parent==c_scr and body.LayoutOrder==1)
-find("TaggedObjects").click()
+check(not pcall(find,"TaggedObjects"))
+explorer.world=true -- fixture represents a session permission already granted in Settings
+find("Refresh").click()
 local row=find("InspectIn")
 check(row.Text:find("Workspace"))
 row.click()
