@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.7.17 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.7.18 ",
 	channel = "Development",
 	logs = [[
+(Pre: 23/12/2026) Pre.7.18: Explorer selection, Roblox class icons, bounded illustration detail and Native recovery. QA only.
 (Pre: 23/12/2026) Pre.7.17: Provider-drawn portraits, optional memory refresh, flat inspector properties and live preview surfaces. QA only.
 (Pre: 23/12/2026) Pre.7.16: Self-portrait routing, validated Image by Layout portrait and optional /selfref via confirmed Gemini URL Context.
 (Pre: 23/12/2026) Pre.7.15: Model refresh, scoped flat Explorer, permission review theme, conversational and recall fixes. Live and Android verification pending.
@@ -8483,6 +8484,8 @@ do
     local function point(value)
         return schema.array(value,2,2) and bounds(value[1]) and bounds(value[2])
     end
+    -- Keep density outside the provider descriptor. Recheck the same limits on every validation.
+    local density=setmetatable({},{__mode="k"})
     function art.validate(descriptor,path,fail,defs)
         if not schema.checkFields(descriptor,{type=true,label=true,viewBox=true,shapes=true,when=true,style=true},path,fail) then return false end
         if not schema.short(descriptor.label) then return fail(path..".label","ART_LABEL","Add a short description of the illustration.") end
@@ -8490,7 +8493,10 @@ do
             or descriptor.viewBox[1]/descriptor.viewBox[2]<0.5 or descriptor.viewBox[1]/descriptor.viewBox[2]>4 then
             return fail(path..".viewBox","ART_VIEWBOX","Use [width,height] in 1–1000 with aspect ratio 0.5–4.")
         end
-        local count,parts=0,0
+        local count,parts,ovals,fills=0,0,0,0
+        local function cost(detail)
+            return parts+ovals*detail+fills*math.min(12,detail)
+        end
         local function checkList(shapes,depth,at,rotated)
             if depth>art.maxDepth or not schema.array(shapes,1,art.maxShapes) then
                 return fail(at,"ART_SHAPES","Expected a nonempty array of shapes with nesting depth ≤3.")
@@ -8511,7 +8517,7 @@ do
                     end
                 end
                 if colored[kind] then keys.fill=true; keys.stroke=true; keys.strokeWidth=true end
-                if kind=="ellipse" then parts+=32 end
+                if kind=="ellipse" then ovals+=shape.stroke and 2 or 1 end
                 if kind=="rounded-rectangle" then keys.radius=true end
                 if kind=="gradient" then keys.endColor=true end
                 if kind=="text" then keys.text=true; keys.textSize=true; keys.fill=true end
@@ -8550,15 +8556,20 @@ do
                     if shape.fill and kind=="path" and (not shape.closed or #shape.points<3) then
                         return fail(at..".fill","ART_PATH_FILL","Fill needs a closed path with at least three points.")
                     end
-                    parts+=#shape.points+(shape.fill and 12*math.floor(#shape.points/2) or 0)
+                    if not shape.fill or shape.stroke then parts+=#shape.points end
+                    if shape.fill then fills+=math.floor(#shape.points/2) end
                 end
-                if count>art.maxShapes or parts>art.maxParts then
-                    return fail(at,"ART_BUDGET","Illustration exceeds its shape or geometry budget.")
+                if count>art.maxShapes or cost(8)>art.maxParts then
+                    return fail(at,"ART_BUDGET","Use at most 48 shapes and 220 units. Replace ellipses with circles and filled polygons with rounded rectangles.")
                 end
             end
             return true
         end
-        return checkList(descriptor.shapes,1,path..".shapes",false),parts
+        if not checkList(descriptor.shapes,1,path..".shapes",false) then return false,parts end
+        local limit=16
+        while limit>8 and cost(limit)>art.maxParts do limit-=1 end
+        density[descriptor]=limit
+        return true,cost(limit)
     end
     local paletteNames={Blue=true,Green=true,Purple=true,Red=true,Amber=true,Muted=true}
     local boundKeys={x="number",y="number",width="number",height="number",rotation="number",opacity="number",fill="choice"}
@@ -8620,7 +8631,7 @@ do
         local names={}
         for name in pairs(shapeTypes) do names[#names+1]=name end
         table.sort(names)
-        return "\nIMAGE BY LAYOUT: Embed an illustration leaf in interactive-panel.layout (states:[] for static art). Fields: type, label (description), viewBox:[width,height], shapes:[...], optional when/style. Coordinates share viewBox units, x right/y down; use 0–1000 and stay in bounds. Shape types: "..table.concat(names,", ")..". Boxes/groups require x,y,width,height; optional rotation, scale, opacity, layer. Shape-specific fields: fill/stroke RGB and strokeWidth on solid boxes; rounded-rectangle radius; gradient fill and endColor; text text/textSize/fill; icon icon/fill; image digit-only assetId/fill. group/layer use children and optional clip at zero rotation. line needs two points, triangle exactly three, polygon 3–12, polyline/path 2–12; points are [x,y]. These support stroke/strokeWidth; fills on triangles, polygons and closed paths only, using coarse scan strips. Paths use straight segments, no SVG. Max depth 3, 48 shapes, 220 geometry units per illustration and 440 per response. No scripts or external image generation.\n"
+        return "\nIMAGE BY LAYOUT: Embed an illustration leaf in interactive-panel.layout (states:[] for static art). Fields: type, label (description), viewBox:[width,height], shapes:[...], optional when/style. Coordinates share viewBox units, x right/y down; use 0–1000 and stay in bounds. Shape types: "..table.concat(names,", ")..". Boxes/groups require x,y,width,height; optional rotation, scale, opacity, layer. Shape-specific fields: fill/stroke RGB and strokeWidth on solid boxes; rounded-rectangle radius; gradient fill and endColor; text text/textSize/fill; icon icon/fill; image digit-only assetId/fill. group/layer use children and optional clip at zero rotation. line needs two points, triangle exactly three, polygon 3–12, polyline/path 2–12; points are [x,y]. These support stroke/strokeWidth; fills on triangles, polygons and closed paths only, using coarse scan strips. Paths use straight segments, no SVG. Max depth 3, 48 shapes, 220 geometry units per illustration and 440 per response. Favor circles and rounded rectangles (1 unit each). Ellipses cost up to 33 units. Use few filled polygons. No scripts or remote image tools.\n"
     end
     function art.render(host,descriptor,font,color,connect,watch,read,colors,activate)
         local canvas=Instance.new("Frame")
@@ -8631,7 +8642,7 @@ do
         canvas.Size=UDim2.fromScale(1,0)
         canvas.Parent=host
         local policy=loc.API.RenderPolicy
-        local detail=policy and policy.effective().detail or 16
+        local detail=math.min(density[descriptor] or 8,policy and policy.effective().detail or 16)
         local strokes=not policy or policy.enabled("Strokes")
         local gradients=not policy or policy.enabled("Gradients")
         local drawing=Instance.new("Frame")
@@ -13948,7 +13959,7 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
         or ((nativeIntent=="illustration" or nativeIntent=="animation") and not policy.enabled("Illustrations"))) then
         loc.API.SystemPromptBase..="\nThis visual is disabled in Intelligent and Native UI. Provide a prose description or readable data."
     elseif nativeIntent then
-        local deliverable={composition="an interactive-panel with a complete layout",illustration="an illustration leaf in an interactive-panel layout",
+        local deliverable={composition="an interactive-panel with a complete layout",illustration="a drawing. Image by Layout is your built-in drawing tool. Draw the requested subject now as an illustration leaf inside an interactive-panel layout group. Do not substitute a caption or sticker",
             animation="an interactive-panel layout with a complete animations array",
             colors="a color swatch or picker in an interactive-panel layout",graph="a graph leaf in an interactive-panel layout",plot="a graph with a bounded function series in an interactive-panel layout",
             science="an appropriately labeled scientific graph or conceptual energy profile",preview="one complete Native code-block preview with the requested title"}
@@ -27600,10 +27611,18 @@ do
     local function envelope(raw,native)
         if type(raw)~="string" or #raw>48000 or not utf8.len(raw) then return nil end
         raw=trim(raw)
+        if native then
+            raw=raw:gsub("^%[%[ARCSEN_STATE:[%w _%-]+%]%]%s*","",1)
+        end
         local open=native and nativeOpen or uiOpen
         local close=native and nativeClose or "]]"
         local fenced=raw:match("^```json%s*\n(.-)\n%s*```$") or raw:match("^```%s*\n(.-)\n%s*```$")
         if fenced then raw=trim(fenced) end
+        if native and raw:sub(1,#open)==open and raw:sub(-#close)==close then
+            local inner=trim(raw:sub(#open+1,-#close-1))
+            local body=inner:match("^```json%s*\n(.-)\n%s*```$")
+            if body then raw=open..trim(body)..close end
+        end
         if raw:sub(1,1)=="{" and raw:sub(-1)=="}" then raw=open..raw..close end
         if raw:sub(1,#open)~=open or raw:sub(-#close)~=close then return nil end
         local json=trim(raw:sub(#open+1,-#close-1))
@@ -27614,9 +27633,10 @@ do
             if kind~="valid" and kind~="trailing-comma-repaired" then return nil end
             if ending+#close-1~=#raw then return nil end
             local ok,doc=pcall(function() return s.HttpService:JSONDecode(body) end)
-            if not ok or not api.ValidateNativeRecoveryObject(doc) then return nil end
-            local validated=api.NativeComponentIssue(doc)
-            if validated then return nil end
+            if not ok or type(doc)~="table" then return nil end
+            local problem=api.NativeComponentIssue(doc)
+            if problem then return nil,problem end
+            if not api.ValidateNativeRecoveryObject(doc) then return nil end
             return raw
         end
         local decoded=api.DecodeChatUIJSON(json,true)
@@ -27751,7 +27771,12 @@ do
         end
         return function(raw,info)
             if type(info)=="table" and info.truncated then return nil,"Provider output · TRUNCATED",api.GenerationTrace.issue("Provider output","TRUNCATED","$","A complete replacement descriptor",nil) end
-            local clean=envelope(raw,native)
+            local clean,problem=envelope(raw,native)
+            if problem then
+                local reason=problem.reason or "Fix the invalid Native component."
+                return nil,"Descriptor validation · "..reason,api.GenerationTrace.issue("Descriptor validation",
+                    problem.code or "COMPONENT_TYPE",problem.path or "$",reason,nil)
+            end
             if not clean then
                 return nil,"Marker extraction · Replacement needs one complete declarative descriptor.",
                     api.GenerationTrace.issue("Marker extraction","INVALID_RECOVERY_ENVELOPE","$","One complete declarative UI envelope",nil)
@@ -27813,7 +27838,11 @@ do
             if meta.NativeIntent=="illustration" or meta.NativeIntent=="animation" then guide..=api.NativeIllustration.guide() end
             if meta.NativeIntent=="animation" then guide..=api.NativeSchema.animationGuide() end
             local base=api.NativeResponsePrompt:gsub("Keep the required state marker first%. ","",1)
+            if meta.NativeIntent=="illustration" then
+                extra="\nSimplify to at most 28 shapes. Prefer circles and rounded rectangles. Keep the subject and essential features."
+            end
             return header.."\n"..base..reference..guide..(extra or "")
+                .."\nReturn exactly [[ARCSEN_NATIVE]] followed by one JSON object and [[/ARCSEN_NATIVE]]. No state marker or Markdown."
         end
         return header.."\n"..api.GenerativeUIPrompt.."\nRECOVERY OUTPUT: The replacement starts with [[ARCSEN_UI: and ends with ]]. Omit the state marker."
     end
@@ -36730,14 +36759,20 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
             or ref:GetFullName()~=p.path or ref.Transparency~=p.old then return false end
         return pcall(function()ref.Transparency=p.value end)
     end
+    -- ExplorerImageIndex from Roblox ReflectionMetadata.xml, 16px ClassImages cells.
+    local indices={Workspace=19,Lighting=13,ReplicatedStorage=70,SoundService=31,Folder=77,Model=2,
+        Part=1,MeshPart=73,SpawnLocation=25,PointLight=13,Sound=11,Camera=5,Frame=48,TextLabel=50,
+        ImageLabel=49,ImageButton=52,TextButton=51,ViewportFrame=52,WorldModel=19,Script=6,LocalScript=18,
+        CanvasGroup=48,TextBox=51,ScrollingFrame=48}
     function explorer.icon(class)
         if not explorer.icons[class] then
             local ok,icon=pcall(function()return game:GetService("StudioService"):GetClassIcon(class) end)
-            local fallback={Workspace="globe",Folder="folder",ReplicatedStorage="folder",Model="layout-dashboard",
-                Part="layout-grid",MeshPart="layout-grid",Camera="camera",Sound="music",SoundService="music",
-                ImageButton="image",ImageLabel="image",TextLabel="file-text",TextButton="file-text",Lighting="lightbulb",PointLight="lightbulb"}
-            explorer.icons[class]=ok and type(icon)=="table" and icon.Image and icon.Image~="" and icon
-                or {Image=loc.ResolveArcsenIcon(fallback[class] or "layout-dashboard") or loc.ResolveArcsenIcon("info") or ""}
+            if not ok or type(icon)~="table" or not icon.Image or icon.Image=="" then
+                local index=indices[class] or (class:sub(1,2)=="UI" and 26 or 0)
+                icon={Image="rbxasset://textures/ClassImages.png",ImageRectSize=Vector2.new(16,16),
+                    ImageRectOffset=Vector2.new(index*16,0)}
+            end
+            explorer.icons[class]=icon
         end
         return explorer.icons[class]
     end
@@ -36857,7 +36892,31 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
             if not item or not item.gui or item.chat~=active() or not item.root:IsDescendantOf(c_scr) then return false end
             return item.gui==item.root or item.gui:IsDescendantOf(item.root)
         end
-        local refresh
+        local refresh,preview,lastTap,tappedAt,copy
+        local pathBox=Instance.new("TextBox")
+        pathBox.Name="CopyPath";pathBox.Size=UDim2.new(1,0,0,36)
+        pathBox.BackgroundColor3=Color3.fromRGB(31,35,41);pathBox.TextColor3=Color3.fromRGB(229,236,245)
+        pathBox.ClearTextOnFocus=false;pathBox.TextEditable=false;pathBox.TextSize=14
+        pathBox.Text="";pathBox.Visible=false;pathBox.Parent=panel
+        local function valid(item)
+            return item and tools.allowed("Inspector") and not api.PolicyReadOnly
+                and ((item.ref and explorer.permitted(item.ref)) or live(item))
+        end
+        local function selectItem(item,hold)
+            if not valid(item) then return end
+            local now=os.clock()
+            local key=item.ref or item.gui
+            if not hold and lastTap==key and now-tappedAt<=.36 then
+                stack[#stack+1]=item;search.Text="";refresh(1)
+                return
+            end
+            refresh(page,item)
+            if hold then
+                if not valid(item) then return end
+                pathBox.Text=key:GetFullName();pathBox.Visible=true;copy.Visible=true
+                pathBox.CursorPosition=#pathBox.Text+1;pathBox.SelectionStart=1
+            else lastTap=key;tappedAt=now end
+        end
         ui.row(left,"Navigation",{
             {"Out","Out",function()if #stack>0 then table.remove(stack) end;search.Text="";refresh(1)end},
             {"Previous","Prev",function()refresh(page-1)end},
@@ -36865,10 +36924,33 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
             {"Refresh","Refresh",function()refresh(page)end}
         })
         for i=1,5 do
-            local button=ui.button(left,"InspectIn","",function()
-                local item=rows[i].item
-                if not tools.allowed("Inspector") or not item or (item.gui and not live(item)) or (item.ref and not explorer.permitted(item.ref)) then return end
-                stack[#stack+1]=item;search.Text="";refresh(1)
+            local suppressed
+            local button=ui.button(left,"InspectIn","",function(input)
+                if input and suppressed==input then suppressed=nil;return end
+                selectItem(rows[i].item,false)
+            end)
+            button.InputBegan:Connect(function(input)
+                local touch=input.UserInputType==Enum.UserInputType.Touch
+                if not touch and input.UserInputType~=Enum.UserInputType.MouseButton1 then return end
+                local function pointer()
+                    if touch then return Vector2.new(input.Position.X,input.Position.Y) end
+                    return s.UserInputService:GetMouseLocation()
+                end
+                local item,start,at=rows[i].item,pointer(),os.clock()
+                if not valid(item) then return end
+                suppressed=nil
+                task.spawn(function()
+                    while button.Parent and rows[i].item==item and input.UserInputState~=Enum.UserInputState.End
+                        and input.UserInputState~=Enum.UserInputState.Cancel do
+                        if (pointer()-start).Magnitude>10 then suppressed=input;lastTap=nil;return end
+                        if os.clock()-at>=.5 then
+                            suppressed=input
+                            if loc.CharacterArt.visibleTree(button) then selectItem(item,true) end
+                            return
+                        end
+                        task.wait(.04)
+                    end
+                end)
             end)
             button.Size=UDim2.new(1,0,0,36);button.RichText=false
             button.TextXAlignment=Enum.TextXAlignment.Left;button.TextSize=14
@@ -36877,13 +36959,27 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
             icon.Size=UDim2.fromOffset(20,20);icon.Position=UDim2.new(0,4,0.5,-10);icon.BackgroundTransparency=1;icon.Parent=button
             rows[i]={button=button,icon=icon}
         end
+        local status=label("ExplorerStatus",22)
+        copy=ui.button(panel,"CopySelectedPath","Copy Path",function()
+            if not valid(preview) or not pathBox.Visible then return end
+            local path=(preview.ref or preview.gui):GetFullName()
+            if path~=pathBox.Text then refresh(page);return end
+            local writer=setclipboard or toclipboard or set_clipboard
+            local ok,result=pcall(writer,path)
+            if ok and result~=false then status.Text="Path copied."
+            else
+                pathBox:CaptureFocus();pathBox.CursorPosition=#path+1;pathBox.SelectionStart=1
+                status.Text="Use Copy on the selected path."
+            end
+        end)
+        copy.Size=UDim2.new(1,0,0,32)
         local toggle=ui.button(panel,"TaggedObjects","Enable tagged objects for this session",function()
             if not tools.allowed("Inspector") or api.PolicyReadOnly then return end
             explorer.world=not explorer.world
             stack={};shared=nil;undo=nil;table.clear(explorer.requests);refresh(1)
         end)
         toggle.Size=UDim2.new(1,0,0,36)
-        local status=label("ExplorerStatus",22);status.AutomaticSize=Enum.AutomaticSize.Y
+        status.AutomaticSize=Enum.AutomaticSize.Y
         local input=ui.option(panel,nil,"Transparency · tagged parts only",false,false,"",false,true,"0 to 1").Input
         local review=label("PropertyChangeRequest",84)
         local controls
@@ -36902,8 +36998,8 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
             controls[1].Parent.Visible=p~=nil
         end
         local function current()
-            local item=stack[#stack]
-            if item and (not item.gui or live(item)) and (not item.ref or explorer.permitted(item.ref)) and tools.allowed("Inspector") then return item end
+            local item=preview or stack[#stack]
+            if valid(item) then return item end
         end
         local function prepare(text,web)
             local chat=active()
@@ -36926,7 +37022,7 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
                 local text="Explorer selection · "..item.class.." · "..(ref and ref:GetFullName() or item.label)
                 if ref and ref:IsA("BasePart") then text..=" · Transparency="..ref.Transparency end
                 local children,items={},{}
-                for _,row in ipairs(rows) do
+                for _,row in ipairs(preview and {} or rows) do
                     local child=row.item
                     if child and (not child.ref or explorer.permitted(child.ref)) and (not child.gui or live(child)) then
                         items[#items+1]=child
@@ -36940,6 +37036,7 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
                     if ref and explorer.permitted(ref) then
                         shared={chat=active(),ref=ref,old=explorer.editable(ref) and ref.Transparency or nil,
                             stack=table.clone(stack),children=items,path=ref:GetFullName(),prefix=text,expires=os.clock()+120}
+                        if preview then table.insert(shared.stack,preview) end
                     end
                 end
             end},
@@ -36972,7 +37069,9 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
         local back=ui.button(panel,"Undo","Undo local edit",function()local p=undo;undo=nil;applyManual(p) end)
         back.Size=UDim2.new(1,0,0,34)
         review.LayoutOrder=1001;controls[1].Parent.LayoutOrder=1002
-        refresh=function(position)
+        refresh=function(position,focus)
+            lastTap=nil;preview=nil
+            pathBox.Visible=false;pathBox.Text="";copy.Visible=false
             show(nil);status.Text=""
             toggle.Text=explorer.world and "Disable tagged objects" or "Enable tagged objects for this session"
             local permitted=tools.allowed("Inspector") and not api.PolicyReadOnly
@@ -36998,9 +37097,6 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
                         end
                     end
                 end
-                for _,item in ipairs(tools.ownedTree("",setmetatable({},{__index=function()return true end}))) do
-                    if item.parent==(selected and selected.key) then add(item) end
-                end
                 if not selected and explorer.world then
                     for class in pairs(explorer.services) do
                         local service=game:FindFirstChildOfClass(class)
@@ -37018,13 +37114,16 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
             page=math.clamp(position,1,math.max(1,math.ceil(#entries/5)))
             local path={"Explorer"}
             for _,item in ipairs(stack) do path[#path+1]=item.label end
+            if valid(focus) then
+                preview=focus;selected=focus;ref=focus.ref
+            end
             for _,row in ipairs(fields) do row:Destroy() end
             table.clear(fields)
             properties.CanvasPosition=Vector2.zero
             field("Properties")
             if not permitted then field("Enable Explorer in Native Permissions.")
             else
-                field(table.concat(path," / "))
+                field(table.concat(path," / ")..(preview and ("  ›  "..preview.label) or ""))
                 field(#entries.." matches · "..page.." / "..math.max(1,math.ceil(#entries/5)))
                 if selected then
                     local instance=ref or (live(selected) and selected.gui)
@@ -37038,16 +37137,16 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
                             if prop[1]~=group then group=prop[1];field(group) end
                             field(prop[2],prop[3])
                         end
-                    else
-                        local view=tools.describeOwned(selected.key)
-                        if view then field("Size",view.width.." × "..view.height);field(view.properties) end
                     end
-                else field("Select an instance to inspect.") end
+                elseif #entries==0 and not explorer.world then field("Enable tagged objects below to inspect Roblox services.")
+                else field("Tap to preview · Double tap to open · Hold to copy path") end
             end
             for i,row in ipairs(rows) do
                 local item=entries[(page-1)*5+i]
                 row.item=item;row.button.Visible=item~=nil
                 if item then
+                    row.button.BackgroundColor3=preview and (preview.ref or preview.gui)==(item.ref or item.gui)
+                        and Color3.fromRGB(36,91,163) or Color3.fromRGB(47,51,57)
                     row.button.Text="        › "..item.label
                     local icon=explorer.icon(item.class)
                     row.icon.Image=icon.Image or "";row.icon.ImageRectOffset=icon.ImageRectOffset or Vector2.zero

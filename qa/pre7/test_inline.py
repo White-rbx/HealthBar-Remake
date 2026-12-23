@@ -17,13 +17,19 @@ local function tuple(...)return {...}end
 local UDim2={new=tuple,fromScale=tuple,fromOffset=tuple}
 local UDim={new=tuple}
 local Color3={fromRGB=tuple}
-local Vector2={zero={}}
+local Vector2={zero={},new=function(x,y)return setmetatable({X=x,Y=y},{__sub=function()return {Magnitude=0}end})end}
+local now=0
+local os={clock=function()return now end}
+local task={spawn=function(f)f()end,wait=function(dt)now+=dt end}
+local copied
+local setclipboard=function(t)copied=t end
 local Enum=setmetatable({},{__index=function()return {}end})
+Enum.UserInputType={Touch=1}
 local nodes={}
-local signal={Connect=function()return {Disconnect=noop}end}
+local signal={Connect=function(self,cb) self.cb=cb;return {Disconnect=noop}end}
 local Instance={}
 function Instance.new(class,parent)
-    local obj={ClassName=class,Name=class,Parent=parent,Destroying=signal,Text="",Visible=true}
+    local obj={ClassName=class,Name=class,Parent=parent,CaptureFocus=noop,InputBegan=setmetatable({},{__index=signal}),Destroying=signal,Text="",Visible=true}
     function obj:IsA(c)return c==class end
     function obj:GetPropertyChangedSignal()return signal end
     function obj:GetDescendants()return {}end
@@ -82,11 +88,27 @@ find("TaggedObjects").click()
 local row=find("InspectIn")
 check(row.Text:find("Workspace"))
 row.click()
+check(row.Text:find("Workspace"))
+now+=.5
+row.click()
+check(row.Text:find("Workspace"))
+now+=.2
+row.click()
 row=find("InspectIn")
 check(row.Text:find("Block"))
+local press={UserInputType=1,UserInputState=1,Position={X=10,Y=10}}
+row.InputBegan.cb(press)
+row.click(press)
+check(find("CopyPath").Text=="Workspace.Block" and not copied)
+find("CopySelectedPath").click()
+check(copied=="Workspace.Block")
 row.click()
+check(row.Text:find("Block"))
+row.click()
+check(not row.Visible)
 check(find("Properties").Parent==find("Explorer").Parent)
-check(explorer.icon("Part").Image=="layout-grid")
+check(explorer.icon("Part").Image=="rbxasset://textures/ClassImages.png")
+check(explorer.icon("Part").ImageRectOffset.X==16 and explorer.icon("Workspace").ImageRectOffset.X==304)
 local card=find("Direction")
 find("ExpandExplorer").click()
 check(card.Parent==find("ExpandedExplorer"))
