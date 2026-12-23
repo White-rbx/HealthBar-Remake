@@ -15460,18 +15460,38 @@ do
     function preview.start(meta)
         if api.ActiveChatID~=meta.ChatID or api.PolicyReadOnly or not loc.IsArcsenChatOpen() then return end
         local root=Instance.new("Frame")
-        root.Name="NativeSandbox";root.BorderSizePixel=0;root.ClipsDescendants=true
-        root.BackgroundTransparency=1;root.Size=UDim2.fromScale(1,.32)
-        root.Position=UDim2.fromScale(0,.48);root.ZIndex=40;root.Interactable=false
-        local label=Instance.new("TextLabel")
-        label.Name="Working";label.Size=UDim2.fromScale(.3,1);label.BackgroundColor3=Color3.new(0,0,0)
-        label.TextColor3=Color3.new(1,1,1);label.TextWrapped=true;label.TextSize=13
-        label.BorderSizePixel=0;label.ZIndex=41;label.Parent=root
+        root.Name="Playground";root.BorderSizePixel=10
+        root.Size=UDim2.new(.9,0,0,250)
+        root.AnchorPoint=Vector2.new(.5,.5);root.Position=UDim2.fromScale(.5,.45)
+        root.ZIndex=40;root.BackgroundColor3=Color3.fromRGB(26,36,52)
+        Instance.new("UICorner",root)
+        local stroke=Instance.new("UIStroke",root)
+        stroke.Color=Color3.fromRGB(100,160,230)
         local v,world,camera=viewport(root)
         v.Position=UDim2.fromScale(.3,0);v.Size=UDim2.fromScale(.7,1)
-        local ui=Instance.new("Frame");ui.Name="UI";ui.BackgroundTransparency=1
+        v.Interactable=false
+        Instance.new("UICorner",v)
+        local ui=Instance.new("Frame");ui.Name="UserInterface";ui.BackgroundTransparency=1
         ui.Size=UDim2.fromScale(1,1);ui.ZIndex=42;ui.ClipsDescendants=true;ui.Parent=v
-        local record={root=root,label=label,ui=ui,world=world,camera=camera}
+        local log=Instance.new("ScrollingFrame")
+        log.Name="Working";log.Size=UDim2.fromScale(.3,1)
+        log.BorderSizePixel=5;log.BackgroundColor3=Color3.new(0,0,0)
+        log.ScrollingDirection=Enum.ScrollingDirection.Y
+        log.AutomaticCanvasSize=Enum.AutomaticSize.Y
+        log.CanvasSize=UDim2.new(0,0,0,0);log.ScrollBarThickness=1
+        log.Active=true;log.ZIndex=41;log.Parent=root
+        Instance.new("UICorner",log)
+        local list=Instance.new("UIListLayout",log)
+        list.SortOrder=Enum.SortOrder.LayoutOrder;list.Padding=UDim.new(0,3)
+        local record={root=root,log=log,ui=ui,world=world,camera=camera,lines={},seq=0}
+        local bottom=0
+        local function resizeLog()
+            local follow=log.CanvasPosition.Y>=bottom-3
+            bottom=math.max(0,log.AbsoluteCanvasSize.Y-log.AbsoluteWindowSize.Y)
+            if follow then log.CanvasPosition=Vector2.new(0,bottom) end
+        end
+        log:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(resizeLog)
+        log:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(resizeLog)
         meta.preview17=record;root.Parent=f2
         preview.stage(meta,"Preparing request")
         task.spawn(function()
@@ -15485,7 +15505,16 @@ do
     end
     function preview.stage(meta,stage)
         local r=meta and meta.preview17
-        if r and r.root.Parent then r.label.Text="Working\n"..tostring(stage) end
+        if not r or not r.root.Parent or meta.Cancelled or not stage or r.last==stage then return end
+        r.last=stage;r.seq+=1
+        local line=Instance.new("TextLabel")
+        line.BackgroundTransparency=1;line.Size=UDim2.new(1,-6,0,16)
+        line.AutomaticSize=Enum.AutomaticSize.Y;line.TextWrapped=true
+        line.TextColor3=Color3.fromRGB(161,229,122);line.TextSize=13
+        line.TextXAlignment=Enum.TextXAlignment.Left;line.ZIndex=42
+        line.Text=tostring(stage);line.LayoutOrder=r.seq;line.Parent=r.log
+        table.insert(r.lines,line)
+        if #r.lines>80 then table.remove(r.lines,1):Destroy() end
     end
     function preview.finish(meta)
         local r=meta and meta.preview17
@@ -15496,7 +15525,8 @@ do
         if not r or not r.root.Parent or api.ActiveChatID~=meta.ChatID or api.PolicyReadOnly then return end
         if spec and spec.scene3d and api.ChatUIMode=="Allow" and api.RenderPolicy.enabled("Scene3D") then
             preview.stage(meta,"3D · geometry preview")
-            api.Scene3D.preview17(r,spec.scene3d)
+            local count=api.Scene3D.preview17(r,spec.scene3d)
+            preview.stage(meta,tostring(count).." preview parts")
         elseif api.ChatPreferences.NewAIResponse then
             for _,entry in ipairs(blocks or {}) do
                 if entry.issue or entry.parseIssue then continue end
@@ -15510,6 +15540,7 @@ do
                         local scale=Instance.new("UIScale");scale.Scale=math.clamp(r.ui.AbsoluteSize.X/480,.35,1);scale.Parent=r.ui
                         r.ui.Size=UDim2.fromScale(1/scale.Scale,1/scale.Scale)
                         api.RenderNativeResponse(r.ui,{part},Color3.fromRGB(236,242,255),14,Enum.Font.SourceSans,{})
+                        preview.stage(meta,tostring(#r.ui:GetDescendants()-1).." UI descendants")
                         return
                     end
                 end
@@ -20953,6 +20984,7 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
             local eye=cf.Position+Vector3.new(1,.65,1).Unit*math.max(4,size.Magnitude*1.4)
             r.camera.CFrame=CFrame.lookAt(eye,cf.Position)
         end
+        return count
     end
     function scene.owns(context)
         return scene.active==context and context.button.Parent~=nil and context.body.Parent==c_scr
@@ -37017,7 +37049,7 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
             if records[node] then return end
             local parent=node
             while parent and parent~=root do
-                if parent:IsA("ViewportFrame") or parent.Name=="NativeSandbox" or parent.Name=="AllowCam" or parent.Name=="GeneratedUI" or parent.Name=="NativeResponse" or parent.Name=="ArcsenSticker"
+                if parent:IsA("ViewportFrame") or parent.Name=="Playground" or parent.Name=="AllowCam" or parent.Name=="GeneratedUI" or parent.Name=="NativeResponse" or parent.Name=="ArcsenSticker"
                     or parent.Name=="ImageByLayout" or parent.Name=="NativeIllustration" or parent.Name=="NativeGraphArea" or parent.Name=="NativeColorSwatch" then return end
                 parent=parent.Parent
             end

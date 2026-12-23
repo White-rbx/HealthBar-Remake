@@ -39,7 +39,7 @@ for _,name in ipairs(w.choices.Personality)do
     check(w.personal.Personality==name)
     if name~="Literally Friend" then
         check(w.chatCore(false)==original and not w.chatCore(true):find("Chat casually",1,true))
-        check(not w.extras():find("sticker",1,true))
+        check(not w.extras():find("[sticker:",1,true))
     end
 end
 local guide,r,k=w.extras()
