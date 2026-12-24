@@ -1,4 +1,4 @@
--- Well 4.12 | v0.5.36: Strict SetUp -> Loader -> Main serialization
+-- Well 4.13 | v0.5.36: Strict SetUp -> Loader -> Main serialization
 
 --[[
  HELLO SCRIPTBLOX AND HAXHELL USERSSSS WHAT THE ACTUALLY HELL YOU GUYS
@@ -1535,7 +1535,7 @@ task.spawn(function()
         if OC.Image == "rbxassetid://112166445155251" then
             OC.Image = "rbxassetid://133900380566355"
         elseif OC.Image == "rbxassetid://103716616779537" then
-            OC.Image = "rbxassetid://103716616779537" -- logo 
+            OC.Image = "rbxassetid://91847731240780" -- logo 
         end
     end
 end)
