@@ -27,7 +27,7 @@ function Instance.new(class)
     return a
 end
 loc.ResolveArcsenIcon=function()return "rbxassetid://1"end
-''' + part("loc.API.NativeSchema = {","-- Shared offline lexer.") + r'''
+''' + part("loc.API.LayoutUnits={}","loc.API.NativeResponseFullPrompt") + part("loc.API.NativeSchema = {","-- Shared offline lexer.") + r'''
 local n=0
 local function check(ok)n+=1;assert(ok,"art check "..n)end
 local art=api.NativeIllustration

@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.7.21 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.7.22 ",
 	channel = "Development",
 	logs = [[
+(Pre: 26/12/2026) Pre.7.22: graphics stability, bounded recovery, logical layout and diagnostics. QA only.
 (Pre: 23/12/2026) Pre.7.21: bounded native vector/raster graphics and keyframe animation. QA only.
 (Pre: 23/12/2026) Pre.7.20: Native geometry, scene intent and mobile rendering stability. QA only.
 (Pre: 23/12/2026) Pre.7.19: prompt capability routing and Explorer permission controls. QA only.
@@ -7172,6 +7173,9 @@ do
     function units.width(object)
         return object.AbsoluteSize.X/units.scale(object)
     end
+    function units.height(object)
+        return object.AbsoluteSize.Y/units.scale(object)
+    end
 end
 
 loc.API.NativeResponseFullPrompt = [=[
@@ -7213,7 +7217,7 @@ do
     local policy=loc.API.RenderPolicy
     policy.version=1
     function policy.recoveryLimit(value)
-        if type(value)=="number" and value%1==0 and value>=1 and value<=5 then return value end
+        if type(value)=="number" and value%1==0 and value>=1 and value<=5 then return math.min(value,2) end
         return 0
     end
     policy.qualities={"Auto","Low","Medium","High","Ultra","Custom"}
@@ -8466,7 +8470,7 @@ end
 
 do
     local schema=loc.API.NativeSchema
-    local art={maxShapes=48,maxParts=220,maxDepth=3,maxPoints=12}
+    local art={maxShapes=48,maxParts=220,maxDepth=3,maxPoints=12,maxControls=192,maxCurveRows=24,maxRasterPixels=1024*1024}
     loc.API.NativeIllustration=art
     local function range(low,high)
         return function(value) return schema.number(value) and value>=low and value<=high end
@@ -8505,9 +8509,9 @@ do
             or descriptor.viewBox[1]/descriptor.viewBox[2]<0.5 or descriptor.viewBox[1]/descriptor.viewBox[2]>4 then
             return fail(path..".viewBox","ART_VIEWBOX","Use [width,height] in 1–1000 with aspect ratio 0.5–4.")
         end
-        local count,parts,ovals,fills=0,0,0,0
+        local count,parts,ovals,fills,curveFills,controls=0,0,0,0,0,0
         local function cost(detail)
-            return parts+ovals*detail+fills*math.min(12,detail)
+            return parts+ovals*detail+fills*math.min(12,detail)+curveFills*art.maxCurveRows
         end
         local function checkList(shapes,depth,at,rotated)
             if depth>art.maxDepth or not schema.array(shapes,1,art.maxShapes) then
@@ -8577,16 +8581,23 @@ do
                             if not schema.array(tangent,4,4) then return fail(at..".tangents","ART_TANGENTS","Expected four offsets.") end
                             for _,v in ipairs(tangent) do if not range(-1000,1000)(v) then return fail(at..".tangents","ART_TANGENTS","Offsets must be between -1000 and 1000.") end end
                         end
-                        parts+=4*#shape.points
+                        controls+=#shape.points
+                        if controls>art.maxControls then return fail(at,"ART_BUDGET","Use at most 192 Bezier control points per illustration.") end
                     end
                     if shape.fill and (kind=="path" or kind=="bezier") and (not shape.closed or #shape.points<3) then
                         return fail(at..".fill","ART_PATH_FILL","Fill needs a closed path with at least three points.")
                     end
-                    if not shape.fill or shape.stroke then parts+=#shape.points end
-                    if shape.fill then fills+=math.floor(#shape.points*(kind=="bezier" and 4 or 1)/2) end
+                    if not shape.fill or shape.stroke then
+                        -- Reserve actual worst-case sampled stroke segments, independent of Path2D support.
+                        parts+=kind=="bezier" and 4*(#shape.points-(shape.closed and 0 or 1)) or #shape.points
+                    end
+                    if shape.fill then
+                        if kind=="bezier" then curveFills+=1
+                        else fills+=math.floor(#shape.points/2) end
+                    end
                 end
                 if count>art.maxShapes or cost(8)>art.maxParts then
-                    return fail(at,"ART_BUDGET","Use at most 48 shapes and 220 units. Replace ellipses with circles and filled polygons with rounded rectangles.")
+                    return fail(at,"ART_BUDGET","Use at most 48 shapes and 220 fallback units. Simplify outlines or reduce the number of filled shapes.")
                 end
             end
             return true
@@ -8658,8 +8669,15 @@ do
         end
         return strips
     end
+    function art.boundedCurveFill(points,detail)
+        for bands=math.min(detail or 12,12),1,-1 do
+            local strips=art.fillStrips(points,bands)
+            if #strips<=art.maxCurveRows then return strips,bands end
+        end
+        return {},0
+    end
     -- Local graphics only. The buffer is generated from validated coordinates, never from a URL or uploaded code.
-    art.graphics={liveBytes=0,liveImages=0,maxBytes=8*1024*1024,maxImages=32,rasterBuilt=0,vectorBuilt=0,rasterFallback=0,vectorFallback=0}
+    art.graphics={liveBytes=0,liveImages=0,maxBytes=8*1024*1024,maxImages=32,rasterBuilt=0,vectorBuilt=0,rasterFallback=0,vectorFallback=0,rasterDisabled=0,rasterQuota=0,rasterUnavailable=0,rasterDegenerate=0,vectorDisabled=0,vectorUnavailable=0,vectorResize=0,curveSimplified=0}
     function art.rasterResolution(value)
         return value=="256" and 256 or value=="1024" and 1024 or 512
     end
@@ -8717,14 +8735,17 @@ do
         end
         return pixels
     end
-    function art.tryRaster(parent,points,box,quality,fill,opacity)
+    function art.tryRaster(parent,points,box,quality,fill,opacity,budget)
         local x,y,w,h=art.polygonBounds(points)
-        if not x then return nil end
+        if not x then art.graphics.rasterDegenerate+=1;return nil end
         local factor=art.rasterResolution(quality)/math.max(box[1],box[2],w,h)
         local pw,ph=math.max(1,math.ceil(w*factor)),math.max(1,math.ceil(h*factor))
         local g=art.graphics
         local bytes=pw*ph*4
-        if g.liveBytes+bytes>g.maxBytes or g.liveImages>=g.maxImages then return nil end
+        if g.liveBytes+bytes>g.maxBytes or g.liveImages>=g.maxImages or (budget and budget.pixels+pw*ph>art.maxRasterPixels) then
+            g.rasterQuota+=1;return nil
+        end
+        if budget then budget.pixels+=pw*ph end -- charge attempted work, even when the engine rejects it
         local image,label
         local accounted,released=false,false
         local ok=pcall(function()
@@ -8748,6 +8769,7 @@ do
             if label then pcall(function()label:Destroy()end) end
             if accounted then g.liveBytes-=bytes;g.liveImages-=1 end
             if image and not released then pcall(function() image:Destroy() end) end
+            g.rasterUnavailable+=1
             return nil
         end
         g.rasterBuilt+=1
@@ -8768,7 +8790,7 @@ do
             path.ZIndex=parent.ZIndex;path.Closed=shape.type=="triangle" or shape.type=="polygon" or shape.closed==true
             path:SetControlPoints(points);path.Parent=parent
         end)
-        if not ok then if path then pcall(function()path:Destroy()end) end;return nil end
+        if not ok then if path then pcall(function()path:Destroy()end) end;art.graphics.vectorUnavailable+=1;return nil end
         art.graphics.vectorBuilt+=1
         return path
     end
@@ -8787,7 +8809,7 @@ do
         local names={}
         for name in pairs(shapeTypes) do names[#names+1]=name end
         table.sort(names)
-        return "\nIMAGE BY LAYOUT: Embed an illustration leaf in interactive-panel.layout (states:[] for static art). Fields: type, label (description), viewBox:[width,height], shapes:[...], optional when/style. Coordinates share viewBox units, x right/y down; use 0–1000 and stay in bounds. Shape types: "..table.concat(names,", ")..". Boxes/groups require x,y,width,height; optional rotation, scale, opacity, layer. Shape-specific fields: fill/stroke RGB and strokeWidth on solid boxes; rounded-rectangle radius; gradient fill and endColor; text text/textSize/fill; icon icon/fill; image digit-only assetId/fill. capsule is a rounded Frame with full corner radius; circle requires equal width/height; ellipse uses a white PNG mask and bounded fallback; triangle-box is a stretchable upright white triangle mask, tint with fill and rotate to orient. Use triangle with three points for exact custom vertices. Images stretch to the requested dimensions; icons retain aspect ratio. group/layer use transparent Frame children, default clip=false, optional clip at zero rotation. line needs two points, triangle exactly three, polygon 3–12, polyline/path 2–12; points are [x,y]. These support stroke/strokeWidth; fills on triangles, polygons and closed paths only, using antialiased local raster fill when available, bounded scan-strip fallback otherwise. For smooth outlines use bezier with points:[[x,y],...] and tangents:[[leftX,leftY,rightX,rightY],...] matching each point; signed offsets within -1000..1000, optional closed, stroke/strokeWidth. For filled freeform shapes use closed:true, fill and at least three bezier points. Opaque strokes use native Path2D when available, otherwise sampled segments. The client chooses the renderer; a successful descriptor does not prove engine API availability. No SVG or raw code. Max depth 3, 48 shapes, 220 geometry units per illustration and 440 per response. Favor circles and rounded rectangles (1 unit each). Ellipses cost up to 33 units with their fallback. triangle-box costs 9 units including its fallback. For clean straight silhouettes prefer triangle-box, capsule, circle, and layered rectangles; use points for exact geometry. Compose detailed subjects from many purposeful layers, not a single symbolic blob. Do not substitute stock art. No scripts or remote image tools.\n"
+        return "\nIMAGE BY LAYOUT: Embed an illustration leaf in interactive-panel.layout (states:[] for static art). Fields: type, label (description), viewBox:[width,height], shapes:[...], optional when/style. Coordinates share viewBox units, x right/y down; use 0–1000 and stay in bounds. Shape types: "..table.concat(names,", ")..". Boxes/groups require x,y,width,height; optional rotation, scale, opacity, layer. Shape-specific fields: fill/stroke RGB and strokeWidth on solid boxes; rounded-rectangle radius; gradient fill and endColor; text text/textSize/fill; icon icon/fill; image digit-only assetId/fill. capsule is a rounded Frame with full corner radius; circle requires equal width/height; ellipse uses a white PNG mask and bounded fallback; triangle-box is a stretchable upright white triangle mask, tint with fill and rotate to orient. Use triangle with three points for exact custom vertices. Images stretch to the requested dimensions; icons retain aspect ratio. group/layer use transparent Frame children in local group coordinates; keep children inside their declared bounds for animation. Default clip=false, optional clip at zero rotation. line needs two points, triangle exactly three, polygon 3–12, polyline/path 2–12; points are [x,y]. These support stroke/strokeWidth; fills on triangles, polygons and closed paths only, using antialiased local raster fill when available, bounded scan-strip fallback otherwise. For smooth outlines use bezier with points:[[x,y],...] and tangents:[[leftX,leftY,rightX,rightY],...] matching each point; signed offsets within -1000..1000, optional closed, stroke/strokeWidth. For filled freeform shapes use closed:true, fill and at least three bezier points. Opaque strokes use native Path2D when available, otherwise sampled segments. The client chooses the renderer; a successful descriptor does not prove engine API availability. No SVG or raw code. Max depth 3, 48 shapes, 192 Bezier control points, 220 bounded fallback units per illustration and 440 per response. Filled Bezier shapes reserve 24 fallback strips each; strokes reserve four segments per curve edge. Raster uses a separate bounded pixel budget. Prefer a few smooth filled curves over many fragmented pieces. Favor circles and rounded rectangles (1 unit each). Ellipses cost up to 33 units with their fallback. triangle-box costs 9 units including its fallback. For clean straight silhouettes prefer triangle-box, capsule, circle, and layered rectangles; use points for exact geometry. Compose detailed subjects from many purposeful layers, not a single symbolic blob. Do not substitute stock art. No scripts or remote image tools.\n"
     end
     function art.render(host,descriptor,font,color,connect,watch,read,colors,activate)
         local canvas=Instance.new("Frame")
@@ -8804,6 +8826,8 @@ do
         local drawing=Instance.new("Frame")
         drawing.BackgroundTransparency=1
         drawing.BorderSizePixel=0
+        drawing.ClipsDescendants=true
+        drawing.ZIndex=canvas.ZIndex
         drawing.AnchorPoint=Vector2.new(0.5,0.5)
         drawing.Position=UDim2.fromScale(0.5,0.5)
         drawing.Parent=canvas
@@ -8811,7 +8835,8 @@ do
         local function tint(rgb) return rgb and Color3.fromRGB(table.unpack(rgb)) or color end
         local updates={}
         local drawOrder=canvas.ZIndex
-        local function drawList(parent,shapes,alpha,inheritedScale)
+        local rasterBudget={pixels=0}
+        local function drawList(parent,shapes,alpha,inheritedScale,parentWidth,parentHeight)
             local ordered=table.clone(shapes)
             local order={}
             for i,shape in ipairs(ordered) do order[shape]=i end
@@ -8838,10 +8863,10 @@ do
                 if family=="points" then
                     object.Size=UDim2.fromScale(1,1)
                     local geometry={}
-                    local function piece(x,y,w,h,rotation,rgb,center)
+                    local function piece(x,y,w,h,rotation,rgb,center,z)
                         local segment=Instance.new("Frame")
                         segment.Name="IllustrationSegment"
-                        segment.ZIndex=object.ZIndex
+                        segment.ZIndex=z or object.ZIndex
                         segment.BorderSizePixel=0
                         segment.BackgroundColor3=tint(rgb)
                         segment.BackgroundTransparency=1-opacity
@@ -8854,14 +8879,24 @@ do
                     local points=art.curvePoints(shape)
                     local config=policy and policy.settings and policy.settings() or {}
                     if shape.fill then
-                        if config.NativeRaster~=false then raster=art.tryRaster(object,kind=="bezier" and art.curvePoints(shape,16) or points,box,config.RasterResolution,tint(shape.fill),opacity) end
+                        if config.NativeRaster~=false then
+                            raster=art.tryRaster(object,kind=="bezier" and art.curvePoints(shape,16) or points,box,config.RasterResolution,tint(shape.fill),opacity,rasterBudget)
+                        else art.graphics.rasterDisabled+=1 end
                         if not raster then
                             art.graphics.rasterFallback+=1
-                            for _,strip in ipairs(art.fillStrips(points,detail)) do
+                            local strips
+                            if kind=="bezier" then
+                                local bands
+                                strips,bands=art.boundedCurveFill(points,detail)
+                                if bands<math.min(detail,12) then art.graphics.curveSimplified+=1 end
+                            else strips=art.fillStrips(points,detail) end
+                            for _,strip in ipairs(strips) do
                                 piece(strip[1],strip[2],strip[3],strip[4],0,shape.fill)
                             end
                         end
                     end
+                    local strokeLayer=object.ZIndex
+                    if shape.fill and shape.stroke and strokes then drawOrder+=1;strokeLayer=drawOrder end
                     local function fallbackStroke()
                         local closed=kind=="triangle" or kind=="polygon" or shape.closed==true
                         for i=1,#points-(closed and 0 or 1) do
@@ -8869,18 +8904,19 @@ do
                             local dx,dy=q[1]-p[1],q[2]-p[2]
                             if dx~=0 or dy~=0 then
                                 piece((p[1]+q[1])/2,(p[2]+q[2])/2,math.sqrt(dx*dx+dy*dy),shape.strokeWidth or 2,
-                                    math.deg(math.atan2(dy,dx)),shape.stroke,true)
+                                    math.deg(math.atan2(dy,dx)),shape.stroke,true,strokeLayer)
                             end
                         end
                     end
-                    if not shape.fill or shape.stroke then
-                        if opacity==1 and config.NativeVector~=false then vector=art.tryPath(object,shape,tint(shape.stroke)) end
+                    if not shape.fill or (shape.stroke and strokes) then
+                        if opacity==1 and config.NativeVector~=false then vector=art.tryPath(object,shape,tint(shape.stroke))
+                        else art.graphics.vectorDisabled+=1 end
                         if not vector then art.graphics.vectorFallback+=1;fallbackStroke()
-                        elseif shape.fill then vector.ZIndex=object.ZIndex+1;drawOrder+=1 end
+                        else vector.ZIndex=strokeLayer end
                     end
                     local lastScale
                     updates[#updates+1]=function(scale)
-                        local factor=scale*inheritedScale
+                        local factor=scale*inheritedScale()
                         if lastScale==factor then return end
                         lastScale=factor
                         if raster then
@@ -8888,7 +8924,7 @@ do
                             raster[1].Size=UDim2.fromOffset(raster[4]*factor,raster[5]*factor)
                         end
                         if vector and not pcall(art.resizePath,vector,shape,factor) then
-                            vector:Destroy();vector=nil;art.graphics.vectorFallback+=1;fallbackStroke()
+                            vector:Destroy();vector=nil;art.graphics.vectorFallback+=1;art.graphics.vectorResize+=1;fallbackStroke()
                         end
                         for _,part in ipairs(geometry) do
                             local px,py,pw,ph=part[2]*factor,part[3]*factor,part[4]*factor,part[5]*factor
@@ -8905,6 +8941,8 @@ do
                     object.Rotation=shape.rotation or 0
                     local corner,edge
                     local oval
+                    local groupFit=1
+                    local updateIndex=#updates+1
                     if kind=="ellipse" then
                         oval={}
                         for i=1,detail do
@@ -8981,14 +9019,20 @@ do
                         end
                     else
                         object.ClipsDescendants=shape.clip==true
-                        drawList(object,shape.children,opacity,inheritedScale*(shape.scale or 1))
+                        drawList(object,shape.children,opacity,function() return inheritedScale()*(shape.scale or 1)*groupFit end,shape.width,shape.height)
                     end
-                    updates[#updates+1]=function(scale)
-                        scale*=inheritedScale
+                    local function updateBox(scale)
+                        scale*=inheritedScale()
                         local size=shape.scale or 1
                         local x,y=shape.x,shape.y
                         local width,height=shape.width,shape.height
                         x,y,width,height=art.applyBindings(shape,read,colors,object,alpha,edge,x,y,width,height)
+                        if shape.bindings and (shape.bindings.x or shape.bindings.y or shape.bindings.width or shape.bindings.height or shape.bindings.rotation) then
+                            local fittedW,fittedH
+                            x,y,fittedW,fittedH=art.fitAnimated(x,y,width,height,size,object.Rotation,parentWidth,parentHeight)
+                            if family=="group" then groupFit=fittedW/width end
+                            width,height=fittedW,fittedH
+                        end
                         object.Position=UDim2.fromOffset(x*scale,y*scale)
                         object.Size=UDim2.fromOffset(width*scale*size,height*scale*size)
                         if oval then
@@ -9011,12 +9055,14 @@ do
                         if edge then edge.Thickness=math.max(1,(shape.strokeWidth or 2)*scale) end
                         if kind=="text" then object.TextSize=math.clamp((shape.textSize or 20)*scale,8,42) end
                     end
+                    -- Parents calculate the current animation transform before descendants consume it.
+                    table.insert(updates,updateIndex,updateBox)
                 end
             end
         end
-        drawList(drawing,descriptor.shapes,1,1)
+        drawList(drawing,descriptor.shapes,1,function() return 1 end,box[1],box[2])
         local function refresh()
-            local available=math.floor(canvas.AbsoluteSize.X)
+            local available=math.floor(loc.API.LayoutUnits.width(canvas)+0.00001)
             if available<1 then return end
             local scale=math.min(available/box[1],360/box[2])
             local height=math.ceil(box[2]*scale)
@@ -9029,6 +9075,19 @@ do
         watch(refresh)
         refresh()
         return canvas
+    end
+    -- GUI rotations are about the center; clamp the rotated bounding rectangle in parent viewBox units.
+    -- Static geometry is untouched. Oversize animation frames shrink proportionally before placement.
+    function art.fitAnimated(x,y,w,h,size,rotation,parentW,parentH)
+        local a=math.rad(rotation or 0)
+        local c,s=math.abs(math.cos(a)),math.abs(math.sin(a))
+        local rw,rh=(w*c+h*s)*size,(w*s+h*c)*size
+        local factor=math.min(1,parentW/math.max(rw,1e-6),parentH/math.max(rh,1e-6))
+        w,h=w*factor,h*factor
+        rw,rh=rw*factor,rh*factor
+        local cx=rw>=parentW and parentW/2 or math.clamp(x+w*size/2,rw/2,parentW-rw/2)
+        local cy=rh>=parentH and parentH/2 or math.clamp(y+h*size/2,rh/2,parentH-rh/2)
+        return cx-w*size/2,cy-h*size/2,w,h
     end
     function art.applyBindings(shape,read,colors,object,alpha,edge,x,y,width,height)
         local binding=shape.bindings
@@ -9488,7 +9547,7 @@ do
             annotation[i]=caption
         end
         local function redraw()
-            local available=math.floor(area.AbsoluteSize.X)
+            local available=math.floor(loc.API.LayoutUnits.width(area)+0.00001)
             if available<1 then return end
             local requested=node.height or 166
             local polar=node.space=="polar"
@@ -12230,7 +12289,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
         -- Recalculate using absolute dimensions after layout to keep angles correct.
         local l=frame(p,0,2,col); l.AnchorPoint=Vector2.new(0.5,0.5)
         local function update()
-            local w,h=p.AbsoluteSize.X,p.AbsoluteSize.Y
+            local w,h=loc.API.LayoutUnits.width(p),loc.API.LayoutUnits.height(p)
             local dx,dy=(x2-x1)*w,(y2-y1)*h
             l.Size=UDim2.fromOffset(math.sqrt(dx*dx+dy*dy),2)
             l.Position=UDim2.fromScale((x1+x2)/2,(y1+y2)/2)
@@ -12635,7 +12694,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                 plot=frame(area,0,0,nil)
                 plot.AnchorPoint=Vector2.new(0.5,0); plot.Position=UDim2.fromScale(0.5,0)
                 local function resizePie()
-                    local size=math.floor(math.min(144,area.AbsoluteSize.X))
+                    local size=math.floor(math.min(144,loc.API.LayoutUnits.width(area)))
                     if size<=0 then return end
                     local square=UDim2.fromOffset(size,size)
                     if plot.Size~=square then plot.Size=square end
@@ -12780,8 +12839,8 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                                 else
                                     mark.Position=UDim2.fromScale(x,y)
                                     if previousX then
-                                        local dx=(x-previousX)*plot.AbsoluteSize.X
-                                        local dy=(y-previousY)*plot.AbsoluteSize.Y
+                                        local dx=(x-previousX)*loc.API.LayoutUnits.width(plot)
+                                        local dy=(y-previousY)*loc.API.LayoutUnits.height(plot)
                                         extra.Size=UDim2.fromOffset(math.sqrt(dx*dx+dy*dy),2)
                                         extra.Position=UDim2.fromScale((x+previousX)/2,(y+previousY)/2)
                                         extra.Rotation=math.deg(math.atan2(dy,dx))
@@ -13060,7 +13119,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                         local position=UDim2.fromOffset(column*(cw+gap),y)
                         if cell.Size~=size then cell.Size=size end
                         if cell.Position~=position then cell.Position=position end
-                        h=math.max(h,cell.AbsoluteSize.Y)
+                        h=math.max(h,loc.API.LayoutUnits.height(cell))
                         if column==columns-1 or i==#shown then y+=h+gap; h=0 end
                     end
                     local size=UDim2.new(host.Size.X.Scale,host.Size.X.Offset,0,math.max(0,y-gap))
@@ -13116,9 +13175,9 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             stack(content,0)
             local function measure()
                 if destroyed then return end
-                local width=shell.AbsoluteSize.X
+                local width=loc.API.LayoutUnits.width(shell)
                 local bound=style.heightBind and values[style.heightBind]
-                local height=style.height or (bound~=nil and math.clamp(bound,0,480)) or (style.aspectRatio and width/style.aspectRatio) or (content.AbsoluteSize.Y+2*pad)
+                local height=style.height or (bound~=nil and math.clamp(bound,0,480)) or (style.aspectRatio and width/style.aspectRatio) or (loc.API.LayoutUnits.height(content)+2*pad)
                 height=math.clamp(height,style.minHeight or 0,style.maxHeight or math.max(480,height))
                 local size=UDim2.new(shell.Size.X.Scale,shell.Size.X.Offset,0,height)
                 if shell.Size~=size then shell.Size=size end
@@ -13150,7 +13209,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             if layout then layout:Destroy(); content.AutomaticSize=Enum.AutomaticSize.None end
             local arranging=false
             local function arrange()
-                local width=math.floor(content.AbsoluteSize.X)
+                local width=math.floor(loc.API.LayoutUnits.width(content)+0.00001)
                 if destroyed or arranging or width<1 then return end
                 arranging=true
                 local visible={}
@@ -13167,9 +13226,9 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                 if overlay then
                     for _,item in ipairs(visible) do
                         local w=schema.fitWidth(item.style,width,width)
-                        local height=content.AbsoluteSize.Y
+                        local height=loc.API.LayoutUnits.height(content)
                         local x=(width-w)*((style.horizontal=="right" and 1) or (style.horizontal=="center" and 0.5) or 0)
-                        local y=math.max(0,height-item.cell.AbsoluteSize.Y)*((style.vertical=="bottom" and 1) or (style.vertical=="center" and 0.5) or 0)
+                        local y=math.max(0,height-loc.API.LayoutUnits.height(item.cell))*((style.vertical=="bottom" and 1) or (style.vertical=="center" and 0.5) or 0)
                         place(item,w,x,y)
                         item.cell.ZIndex=shell.ZIndex+(item.style.layer or 0)+1
                     end
@@ -13181,14 +13240,14 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                         local used,height=0,0
                         for _,item in ipairs(line) do
                             used+=item.width
-                            height=math.max(height,item.cell.AbsoluteSize.Y)
+                            height=math.max(height,loc.API.LayoutUnits.height(item.cell))
                         end
                         local spare=math.max(0,width-used-math.max(0,#line-1)*gap)
                         local horizontal=style.justify or style.horizontal
                         local x=(horizontal=="end" or horizontal=="right") and spare or horizontal=="center" and spare/2 or 0
                         local lineGap=horizontal=="space-between" and #line>1 and gap+spare/(#line-1) or gap
                         for _,item in ipairs(line) do
-                            local extra=height-item.cell.AbsoluteSize.Y
+                            local extra=height-loc.API.LayoutUnits.height(item.cell)
                             local offset=style.vertical=="bottom" and extra or style.vertical=="center" and extra/2 or 0
                             place(item,item.width,x,y+offset)
                             x+=item.width+lineGap
@@ -13286,7 +13345,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             local shell=mount(p,d.layout)
             if d.layout.style and (d.layout.style.width or d.layout.style.maxWidth) then
                 local function fit()
-                    local w=p.AbsoluteSize.X
+                    local w=loc.API.LayoutUnits.width(p)
                     if w>0 then
                         local size=UDim2.new(0,schema.fitWidth(d.layout.style,w,w),shell.Size.Y.Scale,shell.Size.Y.Offset)
                         if shell.Size~=size then shell.Size=size end
@@ -13471,7 +13530,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             end
             local previous=-1
             local function arrangePie()
-                local w=math.floor(pieRow.AbsoluteSize.X)
+                local w=math.floor(loc.API.LayoutUnits.width(pieRow))
                 if w<=0 or w==previous then return end
                 previous=w
                 local diameter=math.min(148,w)
@@ -13575,7 +13634,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             ticks[i]=xLabel
         end
         local function layoutTicks()
-            local width=xTicks.AbsoluteSize.X
+            local width=loc.API.LayoutUnits.width(xTicks)
             if width<=0 then return end
             local stride=math.max(1,math.ceil(count*55/width))
             for i,xLabel in ipairs(ticks) do
@@ -14010,7 +14069,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                         end
                         local previous=-1
                         local function sizeRow()
-                            local w=math.floor(r.AbsoluteSize.X)
+                            local w=math.floor(loc.API.LayoutUnits.width(r))
                             if w<=0 or w==previous then return end
                             previous=w
                             local cellWidth=math.max(1,math.floor(w/#headers)-12)
@@ -15807,14 +15866,14 @@ do
                         if not defs then return end
                         local n=api.NativeSchema.probePanel(part.data,defs,order)
                         preview.stage(meta,tostring(n).." samples · layout preview")
-                        local scale=Instance.new("UIScale");scale.Scale=math.clamp(r.ui.AbsoluteSize.X/480,.35,1);scale.Parent=r.ui
+                        local scale=Instance.new("UIScale");scale.Scale=math.clamp(api.LayoutUnits.width(r.ui)/480,.35,1);scale.Parent=r.ui
                         r.ui.Size=UDim2.fromScale(1/scale.Scale,1/scale.Scale)
                         local g=api.NativeIllustration.graphics
                         local rb,vb,rf,vf=g.rasterBuilt,g.vectorBuilt,g.rasterFallback,g.vectorFallback
                         api.RenderNativeResponse(r.ui,{part},Color3.fromRGB(236,242,255),14,Enum.Font.SourceSans,{})
                         preview.stage(meta,tostring(#r.ui:GetDescendants()-1).." UI descendants")
                         if g.rasterBuilt>rb or g.vectorBuilt>vb or g.rasterFallback>rf or g.vectorFallback>vf then
-                            preview.stage(meta,string.format("Raster %d · Vector %d · fallback %d",g.rasterBuilt-rb,g.vectorBuilt-vb,g.rasterFallback-rf+g.vectorFallback-vf))
+                            preview.stage(meta,string.format("Raster %d / fallback %d · Vector %d / fallback %d",g.rasterBuilt-rb,g.rasterFallback-rf,g.vectorBuilt-vb,g.vectorFallback-vf))
                         end
                         return
                     end
@@ -27931,7 +27990,8 @@ do
     -- Returns a production-validated candidate; drafts and history are committed only once by the caller.
     function recovery.run(meta,first,issue,send,current,status,validate)
         local limit=api.RenderPolicy.recoveryLimit(meta.RecoveryLimit)
-        if limit<1 or not allowed(first,issue) then return nil,first,issue end
+        local used=math.clamp(math.floor(tonumber(meta.RecoveryAttempt) or 0),0,2)
+        if used>=limit or not allowed(first,issue) then return nil,first,issue end
         local seen={}
         status("Checking JSON Structure…")
         status("Analyzing Failed Response…")
@@ -27945,7 +28005,7 @@ do
             reported.recoveryLimit=limit
             return nil,first,reported
         end
-        for attempt=1,limit do
+        for attempt=used+1,limit do
             if not current() then
                 return failure(api.GenerationTrace.issue("Recovery","RECOVERY_CANCELLED","$","The active request owner",nil))
             end
@@ -38747,7 +38807,7 @@ loc.API.NativeRenderingFrame=addset("NativeRendering","Intelligent and Native UI
     local recoveryRow
     recoveryRow=o(frame,nil,"Check JSON Structure After Failed Response",false,false,"Disabled",true,false,nil,function(ui)
         ui.AddSelect("Disabled")
-        for i=1,5 do ui.AddSelect("Loop: "..i) end
+        for i=1,2 do ui.AddSelect("Loop: "..i) end
     end,function(value,source,ui)
         if source~="select" then return end
         local count=policy.recoveryLimit(tonumber(value:match("^Loop: (%d+)$")))
@@ -39058,6 +39118,7 @@ do
                     quality.mode,quality.gui)
                 local g=loc.API.NativeIllustration.graphics
                 monitor.Text..=string.format("\nRaster %d live / %.1f MiB • fallback %d\nVector %d built • fallback %d",g.liveImages,g.liveBytes/1048576,g.rasterFallback,g.vectorBuilt,g.vectorFallback)
+                monitor.Text..=string.format("\nRaster off %d · quota %d · unavailable %d · empty %d\nVector skip %d · unavailable %d · resize %d · simplified %d",g.rasterDisabled,g.rasterQuota,g.rasterUnavailable,g.rasterDegenerate,g.vectorDisabled,g.vectorUnavailable,g.vectorResize,g.curveSimplified)
             end
             time,frames=0,0
         end)
