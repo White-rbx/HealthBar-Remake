@@ -81,7 +81,7 @@ local function run(standardPortrait,portrait)
     local requestMeta={AttachmentCount=0,NativeResponseEnabled=true}
     local startingChat=chat
     local chatID="a"
-''' + part("        local responseOK, responseText, responseInfo = pcall(function()", "        if responseOK and (allowReaction or allowSticker)") + r'''
+''' + part("        local localMotion\n", "        if responseOK and (allowReaction or allowSticker)") + r'''
     check(responseOK)
     return responseText
 end

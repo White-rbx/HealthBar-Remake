@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.7.23 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.7.24 ",
 	channel = "Development",
 	logs = [[
+(Pre: 26/12/2026) Pre.7.24: native graphics, recovery efficiency, fixed settings priority and text layout. QA only.
 (Pre: 26/12/2026) Pre.7.23: contextual visual intent and bounded working memory. QA only.
 (Pre: 26/12/2026) Pre.7.22: graphics stability, bounded recovery, logical layout and diagnostics. QA only.
 (Pre: 23/12/2026) Pre.7.21: bounded native vector/raster graphics and keyframe animation. QA only.
@@ -3534,7 +3535,7 @@ end
 loc.SettingsIndex = {}
 do
     local index=loc.SettingsIndex
-    local defaultOrder={"API","ChatSettings","NativeRendering","Personalization","Memory","WorkspaceHistory",
+    local defaultOrder={"API","ChatSettings","Memory","NativeRendering","Personalization","WorkspaceHistory",
         "SavedResponses","WorkspaceUsage","AllowAI","ArcsenSandbox","AllowAIFileDownloads","Commands","Updates","ArcScriptCenter"}
     local known={}
     for order,id in ipairs(defaultOrder) do known[id]=order end
@@ -3675,14 +3676,12 @@ do
     end
     local categories,roots,byBody,byId,records,containers={},{},{},{},{},{}
     local serial=0
-    local counts={}
     local active,query=false,""
     local words={}
-    local job,saveJob,restoreBounds
+    local job,restoreBounds
     local savedScroll
     local searchConnection
     local publish
-    local usageFile="ExperienceSettings/Arcsen/SettingsUsage.json"
 
     local function folded(text)
         return text:gsub("<[^>]*>"," "):lower()
@@ -3701,53 +3700,23 @@ do
         for _,word in ipairs(words) do if not caption:find(word,1,true) then return false end end
         return true
     end
-    function index.normalizeUsage(raw)
-        local out={}
-        if type(raw)~="table" or raw.version~=1 or type(raw.counts)~="table" then return out end
-        for id in pairs(known) do
-            local n=raw.counts[id]
-            if type(n)=="number" and n%1==0 and n>0 then out[id]=math.min(n,1000000) end
-        end
-        return out
+    function index.priorityOrder(siblings)
+        local ordered=table.clone(siblings)
+        table.sort(ordered,function(a,b) return a.order<b.order end)
+        return ordered
     end
     function index.order()
         local function sortSiblings(siblings)
-            local ordered=table.clone(siblings)
-            table.sort(ordered,function(a,b)
-                local left,right=counts[a.id] or 0,counts[b.id] or 0
-                if left~=right then return left>right end
-                return a.order<b.order
-            end)
-            for order,category in ipairs(ordered) do
+            for order,category in ipairs(index.priorityOrder(siblings)) do
                 category.body.LayoutOrder=order
                 sortSiblings(category.children)
             end
         end
         sortSiblings(roots)
     end
-    local function storeUsage()
-        local workspace=loc.API and loc.API.Workspace
-        if workspace then workspace.write(usageFile,{version=1,counts=counts},4096) end
-    end
-    function index.loadUsage()
-        local workspace=loc.API.Workspace
-        counts=index.normalizeUsage(workspace.read(usageFile,4096))
-        index.order()
-    end
-    function index.used(category)
-        if not active or not category or not known[category.id] then return end
-        while category do
-            if known[category.id] then
-                counts[category.id]=math.min(1000000,(counts[category.id] or 0)+1)
-            end
-            category=category.parent
-        end
-        if saveJob then return end
-        saveJob=task.delay(0.4,function()
-            saveJob=nil
-            storeUsage()
-        end)
-    end
+    -- Compatibility entry points: no usage counters or disk writes for ordering.
+    function index.loadUsage() index.order() end
+    function index.used(_category) end
     local function queue()
         if job or #words==0 then return end
         job=task.defer(function()
@@ -4064,7 +4033,6 @@ do
         if index.searchBox:IsFocused() then index.searchBox:ReleaseFocus(false) end
         local selected=loc.ActiveSelectUI
         if selected and selected.Frame:IsDescendantOf(settings) then selected.CloseSelect() end
-        if saveJob then task.cancel(saveJob); saveJob=nil; storeUsage() end
     end
     function index.attach(page,box,render)
         index.searchBox,publish=box,render
@@ -7218,7 +7186,7 @@ do
     local policy=loc.API.RenderPolicy
     policy.version=1
     function policy.recoveryLimit(value)
-        if type(value)=="number" and value%1==0 and value>=1 and value<=5 then return math.min(value,2) end
+        if type(value)=="number" and value%1==0 and value>=1 and value<=5 then return value end
         return 0
     end
     policy.qualities={"Auto","Low","Medium","High","Ultra","Custom"}
@@ -8481,6 +8449,48 @@ do
     local function asset(value) return type(value)=="string" and #value<=20 and value:match("^%d+$")~=nil end
     local function boolean(value) return type(value)=="boolean" end
     local function layer(value) return bounds(value) and value<=12 and value%1==0 end
+    local function choice(values)
+        return function(value) return type(value)=="string" and values[value]==true end
+    end
+    local fontNames={Gotham=true,GothamBold=true,SourceSans=true,SourceSansBold=true,SourceSansSemibold=true,
+        SourceSansItalic=true,SourceSansLight=true,Code=true,Arial=true,ArialBold=true,Roboto=true,RobotoMono=true,
+        GothamMedium=true,GothamBlack=true,BuilderSans=true,BuilderSansBold=true,Cartoon=true,FredokaOne=true,Nunito=true,Oswald=true}
+    local horizontal={Left=true,Center=true,Right=true}
+    local vertical={Top=true,Center=true,Bottom=true}
+    local function labelText(value)
+        return type(value)=="string" and #value<=480 and value:find("%S")~=nil
+            and not value:gsub("\n",""):find("%c") and utf8.len(value)~=nil
+    end
+    local function safeRich(value)
+        local tags={b=true,i=true,u=true,s=true}
+        local stack,cursor={},1
+        while cursor<=#value do
+            local at=value:find("[<>]",cursor)
+            if not at then return #stack==0 end
+            if value:sub(at,at)~="<" then return false end
+            local stop=value:find(">",at+1,true)
+            if not stop then return false end
+            local raw=value:sub(at+1,stop-1)
+            if tags[raw] then
+                stack[#stack+1]=raw
+                if #stack>8 then return false end
+            elseif raw:sub(1,1)=="/" and tags[raw:sub(2)] and stack[#stack]==raw:sub(2) then
+                table.remove(stack)
+            else return false end
+            cursor=stop+1
+        end
+        return #stack==0
+    end
+    local textFields={
+        font=choice(fontNames),textScaled=boolean,textWrapped=boolean,textXAlignment=choice(horizontal),
+        textYAlignment=choice(vertical),textStroke=schema.rgb,textStrokeTransparency=range(0,1),
+        textTransparency=range(0,1),lineHeight=range(0.5,2),backgroundColor=schema.rgb,
+        backgroundTransparency=range(0,1),visible=boolean,richText=boolean,
+        anchorX=range(0,1),anchorY=range(0,1),padding=range(0,40),
+        gradientEndColor=schema.rgb,gradientRotation=range(-180,180),
+        textDirection=choice({Auto=true,LeftToRight=true,RightToLeft=true}),
+        textTruncate=choice({None=true,AtEnd=true}),
+    }
     -- Owner-provided white PNG masks. No generated subject/artwork is hardcoded.
     art.geometryAssets={circle="132538558276679",triangle="71111054673615"}
     local shapeTypes={
@@ -8491,7 +8501,7 @@ do
     local attributes={
         x=bounds,y=bounds,width=dimension,height=dimension,rotation=range(-180,180),scale=range(0.25,2),
         opacity=range(0,1),fill=schema.rgb,stroke=schema.rgb,strokeWidth=range(1,24),layer=layer,
-        radius=range(1,80),text=schema.short,textSize=range(8,80),assetId=asset,icon=schema.short,
+        radius=range(1,80),text=labelText,textSize=range(8,80),assetId=asset,icon=schema.short,
         endColor=schema.rgb,closed=boolean,clip=boolean
     }
     local common={opacity=true,layer=true}
@@ -8541,7 +8551,13 @@ do
                 if kind=="triangle-box" then keys.fill=true; parts+=8 end
                 if kind=="rounded-rectangle" then keys.radius=true end
                 if kind=="gradient" then keys.endColor=true end
-                if kind=="text" then keys.text=true; keys.textSize=true; keys.fill=true end
+                if kind=="text" then
+                    keys.text=true;keys.textSize=true;keys.fill=true
+                    for key in pairs(textFields) do keys[key]=true end
+                    if shape.padding then parts+=1 end
+                    if shape.textScaled then parts+=1 end
+                    if shape.gradientEndColor then parts+=1 end
+                end
                 if kind=="icon" then keys.icon=true; keys.fill=true end
                 if kind=="image" then keys.assetId=true; keys.fill=true end
                 if family=="group" then keys.children=true; keys.clip=true end
@@ -8554,8 +8570,15 @@ do
                 art.bindingFields(keys,kind)
                 if not schema.checkFields(shape,keys,at,fail) then return false end
                 for key,value in pairs(shape) do
-                    local check=attributes[key]
+                    local check=attributes[key] or (kind=="text" and textFields[key])
                     if check and not check(value) then return fail(at.."."..key,"ART_PROPERTY","Invalid illustration property.") end
+                end
+                if kind=="text" and ((shape.gradientRotation~=nil and not shape.gradientEndColor)
+                    or (shape.gradientEndColor and type(shape.bindings)=="table" and shape.bindings.fill)) then
+                    return fail(at,"ART_TEXT_GRADIENT","Use gradientEndColor with optional gradientRotation; do not bind fill alongside a gradient.")
+                end
+                if kind=="text" and shape.richText and not safeRich(shape.text or "") then
+                    return fail(at..".text","ART_RICH_TEXT","Use balanced b, i, u or s tags only.")
                 end
                 if not art.validateBindings(shape,defs,at,fail) then return false end
                 if (kind=="text" and not shape.text) or (kind=="icon" and not shape.icon)
@@ -8613,7 +8636,7 @@ do
     local boundKeys={x="number",y="number",width="number",height="number",rotation="number",opacity="number",fill="choice"}
     function art.bindingFields(keys,kind)
         if kind=="rectangle" or kind=="rounded-rectangle" or kind=="capsule" then keys.bindings=true; keys.onActivate=true
-        elseif kind=="group" or kind=="layer" then keys.bindings=true end
+        elseif kind=="group" or kind=="layer" or kind=="text" then keys.bindings=true end
     end
     function art.validateBindings(shape,defs,path,fail)
         if shape.bindings~=nil then
@@ -8810,7 +8833,19 @@ do
         local names={}
         for name in pairs(shapeTypes) do names[#names+1]=name end
         table.sort(names)
-        return "\nIMAGE BY LAYOUT: Embed an illustration leaf in interactive-panel.layout (states:[] for static art). Fields: type, label (description), viewBox:[width,height], shapes:[...], optional when/style. Coordinates share viewBox units, x right/y down; use 0–1000 and stay in bounds. Shape types: "..table.concat(names,", ")..". Boxes/groups require x,y,width,height; optional rotation, scale, opacity, layer. Shape-specific fields: fill/stroke RGB and strokeWidth on solid boxes; rounded-rectangle radius; gradient fill and endColor; text text/textSize/fill; icon icon/fill; image digit-only assetId/fill. capsule is a rounded Frame with full corner radius; circle requires equal width/height; ellipse uses a white PNG mask and bounded fallback; triangle-box is a stretchable upright white triangle mask, tint with fill and rotate to orient. Use triangle with three points for exact custom vertices. Images stretch to the requested dimensions; icons retain aspect ratio. group/layer use transparent Frame children in local group coordinates; keep children inside their declared bounds for animation. Default clip=false, optional clip at zero rotation. line needs two points, triangle exactly three, polygon 3–12, polyline/path 2–12; points are [x,y]. These support stroke/strokeWidth; fills on triangles, polygons and closed paths only, using antialiased local raster fill when available, bounded scan-strip fallback otherwise. For smooth outlines use bezier with points:[[x,y],...] and tangents:[[leftX,leftY,rightX,rightY],...] matching each point; signed offsets within -1000..1000, optional closed, stroke/strokeWidth. For filled freeform shapes use closed:true, fill and at least three bezier points. Opaque strokes use native Path2D when available, otherwise sampled segments. The client chooses the renderer; a successful descriptor does not prove engine API availability. No SVG or raw code. Max depth 3, 48 shapes, 192 Bezier control points, 220 bounded fallback units per illustration and 440 per response. Filled Bezier shapes reserve 24 fallback strips each; strokes reserve four segments per curve edge. Raster uses a separate bounded pixel budget. Prefer a few smooth filled curves over many fragmented pieces. Favor circles and rounded rectangles (1 unit each). Ellipses cost up to 33 units with their fallback. triangle-box costs 9 units including its fallback. For clean straight silhouettes prefer triangle-box, capsule, circle, and layered rectangles; use points for exact geometry. Compose detailed subjects from many purposeful layers, not a single symbolic blob. Do not substitute stock art. No scripts or remote image tools.\n"
+        return "\nIMAGE BY LAYOUT: Embed an illustration leaf in interactive-panel.layout (states:[] for static art). Fields: type, label (description), viewBox:[width,height], shapes:[...], optional when/style. Coordinates share viewBox units, x right/y down; use 0–1000 and stay in bounds. Shape types: "..table.concat(names,", ")..". Boxes/groups require x,y,width,height; optional rotation, scale, opacity, layer. Shape-specific fields: fill/stroke RGB and strokeWidth on solid boxes; rounded-rectangle radius; gradient fill and endColor; text text/textSize/fill, font (Gotham, GothamBold, SourceSans, SourceSansBold, Code, Arial, Roboto), textScaled, textWrapped, textXAlignment, textYAlignment, textDirection, textTruncate, lineHeight, textStroke RGB, textStrokeTransparency, textTransparency, backgroundColor RGB, backgroundTransparency, visible, richText (balanced b/i/u/s tags), anchorX/anchorY (0–1, x/y remain top-left), padding (0–40), gradientEndColor RGB and gradientRotation. Place label inside the target shape bounds using its local x,y,width,height, a higher layer than the background and textScaled:true if needed; do not place requested clothing text as a caption. Text accepts up to 480 UTF-8 bytes; icon icon/fill; image digit-only assetId/fill. capsule is a rounded Frame with full corner radius; circle requires equal width/height; ellipse uses a white PNG mask and bounded fallback; triangle-box is a stretchable upright white triangle mask, tint with fill and rotate to orient. Use triangle with three points for exact custom vertices. Images stretch to the requested dimensions; icons retain aspect ratio. group/layer use transparent Frame children in local group coordinates; keep children inside their declared bounds for animation. Default clip=false, optional clip at zero rotation. line needs two points, triangle exactly three, polygon 3–12, polyline/path 2–12; points are [x,y]. These support stroke/strokeWidth; fills on triangles, polygons and closed paths only, using antialiased local raster fill when available, bounded scan-strip fallback otherwise. For smooth outlines use bezier with points:[[x,y],...] and tangents:[[leftX,leftY,rightX,rightY],...] matching each point; signed offsets within -1000..1000, optional closed, stroke/strokeWidth. For filled freeform shapes use closed:true, fill and at least three bezier points. Opaque strokes use native Path2D when available, otherwise sampled segments. The client chooses the renderer; a successful descriptor does not prove engine API availability. No SVG or raw code. Max depth 3, 48 shapes, 192 Bezier control points, 220 bounded fallback units per illustration and 440 per response. Filled Bezier shapes reserve 24 fallback strips each; strokes reserve four segments per curve edge. Raster uses a separate bounded pixel budget. Prefer a few smooth filled curves over many fragmented pieces. Favor circles and rounded rectangles (1 unit each). Ellipses cost up to 33 units with their fallback. triangle-box costs 9 units including its fallback. For clean straight silhouettes prefer triangle-box, capsule, circle, and layered rectangles; use points for exact geometry. Compose detailed subjects from many purposeful layers, not a single symbolic blob. Do not substitute stock art. No scripts or remote image tools.\n"
+    end
+    function art.raiseGlobalOverlay(root,base)
+        local collector=root:FindFirstAncestorWhichIsA("LayerCollector")
+        if not collector or collector.ZIndexBehavior~=Enum.ZIndexBehavior.Global then return end
+        local function raise(node)
+            if node:IsA("GuiObject") and node.ZIndex<base then
+                node.ZIndex=base+math.clamp(node.ZIndex,0,127)
+            end
+        end
+        raise(root)
+        for _,node in ipairs(root:GetDescendants()) do raise(node) end
+        root.DescendantAdded:Connect(raise)
     end
     function art.render(host,descriptor,font,color,connect,watch,read,colors,activate)
         local canvas=Instance.new("Frame")
@@ -8940,7 +8975,7 @@ do
                     end
                 else
                     object.Rotation=shape.rotation or 0
-                    local corner,edge
+                    local corner,edge,padding,textConstraint
                     local oval
                     local groupFit=1
                     local updateIndex=#updates+1
@@ -8993,27 +9028,67 @@ do
                             gradient.Parent=object
                         end
                     elseif kind=="text" then
-                        object.Text=shape.text; object.Font=font
-                        object.TextWrapped=true; object.RichText=false
-                        object.TextColor3=tint(shape.fill); object.TextTransparency=1-opacity
+                        object.Text=shape.text; object.Font=shape.font and Enum.Font[shape.font] or font
+                        object.TextWrapped=shape.textWrapped~=false; object.RichText=shape.richText==true
+                        object.TextColor3=tint(shape.fill); object.TextTransparency=1-opacity*(1-(shape.textTransparency or 0))
+                        object.TextScaled=shape.textScaled==true
+                        object.Visible=shape.visible~=false
+                        if shape.textXAlignment then object.TextXAlignment=Enum.TextXAlignment[shape.textXAlignment] end
+                        if shape.textYAlignment then object.TextYAlignment=Enum.TextYAlignment[shape.textYAlignment] end
+                        if shape.textDirection then object.TextDirection=Enum.TextDirection[shape.textDirection] end
+                        if shape.textTruncate then object.TextTruncate=Enum.TextTruncate[shape.textTruncate] end
+                        if shape.lineHeight then object.LineHeight=shape.lineHeight end
+                        if shape.textStroke then object.TextStrokeColor3=tint(shape.textStroke) end
+                        if shape.textStroke or shape.textStrokeTransparency~=nil then
+                            object.TextStrokeTransparency=strokes and 1-opacity*(1-(shape.textStrokeTransparency or 0)) or 1
+                        end
+                        if shape.backgroundColor then
+                            object.BackgroundColor3=tint(shape.backgroundColor)
+                            object.BackgroundTransparency=1-opacity*(1-(shape.backgroundTransparency or 0))
+                        end
+                        if shape.anchorX or shape.anchorY then object.AnchorPoint=Vector2.new(shape.anchorX or 0,shape.anchorY or 0) end
+                        if shape.gradientEndColor and gradients then
+                            local modifier=Instance.new("UIGradient")
+                            modifier.Color=ColorSequence.new(tint(shape.fill),tint(shape.gradientEndColor));modifier.Rotation=shape.gradientRotation or 0
+                            object.TextColor3=Color3.new(1,1,1);modifier.Parent=object
+                        end
+                        if shape.padding then padding=Instance.new("UIPadding");padding.Parent=object end
+                        if shape.textScaled then
+                            textConstraint=Instance.new("UITextSizeConstraint");textConstraint.MinTextSize=1;textConstraint.MaxTextSize=80;textConstraint.Parent=object
+                        end
                     elseif kind=="icon" or kind=="image" or kind=="triangle-box" then
                         object.Image=kind=="triangle-box" and "rbxassetid://"..art.geometryAssets.triangle or kind=="image" and "rbxassetid://"..shape.assetId or loc.ResolveArcsenIcon(shape.icon) or loc.ResolveArcsenIcon("info") or ""
                         object.ImageColor3=shape.fill and tint(shape.fill) or Color3.new(1,1,1)
                         object.ImageTransparency=1-opacity; object.ScaleType=kind=="icon" and Enum.ScaleType.Fit or Enum.ScaleType.Stretch
                         if kind=="triangle-box" then
                             local fallback={}
-                            for i=1,8 do
-                                local strip=Instance.new("Frame")
-                                local width=(i-0.5)/8
-                                strip.Position=UDim2.fromScale((1-width)/2,(i-1)/8)
-                                strip.Size=UDim2.fromScale(width,1/8)
-                                strip.BackgroundColor3=object.ImageColor3
-                                strip.BackgroundTransparency=1-opacity
-                                strip.BorderSizePixel=0;strip.ZIndex=object.ZIndex;strip.Parent=object
-                                fallback[i]=strip
+                            local function buildFallback()
+                                if #fallback>0 then return end
+                                for i=1,8 do
+                                    local strip=Instance.new("Frame")
+                                    local width=(i-0.5)/8
+                                    strip.Position=UDim2.fromScale((1-width)/2,(i-1)/8)
+                                    strip.Size=UDim2.fromScale(width,1/8)
+                                    strip.BackgroundColor3=object.ImageColor3
+                                    strip.BackgroundTransparency=1-opacity
+                                    strip.BorderSizePixel=0;strip.ZIndex=object.ZIndex;strip.Parent=object
+                                    fallback[i]=strip
+                                end
+                            end
+                            local config=policy and policy.settings and policy.settings() or {}
+                            local raster
+                            if config.NativeRaster~=false and not object.IsLoaded then
+                                raster=art.tryRaster(object,{{shape.width/2,0},{shape.width,shape.height},{0,shape.height}},
+                                    {shape.width,shape.height},config.RasterResolution,object.ImageColor3,opacity,rasterBudget)
+                                if raster then
+                                    raster[1].Position=UDim2.fromScale(0,0);raster[1].Size=UDim2.fromScale(1,1)
+                                end
                             end
                             local function syncMask()
-                                for _,strip in ipairs(fallback) do strip.Visible=not object.IsLoaded end
+                                if object.IsLoaded and raster then raster[1]:Destroy();raster=nil end
+                                object.ImageTransparency=raster and 1 or (1-opacity)
+                                if not object.IsLoaded and not raster then buildFallback() end
+                                for _,strip in ipairs(fallback) do strip.Visible=not object.IsLoaded and not raster end
                             end
                             connect(object:GetPropertyChangedSignal("IsLoaded"),syncMask)
                             syncMask()
@@ -9030,11 +9105,15 @@ do
                         x,y,width,height=art.applyBindings(shape,read,colors,object,alpha,edge,x,y,width,height)
                         if shape.bindings and (shape.bindings.x or shape.bindings.y or shape.bindings.width or shape.bindings.height or shape.bindings.rotation) then
                             local fittedW,fittedH
-                            x,y,fittedW,fittedH=art.fitAnimated(x,y,width,height,size,object.Rotation,parentWidth,parentHeight)
+                            if family=="group" and shape.bindings.rotation then
+                                x,y,fittedW,fittedH=art.fitSpin(x,y,width,height,size,parentWidth,parentHeight)
+                            else
+                                x,y,fittedW,fittedH=art.fitAnimated(x,y,width,height,size,object.Rotation,parentWidth,parentHeight)
+                            end
                             if family=="group" then groupFit=fittedW/width end
                             width,height=fittedW,fittedH
                         end
-                        object.Position=UDim2.fromOffset(x*scale,y*scale)
+                        object.Position=UDim2.fromOffset((x+(shape.anchorX or 0)*width*size)*scale,(y+(shape.anchorY or 0)*height*size)*scale)
                         object.Size=UDim2.fromOffset(width*scale*size,height*scale*size)
                         if oval then
                             local w,h=width*scale*size,height*scale*size
@@ -9054,7 +9133,15 @@ do
                         end
                         if corner and kind=="rounded-rectangle" then corner.CornerRadius=UDim.new(0,(shape.radius or 8)*scale) end
                         if edge then edge.Thickness=math.max(1,(shape.strokeWidth or 2)*scale) end
-                        if kind=="text" then object.TextSize=math.clamp((shape.textSize or 20)*scale,8,42) end
+                        if kind=="text" then
+                            local fontSize=math.clamp((shape.textSize or 20)*scale*size,1,80)
+                            object.TextSize=fontSize
+                            if textConstraint then textConstraint.MaxTextSize=math.clamp(math.floor((shape.textSize or 80)*scale*size),1,80) end
+                            if padding then
+                                local inset=UDim.new(0,math.min(shape.padding*scale*size,width*scale*size/2,height*scale*size/2))
+                                padding.PaddingTop=inset;padding.PaddingBottom=inset;padding.PaddingLeft=inset;padding.PaddingRight=inset
+                            end
+                        end
                     end
                     -- Parents calculate the current animation transform before descendants consume it.
                     table.insert(updates,updateIndex,updateBox)
@@ -9090,6 +9177,15 @@ do
         local cy=rh>=parentH and parentH/2 or math.clamp(y+h*size/2,rh/2,parentH-rh/2)
         return cx-w*size/2,cy-h*size/2,w,h
     end
+    -- A rotating group uses a constant circumscribed box: no pulsating scale or wandering pivot.
+    function art.fitSpin(x,y,w,h,size,parentW,parentH)
+        local diameter=math.sqrt(w*w+h*h)*size
+        local factor=math.min(1,parentW/diameter,parentH/diameter)
+        local radius=diameter*factor/2
+        local cx=math.clamp(x+w*size/2,radius,math.max(radius,parentW-radius))
+        local cy=math.clamp(y+h*size/2,radius,math.max(radius,parentH-radius))
+        return cx-w*size*factor/2,cy-h*size*factor/2,w*factor,h*factor
+    end
     function art.applyBindings(shape,read,colors,object,alpha,edge,x,y,width,height)
         local binding=shape.bindings
         if not binding then return x,y,width,height end
@@ -9098,12 +9194,20 @@ do
         end
         if binding.fill then
             local color=read(binding.fill)
-            object.BackgroundColor3=type(color)=="table" and Color3.fromRGB(table.unpack(color)) or colors[color]
+            local tint=type(color)=="table" and Color3.fromRGB(table.unpack(color)) or colors[color]
+            if shape.type=="text" then object.TextColor3=tint else object.BackgroundColor3=tint end
         end
         if binding.rotation then object.Rotation=math.clamp(read(binding.rotation) or shape.rotation or 0,-180,180) end
         if binding.opacity then
             local transparency=1-alpha*math.clamp(read(binding.opacity) or shape.opacity or 1,0,1)
-            object.BackgroundTransparency=transparency
+            if shape.type=="text" then
+                local opacity=1-transparency
+                object.TextTransparency=1-opacity*(1-(shape.textTransparency or 0))
+                if shape.backgroundColor then object.BackgroundTransparency=1-opacity*(1-(shape.backgroundTransparency or 0)) end
+                if (shape.textStroke or shape.textStrokeTransparency~=nil) and (not loc.API.RenderPolicy or loc.API.RenderPolicy.enabled("Strokes")) then
+                    object.TextStrokeTransparency=1-opacity*(1-(shape.textStrokeTransparency or 0))
+                end
+            else object.BackgroundTransparency=transparency end
             if edge then edge.Transparency=transparency end
         end
         return bound("x",x,0),bound("y",y,0),bound("width",width,1),bound("height",height,1)
@@ -9159,8 +9263,60 @@ do
         if track.easing=="smooth" then progress=progress*progress*(3-2*progress) end
         return from+(to-from)*progress
     end
+    function art.hasMotion(panel,leaf,requirePlaying,motionKind)
+        local motion,playing={},{}
+        for _,state in ipairs(panel.states or {}) do
+            if state.kind=="boolean" then playing[state.id]=state.value==true end
+        end
+        for _,track in ipairs(panel.animations or {}) do
+            local changes=track.from~=track.to
+            for _,key in ipairs(track.keyframes or {}) do
+                if key.value~=track.from then changes=true end
+            end
+            if changes and (not requirePlaying or playing[track.playBind]) then motion[track.bind]=true end
+        end
+        local function scan(shapes)
+            for _,shape in ipairs(shapes or {}) do
+                for _,key in ipairs(motionKind=="spin" and {"rotation"} or motionKind=="bounce" and {"y"}
+                    or {"x","y","width","height","rotation","opacity"}) do
+                    if shape.bindings and motion[shape.bindings[key]] then return true end
+                end
+                if shape.children and scan(shape.children) then return true end
+            end
+            return false
+        end
+        return scan(leaf.shapes)
+    end
+    function art.motionPanel(panel,motion)
+        if (motion~="spin" and motion~="bounce") or type(panel)~="table" or panel.animations or panel.derived
+            or type(panel.states)~="table" or #panel.states~=0 or not panel.layout
+            or not loc.API.ValidateNativeInteractivePanel(panel) then return nil end
+        local leaf,count
+        count=0
+        schema.walkLeaves(panel,function(node)
+            count+=1
+            if node.type=="illustration" then leaf=node end
+        end)
+        if count~=1 or not leaf or leaf.when then return nil end
+        local w,h=leaf.viewBox[1],leaf.viewBox[2]
+        local drawing=table.clone(leaf)
+        local group={type="group",x=0,y=0,width=w,height=h,children=leaf.shapes}
+        local angle=motion=="spin"
+        local low,high=angle and -180 or 0,angle and 180 or math.floor(h*0.2)
+        if high<=low then return nil end
+        group.bindings=angle and {rotation="motion"} or {y="motion"}
+        if not angle then group.scale=0.8;group.x=w*0.1 end
+        drawing.shapes={group}
+        local track={bind="motion",playBind="play",from=low,to=angle and high or low,duration=3,loop=true,easing=angle and "linear" or "smooth"}
+        if not angle then track.keyframes={{at=0,value=low},{at=.5,value=high},{at=1,value=low}} end
+        local result={type="interactive-panel",title=panel.title,states={{id="motion",kind="number",value=low,min=low,max=high,step=1},
+            {id="play",kind="boolean",value=true}},layout={type="group",children={drawing,
+            {type="checkbox",bind="play",label="Animate"},{type="button",op="reset-all",label="Reset"}}},animations={track}}
+        if loc.API.ValidateNativeInteractivePanel(result) then return result end
+        -- A depth or geometry ceiling must never be bypassed by a local transform.
+    end
     function schema.animationGuide()
-        return "\nLOCAL BEHAVIOR: Up to three panel animations: animations:[{bind,playBind,from,to,duration,loop?,easing?}]. bind is a unique writable number; playBind is a boolean toggled by a checkbox. Endpoints fit the numeric range, duration 0.2–20 seconds, easing linear/smooth. loop defaults false. reset-all rewinds. Optional keyframes:[{at:0,value:from},...,{at:1,value:to}] (2–8 strictly increasing normalized times). Group/layer bindings support x,y,rotation (unclipped only for rotation). Rectangle, rounded-rectangle and capsule shapes may use bindings:{x?,y?,width?,height?,rotation?,opacity?,fill?} (each value an exact local state ID; fill uses the named palette) and onActivate:{op,bind} for toggle, increment or decrement. Group and standard leaf styles can use heightBind (local numeric ID, clamped to 0–480 pixels). Use declarative controls and animation for custom behavior.\n"
+        return "\nLOCAL BEHAVIOR: Up to three panel animations: animations:[{bind,playBind,from,to,duration,loop?,easing?}]. bind is a unique writable number; playBind is a boolean toggled by a checkbox. Endpoints fit the numeric range, duration 0.2–20 seconds, easing linear/smooth. loop defaults false. reset-all rewinds. Optional keyframes:[{at:0,value:from},...,{at:1,value:to}] (2–8 strictly increasing normalized times). Group/layer bindings support x,y,rotation (unclipped only for rotation). To animate an existing drawing, keep its shapes, colors, text and relative positions, wrap the artwork in a local group and bind the group rotation or y. Use play state value:true for immediately requested motion, a checkbox to pause, loop:true for continuous motion. For full spin use -180 to 180 and linear easing; for bounce use y keyframes returning to the starting y. Do not animate an unrelated control. Text, rectangle, rounded-rectangle and capsule shapes may use bindings:{x?,y?,width?,height?,rotation?,opacity?,fill?} (each value an exact local state ID; fill uses the named palette) and rectangles/rounded rectangles/capsules may use onActivate:{op,bind} for toggle, increment or decrement. Group and standard leaf styles can use heightBind (local numeric ID, clamped to 0–480 pixels). Use declarative controls and animation for custom behavior.\n"
     end
 end
 
@@ -14171,7 +14327,7 @@ loc.API.NativeCapabilityExamples = {
 [[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Sunset","states":[],"layout":{"type":"group","children":[{"type":"illustration","label":"Sunset over two mountain ranges","viewBox":[480,260],"shapes":[{"type":"gradient","x":0,"y":0,"width":480,"height":260,"fill":[41,58,120],"endColor":[242,132,111]},{"type":"circle","x":310,"y":46,"width":72,"height":72,"fill":[255,208,138]},{"type":"triangle-box","x":0,"y":98,"width":370,"height":162,"fill":[43,56,98]},{"type":"polygon","points":[[152,260],[322,138],[480,218],[480,260]],"fill":[23,40,72]}]}]}}[[/ARCSEN_NATIVE]]
 ]=],
     animation = [=[
-[[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Animated shape editor","states":[{"id":"width","kind":"number","value":40,"min":20,"max":160,"step":5},{"id":"play","kind":"boolean","value":false},{"id":"tint","kind":"choice","value":"Blue","options":["Blue","Green","Amber"]}],"layout":{"type":"group","children":[{"type":"responsive","children":[{"type":"slider","bind":"width","label":"Width"},{"type":"select","bind":"tint","label":"Color"}]},{"type":"checkbox","bind":"play","label":"Animate"},{"type":"illustration","label":"Press the rectangle to grow it","viewBox":[240,120],"shapes":[{"type":"rounded-rectangle","x":20,"y":44,"width":40,"height":40,"radius":5,"bindings":{"width":"width","fill":"tint"},"onActivate":{"op":"increment","bind":"width"}}]},{"type":"button","op":"reset-all","label":"Reset"}]},"animations":[{"bind":"width","playBind":"play","from":40,"to":40,"duration":3,"easing":"smooth","loop":true,"keyframes":[{"at":0,"value":40},{"at":0.5,"value":160},{"at":1,"value":40}]}]}[[/ARCSEN_NATIVE]]
+[[ARCSEN_NATIVE]]{"type":"interactive-panel","title":"Rotating geometric sample","states":[{"id":"angle","kind":"number","value":-180,"min":-180,"max":180,"step":1},{"id":"play","kind":"boolean","value":true}],"layout":{"type":"group","children":[{"type":"illustration","label":"Rotating geometric sample","viewBox":[240,180],"shapes":[{"type":"group","x":70,"y":40,"width":100,"height":100,"bindings":{"rotation":"angle"},"children":[{"type":"rounded-rectangle","x":5,"y":5,"width":90,"height":90,"radius":12,"fill":[60,120,210]},{"type":"text","x":10,"y":30,"width":80,"height":40,"text":"Sample","fill":[255,255,255],"textScaled":true,"layer":1}]}]},{"type":"checkbox","bind":"play","label":"Animate"},{"type":"button","op":"reset-all","label":"Reset"}]},"animations":[{"bind":"angle","playBind":"play","from":-180,"to":180,"duration":3,"easing":"linear","loop":true}]}[[/ARCSEN_NATIVE]]
 ]=],
 }
 
@@ -14235,6 +14391,7 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
         analysisGuide..=" This message is a reaction, not a creation command. Respond naturally in text only."
     elseif analysis and analysis.previous then
         analysisGuide..=" Continue the previous visual task ("..analysis.mode.."). Respect the latest subject/change; use the active reply only, not an alternate version. If only the request is known, do not claim to modify an existing rendered object."
+        if analysis.mode=="animate" then analysisGuide..=" Animate the prior drawing itself, not an unrelated size slider. Preserve the composition; connect an initially playing animation track to an illustration group." end
     elseif analysis and analysis.mode=="optional-illustration" then
         analysisGuide..=" The format is ambiguous. If the user intends a drawing, use the supplied illustration schema; otherwise answer in prose or ask one clarification. Do not force a visual."
     end
@@ -19274,12 +19431,41 @@ do
             else break end
         end
     end
+    function v.motionKind(requestText)
+        local normalized=short(v.normalize(requestText))
+        if normalized=="make it spin" or normalized=="make it rotate" or normalized=="ทำให้มันหมุน" then return "spin"
+        elseif normalized=="make it bounce" or normalized=="ทำให้มันเด้ง" then return "bounce" end
+    end
+    function v.localMotion(chat,requestText,userIndex)
+        if not chat or chat.NoSessionMemory or chat.IsHereChat or chat.IsOpenChat or loc.API.PolicyReadOnly then return nil end
+        local motion=v.motionKind(requestText)
+        if not motion then return nil end
+        local messages=chat.Messages or {}
+        local message=messages[userIndex]
+        local prior=messages[userIndex-1]
+        if not message or message.role~="user" or v.normalize(message.text)~=v.normalize(requestText)
+            or not prior or prior.role~="assistant" or type(prior.text)~="string" or #prior.text>48000
+            or not prior.text:find("[[ARCSEN_NATIVE]]",1,true) then return nil end
+        local parts,_,problem=loc.API.ParseNativeResponse(prior.text)
+        if problem then return nil end
+        local panel,count=nil,0
+        for _,part in ipairs(parts or {}) do
+            if part.kind=="block" then
+                if not part.validated or not part.panel or not part.data or part.data.type~="interactive-panel" then return nil end
+                count+=1;panel=part.data
+            elseif part.kind~="text" and part.kind~="prose" then
+                return nil
+            end
+        end
+        if count~=1 then return nil end
+        return loc.API.NativeIllustration.motionPanel(panel,motion)
+    end
     function v.followup(t)
         t=short(t)
         if #t>300 or t:match("^add%s+%d") or v.nonDrawing(t) or any(t,{"don't","do not","not draw","no drawing","without","ไม่ต้อง","ห้าม","อย่า"}) then return nil end
         if t=="draw" or t=="draw a" or t=="draw an" or t=="draw the" or t=="sketch" or t=="paint" or t=="generate" or t=="วาด" or t=="วาดสิ" or t=="วาดหน่อย" then return "repeat" end
         if t=="draw it" or t=="draw that" or t=="draw again" or t=="try again" or t=="again" or t=="retry" or t=="สร้างใหม่" or t=="ลองใหม่" then return "repeat" end
-        if any(t,{"make it spin","make it rotate","animate it","animate that","make it move","ทำให้มันหมุน","ทำให้มันเคลื่อนไหว"}) then return "animate" end
+        if any(t,{"make it spin","make it rotate","animate it","animate that","make it move","make it bounce","ทำให้มันหมุน","ทำให้มันเคลื่อนไหว","ทำให้มันเด้ง"}) then return "animate" end
         if t:match("^now%s+do%s+%S") or t:match("^next%s+do%s+%S") or t:match("^do%s+another%s+%S") or t:match("^now%s+an?%s+%S")
             or t:match("^now%s+make%s+%S") or t:match("^now%s+generate%s+%S") or t:match("^คราวนี้%s*") or t:match("^ต่อไป%s*") then return "new-subject" end
         if t:match("^make it%s+%S") or t:match("^change it%s+%S") or t:match("^change the colors?") or t:match("^color it%s+%S")
@@ -19290,6 +19476,19 @@ do
     end
     function v.proseOnly(analysis)
         return v.clarification(analysis) or (analysis and analysis.mode=="reaction-only") or false
+    end
+    function v.textOnlyReply(text,replacements)
+        local prose=tostring(text or "")
+        for _,entry in ipairs(replacements or {}) do
+            if type(entry.token)=="string" then
+                prose=prose:gsub(entry.token,function()return entry.displayProse and entry.text or "" end)
+            end
+        end
+        prose=trim(prose)
+        if prose=="" or prose:upper():find("ARCSEN_",1,true) or prose:find("https?://") then
+            return "Text-only reply unavailable. No visual was rendered.",false
+        end
+        return prose,true
     end
     function v.retryOverride(route,kind,analysis,search)
         if search then return false end
@@ -24828,6 +25027,7 @@ do
         menu.ZIndex=1
         -- Mount after ChatFrame and ChatInput so sibling ordering puts the panel above the chat background.
         menu.Parent=chat
+        loc.API.NativeIllustration.raiseGlobalOverlay(menu,768)
         local owned=menu
         owned.Destroying:Connect(function()
             if menu==owned then menu,preview,excerpt,rows,thinkControls=nil,nil,nil,nil,nil end
@@ -28079,13 +28279,26 @@ function loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeP
                                 if leaf.type=="color-swatch" or leaf.type=="gradient-swatch" or leaf.type=="color-picker" then found=true end
                             end)
                         elseif kind=="illustration" or (kind=="animation" and part.data.animations) then
-                            loc.API.NativeSchema.walkLeaves(part.data,function(leaf) if leaf.type=="illustration" then found=true end end)
+                            loc.API.NativeSchema.walkLeaves(part.data,function(leaf)
+                                if leaf.type=="illustration" and (kind=="illustration" or loc.API.NativeIllustration.hasMotion(part.data,leaf,requestMeta.VisualMotion==true,requestMeta.VisualMotionKind)) then found=true end
+                            end)
                         end
                     end
                 end
                 if failure then break end
             end
-            if not found and not failure and not (partial and structured) then failure="Output contract · NATIVE_COMPONENT_REQUIRED · Return a complete validated "..(kind=="preview" and "code-block preview" or kind.." layout").."." end
+            if not found and not failure and not (partial and structured) then
+                if kind=="animation" then
+                    local property=requestMeta.VisualMotionKind=="spin" and "rotation" or requestMeta.VisualMotionKind=="bounce" and "y" or "a changing illustration binding"
+                    failure="Output contract · NATIVE_MOTION_REQUIRED · Connect a changing animation track to the artwork."
+                    structured=trace.issue("Output contract","NATIVE_MOTION_REQUIRED","animations",
+                        "An illustration shape/group with "..property.." bound to a changing numeric track"
+                            ..(requestMeta.VisualMotion and " and its boolean playBind initially true." or "."),nil,
+                        "Preserve the requested artwork; fix the animation track and its exact state ID.")
+                else
+                    failure="Output contract · NATIVE_COMPONENT_REQUIRED · Return a complete validated "..(kind=="preview" and "code-block preview" or kind.." layout").."."
+                end
+            end
         end
     end
     if failure and not structured then
@@ -28157,7 +28370,7 @@ do
         path=path:gsub("[^%w_%.%[%]$]",""):sub(1,150)
         expected=expected:gsub("[%c]"," "):gsub("%[%[",""):gsub("%]%]","")
         expected=api.Workspace.prefix(expected,260)
-        return code..":"..path,"Failure "..code.." at "..path..". Expected: "..expected
+        return code..":"..path..":"..expected,"Failure "..code.." at "..path..". Expected: "..expected
     end
     local function envelope(raw,native)
         if type(raw)~="string" or #raw>48000 or not utf8.len(raw) then return nil end
@@ -28200,9 +28413,9 @@ do
     -- Returns a production-validated candidate; drafts and history are committed only once by the caller.
     function recovery.run(meta,first,issue,send,current,status,validate)
         local limit=api.RenderPolicy.recoveryLimit(meta.RecoveryLimit)
-        local used=math.clamp(math.floor(tonumber(meta.RecoveryAttempt) or 0),0,2)
+        local used=math.clamp(math.floor(tonumber(meta.RecoveryAttempt) or 0),0,5)
         if used>=limit or not allowed(first,issue) then return nil,first,issue end
-        local seen={}
+        local seen,history={},{}
         status("Checking JSON Structure…")
         status("Analyzing Failed Response…")
         local reason=first
@@ -28220,8 +28433,17 @@ do
                 return failure(api.GenerationTrace.issue("Recovery","RECOVERY_CANCELLED","$","The active request owner",nil))
             end
             local signature,diagnostic=feedback(issue,reason)
-            if seen[signature] then break end
+            if seen[signature] then
+                status("Recovery stopped · same validation error")
+                break
+            end
             seen[signature]=true
+            local prior=table.concat(history," | ")
+            history[#history+1]=diagnostic
+            if #history>3 then table.remove(history,1) end
+            if prior~="" then
+                diagnostic=diagnostic.."\nEarlier validation failures (avoid repeating): "..prior
+            end
             status(string.format("Repairing UI Response (%d/%d)…",attempt,limit))
             meta.RecoveryAttempt=attempt
             local ok,raw,info=send(diagnostic)
@@ -28794,6 +29016,8 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         CompactKind = compactKind,
         SceneIntent = sceneIntent,
         NativeIntent = nativeIntent,
+        VisualMotion = intentAnalysis and intentAnalysis.mode=="animate" or false,
+        VisualMotionKind = intentAnalysis and intentAnalysis.mode=="animate" and loc.API.VisualIntent.motionKind(routeText) or nil,
         RecoveryLimit=not loc.API.VisualIntent.proseOnly(intentAnalysis) and loc.API.RenderPolicy and loc.API.RenderPolicy.recoveryLimit(loc.API.ChatPreferences.JSONRecovery) or 0,
         NativeResponseEnabled = not loc.API.VisualIntent.proseOnly(intentAnalysis) and loc.API.ChatPreferences and loc.API.ChatPreferences.NewAIResponse == true,
         ExpectsChatUI = expectsGenerativeUI == true,
@@ -28924,10 +29148,29 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
 
 
 
-        local responseOK, responseText, responseInfo = pcall(function()
-
-            return loc.API.Request(loc.API.ChatData[chatID].MessagesToSend, loc.API.ChatData[chatID].RequestSystemPrompt, loc.API.ChatData[chatID].RequestConfig, requestMeta)
-        end)
+        local localMotion
+        if requestMeta.VisualMotion and requestMeta.NativeResponseEnabled and not manualRetry and not workspaceRetry
+            and not imageTurn and not requestMeta.PublicURL and not requestMeta.WebSearchResults and requestMeta.AttachmentCount==0
+            and loc.API.ChatPreferences.NewAIResponse and loc.API.RenderPolicy.enabled("Illustrations")
+            and loc.API.RenderPolicy.enabled("Animations") then
+            local ok,descriptor=pcall(loc.API.VisualIntent.localMotion,startingChat,routeText,userIndex)
+            if ok and descriptor then
+                local encoded,wire=pcall(function() return s.HttpService:JSONEncode(descriptor) end)
+                if encoded and #wire<=16384 then localMotion=wire end
+            end
+        end
+        local responseOK,responseText,responseInfo
+        if localMotion then
+            requestMeta.LocalArtworkTransform=true
+            requestMeta.RecoveryLimit=0
+            loc.API.RequestStage(requestMeta,"Local artwork transform")
+            loc.API.SetThinkingStatus(chatID,"Animating the previous drawing locally…")
+            responseOK,responseText,responseInfo=true,"Local animation · previous drawing\n[[ARCSEN_NATIVE]]"..localMotion.."[[/ARCSEN_NATIVE]]",{localTransform=true}
+        else
+            responseOK,responseText,responseInfo=pcall(function()
+                return loc.API.Request(loc.API.ChatData[chatID].MessagesToSend,loc.API.ChatData[chatID].RequestSystemPrompt,loc.API.ChatData[chatID].RequestConfig,requestMeta)
+            end)
+        end
         if not current() then return end
 
 
@@ -28976,11 +29219,13 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
             loc.API.FailGeneration(chatID,runID,userIndex,"Marker extraction · "..reason,issue)
             return true
         end
-        if responseOK and rejectUnknown() then return end
-        if responseOK and loc.API.VisualIntent.proseOnly(intentAnalysis) and (nativeProtected or hasUIWire()) then
-            loc.API.FailGeneration(chatID,runID,userIndex,"Expected a text-only reply to a reaction or clarification. No UI was rendered.")
-            return
+        if responseOK and loc.API.VisualIntent.proseOnly(intentAnalysis) then
+            responseText=loc.API.VisualIntent.textOnlyReply(responseText,nativeProtected)
+            nativeProtected=nil
+            requestMeta.aiSticker=nil
+            actionText=loc.API.ResponseView.mask(responseText)
         end
+        if responseOK and rejectUnknown() then return end
         local function uiTurn()
             return requestMeta.ExpectsChatUI==true or requestMeta.ResponseRoute=="Native" or requestMeta.NativeIntent~=nil or hasUIWire()
         end
@@ -29321,7 +29566,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
             local last=parsedMessages[#parsedMessages]
             if last then last.text=(last.text or "")..(requestMeta.PublicURL and ("\n\nURL Context\n"..requestMeta.PublicURL) or loc.API.WebTurn.sources(requestMeta.WebSearchResults)) end
         end
-        if isUIResponse or requestMeta.WorkspaceRetry or requestMeta.PublicURL or requestMeta.WebSearchResults then
+        if isUIResponse or loc.API.VisualIntent.proseOnly(intentAnalysis) or requestMeta.WorkspaceRetry or requestMeta.PublicURL or requestMeta.WebSearchResults then
             -- No unrelated downloadable or remote image action from a UI-only reply.
             for _,segment in ipairs(parsedMessages) do segment.downloads={}; segment.imageSources={} end
         end
@@ -31438,6 +31683,7 @@ do
         active=session
         panel.Parent=viewport
         viewport.Parent=chat
+        loc.API.NativeIllustration.raiseGlobalOverlay(viewport,896)
         local function current() return active==session and viewport.Parent==chat and files.current(session) end
         viewport.Destroying:Connect(function()
             if active==session then active=nil end
@@ -39026,7 +39272,7 @@ loc.API.NativeRenderingFrame=addset("NativeRendering","Intelligent and Native UI
     local recoveryRow
     recoveryRow=o(frame,nil,"Check JSON Structure After Failed Response",false,false,"Disabled",true,false,nil,function(ui)
         ui.AddSelect("Disabled")
-        for i=1,2 do ui.AddSelect("Loop: "..i) end
+        for i=1,5 do ui.AddSelect("Loop: "..i) end
     end,function(value,source,ui)
         if source~="select" then return end
         local count=policy.recoveryLimit(tonumber(value:match("^Loop: (%d+)$")))
@@ -39353,6 +39599,13 @@ if type(loc.API.RefreshMemoryReviewText) == "function" then loc.API.RefreshMemor
 loc.API.RefreshPendingAttachmentUI()
 loc.API.LoadChats()
 loc.SettingsIndex.loadUsage()
+do
+    local art=loc.API.NativeIllustration
+    art.raiseGlobalOverlay(c_input,256)
+    art.raiseGlobalOverlay(c_attach,384)
+    art.raiseGlobalOverlay(c_options,512)
+    art.raiseGlobalOverlay(settingsPage,1024)
+end
 loc.API.Workspace.startWelcome()
 ding("Current model: " .. tostring(loc.API.Active.Model), 4, 150, 210, 255)
 do

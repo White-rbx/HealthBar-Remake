@@ -19,23 +19,41 @@ local n=0
 local function check(ok,msg)n+=1;assert(ok,msg or ("check "..n))end
 local art=api.NativeIllustration
 local policy=api.RenderPolicy
-for _,v in ipairs({1,2,3,4,5}) do check(policy.recoveryLimit(v)==math.min(v,2)) end
+for _,v in ipairs({1,2,3,4,5}) do check(policy.recoveryLimit(v)==v) end
 for _,v in ipairs({-1,0,6,1.5,"5",math.huge}) do check(policy.recoveryLimit(v)==0) end
 local function run(meta,repeatIssue,previous)
     local count=0
-    local issue={stage="Descriptor validation",code="ART_BUDGET",path="shapes[4]"}
+    local issue={stage="Descriptor validation",code="ART_BUDGET",path="shapes[9]"}
     local function send() count+=1;return true,"invalid",{} end
     local function validate()
         return nil,"bad",{stage="Descriptor validation",code="ART_BUDGET",path=repeatIssue and issue.path or "shapes["..count.."]"}
     end
     local _,_,report=recovery.run(meta,"bad",issue,send,function()return true end,function()end,validate)
     check(count==previous)
-    if report.recoveryLimit then check(report.recoveryLimit==2 and report.recoveryAttempt<=2) end
+    if report.recoveryLimit then check(report.recoveryLimit==5 and report.recoveryAttempt<=5) end
 end
-run({RecoveryLimit=5},false,2)
+run({RecoveryLimit=5},false,5)
 run({RecoveryLimit=5},true,1)
-run({RecoveryLimit=5,RecoveryAttempt=1},false,1)
-run({RecoveryLimit=5,RecoveryAttempt=2},false,0)
+run({RecoveryLimit=5,RecoveryAttempt=1},false,4)
+run({RecoveryLimit=5,RecoveryAttempt=2},false,3)
+run({RecoveryLimit=5,RecoveryAttempt=5},false,0)
+do
+    local meta={RecoveryLimit=5}
+    local i=0
+    local issue={stage="Descriptor validation",code="ART_PROPERTY",path="shapes[1].text",expected="A valid text value"}
+    local function send(diagnostic)
+        i+=1
+        if i==2 then check(diagnostic:find("Earlier validation failures",1,true) and diagnostic:find("A valid text value",1,true)) end
+        if i==3 then check(diagnostic:find("A bounded text size",1,true)) end
+        return true,"candidate",{}
+    end
+    local function validate()
+        if i==3 then return {valid=true} end
+        return nil,"bad",{stage="Descriptor validation",code=issue.code,path=issue.path,expected=i==1 and "A bounded text size" or "A safe font"}
+    end
+    local result=recovery.run(meta,"bad",issue,send,function()return true end,function()end,validate)
+    check(result and result.valid and meta.RecoveryAttempt==3)
+end
 local function curve(i)
     local points,tangents={},{}
     for j=1,10 do
@@ -156,6 +174,6 @@ with TemporaryDirectory() as tmp:
 assert "local width=loc.API.LayoutUnits.width(shell)" in src
 assert "(loc.API.LayoutUnits.height(content)+2*pad)" in src
 assert "height-loc.API.LayoutUnits.height(item.cell)" in src
-assert 'for i=1,2 do ui.AddSelect("Loop: "..i) end' in src
+assert 'for i=1,5 do ui.AddSelect("Loop: "..i) end' in src
 assert 'math.clamp((x-dragRail.AbsolutePosition.X)/w' in src
 print("5 Pre.7.22 source checks passed")
