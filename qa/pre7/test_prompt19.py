@@ -124,6 +124,167 @@ check(caps.nativeLayout and not caps.illustrations)
 check(not api.ShouldSearchImages("Sketch a picture of a fox"))
 check(api.ShouldSearchImages("Find a photo of a fox"))
 print(n,"prompt routing and assembly checks passed")
+local priorCount=n
+art=true;chart=true;images=true
+api.ChatPreferences.NewAIResponse=true
+api.ChatData.a={Messages={}}
+local vis=api.VisualIntent
+local function result(text,routeName,kind,mode,index,chatID)
+    local r,_,_,scene,k,analysis=api.GetResponseRoute(chatID or "a",text,index)
+    check(r==routeName,text.." route "..r)
+    check(k==kind,text.." intent "..tostring(k))
+    if mode then check(analysis and analysis.mode==mode,text.." mode") end
+    return analysis
+end
+for _,text in ipairs({"Generate an apple","generate cat","Make a picture of a fox","Create an apple illustration",
+    "generate a dog 😭🙏","วาดรูปหมาป่า","Draw 🍎","Draw the crying emoji 😭",[=[Draw "😭"]=]}) do
+    result(text,"Native","illustration")
+end
+for _,text in ipairs({"😭","😭🙏💀","🥀","bruh 😭","Generate Lua code","Generate an API key","Generate a poem",
+    "Generate a dog story","What is an apple?","Don't draw an apple","Draw a fox in SVG","Find a photo of an apple",
+    "How to draw a dog?","Generate a random number","Write HTML for an apple"}) do
+    result(text,"Standard",nil)
+end
+for _,text in ipairs({"draw 😭","draw a 😭","draw 🙏🏻","draw it","generate 😭"}) do
+    result(text,"Standard",nil,"clarify-subject")
+    local p,sections=api.BuildSystemPrompt("a",text)
+    check(has(p,"ask what to draw") and not sections.Native)
+end
+check(vis.normalize("Draw a fox 😭🙏")=="draw a fox")
+check(vis.normalize("Draw 🍎")=="draw 🍎")
+check(vis.normalize("Draw the emoji 😭")=="draw the emoji 😭")
+check(vis.normalize("Draw a fox 😵‍💫")=="draw a fox")
+check(vis.normalize("Draw a fox 🙏🏻")=="draw a fox")
+check(vis.normalize([=[Draw "😭"]=])==[=[draw "😭"]=])
+for _,personality in ipairs({"Default","Literally Friend","Instructor"}) do
+    w.personal.Personality=personality
+    local p,sections=api.BuildSystemPrompt("a","Generate an apple 😭")
+    check(sections.Intent and sections.Native and has(p,"Before answering") and has(p,"trailing reaction emojis"))
+    check(has(p,"IMPORTANT SECURITY RULES") and has(p,"NATIVE OUTPUT REQUIRED: a drawing"))
+    local optional=api.BuildSystemPrompt("a","Generate a zephyrlith")
+    check(has(optional,"format is ambiguous") and has(optional,"IMAGE BY LAYOUT:") and not has(optional,"NATIVE OUTPUT REQUIRED"))
+end
+result("Generate a zephyrlith","Native",nil,"optional-illustration")
+art=false
+local p,sections=api.BuildSystemPrompt("a","Generate a zephyrlith")
+check(not sections.Native and has(p,"Image by Layout is off"))
+p,sections=api.BuildSystemPrompt("a","Generate an apple")
+check(not sections.Native and has(p,"Image by Layout off"))
+art=true
+images=false
+p,sections=api.BuildSystemPrompt("a","Generate a portrait of yourself 😭")
+check(not sections.Native and has(p,"self-reference image permission is off"))
+images=true
+local a=api.ChatData.a
+a.Messages={{role="user",text="Draw a car",uiResponseRoute="Native",uiNativeIntent="illustration"},
+    {role="assistant",text="Selected reply"}}
+local follow=result("now do dog","Native","illustration","new-subject")
+check(follow.previous.index==1 and follow.previous.rendered==false)
+result("draw 😭","Native","illustration","repeat")
+result("make it spin","Native","animation","animate")
+result("make it blue","Native","illustration","revision")
+result("Now generate a dog","Native","illustration","new-subject")
+result("now do dog 😭🙏","Native","illustration","new-subject")
+result("generate a poem","Standard",nil)
+result("now do dog","Standard",nil,nil,nil,"b")
+a.NoSessionMemory=true
+result("now do dog","Standard",nil)
+result("draw 😭","Standard",nil,"clarify-subject")
+check(vis.memory(a,follow,1)==nil)
+a.NoSessionMemory=false
+a.IsHereChat=true
+result("now do dog","Standard",nil)
+check(vis.memory(a,follow,1)==nil)
+a.IsHereChat=false
+a.IsOpenChat=true
+result("now do dog","Standard",nil)
+a.IsOpenChat=false
+api.PolicyReadOnly=true
+result("now do dog","Standard",nil)
+api.PolicyReadOnly=false
+w.redact=function(x)return x end
+local mem=vis.memory(a,follow,1)
+check(mem and mem.previousUserRequest=="Draw a car" and mem.priorOutput=="request intent only")
+check(vis.memory(a,follow,0).previousUserRequest==nil)
+a.Messages[1].text="Draw a car with password hunter2"
+check(vis.memory(a,follow,1).previousUserRequest==nil)
+a.Messages[1].text="Draw a car"
+-- The current selected message is the only response source; alternate archives are never traversed.
+api.ParseNativeResponse=function(raw)
+    if raw=="[[ARCSEN_NATIVE]]valid" then
+        return {{kind="block",validated=true,panel={},data={type="interactive-panel",layout={type="group",children={{type="illustration"}}}}}}
+    elseif raw=="[[ARCSEN_NATIVE]]invalid" then
+        return {{kind="block",validated=false,panel={},data={type="interactive-panel",layout={type="group",children={{type="illustration"}}}}}}
+    end
+    return {}
+end
+a.Messages={{role="user",text="Generate a zephyrlith",uiResponseRoute="Native"},
+    {role="assistant",text="[[ARCSEN_NATIVE]]valid"}}
+follow=result("now do dog","Native","illustration","new-subject")
+check(follow.previous.rendered and vis.memory(a,follow,1).priorOutput=="validated descriptor")
+a.Messages[2].text="ordinary text"
+a.ResponseVariants={old={Entries={{Messages={{role="assistant",text="[[ARCSEN_NATIVE]]valid"}}}}}}
+result("now do dog","Standard",nil)
+a.Messages[2].text="[[ARCSEN_NATIVE]]invalid"
+result("now do dog","Standard",nil)
+a.Messages[2].text="[[ARCSEN_NATIVE]]valid"
+a.Messages[3]={role="user",text="What is an apple?",uiResponseRoute="Standard"}
+a.Messages[4]={role="assistant",text="A fruit"}
+result("now do dog","Standard",nil)
+-- Retry/edit routing cannot read future messages.
+result("now do dog","Native","illustration","new-subject",3)
+a.Messages[3]={role="user",text="😭"}
+result("now do dog","Native","illustration","new-subject")
+result("now do dog","Native","illustration","new-subject",3)
+local p,sections=api.BuildSystemPrompt("a","now do dog")
+check(has(p,"Continue the previous visual task") and has(p,"IMAGE BY LAYOUT:") and sections.Intent)
+api.ChatPreferences.NewAIResponse=false
+p,sections=api.BuildSystemPrompt("a","now do dog")
+check(not sections.Native and has(p,"Enable New Look Response"))
+check(vis.retryOverride("Native","illustration",nil,false))
+check(vis.retryOverride("Native","animation",nil,false))
+check(vis.retryOverride("Native",nil,{mode="optional-illustration"},false))
+check(vis.retryOverride("Standard",nil,{mode="clarify-subject"},false))
+check(not vis.retryOverride("Native","illustration",nil,true))
+check(not vis.retryOverride("Generative",nil,nil,false))
+check(not vis.retryOverride("Native","composition",nil,false))
+api.ChatPreferences.NewAIResponse=true
+api.ChatData.a={Messages={}}
+for _,text in ipairs({"Generate an orange juice recipe","Generate a fox description","I draw a fox","I can draw a fox","Do you like to draw cats?"}) do
+    result(text,"Standard",nil)
+end
+result("now do dog","Standard",nil,"clarify-continuation")
+local p=api.BuildSystemPrompt("a","now do dog")
+check(has(p,"No relevant preceding visual task"))
+check(vis.retryOverride("Standard",nil,{mode="clarify-continuation"},false))
+api.ChatData.a.Messages={{role="user",text="Generate an apple",uiResponseRoute="Standard"},{role="assistant",text="old raw HTML"}}
+local recovered=result("now do dog","Native","illustration","new-subject")
+check(recovered.previous.rendered==false)
+api.ChatData.a.Messages[1].text="How to draw an apple?"
+result("now do dog","Standard",nil,"clarify-continuation")
+api.ChatData.a.Messages[1].text="Draw a conclusion"
+result("now do dog","Standard",nil,"clarify-continuation")
+api.ChatData.a.Messages[1].text="Draw it"
+result("now do dog","Standard",nil,"clarify-continuation")
+''' + part("    w.branchData=function(chat,index,alternative)","    w.readVariants=function(raw)") + r'''
+w.clean=function(x)return x end
+w.id=function()return "branch" end
+w.messageID=function(m)return m.WorkspaceID or "message" end
+w.snapshot=function(m)return table.clone(m) end
+w.cloneData=function(m)return table.clone(m) end
+local branchSource={Title="Parent",ID="a",NoSessionMemory=true,NoGlobalMemory=true,ContextBudget="16 KB",Messages={{role="user",text="Draw a cat"}},TimeMarkers={}}
+local child=w.branchData(branchSource,1)
+check(child and child.NoSessionMemory and child.NoGlobalMemory and child.ContextBudget=="16 KB")
+api.ChatData.branch=child
+result("now do dog","Standard",nil,"clarify-continuation",nil,"branch")
+local reaction=result("😭🙏","Standard",nil,"reaction-only")
+check(vis.proseOnly(reaction))
+check(vis.retryOverride("Standard",nil,reaction,false))
+local prompt,sections=api.BuildSystemPrompt("a","😭🙏")
+check(has(prompt,"reaction, not a creation command") and not sections.Native)
+result("add 2+2","Standard",nil)
+print(n-priorCount,"Pre.7.23 intent and working memory checks passed")
+
 '''+part("loc.API.NativeTools={}","-- Session playlist, numeric Roblox asset IDs only.")+r'''
 local tools=api.NativeTools
 assert(not tools.allowed("ExplorerWorld"))

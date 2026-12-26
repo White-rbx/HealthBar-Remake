@@ -29,7 +29,7 @@ for _,fur in ipairs({"cyan","blue"})do
     end
 end
 ''' + part("loc.API.WebTurn={}", "loc.API.ThinkingPreference={}") + part(
-    "loc.API.GetResponseRoute = function(", "-- Scan only a single JSON object."
+    "loc.API.VisualIntent={}", "-- Scan only a single JSON object."
 ) + r'''
 local web=api.WebTurn
 check(web.url(p.url)==p.url)
