@@ -300,6 +300,52 @@ local prompt,sections=api.BuildSystemPrompt("a","😭🙏")
 check(has(prompt,"reaction, not a creation command") and not sections.Native)
 result("add 2+2","Standard",nil)
 print(n-priorCount,"Pre.7.23 intent and working memory checks passed")
+do
+    local n0=n
+    api.ChatData.guide={Messages={{role="user",text="Draw 😭"},{role="assistant",text="What should I draw for you?"}}}
+    result("Rooster","Native","illustration","answered-drawing",3,"guide")
+    result("hello","Standard",nil,nil,3,"guide")
+    result("no","Standard",nil,nil,3,"guide")
+    api.ChatData.guide.NoSessionMemory=true
+    result("Rooster","Standard",nil,nil,3,"guide")
+    local registry=api.Manual26
+    check(registry.parse("[[ARCSEN_GUIDE:illustration]]")=="illustration")
+    check(not registry.parse("[[ARCSEN_GUIDE:script]]"))
+    check(not registry.parse("hey [[ARCSEN_GUIDE:graph]]"))
+    check(not registry.parse("[[ARCSEN_GUIDE:graph]][[ARCSEN_GUIDE:plot]]"))
+    art=false
+    check(not registry.parse("[[ARCSEN_GUIDE:animation]]"))
+    art=true
+    local calls,manual=0,""
+    api.SetThinkingStatus=function()end
+    api.Request=function(messages,prompt)
+        calls+=1;manual=prompt
+        return "fixture",{}
+    end
+    local function current()return true end
+    local function requestMeta()
+        return {GuideOffered=true,ChatID="guide",ResponseRoute="Standard",AttachmentCount=0,NativeResponseEnabled=true,
+            Message={text="Rooster"},WorkspaceSections={}}
+    end
+    for _,personality in ipairs({"Default","Literally Friend","Instructor"}) do
+        w.personal.Personality=personality
+        local meta=requestMeta()
+        local ok,answer=registry.follow({},meta,"[[ARCSEN_GUIDE:animated_text]]",current)
+        check(ok and answer=="fixture")
+        check(meta.NativeIntent=="animation" and meta.VisualText and meta.ResponseRoute=="Native")
+        check(has(manual,"IMAGE BY LAYOUT") and has(manual,"LOCAL BEHAVIOR"))
+        check(has(manual,"Chat casually")==(personality=="Literally Friend"))
+        check(not registry.follow({},meta,"[[ARCSEN_GUIDE:graph]]",current))
+    end
+    check(calls==3)
+    local meta=requestMeta();meta.PublicURL="fixture"
+    check(not registry.follow({},meta,"[[ARCSEN_GUIDE:graph]]",current))
+    check(not registry.follow({},requestMeta(),"[[ARCSEN_GUIDE:graph]]",function()return false end))
+    check(calls==3)
+    api.Request=function()return "[[ARCSEN_GUIDE:graph]]" end
+    check(not registry.follow({},requestMeta(),"[[ARCSEN_GUIDE:graph]]",current))
+    print(n-n0,"Pre.7.26 guide and clarification checks passed")
+end
 
 '''+part("loc.API.NativeTools={}","-- Session playlist, numeric Roblox asset IDs only.")+r'''
 local tools=api.NativeTools
