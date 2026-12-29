@@ -136,6 +136,23 @@ local function result(text,routeName,kind,mode,index,chatID)
     if mode then check(analysis and analysis.mode==mode,text.." mode") end
     return analysis
 end
+do
+    local before=n
+    result("Inspect my other chats","Standard",nil)
+    result("Draw three separate pictures with explanations and a bar chart","Native","illustration","explicit-visual")
+    result("วาด 3 ภาพ","Native","illustration","explicit-visual")
+    result("Generate 2 animated images","Native","animation","explicit-visual")
+    result("Generate two separate images","Native","illustration","explicit-visual")
+    result("Do not draw two images","Standard",nil)
+    check(vis.pictureCount("Three separate images")==3)
+    check(vis.pictureCount("วาด 3 ภาพ")==3)
+    check(not vis.pictureCount("Draw 3 apples on one canvas"))
+    check(not vis.pictureCount("Draw 13 images"))
+    local prompt=api.BuildSystemPrompt("a","Draw three separate pictures and a chart")
+    check(has(prompt,"Separate pictures") and has(prompt,"440 geometry units combined"))
+    print(n-before,"Pre.7.27 multi-panel routing checks passed")
+    priorCount+=n-before
+end
 for _,text in ipairs({"Generate an apple","generate cat","Make a picture of a fox","Create an apple illustration",
     "generate a dog 😭🙏","วาดรูปหมาป่า","Draw 🍎","Draw the crying emoji 😭",[=[Draw "😭"]=]}) do
     result(text,"Native","illustration")

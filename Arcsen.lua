@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.7.26 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.7.27 ",
 	channel = "Development",
 	logs = [[
+(Pre: 29/12/2026) Pre.7.27: one-turn recall, live character visibility, provider cooldowns and mixed panels. QA only.
 (Pre: 29/12/2026) Pre.7.26: chat memory, on-demand guides, illustration scaling and HereChat. QA only.
 (Pre: 29/12/2026) Pre.7.25: artwork controls, chat routing, summary review and music search. QA only.
 (Pre: 26/12/2026) Pre.7.24: native graphics, recovery efficiency, fixed settings priority and text layout. QA only.
@@ -2273,7 +2274,24 @@ Registry.Pet={
     -- A status Body is transient, never serialized as a chat message.
     function art.hideMessagePet(hidden)
         local slot=art.activePet
-        if slot and slot.Parent then slot.Visible=not hidden end
+        if slot and slot.Parent then slot.Visible=not hidden and not art.petSuppressed end
+    end
+    function art.applyVisibility(key,prefs,api)
+        local w=api.Workspace
+        w.personal[key]=prefs[key]
+        art.petSuppressed=w.personal.PetVisible==false
+        if key~="PetVisible" then w.refreshWelcome(true) end
+        if key=="MascotVisible" then return end
+        local view=art.activeStatus
+        if view and view.frame.Parent then
+            art.updateResponseStatus(view,view.label.Text,view.action,w.personal,
+                not api.RenderPolicy or api.RenderPolicy.enabled("Animations"),api.LayoutUnits.width(c_scr))
+        end
+        local slot=art.activePet
+        if art.petSuppressed then
+            if slot and slot.Parent then slot:Destroy() end
+            art.activePet=nil
+        elseif art.refreshPet then art.refreshPet() end
     end
     function art.createResponseStatus(parent,color,order)
         local body=Instance.new("Frame")
@@ -2424,30 +2442,39 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
     and messageOptions.SpeakerType=="ai" and messageOptions.IsLatestAssistant
     and workspace and workspace.personal then
     local art=loc.CharacterArt
-    if art.activePet and art.activePet.Parent then art.activePet:Destroy() end
-    if workspace.personal.PetVisible~=false then
-      local layout=art.petLayout(loc.API.LayoutUnits.width(c_scr))
-      if layout then
-        local slot=Instance.new("Frame")
-        slot.Name="ArcsenPetSlot"; slot.BackgroundTransparency=1
-        slot.Size=UDim2.fromOffset(layout.offset,layout.size)
-        slot.LayoutOrder=0
-        RL.LayoutOrder=1
-        RL.Size=UDim2.new(0.9,-layout.offset,0,0)
-        slot.Parent=b_body
-        art.activePet=slot
-        slot:GetPropertyChangedSignal("Visible"):Connect(function()
-          if RL.Parent==b_body then RL.Size=UDim2.new(0.9,slot.Visible and -layout.offset or 0,0,0) end
-        end)
-        slot.Destroying:Connect(function()
-          if art.activePet==slot then art.activePet=nil end
-          if RL.Parent==b_body then RL.Size=UDim2.new(0.9,0,0,0) end
-        end)
-        local pet,draw=art.mount(slot,"ArcsenPet",UDim2.fromOffset(layout.size,layout.size),UDim2.fromOffset(0,0),Vector2.new(0,0))
-        if art.activeStatus and art.activeStatus.action then slot.Visible=false end
-        art.showIdle(pet,draw,"Pet",art.currentVariant("Pet",workspace.personal),workspace.personal.CharacterAnimation~=false,b_body.BackgroundColor3)
-      end
+    local function refreshPet()
+        if b_body.Parent~=c_scr or not RL.Parent or tostring(loc.API.ActiveChatID or "")~=viewChat then return end
+        art.petSuppressed=workspace.personal.PetVisible==false
+        if art.activePet and art.activePet.Parent then art.activePet:Destroy() end
+        if workspace.personal.PetVisible~=false then
+          local layout=art.petLayout(loc.API.LayoutUnits.width(c_scr))
+          if layout then
+            local slot=Instance.new("Frame")
+            slot.Name="ArcsenPetSlot"; slot.BackgroundTransparency=1
+            slot.Size=UDim2.fromOffset(layout.offset,layout.size)
+            slot.LayoutOrder=0
+            RL.LayoutOrder=1
+            RL.Size=UDim2.new(0.9,-layout.offset,0,0)
+            slot.Parent=b_body
+            art.activePet=slot
+            slot:GetPropertyChangedSignal("Visible"):Connect(function()
+              if RL.Parent==b_body then RL.Size=UDim2.new(0.9,slot.Visible and -layout.offset or 0,0,0) end
+            end)
+            slot.Destroying:Connect(function()
+              if art.activePet==slot then art.activePet=nil end
+              if RL.Parent==b_body then RL.Size=UDim2.new(0.9,0,0,0) end
+            end)
+            local pet,draw=art.mount(slot,"ArcsenPet",UDim2.fromOffset(layout.size,layout.size),UDim2.fromOffset(0,0),Vector2.new(0,0))
+            if art.activeStatus and art.activeStatus.action then slot.Visible=false end
+            art.showIdle(pet,draw,"Pet",art.currentVariant("Pet",workspace.personal),workspace.personal.CharacterAnimation~=false,b_body.BackgroundColor3)
+          end
+        end
     end
+    art.refreshPet=refreshPet
+    b_body.Destroying:Connect(function()
+        if art.refreshPet==refreshPet then art.refreshPet=nil end
+    end)
+    refreshPet()
   end
 
   local meg1 = Instance.new("Frame")
@@ -2570,6 +2597,7 @@ local function meg(txt, per, direction, issys, r, g, b, imageSource, messageOpti
       local flows={}
       local function render()
         return loc.API.RenderNativeResponse(meg1,view.parts,main.TextColor3,main.TextSize,main.Font,{
+          alive=function() return b_body.Parent==c_scr or (presentationParent and b_body.Parent==presentationParent) end,
           scope=(view.math or view.markdown) and mathEngine.newRenderScope(),rich=view.rich,right=textDir=="Right",flows=flows,markdown=view.markdown,userStyled=view.userStyled,
         })
       end
@@ -6630,7 +6658,8 @@ do
             or q:find("ห้าม",1,true) or q:find("ไม่ให้",1,true) or q:find("don't",1,true) or q:find("do not",1,true) or q:find("only this",1,true) or q:find("this chat",1,true)
             or q:find("อย่า",1,true) or q:find("ไม่ต้อง",1,true) or q:find("แชทนี้",1,true) then return "local" end
         q=q:gsub("^could you ",""):gsub("^can you ",""):gsub("^please ",""):gsub("^ช่วย","")
-        local target=q:match("^look in (.+)") or q:match("^check (.+)") or q:match("^recall (.+)")
+        q=q:gsub("^inspect my ","inspect "):gsub("^search my ","search "):gsub("^inspect our ","inspect ")
+        local target=q:match("^inspect (.+)") or q:match("^search (.+)") or q:match("^look in (.+)") or q:match("^check (.+)") or q:match("^recall (.+)")
         if target then
             target=target:gsub("^the ",""):gsub("^my ",""):gsub("^our ","")
             for _,prefix in ipairs({"other ","previous ","last ","earlier ","another "}) do
@@ -6657,7 +6686,7 @@ do
             CreatedAt=row.CreatedAt,EditedAt=row.EditedAt,Content=row.Content}
     end
     local ignore={}
-    for word in ("inspect search you can earlier past what did say discuss talk about before anything when where which that this from other chats chat remember please have tell with said yesterday today earlier last week previous recall another your were then could would look check tab tabs talking conversation conversations"):gmatch("%S+")do ignore[word]=true end
+    for word in ("the our all inspect search you can earlier past what did say discuss talk about before anything when where which that this from other chats chat remember please have tell with said yesterday today earlier last week previous recall another your were then could would look check tab tabs talking conversation conversations"):gmatch("%S+")do ignore[word]=true end
     function tab.matches(current,query,outbound,localOnly,cut,prior,diag)
         if not tab.allowed(current) or type(query)~="string" then return end
         local mode=tab.intent(query)
@@ -6736,6 +6765,34 @@ do
             end
         end
         if #out>0 then return out end
+    end
+    -- A local match is not a grant. Bind one confirmation to the exact
+    -- quotes, provider, target and message. Never serialize the authorization.
+    local approvals=setmetatable({},{__mode="k"})
+    local pending
+    function tab.confirmQuery(chat,query,model,eligible)
+        local last=pending
+        pending=nil
+        if not eligible or not tab.inspect(chat) or chat.NoGlobalMemory or tab.mayShare(chat)
+            or tab.intent(query)~="auto" or query:find("://",1,true) then return end
+        local q=query:lower()
+        if not (q:match("my%s+%w+") and (q:find("?",1,true) or q:match("^what") or q:match("^which") or q:match("^where"))
+            or q:match("^do you remember ") or q:find("จำได้",1,true) or q:match("ของผม.*อะไร") or q:match("ของฉัน.*อะไร")) then return end
+        local hits=tab.matches(chat,query)
+        if not hits then return end
+        if last and last.chat==chat and last.query==query and last.model==model and os.clock()<last.untilTime
+            and tab.sameQuotes(last.hits,hits) then return hits end
+        pending={chat=chat,query=query,model=model,hits=hits,untilTime=os.clock()+15}
+        return false
+    end
+    function tab.approveOnce(message,hits,model)
+        approvals[message]={hits=hits,model=model}
+    end
+    function tab.consume(message,model)
+        if not message then return end
+        local grant=approvals[message]
+        approvals[message]=nil
+        if grant and grant.model==model then return grant.hits end
     end
     function tab.timeline(chat,userIndex,cut)
         local rows={}
@@ -8855,7 +8912,7 @@ do
         local names={}
         for name in pairs(shapeTypes) do names[#names+1]=name end
         table.sort(names)
-        return "\nIMAGE BY LAYOUT: Match the requested count. Prefer one closed filled bezier silhouette for organic objects over overlapping circles. Align details and text to a shared local group, with explicit layers. Coordinates are logical viewBox units, never compensate for screen scale. Embed an illustration leaf in interactive-panel.layout (states:[] for static art). Fields: type, label (description), viewBox:[width,height], shapes:[...], optional when/style. Coordinates share viewBox units, x right/y down; use 0–1000 and stay in bounds. Shape types: "..table.concat(names,", ")..". Boxes/groups require x,y,width,height; optional rotation, scale, opacity, layer. Shape-specific fields: fill/stroke RGB and strokeWidth on solid boxes; rounded-rectangle radius; gradient fill and endColor; text text/textSize/fill, font (Gotham, GothamBold, SourceSans, SourceSansBold, Code, Arial, Roboto), textScaled, textWrapped, textXAlignment, textYAlignment, textDirection, textTruncate, lineHeight, textStroke RGB, textStrokeTransparency, textTransparency, backgroundColor RGB, backgroundTransparency, visible, richText (balanced b/i/u/s tags), anchorX/anchorY (0–1, x/y remain top-left), padding (0–40), gradientEndColor RGB and gradientRotation. Place label inside the target shape bounds using its local x,y,width,height, a higher layer than the background and textScaled:true if needed; do not place requested clothing text as a caption. Text accepts up to 480 UTF-8 bytes; icon icon/fill; image digit-only assetId/fill. capsule is a rounded Frame with full corner radius; circle requires equal width/height; ellipse uses a white PNG mask and bounded fallback; triangle-box is a stretchable upright white triangle mask, tint with fill and rotate to orient. Use triangle with three points for exact custom vertices. Images stretch to the requested dimensions; icons retain aspect ratio. group/layer use transparent Frame children in local group coordinates; keep children inside their declared bounds for animation. Default clip=false, optional clip at zero rotation. line needs two points, triangle exactly three, polygon 3–12, polyline/path 2–12; points are [x,y]. These support stroke/strokeWidth; fills on triangles, polygons and closed paths only, using antialiased local raster fill when available, bounded scan-strip fallback otherwise. For smooth outlines use bezier with points:[[x,y],...] and tangents:[[leftX,leftY,rightX,rightY],...] matching each point; signed offsets within -1000..1000, optional closed, stroke/strokeWidth. For filled freeform shapes use closed:true, fill and at least three bezier points. Opaque strokes use native Path2D when available, otherwise sampled segments. The client chooses the renderer; a successful descriptor does not prove engine API availability. No SVG or raw code. Max depth 3, 48 shapes, 192 Bezier control points, 220 bounded fallback units per illustration and 440 per response. Filled Bezier shapes reserve 24 fallback strips each; strokes reserve four segments per curve edge. Raster uses a separate bounded pixel budget. Prefer a few smooth filled curves over many fragmented pieces. Favor circles and rounded rectangles (1 unit each). Ellipses cost up to 33 units with their fallback. triangle-box costs 9 units including its fallback. For clean straight silhouettes prefer triangle-box, capsule, circle, and layered rectangles; use points for exact geometry. Compose detailed subjects from many purposeful layers, not a single symbolic blob. Do not substitute stock art. No scripts or remote image tools.\n"
+        return "\nIMAGE BY LAYOUT: Match the requested count. Separate pictures use separate [[ARCSEN_NATIVE]] JSON [[/ARCSEN_NATIVE]] blocks in one reply, each an independent interactive-panel with one illustration in layout. For a scene keep its objects together. Interleave requested explanation or chart blocks in reading order. Use separate panel-local state and animation controls. Max 12 blocks total, 16384 bytes each, 440 geometry units combined. Simplify before writing and close each block before the next. Prefer one closed filled bezier silhouette for organic objects over overlapping circles. Align details and text to a shared local group, with explicit layers. Coordinates are logical viewBox units, never compensate for screen scale. Embed an illustration leaf in interactive-panel.layout (states:[] for static art). Fields: type, label (description), viewBox:[width,height], shapes:[...], optional when/style. Coordinates share viewBox units, x right/y down; use 0–1000 and stay in bounds. Shape types: "..table.concat(names,", ")..". Boxes/groups require x,y,width,height; optional rotation, scale, opacity, layer. Shape-specific fields: fill/stroke RGB and strokeWidth on solid boxes; rounded-rectangle radius; gradient fill and endColor; text text/textSize/fill, font (Gotham, GothamBold, SourceSans, SourceSansBold, Code, Arial, Roboto), textScaled, textWrapped, textXAlignment, textYAlignment, textDirection, textTruncate, lineHeight, textStroke RGB, textStrokeTransparency, textTransparency, backgroundColor RGB, backgroundTransparency, visible, richText (balanced b/i/u/s tags), anchorX/anchorY (0–1, x/y remain top-left), padding (0–40), gradientEndColor RGB and gradientRotation. Place label inside the target shape bounds using its local x,y,width,height, a higher layer than the background and textScaled:true if needed; do not place requested clothing text as a caption. Text accepts up to 480 UTF-8 bytes; icon icon/fill; image digit-only assetId/fill. capsule is a rounded Frame with full corner radius; circle requires equal width/height; ellipse uses a white PNG mask and bounded fallback; triangle-box is a stretchable upright white triangle mask, tint with fill and rotate to orient. Use triangle with three points for exact custom vertices. Images stretch to the requested dimensions; icons retain aspect ratio. group/layer use transparent Frame children in local group coordinates; keep children inside their declared bounds for animation. Default clip=false, optional clip at zero rotation. line needs two points, triangle exactly three, polygon 3–12, polyline/path 2–12; points are [x,y]. These support stroke/strokeWidth; fills on triangles, polygons and closed paths only, using antialiased local raster fill when available, bounded scan-strip fallback otherwise. For smooth outlines use bezier with points:[[x,y],...] and tangents:[[leftX,leftY,rightX,rightY],...] matching each point; signed offsets within -1000..1000, optional closed, stroke/strokeWidth. For filled freeform shapes use closed:true, fill and at least three bezier points. Opaque strokes use native Path2D when available, otherwise sampled segments. The client chooses the renderer; a successful descriptor does not prove engine API availability. No SVG or raw code. Max depth 3, 48 shapes, 192 Bezier control points, 220 bounded fallback units per illustration and 440 per response. Filled Bezier shapes reserve 24 fallback strips each; strokes reserve four segments per curve edge. Raster uses a separate bounded pixel budget. Prefer a few smooth filled curves over many fragmented pieces. Favor circles and rounded rectangles (1 unit each). Ellipses cost up to 33 units with their fallback. triangle-box costs 9 units including its fallback. For clean straight silhouettes prefer triangle-box, capsule, circle, and layered rectangles; use points for exact geometry. Compose detailed subjects from many purposeful layers, not a single symbolic blob. Do not substitute stock art. No scripts or remote image tools.\n"
     end
     function art.raiseGlobalOverlay(root,base)
         local collector=root:FindFirstAncestorWhichIsA("LayerCollector")
@@ -12425,6 +12482,30 @@ do
     end
 end
 
+-- Reserve positions synchronously. Mount additional panels one per frame,
+-- after parsing, without yielding inside the chat history renderer.
+loc.API.PanelQueue27=function(root,alive)
+    local queued={}
+    local first=true
+    local function add(host,render)
+        if first then first=false;render();return end
+        queued[#queued+1]={host=host,render=render}
+    end
+    local function start()
+        if #queued==0 then return end
+        task.defer(function()
+            for _,job in ipairs(queued) do
+                s.RunService.Heartbeat:Wait()
+                if not root.Parent or (alive and not alive()) then return end
+                if job.host.Parent then
+                    local ok=pcall(job.render)
+                    if not ok then warn("[Arcsen] Native panel could not mount.") end
+                end
+            end
+        end)
+    end
+    return add,start
+end
 loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOptions)
     mathOptions=mathOptions or {}
     font=font or Enum.Font.SourceSans
@@ -12433,6 +12514,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
     local detailSize=math.max(11,textSize-1)
     local axisSize=math.max(11,textSize-1)
     local root=Instance.new("Frame")
+    local addPanel,startPanels=loc.API.PanelQueue27(root,mathOptions.alive)
     root.Name="NativeResponse"; root.Size=UDim2.new(1,0,0,0)
     root.AutomaticSize=Enum.AutomaticSize.Y; root.BackgroundTransparency=1
     root.LayoutOrder=1; root.Parent=parent
@@ -14307,18 +14389,20 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                 local host=frame(p,1,0,nil)
                 host.AutomaticSize=Enum.AutomaticSize.Y
                 ListLayout(host,0,4,"HLeft","VTop","SLayout","FillV")
-                local ok,rendered=pcall(interactivePanel,host,d,part.panel)
-                if not ok or rendered~=true then
-                    host:Destroy()
-                    if not ok then
-                        local trace=loc.API.GenerationTrace
-                        if trace then trace.record(nil,"Rendering",trace.issue("Rendering","NATIVE_PANEL_MOUNT","native.layout","A panel that can mount in this client",nil)) end
-                        label(p,loc.API.NativeDiagnosticText("Rendering",part.index,d.type,{
-                            path="$",code="RENDER_ERROR",reason="Panel rendering failed. Showing initial values."
-                        }),detailSize)
+                addPanel(host,function()
+                    local ok,rendered=pcall(interactivePanel,host,d,part.panel)
+                    if not ok or rendered~=true then
+                        host:Destroy()
+                        if not ok then
+                            local trace=loc.API.GenerationTrace
+                            if trace then trace.record(nil,"Rendering",trace.issue("Rendering","NATIVE_PANEL_MOUNT","native.layout","A panel that can mount in this client",nil)) end
+                            label(p,loc.API.NativeDiagnosticText("Rendering",part.index,d.type,{
+                                path="$",code="RENDER_ERROR",reason="Panel rendering failed. Showing initial values."
+                            }),detailSize)
+                        end
+                        label(p,loc.API.NativeResponsePlain({part}))
                     end
-                    success=false
-                end
+                end)
             elseif d.type=="numeric-demo" then
                 local demoHost=frame(p,1,0,nil)
                 demoHost.AutomaticSize=Enum.AutomaticSize.Y
@@ -14339,6 +14423,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
     end
     flushStats()
     flushParagraph()
+    startPanels()
     if policy then policy.record(root,started) end
     return root
 end
@@ -14464,7 +14549,7 @@ do
             if kind=="animation" then prompt..=api.NativeSchema.animationGuide() end
             meta.VisualText=id=="text_art" or id=="animated_text"
             if meta.VisualText then prompt..="\nUse a text shape inside the illustrated object on a higher layer." end
-            prompt..="\nUse the original request and current chat. Produce one "..kind.." Native layout. No scripts, tools, further guide calls or Markdown. Example:\n"..api.NativeCapabilityExamples[kind]
+            prompt..="\nUse the original request and current chat. Produce the requested "..kind.." Native layout(s), one block per independent visual. No scripts, tools, further guide calls or Markdown. Example:\n"..api.NativeCapabilityExamples[kind]
             meta.ResponseRoute="Native";meta.NativeIntent=kind;meta.WorkspaceSchema=profile
             if api.ActiveChatID==meta.ChatID then pcall(api.Preview17.start,meta) end
         end
@@ -18452,7 +18537,7 @@ end
 loc.API.ResponseGuard = {
     QueueSeconds = 120, RequestSeconds = 180, ReasoningSeconds = 300,
     TurnSeconds = 600, TitleSeconds = 45, InferenceLimit = 3,
-    HTTPAttemptLimit = 9, PhysicalLimit = 2
+    HTTPAttemptLimit = 8, PhysicalLimit = 2
 }
 loc.API.CheckRequestAlive = function(meta)
     if loc.API.PolicyReadOnly == true then error("Policy restricted.", 0) end
@@ -18605,7 +18690,21 @@ loc.API.SendHTTP = function(url, method, headers, payload, requestMeta)
         Headers = headers or { ["Content-Type"] = "application/json" },
         Body = payload or ""
     }
+    -- Per-session transport metrics. Never key by URL, API key or request body.
+    local budgets=loc.API.ProviderBudgets
+    if not budgets then budgets={};loc.API.ProviderBudgets=budgets end
+    local key=tostring(loc.API.RequestProvider).."/"..tostring(loc.API.RequestModel)
+    local meter=budgets[key]
+    if not meter then
+        meter={sent=0,success=0,failed=0,retries=0,blocked=0,streak=0,resume=0}
+        budgets[key]=meter
+    end
     local function prepare()
+        local remaining=meter.resume-os.clock()
+        if remaining>0 then
+            meter.blocked+=1
+            error("Provider busy. Retry in "..math.ceil(remaining).."s. No request sent.",0)
+        end
         if type(requestMeta)~="table" then return end
         if (requestMeta.NativeQuery or requestMeta.PublicURL) and not loc.API.WebTurn.currentRequest(requestMeta) then
             error("Web request changed. Please resend.",0)
@@ -18628,14 +18727,32 @@ loc.API.SendHTTP = function(url, method, headers, payload, requestMeta)
         end
         requestMeta.HTTPAttempts=attempts+1
     end
-    local function attempt()
-        return loc.API.BoundedTransport(function()
+    local function attempt(retry)
+        local launched=false
+        local ok,result=pcall(loc.API.BoundedTransport,function()
+            launched=true
+            meter.sent+=1
+            if retry then meter.retries+=1 end
             return requestFn(options)
         end,timeout,requestMeta,prepare)
+        if launched then
+            local code=ok and type(result)=="table" and tonumber(result.StatusCode or result.Status)
+            if type(code)=="number" and code>=200 and code<300 then meter.success+=1 else meter.failed+=1 end
+            if code==502 or code==503 or code==504 then
+                if os.clock()-(meter.lastFailure or 0)>180 then meter.streak=0 end
+                meter.lastFailure=os.clock()
+                meter.streak+=1
+                if meter.streak>=3 then
+                    meter.resume=os.clock()+math.min(120,15*2^math.min(3,meter.streak-3))
+                end
+            elseif code then meter.streak=0;meter.resume=0 end
+        end
+        if not ok then error(result,0) end
+        return result
     end
     local response=attempt()
     local status=type(response)=="table" and tonumber(response.StatusCode or response.Status)
-    if (status==503 or status==504 or status==502) and requestMeta and not requestMeta.retried503
+    if (status==503 or status==504 or status==502) and meter.resume<=os.clock() and requestMeta and not requestMeta.retried503
         and ((requestMeta.ChatID and loc.API.RequestUsagePurpose=="Chat") or requestMeta.MemoryRequest)
         and not requestMeta.WorkspaceRetry and not requestMeta.PublicURL and not requestMeta.NativeQuery
         and (requestMeta.AttachmentCount or 0)==0
@@ -18643,6 +18760,7 @@ loc.API.SendHTTP = function(url, method, headers, payload, requestMeta)
         local h=type(response.Headers)=="table" and response.Headers or {}
         local hint=h["Retry-After"] or h["retry-after"]
         local delay=hint==nil and 2 or tonumber(hint)
+        if delay and delay>=0 then delay=math.max(delay,2^math.min(3,meter.streak)) end
         if delay and delay>=0 and delay<=10 and os.clock()+math.max(2,delay)+2<(requestMeta.Deadline or math.huge) then
             loc.API.CheckRequestAlive(requestMeta)
             requestMeta.retried503=true
@@ -18651,7 +18769,7 @@ loc.API.SendHTTP = function(url, method, headers, payload, requestMeta)
             task.wait(math.max(2,delay))
             loc.API.CheckRequestAlive(requestMeta)
             if (requestMeta.PublicURL or requestMeta.WebSearchResults) and loc.API.WebSearchMode~="Allow" then error("Search permission revoked.",0) end
-            response=attempt()
+            response=attempt(true)
         end
     end
     loc.API.HTTPResponse=response
@@ -19526,6 +19644,16 @@ do
         if not value or #value>180 or v.nonDrawing(value) then return nil end
         return value
     end
+    function v.pictureCount(t)
+        local names={two=2,three=3,four=4,five=5,six=6,seven=7,eight=8,nine=9,ten=10,eleven=11,twelve=12}
+        local q=t:lower():gsub("separate%s+",""):gsub("distinct%s+",""):gsub("individual%s+",""):gsub("animated%s+","")
+        local count=q:match("(%d+)%s*ภาพ") or q:match("(%d+)%s*รูป")
+        for _,noun in ipairs({"images","drawings","illustrations","pictures","canvases"}) do
+            count=count or q:match("%f[%w](%w+)%s+"..noun.."%f[%W]")
+        end
+        local n=names[count] or tonumber(count)
+        if n and n>=2 and n<=12 then return n end
+    end
     function v.creation(t)
         local value=subject(t)
         if not value then return nil end
@@ -19766,6 +19894,13 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
     if any({"do not draw","don't draw","no drawing","ไม่ต้องวาด","ห้ามวาด"}) then return "Standard",false,false end
     if not preview and not explicitNative and not explicitGenerative and any({"generate lua code","generate code","generate a script","generate html","generate svg","write html","write svg","svg code","html code","in svg","in html","in lua","in luau","in json","เขียนโค้ด","เขียนสคริปต์"}) then
         return "Standard",false,false
+    end
+    if nativeOn and not tutorial and not preview and not plainFormat and not explicitGenerative
+        and (token("draw") or token("sketch") or token("paint") or token("generate") or token("create") or token("make") or token("animate") or t:find("วาด",1,true) or t:find("สร้าง",1,true))
+        and loc.API.VisualIntent.pictureCount(t)
+        and not any({"script","code","lua","html","json","search","download","3d","โค้ด","สคริปต์","ค้นหา"}) then
+        local animated=any({"animate","animated","animation","เคลื่อนไหว"})
+        return "Native",false,false,nil,animated and "animation" or "illustration",{mode="explicit-visual"}
     end
     if nativeOn and not action and not explanatory and not data and not custom and not requestText:find("?",1,true)
         and loc.API.VisualIntent.answerToDrawing(chatID,userIndex,t) then
@@ -28446,7 +28581,7 @@ function loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeP
         elseif spec then failure="Output contract · WRONG_ROUTE · Use the Native marker for this layout."
         else
             local found=false
-            local geometry=0
+            local geometry,pictures=0,0
             for _,replacement in ipairs(nativeProtected or {}) do
                 local parts,parseIssue=replacement.parts or {},replacement.parseIssue
                 if replacement.issue or parseIssue then
@@ -28481,14 +28616,21 @@ function loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeP
                                 if leaf.type=="color-swatch" or leaf.type=="gradient-swatch" or leaf.type=="color-picker" then found=true end
                             end)
                         elseif kind=="illustration" or (kind=="animation" and part.data.animations) then
+                            local picture=false
                             loc.API.NativeSchema.walkLeaves(part.data,function(leaf)
                                 if leaf.type=="illustration" and (not requestMeta.VisualText or loc.API.NativeIllustration.hasText(leaf.shapes))
-                                    and (kind=="illustration" or loc.API.NativeIllustration.hasMotion(part.data,leaf,requestMeta.VisualMotion==true,requestMeta.VisualMotionKind)) then found=true end
+                                    and (kind=="illustration" or loc.API.NativeIllustration.hasMotion(part.data,leaf,requestMeta.VisualMotion==true,requestMeta.VisualMotionKind)) then found=true;picture=true end
                             end)
+                            if picture then pictures+=1 end
                         end
                     end
                 end
                 if failure then break end
+            end
+            if found and requestMeta.PictureCount and pictures~=requestMeta.PictureCount and not failure and not structured then
+                requestMeta.ReceivedPictures=pictures
+                failure="Output contract · NATIVE_COUNT · Picture panel count differs from the request."
+                structured=trace.issue("Output contract","NATIVE_COUNT","$",tostring(requestMeta.PictureCount).." independent picture panels",pictures)
             end
             if not found and not failure and not (partial and structured) then
                 if requestMeta.VisualText then
@@ -29173,6 +29315,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
     session.nativeUI=loc.API.ChatPreferences.NewAIResponse==true
     session.webPermission=loc.API.WebSearchMode=="Allow"
     local memory=loc.API.TabMemory
+    local approvedQuotes=memory.consume(routeMessage,session.model)
     session.inspectOtherChats=memory.inspect(startingChat)
     session.recallRequest=memory.allowed(startingChat) and not startingChat.NoGlobalMemory and memory.intent(routeText)=="once" or false
     local diagnostics={mode=not memory.allowed(startingChat) and "Disabled" or (manualRetry or workspaceRetry) and "Retry excluded"
@@ -29182,6 +29325,10 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
     if not manualRetry and not workspaceRetry and not loc.API.VisualIntent.proseOnly(intentAnalysis) and responseRoute=="Standard" and not imageTurn then
         -- Default matching is local. Only an explicit recall request or prior grant authorizes transmission.
         local matches=memory.matches(startingChat,routeText,outbound,false,nil,session.olderUserQuotesNewestFirst,diagnostics)
+        if approvedQuotes and matches and memory.sameQuotes(approvedQuotes,matches) and loc.API.WebTurn.get(startingChat)=="Off" then
+            session.recallRequest=true
+            diagnostics.mode="Confirmed once"
+        end
         if session.recallRequest or memory.mayShare(startingChat) then session.otherChatQuotes=matches
         elseif matches then diagnostics.mode="Local matches only" end
     end
@@ -29236,6 +29383,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         CompactKind = compactKind,
         SceneIntent = sceneIntent,
         NativeIntent = nativeIntent,
+        PictureCount=(nativeIntent=="illustration" or nativeIntent=="animation") and loc.API.VisualIntent.pictureCount(routeText) or nil,
         VisualText = (nativeIntent=="illustration" or nativeIntent=="animation") and loc.API.VisualIntent.textOnArt(routeText) or false,
         VisualMotion = intentAnalysis and intentAnalysis.mode=="animate" or false,
         VisualMotionKind = intentAnalysis and intentAnalysis.mode=="animate" and loc.API.VisualIntent.motionKind(routeText) or nil,
@@ -29282,6 +29430,9 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         loc.API.ChatData[chatID].RequestSystemPrompt = loc.API.ChatData[chatID].RequestSystemPrompt
             .. "\n\nCURRENT REQUEST: Create the requested custom/interactive UI in this response, including for a retry. Use exactly the state marker then [[ARCSEN_UI: followed by one complete JSON object and ]]. No Native blocks, alternate wrappers, waiting messages, or static mockups for playable games. Keep the descriptor within the configured output limit of "
             .. tostring(loc.API.ChatData[chatID].RequestConfig.Token or 4096) .. " tokens by reducing optional decoration and using compact JSON. If a complete working UI cannot fit, explain rather than emit a partial marker. Do not claim rendering success."
+    end
+    if responseRoute=="Native" and sections.Native and guideMeta.PictureCount then
+        startingChat.RequestSystemPrompt..="\nUse exactly "..guideMeta.PictureCount.." distinct picture panels. Alternate separate Native blocks with prose as requested. No message breaks."
     end
     if responseRoute=="Native" and sections.Native and intentAnalysis and intentAnalysis.mode=="optional-illustration" then
         startingChat.RequestSystemPrompt..="\nCURRENT REQUEST: Choose prose or the provided illustration schema based on actual intent. No marker is required for prose. If clarification is needed, ask briefly."
@@ -29370,6 +29521,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         end
         if session.otherChatQuotes then
             requestMeta.CheckChatAccess=function()
+                if approvedQuotes and (loc.API.Active.Model~=session.model or not loc.API.TabMemory.inspect(startingChat)) then return false end
                 if not session.recallRequest and not loc.API.TabMemory.mayShare(startingChat) then return false end
                 local latest=loc.API.TabMemory.matches(startingChat,routeText,outbound,false,nil,session.olderUserQuotesNewestFirst)
                 return latest and loc.API.TabMemory.sameQuotes(latest,session.otherChatQuotes)
@@ -29419,6 +29571,9 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
 
 
 
+        if responseOK and requestMeta.CheckChatAccess and not requestMeta.CheckChatAccess() then
+            loc.API.FailGeneration(chatID,runID,userIndex,"Other chat access changed. Please resend.");return
+        end
         if responseOK and type(responseText)=="string" and responseText:find("[[ARCSEN_GUIDE:",1,true) then
             responseText=responseText:gsub("^%s*%[%[ARCSEN_STATE:[^%]]+%]%]%s*","")
             responseOK,responseText,responseInfo=loc.API.Manual26.follow(startingChat,requestMeta,responseText,current)
@@ -29575,7 +29730,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         if requestMeta.RecoveryLimit>0 and (uiTurn() or nativeProtected) and loc.API.ActiveChatID==chatID then
             local _,_,errorText,diagnostic,preservable=loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeProtected)
             local blocked=type(responseInfo)=="table" and loc.API.IsProviderRefusal(responseInfo.finishReason)
-            if errorText and not blocked then
+            if errorText and not blocked and not (diagnostic and diagnostic.code=="NATIVE_COUNT") then
                 local validate,native=loc.API.UIRecovery.prepare(responseText,nativeProtected,requestMeta)
                 if validate then
                     requestMeta.Recovering=true
@@ -29740,6 +29895,9 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
             local code=partialIssue and partialIssue.code or "NATIVE_PARTIAL"
             if type(responseInfo)=="table" and responseInfo.truncated then code="TRUNCATED" end
             local status="Partial response · "..code..". Some requested content may be missing. Use Retry to try again."
+            if code=="NATIVE_COUNT" and requestMeta.ReceivedPictures then
+                status=string.format("Received %d picture panels, requested %d. Kept the valid blocks without automatic regeneration.",requestMeta.ReceivedPictures,requestMeta.PictureCount)
+            end
             if partialIssue and partialIssue.recovery then status..=" Recovery: "..partialIssue.recovery.code.."." end
             prose..="\n\n"..status
             if loc.API.ActiveChatID==chatID then ding(status,5,255,185,110) end
@@ -30799,6 +30957,12 @@ loc.API.SendMessage = function(rawText)
     if loc.API.UserText:match("^%s*(.-)%s*$")==loc.API.Portrait.url and (not url or loc.API.ProviderByModel[loc.API.Active.Model]~="Gemini") then
         ding("Use /selfref with Gemini, Image preview and Live Web Search.",5,255,190,90);return false
     end
+    local approvedQuotes=loc.API.TabMemory.confirmQuery(loc.API.TabMemory.target(),loc.API.UserText,loc.API.Active.Model,
+        loc.API.PendingCount==0 and loc.API.WebTurn.get(target)=="Off" and not loc.API.RequestEditorTarget)
+    if approvedQuotes==false then
+        ding("Matching past messages found. Tap Send again within 15s to share up to 3 quotes, titles and dates with "..tostring(loc.API.Active.Model).." once.",9,255,190,80)
+        return false
+    end
     local confirmed=loc.API.WebTurn.confirm(target,url)
     if url and not confirmed then
         ding("Send this URL to Gemini for analysis? Tap Send again within 15 seconds to allow once.",7,255,190,80)
@@ -30848,6 +31012,7 @@ loc.API.SendMessage = function(rawText)
         attachmentCount = loc.API.PendingCount,
         attachmentQuotaCharged = alreadyCharged==true
     }
+    if approvedQuotes then loc.API.TabMemory.approveOnce(loc.API.NewUserMessage,approvedQuotes,loc.API.Active.Model) end
     if confirmed then loc.API.WebTurn.authorize(loc.API.NewUserMessage,url) end
     if type(loc.API.MaybeDisplayTime) == "function" then
         loc.API.MaybeDisplayTime(loc.API.NewChatID)
@@ -33695,6 +33860,10 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
             if source=="button" then
                 draft[key]=not draft[key]
                 ui.SetToggle(draft[key])
+                if key=="MascotVisible" or key=="PetVisible" or key=="CharacterAnimation" then
+                    art.applyVisibility(key,draft,loc.API)
+                    if not w.write(w.personalPath,w.personal,16000) then ding("Character change applied for this session.",3) end
+                end
                 ui.MarkUsed()
                 refreshCharacterPreview()
             end
@@ -33763,7 +33932,7 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         end
         return not dead and panel.Parent~=nil
     end
-    local function canPreview() return canSee(panel) end
+    local function canPreview() return surface.Visible and canSee(panel) end
     local function show(index)
         local variant=art.currentVariant(selectedCharacter,draft)
         local spec=art.frameSpec(selectedCharacter,selectedAction,variant,index)
@@ -33777,7 +33946,9 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
     end
     refreshCharacterPreview=function()
         generation+=1
-        if canPreview() then show(1) end
+        surface.Visible=draft[selectedCharacter.."Visible"]~=false
+        label.Visible=surface.Visible
+        if surface.Visible and canPreview() then show(1) end
     end
     o(frame,nil,"Animation",false,false,"Idle",true,false,nil,function(ui)
         for _,action in ipairs(art.registry.order[selectedCharacter]) do ui.AddSelect(action) end
@@ -34315,6 +34486,7 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
             if key~="Version" and value~=w.personal[key] then ui.MarkUsed(); break end
         end
         w.personal=nextPersonal
+        art.applyVisibility("PetVisible",nextPersonal,loc.API)
         draft=table.clone(w.personal); sync()
         w.refreshWelcome(true)
         if loc.API.RefreshChatPreferencesUI then loc.API.RefreshChatPreferencesUI() end
@@ -39167,6 +39339,13 @@ loc.API.WorkspaceUsageFrame=addset("WorkspaceUsage","Context and Token Usage",15
             local status=loc.API.TabMemory.describe(tostring(chat.ID),chat,0,"",0)
             lines[#lines+1]="TabChat memory · "..status.sessionIndex
             if chat.MemoryDiagnostics then lines[#lines+1]=loc.API.TabMemory.report(chat.MemoryDiagnostics) end
+        end
+        local model=loc.API.Active.Model
+        local key=tostring(loc.API.ProviderByModel[model]).."/"..tostring(model)
+        local meter=loc.API.ProviderBudgets and loc.API.ProviderBudgets[key]
+        if meter then
+            lines[#lines+1]=string.format("Session HTTP · %d sent · %d OK · %d failed · %d retries · %d blocked · %ds cooldown",
+                meter.sent,meter.success,meter.failed,meter.retries,meter.blocked,math.max(0,math.ceil(meter.resume-os.clock())))
         end
         if m.system then lines[#lines+1]="System subtotal  "..n(m.system).." bytes (includes the system sections below)" end
         for _,part in ipairs(m.breakdown) do
