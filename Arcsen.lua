@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.7.28 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.7.28-p1 ",
 	channel = "Development",
 	logs = [[
+(Pre: 30/12/2026) Pre.7.28 FINALE stabilization patch 1: recall evidence, multi-picture repair, frame-budget HereChat and Audio controls. QA only.
 (Pre: 30/12/2026) Pre.7.28 FINALE: memory isolation, independent pictures and bounded HereChat views. QA only.
 (Pre: 29/12/2026) Pre.7.27: one-turn recall, live character visibility, provider cooldowns and mixed panels. QA only.
 (Pre: 29/12/2026) Pre.7.26: chat memory, on-demand guides, illustration scaling and HereChat. QA only.
@@ -6826,6 +6827,29 @@ do
         return rows
     end
     function tab.sameQuotes(a,b)return equal(a,b,0)end
+    function tab.recallQuestion(query)
+        local q=tostring(query or ""):lower():match("^%s*(.-)%s*$")
+        return tab.intent(q)=="once" or (tab.intent(q)=="auto" and
+            (q:match("^do you remember%s+")~=nil or q:match("^can you remember what%s+")~=nil or q:find("จำได้ไหม",1,true)~=nil))
+    end
+    function tab.emptyRecall(chat,session,outbound,query)
+        if not tab.recallQuestion(query) then return end
+        if session.otherChatQuotes and #session.otherChatQuotes>0 then return end
+        if session.globalSummary=="provided" or session.globalSummary=="excerpt" then return end
+        local q=query:lower()
+        local cross=q:find("other chat",1,true) or q:find("other tab",1,true) or q:find("แชทอื่น",1,true)
+        if not cross then
+            if session.olderUserQuotesNewestFirst and #session.olderUserQuotesNewestFirst>0 then return end
+            for i=1,#outbound-1 do
+                if outbound[i].role=="user" and tab.intent(outbound[i].content)~="once" then return end
+            end
+        end
+        local thai=q:find("[\224-\239]")~=nil
+        if chat.NoGlobalMemory then
+            return thai and "Global Memory ปิดอยู่ จึงไม่มีข้อมูลจากแชทอื่นที่ใช้ตอบคำถามนี้ได้" or "Global Memory is off. I have no other-chat evidence for this question."
+        end
+        return thai and "ยังไม่พบข้อมูลความจำที่ได้รับอนุญาตให้ใช้ตอบคำถามนี้" or "I don't have eligible memory evidence for this question."
+    end
     function tab.compactPrompt(chat,session,config)
         local policy=w.chatCore(true)
         if not policy then return end
@@ -6847,12 +6871,13 @@ do
         local d=meta and meta.MemoryDiagnostics
         if not d then return end
         d.payloadBytes=#payload
+        d.summaryBytes=meta.WorkspaceSections and meta.WorkspaceSections.Memory or 0
         d.delivery=query and "Query only" or url and "URL only" or d.selected==0 and "No cross-chat quotes"
             or payload:find("otherChatQuotes",1,true) and "Quotes in payload" or "Quotes missing"
     end
     function tab.report(d)
         return string.format("Recall · %s · %d tabs scanned · %d excluded · %d matched · %d selected\n%s · %d payload bytes · ~%d memory tokens",
-            d.mode,d.scanned,d.excluded,d.matched,d.selected,d.delivery or "Not encoded",d.payloadBytes or 0,math.ceil((d.memoryBytes or 0)/4))
+            d.mode,d.scanned,d.excluded,d.matched,d.selected,d.delivery or "Not encoded",d.payloadBytes or 0,math.ceil((d.memoryBytes or 0)/4))..string.format(" · %d summary bytes",d.summaryBytes or 0)
     end
     function tab.describe(id,chat,omitted,query,turns,outbound)
         local enabled=tab.allowed(chat) and api.ChatData[id]==chat
@@ -8933,7 +8958,7 @@ do
         local names={}
         for name in pairs(shapeTypes) do names[#names+1]=name end
         table.sort(names)
-        return "\nIMAGE BY LAYOUT: Match the requested count. Separate pictures use separate [[ARCSEN_NATIVE]] JSON [[/ARCSEN_NATIVE]] blocks in one reply, each an independent interactive-panel with one illustration in layout. For a scene keep its objects together. Interleave requested explanation or chart blocks in reading order. Use separate panel-local state and animation controls. Max 12 blocks total, 16384 bytes each, 440 geometry units combined. Simplify before writing and close each block before the next. Prefer one closed filled bezier silhouette for organic objects over overlapping circles. Align details and text to a shared local group, with explicit layers. Coordinates are logical viewBox units, never compensate for screen scale. Embed an illustration leaf in interactive-panel.layout (states:[] for static art). Fields: type, label (description), viewBox:[width,height], shapes:[...], optional when/style. Coordinates share viewBox units, x right/y down; use 0–1000 and stay in bounds. Shape types: "..table.concat(names,", ")..". Boxes/groups require x,y,width,height; optional rotation, scale, opacity, layer. Shape-specific fields: fill/stroke RGB and strokeWidth on solid boxes; rounded-rectangle radius; gradient fill and endColor; text text/textSize/fill, font (Gotham, GothamBold, SourceSans, SourceSansBold, Code, Arial, Roboto), textScaled, textWrapped, textXAlignment, textYAlignment, textDirection, textTruncate, lineHeight, textStroke RGB, textStrokeTransparency, textTransparency, backgroundColor RGB, backgroundTransparency, visible, richText (balanced b/i/u/s tags), anchorX/anchorY (0–1, x/y remain top-left), padding (0–40), gradientEndColor RGB and gradientRotation. Place label inside the target shape bounds using its local x,y,width,height, a higher layer than the background and textScaled:true if needed; do not place requested clothing text as a caption. Text accepts up to 480 UTF-8 bytes; icon icon/fill; image digit-only assetId/fill. capsule is a rounded Frame with full corner radius; circle requires equal width/height; ellipse uses a white PNG mask and bounded fallback; triangle-box is a stretchable upright white triangle mask, tint with fill and rotate to orient. Use triangle with three points for exact custom vertices. Images stretch to the requested dimensions; icons retain aspect ratio. group/layer use transparent Frame children in local group coordinates; keep children inside their declared bounds for animation. Default clip=false, optional clip at zero rotation. line needs two points, triangle exactly three, polygon 3–12, polyline/path 2–12; points are [x,y]. These support stroke/strokeWidth; fills on triangles, polygons and closed paths only, using antialiased local raster fill when available, bounded scan-strip fallback otherwise. For smooth outlines use bezier with points:[[x,y],...] and tangents:[[leftX,leftY,rightX,rightY],...] matching each point; signed offsets within -1000..1000, optional closed, stroke/strokeWidth. For filled freeform shapes use closed:true, fill and at least three bezier points. Opaque strokes use native Path2D when available, otherwise sampled segments. The client chooses the renderer; a successful descriptor does not prove engine API availability. No SVG or raw code. Max depth 3, 48 shapes, 192 Bezier control points, 220 bounded fallback units per illustration and 440 per response. Filled Bezier shapes reserve 24 fallback strips each; strokes reserve four segments per curve edge. Raster uses a separate bounded pixel budget. Prefer a few smooth filled curves over many fragmented pieces. Favor circles and rounded rectangles (1 unit each). Ellipses cost up to 33 units with their fallback. triangle-box costs 9 units including its fallback. For clean straight silhouettes prefer triangle-box, capsule, circle, and layered rectangles; use points for exact geometry. Compose detailed subjects from many purposeful layers, not a single symbolic blob. Do not substitute stock art. No scripts or remote image tools.\n"
+        return "\nIMAGE BY LAYOUT: Match the requested count. Separate pictures use separate [[ARCSEN_NATIVE]] JSON [[/ARCSEN_NATIVE]] blocks in one reply, each an independent interactive-panel with one illustration in layout. For a scene keep its objects together. Interleave requested explanation or chart blocks in reading order. Use separate panel-local state and animation controls. Max 12 blocks total, 16384 bytes each, 440 geometry units combined. Simplify before writing and close each block before the next. Prefer one closed filled bezier silhouette for organic objects over overlapping circles. Align details and text to a shared local group, with explicit layers. Coordinates are logical viewBox units, never compensate for screen scale. Embed an illustration leaf in interactive-panel.layout (states:[] for static art). Fields: type, label (description), viewBox:[width,height], shapes:[...], optional when/style. Coordinates share viewBox units, x right/y down; use 0–1000 and stay in bounds. Shape types: "..table.concat(names,", ")..". Boxes/groups require x,y,width,height; optional rotation, scale, opacity, layer. Shape-specific fields: fill/stroke RGB and strokeWidth on solid boxes; rounded-rectangle radius; gradient fill and endColor; text text/textSize/fill, font (Gotham, GothamBold, SourceSans, SourceSansBold, Code, Arial, Roboto), textScaled, textWrapped, textXAlignment, textYAlignment, textDirection, textTruncate, lineHeight, textStroke RGB, textStrokeTransparency, textTransparency, backgroundColor RGB, backgroundTransparency, visible, richText (balanced b/i/u/s tags), anchorX/anchorY (0–1, x/y remain top-left), padding (0–40), gradientEndColor RGB and gradientRotation. Place label inside the target shape bounds using its local x,y,width,height, a higher layer than the background and textScaled:true if needed; do not place requested clothing text as a caption. Text accepts up to 480 UTF-8 bytes; icon icon/fill; image digit-only assetId/fill. capsule is a rounded Frame with full corner radius; circle requires equal width/height; ellipse uses a white PNG mask and bounded fallback; triangle-box is a stretchable upright white triangle mask, tint with fill and rotate to orient. Use triangle with three points for exact custom vertices. Images stretch to the requested dimensions; icons retain aspect ratio. group/layer use transparent Frame children in local group coordinates; keep children inside their declared bounds for animation. Default clip=false, optional clip at zero rotation. line needs two points, triangle exactly three, polygon 3–12, polyline/path 2–12; points are [x,y]. These support stroke/strokeWidth; fills on triangles, polygons and closed paths only, using antialiased local raster fill when available, bounded scan-strip fallback otherwise. For smooth outlines use bezier with points:[[x,y],...] and tangents:[[leftX,leftY,rightX,rightY],...] matching each point; signed offsets within -1000..1000, optional closed, stroke/strokeWidth. For filled freeform shapes use closed:true, fill and at least three bezier points. Opaque strokes use native Path2D when available, otherwise sampled segments. The client chooses the renderer; a successful descriptor does not prove engine API availability. No SVG or raw code. Max depth 3, 48 shapes, 192 Bezier control points, 220 bounded fallback units per illustration and 440 per response. Filled Bezier shapes reserve 24 fallback strips each; strokes reserve four segments per curve edge. Raster uses a separate bounded pixel budget. Prefer a few smooth filled curves over many fragmented pieces. Favor circles and rounded rectangles (1 unit each). Ellipses cost up to 33 units with their fallback. triangle-box costs 9 units including its fallback. For clean straight silhouettes prefer triangle-box, capsule, circle, and layered rectangles; use points for exact geometry. Compose detailed subjects from many purposeful layers, not a single symbolic blob. Do not substitute stock art. For animal drawings, plan distinct proportions: head, muzzle/nose, ears, eyes and coat markings; for a full body add torso, legs and a tail appropriate to the species. Use layered shapes with intentional overlap; distinguish pointed fox ears and long narrow muzzle, broader wolf muzzle and fur, and the rounder feline muzzle with whiskers. Keep anatomy readable at thumbnail size. Avoid abstract repeated circles or flames as a stand-in. No scripts or remote image tools.\n"
     end
     function art.raiseGlobalOverlay(root,base)
         local collector=root:FindFirstAncestorWhichIsA("LayerCollector")
@@ -24873,6 +24898,10 @@ loc.API.DrawMessage=function(chatID,index,message)
     entry.pending=false
     entry.body=body
     body:SetAttribute("ArcsenViewMessageIndex",index)
+    local page=w.hereWindow
+    if page and page.id==id and page.orderBase then
+        body.LayoutOrder=page.order(index)
+    end
     if tracking then
         trace.serial+=1
         body:SetAttribute("ArcsenDebugRoot",trace.serial)
@@ -25001,7 +25030,7 @@ loc.API.CreateChatScrollController=function(frame,layout,heartbeat,view)
             if liveTail or math.abs(difference)<=1 then controller.cancel() end
         end)
     end
-    function controller.viewportChanging()
+    function controller.viewportChanging(prepending)
         if viewportPending then return end
         local nextScale=scale()
         local scaled=nextScale~=rememberedScale
@@ -25014,7 +25043,7 @@ loc.API.CreateChatScrollController=function(frame,layout,heartbeat,view)
             if not frame.Parent or liveEpoch~=epoch or liveID~=id then return end
             if controller.following and not (request and request.mode~="bottom") then
                 controller.seek("bottom")
-            elseif scaled and not request and anchor and anchor.node.Parent==frame and anchor.epoch==epoch and anchor.id==id then
+            elseif (scaled or prepending) and not request and anchor and anchor.node.Parent==frame and anchor.epoch==epoch and anchor.id==id then
                 controller.seek("anchor",anchor)
             end
         end)
@@ -25045,7 +25074,8 @@ do
         queued=true
         task.defer(function()
             queued=false
-            if not c_scr.Parent or loc.API.ChatScrollMounting then return end
+            local page=loc.API.Workspace.hereWindow
+            if not c_scr.Parent or (loc.API.ChatScrollMounting and not (page and page.progressive)) then return end
             local scale=loc.API.LayoutUnits and loc.API.LayoutUnits.scale(c_scr) or 1
             local height=math.max(0,math.ceil(layout.AbsoluteContentSize.Y/scale))
             local size=c_scr.CanvasSize
@@ -26296,6 +26326,9 @@ end
 -- History is never truncated. Only the current page owns Roblox rows.
 loc.API.HereWindow=function(id,first,last,live,rows,refresh)
     local window={id=id,first=first,last=last,live=live}
+    function window.order(index)
+        return (window.orderBase or 0)+2*(index-(window.orderFirst or first)+1)
+    end
     function window.advance(index,follow)
         if index<=window.last then return false end
         if not window.live or (not follow and index-window.first>=120) then
@@ -26462,7 +26495,16 @@ loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
         end
     end
     local visualSliceStart=os.clock()
-    for renderIndex=first,last do
+    local reverse=latest and not requestedEnd and (activeTabChanged or scrollToBottom or shouldFollow) and #(targetChat.TimeMarkers or {})==0
+    local page=w.hereWindow
+    if page then
+        page.orderBase=#(targetChat.TimeMarkers or {})==0 and loc.ChatRenderLayoutIndex or nil
+        page.orderFirst=first
+        page.progressive=reverse
+        if reverse then scroll.following=true end
+    end
+    for step=first,last do
+        local renderIndex=reverse and (last-(step-first)) or step
         if w.renderEpoch~=epoch or loc.API.ActiveChatID~=targetID then return end
         local renderMessage=list[renderIndex]
         if not renderMessage then break end
@@ -26482,6 +26524,9 @@ loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
                 "New message", "New message", "Center", true, 115, 190, 255, nil,
                 {NoCounter = true, IsNewMessageMarker = true}
             )
+            if page and page.orderBase and loc.API.NewMessageMarkerState.Frame then
+                loc.API.NewMessageMarkerState.Frame.LayoutOrder=page.order(math.max(first,loc.API.PendingMarkerIndex))-1
+            end
         end
         local body=loc.API.DrawMessage(targetID,renderIndex,renderMessage)
         if w.renderEpoch~=epoch or loc.API.ActiveChatID~=targetID then
@@ -26497,7 +26542,12 @@ loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
         end
         -- Yield only between completed rows, preserving the existing
         -- epoch guard if the selected view changes while rendering history.
-        if renderIndex<last and os.clock()-visualSliceStart>=0.008 then
+        local budget=here and 0.003 or 0.008
+        if step<last and os.clock()-visualSliceStart>=budget then
+            if page and page.progressive then
+                loc.API.CommitChatCanvas()
+                if scroll.following then scroll.seek("bottom") else scroll.viewportChanging(true) end
+            end
             task.wait()
             if w.renderEpoch~=epoch or loc.API.ActiveChatID~=targetID then return end
             visualSliceStart=os.clock()
@@ -26509,7 +26559,7 @@ loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
         local stop=#list
         for i=math.max(last+1,stop-119),stop do
             if w.renderEpoch~=epoch or loc.API.ActiveChatID~=targetID then return end
-            if w.hereWindow.advance(i,true) then loc.API.DrawMessage(targetID,i,list[i]) end
+            if w.hereWindow.advance(i,not reverse or scroll.following) then loc.API.DrawMessage(targetID,i,list[i]) end
         end
     end
     if loc.API.ChatData[loc.API.ActiveChatID].Busy then
@@ -26520,7 +26570,9 @@ loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
             live.root.LayoutOrder=2147483646
         end
     end
+    if page and page.orderBase then loc.ChatRenderLayoutIndex=math.max(loc.ChatRenderLayoutIndex,page.order(page.last)) end
     if loc.API.ChatLocalTools then loc.API.ChatLocalTools.mount() end
+    if page then page.progressive=false end
     loc.API.ChatScrollMounting=false
     loc.API.CommitChatCanvas()
     loc.API.GhostTrace.audit()
@@ -26529,6 +26581,8 @@ loc.API.RenderChat = function(chatID, scrollToBottom, requestedEnd)
         scroll.seek("match",matchedBody,true)
     elseif requestedEnd then
         scroll.seek("top",nil,true)
+    elseif reverse then
+        if scroll.following then scroll.seek("bottom",nil,true) else scroll.viewportChanging(true) end
     elseif latest and scrollToBottom then
         scroll.seek("bottom",nil,true)
     elseif activeTabChanged or ((scrollToBottom==true or hasNewMessages) and shouldFollow) then
@@ -29073,15 +29127,29 @@ do
     end
     function recovery.fillPictures(original,entries,meta,config,live)
         local names=meta.PictureSubjects
-        if not names or not entries or #entries==0 or #entries>=#names or meta.RecoveryAttempt
+        if not names or not entries or #entries==0 or meta.RecoveryAttempt
             or meta.AttachmentCount~=0 or meta.WorkspaceRetry or meta.diagnosticRetry
             or meta.NativeIntent~="illustration" or meta.ExpectsChatUI or meta.VisualText
             or meta.WebSearchResults or meta.PublicURL or meta.NativeQuery or not live() then return end
-        local missing,existing=recovery.pictureBatch(entries,names)
-        if not missing or #missing==0 or #missing>2 then return end
+        local valid,damaged,proseEntries={},{},{}
+        for _,entry in ipairs(entries) do
+            if entry.displayProse and not entry.issue and not entry.parseIssue then
+                proseEntries[#proseEntries+1]=entry
+            elseif entry.issue or entry.parseIssue then
+                if entry.displayProse or not entry.token then return end
+                damaged[#damaged+1]=entry
+            else valid[#valid+1]=entry end
+        end
+        if #valid==0 or #valid+#damaged>#names then return end
+        local missing,existing=recovery.pictureBatch(valid,names)
+        if not missing or #missing==0 or #missing>2 or #damaged>#missing then return end
+        local used=0
+        for _,entry in pairs(existing) do used+=entry.parts[1].panel and entry.parts[1].panel.geometry or 0 end
+        local spare=440-used
+        if spare<#missing then return end
         local base=api.NativeResponsePrompt:gsub("Keep the required state marker first%. ","",1)
         local prompt=base..api.NativeSchema.layoutGuide()..api.NativeIllustration.guide()
-            .."\nComplete ONLY the missing pictures. Return "..#missing.." separate Native blocks, one static interactive-panel per supplied title, exact title, states=[], layout.type=group containing one illustration. Keep each under 12 shapes. No prose, scripts, state markers, tools or downloads."
+            .."\nComplete ONLY the missing pictures. Return "..#missing.." separate Native blocks, one static interactive-panel per supplied title, exact title, states=[], layout.type=group containing one illustration. Use recognizable silhouettes with well-positioned details. Prefer 12–24 simple low-cost shapes where useful, fewer for simple subjects. Maximum remaining geometry: "..spare.." total, aim for "..math.min(220,math.floor(spare/#missing)).." units per missing picture. No prose, scripts, state markers, tools or downloads."
         local request=table.clone(config)
         request.Token=math.min(tonumber(request.Token) or 4096,4096)
         meta.RecoveryAttempt=1
@@ -29106,6 +29174,11 @@ do
         local left,added=recovery.pictureBatch(extra,missing)
         if not left or #left~=0 then return end
         local merged,replacements=original,{}
+        for _,entry in ipairs(damaged) do
+            local at,last=merged:find(entry.token,1,true)
+            if not at or merged:find(entry.token,last+1,true) then return end
+            merged=merged:sub(1,at-1)..merged:sub(last+1)
+        end
         local before={}
         for i,name in ipairs(names) do
             if existing[name] then
@@ -29127,6 +29200,7 @@ do
             end
         end
         if #before>0 then merged..="\n"..table.concat(before,"\n") end
+        for _,entry in ipairs(proseEntries) do replacements[#replacements+1]=entry end
         local spec,prose,failure,issue=api.ResolveUIResponse(merged,info,meta,replacements)
         if spec or failure or issue then return end
         return {prose=prose,protected=replacements}
@@ -29490,9 +29564,9 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
     loc.API.SetChatState(chatID, "Normal")
     if not preparing() then return false end
     local recallOnly=responseRoute=="Standard" and not loc.API.VisualIntent.proseOnly(intentAnalysis) and not imageTurn and not nativeIntent and not sceneIntent
-        and not expectsGenerativeUI and not manualRetry and not workspaceRetry and loc.API.TabMemory.intent(routeText)=="once"
-        and loc.API.WebTurn.get(startingChat)=="Off" and routeMessage and (routeMessage.attachmentCount or 0)==0
-        and not loc.API.RequestEditorTarget
+        and not expectsGenerativeUI and not manualRetry and not workspaceRetry and loc.API.TabMemory.recallQuestion(routeText)
+        and loc.API.WebTurn.get(startingChat)~="Search" and routeMessage and (routeMessage.attachmentCount or 0)==0
+        and not loc.API.RequestEditorTarget and not routeText:find("://",1,true)
     local outbound,contextBytes,omitted=loc.API.Workspace.context(startingChat,userIndex,loc.API.ComposeUserContent,recallOnly and 6000 or nil)
     local session=loc.API.TabMemory.describe(chatID,startingChat,omitted,routeText,math.max(0,#outbound-1),outbound)
     session.visualTask=loc.API.VisualIntent.memory(startingChat,intentAnalysis,omitted)
@@ -29504,9 +29578,9 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
     local memory=loc.API.TabMemory
     if not startingChat.NoGlobalMemory and not memory.summaryAllowed(loc.API.GlobalMemory) then session.globalSummary="withheld" end
     local approvedQuotes=memory.consume(routeMessage,session.model)
-    session.inspectOtherChats=memory.inspect(startingChat)
+    session.inspectOtherChats=not startingChat.NoGlobalMemory and memory.inspect(startingChat)
     session.recallRequest=memory.allowed(startingChat) and not startingChat.NoGlobalMemory and memory.intent(routeText)=="once" or false
-    local diagnostics={mode=not memory.allowed(startingChat) and "Disabled" or (manualRetry or workspaceRetry) and "Retry excluded"
+    local diagnostics={mode=(not memory.allowed(startingChat) or startingChat.NoGlobalMemory) and "Disabled" or (manualRetry or workspaceRetry) and "Retry excluded"
         or memory.intent(routeText)=="local" and "Current only" or session.recallRequest and "Once"
         or session.inspectOtherChats and "Auto" or "Off",scanned=0,excluded=0,matched=0,selected=0}
     startingChat.MemoryDiagnostics=diagnostics
@@ -29524,7 +29598,9 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
     if recallOnly then
         local compact,parts=memory.compactPrompt(startingChat,session,startingChat.RequestConfig)
         if compact then startingChat.RequestSystemPrompt=compact;sections=parts end
+        session.globalSummary=(sections.Memory or 0)>0 and (session.globalSummary=="excerpt" and "excerpt" or "provided") or (session.globalSummary=="withheld" and "withheld" or startingChat.NoGlobalMemory and "off" or "empty or unavailable")
     end
+    local emptyRecall=recallOnly and memory.emptyRecall(startingChat,session,outbound,routeText) or nil
     diagnostics.memoryBytes=#s.HttpService:JSONEncode({older=session.olderUserQuotesNewestFirst,other=session.otherChatQuotes,visualTask=session.visualTask})+(sections.Memory or 0)
     if not recallOnly then session.capabilities=loc.API.imageCapabilities(startingChat,imageTurn,responseRoute=="Native" or sceneIntent~=nil) end
     if session.recallRequest and not startingChat.NoSessionMemory then
@@ -29585,7 +29661,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         ModifyFileMode = tostring(loc.API.ModifyFileMode or "Don't"),
         AllFileAccessMode = tostring(loc.API.AllFileAccessMode or "Don't"),
         FileDownloadMode = tostring(loc.API.FileDownloadMode or "Don't (Only Image)"),
-        WebChoice = (workspaceRetry or manualRetry or expectsGenerativeUI or sceneIntent or nativeIntent or responseRoute=="Native" or loc.API.VisualIntent.proseOnly(intentAnalysis)) and "Off" or loc.API.WebTurn.get(startingChat),
+        WebChoice = (recallOnly or workspaceRetry or manualRetry or expectsGenerativeUI or sceneIntent or nativeIntent or responseRoute=="Native" or loc.API.VisualIntent.proseOnly(intentAnalysis)) and "Off" or loc.API.WebTurn.get(startingChat),
         WebSearchMode = tostring(loc.API.WebSearchMode or "Don't"),
         EditorFileName = type(loc.API.RequestEditorTarget) == "table" and tostring(loc.API.RequestEditorTarget.name or "") or "",
         EditorWantsChange = loc.API.RequestEditorWantsChange == true,
@@ -29630,7 +29706,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         if names then
             contract..=" Use these exact panel titles in order (one subject per title): "..s.HttpService:JSONEncode(names).."."
         end
-        contract..=" Budget roughly "..math.floor(440/count).." geometry units per picture. Reduce detail equally to fit all pictures in the output budget. Check the final count."
+        contract..=" Aim for "..math.floor(440/count).." geometry units per picture (440 total, 220 max per picture). Plan each silhouette first. Use low-cost circles, capsules, rounded rectangles, triangle-box, and short closed outlines. Reduce background decoration before subject features. Close and check each JSON object and marker before writing the next. Use compact JSON and aim to share the output token budget evenly. Check the final count."
         startingChat.RequestSystemPrompt..=contract
         sections.Native+=#contract
     end
@@ -29748,7 +29824,13 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
             end
         end
         local responseOK,responseText,responseInfo
-        if localMotion then
+        if emptyRecall then
+            diagnostics.delivery="Local: no eligible memory · no API request"
+            diagnostics.payloadBytes=0
+            requestMeta.RecoveryLimit=0
+            requestMeta.LocalMemoryReply=true
+            responseOK,responseText,responseInfo=true,emptyRecall,{localMemory=true}
+        elseif localMotion then
             requestMeta.LocalArtworkTransform=true
             requestMeta.RecoveryLimit=0
             loc.API.RequestStage(requestMeta,"Local artwork transform")
@@ -29933,7 +30015,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         if requestMeta.RecoveryLimit>0 and (uiTurn() or nativeProtected) and loc.API.ActiveChatID==chatID then
             local _,_,errorText,diagnostic,preservable=loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeProtected)
             local blocked=type(responseInfo)=="table" and loc.API.IsProviderRefusal(responseInfo.finishReason)
-            if errorText and not blocked and diagnostic and diagnostic.code=="NATIVE_COUNT" then
+            if errorText and not blocked and diagnostic and (diagnostic.code=="NATIVE_COUNT" or (requestMeta.PictureSubjects and preservable)) then
                 local function live()
                     return current() and loc.API.ActiveChatID==chatID and loc.IsArcsenChatOpen()
                         and loc.API.ChatPreferences.NewAIResponse==true and loc.API.RenderPolicy.enabled("Illustrations")
@@ -29943,7 +30025,9 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
                 requestMeta.Recovering=false
                 if not current() then return end
                 if ok and live() then recovered=result end
-            elseif errorText and not blocked then
+            end
+            if errorText and not blocked and not recovered and not requestMeta.RecoveryAttempt
+                and not (diagnostic and diagnostic.code=="NATIVE_COUNT") then
                 local validate,native=loc.API.UIRecovery.prepare(responseText,nativeProtected,requestMeta)
                 if validate then
                     requestMeta.Recovering=true
@@ -30157,7 +30241,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
             local images=loc.API.ParsedImageSources
             parsedMessages={{text=#images>0 and "Wikimedia Commons" or ("Image search · "..reason),imageSources=images,downloads={}}}
         end
-        if not offer and not spec and not nativeProtected and not isDisplayOnlyResponse and not manualRetry and not workspaceRetry
+        if not requestMeta.LocalMemoryReply and not offer and not spec and not nativeProtected and not isDisplayOnlyResponse and not manualRetry and not workspaceRetry
             and loc.API.ReplyQuality.echo(startingChat.Messages,userIndex,parsedMessages) then
             loc.API.FailGeneration(chatID,runID,userIndex,"The provider repeated the previous answer. No extra request was sent. Retry to request a different answer.")
             return
@@ -30364,7 +30448,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
             loc.API.SetThinkingStatus(chatID, (partialFailure and "Partial response" or "Completed") .. " · " .. string.format("%.1f", loc.API.ChatData[chatID].ThinkingDuration or 0) .. "s")
             loc.API.ClearThinkingStatus(3)
         end
-        if requestMeta.PublicURL~=loc.API.Portrait.url and not startingChat.IsDraft and not requestMeta.LimitKind and not loc.API.ChatData[chatID].TitleGenerated
+        if not requestMeta.LocalMemoryReply and requestMeta.PublicURL~=loc.API.Portrait.url and not startingChat.IsDraft and not requestMeta.LimitKind and not loc.API.ChatData[chatID].TitleGenerated
             and not (intentAnalysis and intentAnalysis.mode=="clarify-subject") then
             loc.API.ChatData[chatID].TitleGenerated = true
             if #loc.API.ChatData[chatID].Messages > 0 then
@@ -33065,7 +33149,7 @@ do
             if savePending then dirtyCount=count;return end
             savePending=true
             -- Coalesce a long session without resetting the timer for each arrival.
-            task.delay(math.clamp(count/480,0.25,2),function()
+            task.delay(math.clamp(count/480,0.25,3),function()
                 dirtyCount=nil
                 if not loc.API.PolicyReadOnly then
                     local ok=pcall(loc.API.SaveChats,"HereChat")
@@ -33146,6 +33230,9 @@ do
                         marker.Shown=true
                         loc.API.PendingNewMessageMarkers[chatID]=nil
                         marker.Frame=meg("New message","New message","Center",true,115,190,255,nil,{NoCounter=true,IsNewMessageMarker=true})
+                        if window and window.orderBase and marker.Frame then
+                            marker.Frame.LayoutOrder=window.order(#chatData.Messages)-1
+                        end
                     end
                     loc.API.DrawMessage(chatID, #chatData.Messages, record)
                     loc.API.CommitChatCanvas()
@@ -35127,6 +35214,27 @@ do
     local revision=0
     function playlist.revision()return revision end
     playlist.MAX=16
+    function playlist.validAudio(volume,speed)
+        return type(volume)=="number" and volume==volume and volume>=0 and volume<=1
+            and type(speed)=="number" and speed==speed and speed>=0 and speed<math.huge
+    end
+    function playlist.validateValues(percent,rate)
+        if type(percent)~="number" or not playlist.validAudio(percent/100,rate) then
+            return false,"Volume: 0–100%; playback: a supported nonnegative number."
+        end
+        local probe
+        local ok,actualVolume,actualRate=pcall(function()
+            probe=Instance.new("Sound")
+            probe.Volume=percent/100;probe.PlaybackSpeed=rate
+            return probe.Volume,probe.PlaybackSpeed
+        end)
+        if probe then pcall(function()probe:Destroy()end)end
+        if not ok or not playlist.validAudio(actualVolume,actualRate)
+            or math.abs(actualVolume-percent/100)>1e-6 or math.abs(actualRate-rate)>math.max(1e-6,math.abs(rate)*1e-6) then
+            return false,"Value outside the engine-supported range."
+        end
+        return true,actualVolume,actualRate
+    end
     local function trackOf(id,title)
         id=loc.CharacterArt.assetID(id)
         if not id or type(title)~="string" or #title>144 or title:find("[%c|;]") then return nil end
@@ -35676,9 +35784,9 @@ do
         if not isArray(raw.Playlists,1) or #raw.Playlists~=1 or type(raw.Playlists[1])~="table"
             or raw.Playlists[1].Name~="Default" or not playlist.validateSnapshot(raw.Playlists[1].Tracks) then return false,"Invalid playlist." end
         local settings=raw.AudioSettings
-        local function finiteNumber(v,min,max)return type(v)=="number" and v==v and v>=min and v<=max end
-        if type(settings)~="table" or not finiteNumber(settings.Volume,0,0.5)
-            or not finiteNumber(settings.PlaybackSpeed,0.5,2) or type(settings.Loop)~="boolean" then return false,"Invalid audio settings." end
+        if type(settings)~="table" or not playlist.validAudio(settings.Volume,settings.PlaybackSpeed)
+            or type(settings.Loop)~="boolean" then return false,"Invalid audio settings." end
+        if not playlist.validateValues(settings.Volume*100,settings.PlaybackSpeed) then return false,"Unsupported audio settings." end
         -- All validations completed. No playback starts on restore.
         local audio=loc.API.NativeAudioSession
         if audio then audio.stop("Saved asset library restored.")end
@@ -37892,15 +38000,17 @@ do
         message=reason or "Stopped."
         notify()
     end
+    audio.validateValues=playlist.validateValues
     function audio.setValues(percent,rate)
-        if not finite(percent) or percent<0 or percent>50 or not finite(rate) or rate<0.5 or rate>2 then
-            return false,"Volume: 0–50%; playback: 0.5–2x."
-        end
-        volume=percent/100;speed=rate;playlist.volume=volume;playlist.speed=speed;if playlist.persist then playlist.persist()end
+        local ok,v,r=audio.validateValues(percent,rate)
+        if not ok then return false,v end
         if sound then
-            local ok=pcall(function()sound.Volume=volume;sound.PlaybackSpeed=speed end)
-            if not ok then audio.stop("Audio settings could not be applied.");return false,"Audio settings unavailable." end
+            local applied=pcall(function()sound.Volume=v;sound.PlaybackSpeed=r end)
+            if not applied then audio.stop("Audio settings could not be applied.");return false,"Audio settings unavailable." end
         end
+        volume,speed=v,r
+        playlist.volume=volume;playlist.speed=speed
+        if playlist.persist then playlist.persist()end
         notify();return true
     end
     function audio.setLoop(value)
@@ -37984,6 +38094,22 @@ do
     end)
 end
 
+-- Scale-only loudness bars. A missed frame contributes at most one real sample.
+loc.API.AudioWave={
+    Interval=0.03, XScale=0.015, Amplitude=0.85, Spacing=0.65, UIScale=1,
+}
+do
+    local wave=loc.API.AudioWave
+    wave.Count=math.floor(1/wave.XScale)
+    function wave.advance(elapsed,dt)
+        local total=elapsed+math.max(0,math.min(dt,0.25))
+        if total<wave.Interval then return total,false end
+        return total%wave.Interval,true
+    end
+    function wave.amplitude(loudness)
+        return math.clamp(math.sqrt(math.max(0,loudness)/500),0,1)*wave.Amplitude
+    end
+end
 -- Native audio views subscribe to the shared session; no automatic playback.
 loc.API.BuildAudioAssetPlayer=function(frame,chatMode,viewState)
     ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
@@ -38022,15 +38148,19 @@ loc.API.BuildAudioAssetPlayer=function(frame,chatMode,viewState)
     fill.Name="AudioProgressFill";fill.BackgroundColor3=Color3.fromRGB(102,199,226)
     fill.Size=UDim2.new(0,0,1,0);fill.Active=false;fill.Interactable=false;fill.Parent=progress;Corner(0,5,fill)
     local bars,history={},{}
-    local sampleCount,barWidth=30,0.42/30
+    local wave=loc.API.AudioWave
+    local sampleCount,barWidth=wave.Count,wave.XScale*(1-wave.Spacing)
+    local meterScale=Instance.new("UIScale");meterScale.Scale=wave.UIScale;meterScale.Parent=meter
+    local sampleHead,elapsedStatus=0,0
     for i=1,sampleCount do
         local bar=Instance.new("Frame")
         bar.Name="LoudnessSample";bar.BorderSizePixel=0;bar.BackgroundColor3=Color3.fromRGB(102,199,226)
-        bar.AnchorPoint=Vector2.new(0.5,0.5);bar.Position=UDim2.new((i-0.5)/sampleCount,0,0.5,0)
+        bar.AnchorPoint=Vector2.new(0.5,0.5);bar.Position=UDim2.new((i-0.5)*wave.XScale,0,0.5,0)
         bar.Size=UDim2.new(barWidth,0,0,0);bar.Active=false;bar.Interactable=false
         bar.Parent=meter;bars[i]=bar;history[i]=0
     end
     local function clearMeter()
+        sampleHead=0;elapsedSample=0;elapsedStatus=0
         for i,bar in ipairs(bars) do history[i]=0;bar.Size=UDim2.new(barWidth,0,0,0)end
     end
     local function stopBeat()
@@ -38085,7 +38215,7 @@ loc.API.BuildAudioAssetPlayer=function(frame,chatMode,viewState)
     local options=nativeUI.row(frame,"AudioControls",{
         {"Audio volume","Volume",function()
             if not allowed() then return end
-            local state=audio.snapshot();audio.setValues(cycle(state.volume*100,{0,10,25,50}),state.speed)
+            local state=audio.snapshot();audio.setValues(cycle(math.floor(state.volume*100+.5),{0,10,25,50,75,100}),state.speed)
         end},
         {"Playback speed","Speed",function()
             if not allowed() then return end
@@ -38097,8 +38227,8 @@ loc.API.BuildAudioAssetPlayer=function(frame,chatMode,viewState)
         if allowed() then audio.setLoop(not audio.snapshot().loop)end
     end)
     loopButton.Size=UDim2.new(1,0,0,34)
-    rows.volume=makeRow(frame,nil,"Volume (%)",false,false,"",false,true,"0–50",nil)
-    rows.speed=makeRow(frame,nil,"Playback speed (x)",false,false,"",false,true,"0.5–2",nil)
+    rows.volume=makeRow(frame,nil,"Volume (%)",false,false,"",false,true,"0–100",nil)
+    rows.speed=makeRow(frame,nil,"Playback speed (x)",false,false,"",false,true,"Enter speed (x)",nil)
     local feedback=Instance.new("TextLabel")
     feedback.Name="AudioInputFeedback";feedback.Size=UDim2.new(1,0,0,26);feedback.BackgroundTransparency=1
     feedback.TextColor3=Color3.fromRGB(255,181,111);feedback.TextWrapped=true;feedback.TextSize=13;feedback.Visible=false;feedback.Parent=frame
@@ -38171,16 +38301,20 @@ loc.API.BuildAudioAssetPlayer=function(frame,chatMode,viewState)
     end
     local function sample(dt)
         if not visible() then stopBeat();return end
-        elapsedSample+=math.min(math.max(dt,0),0.25)
-        if elapsedSample<0.08 then return end
-        elapsedSample=0
+        local due
+        elapsedSample,due=wave.advance(elapsedSample,dt)
+        if not due then return end
         local state=audio.snapshot()
         if not state.requested or not state.id then stopBeat();return end
-        update(state)
-        -- Actual loudness history, not a frequency spectrum. Nonlinear gain exposes quiet audio.
-        local value=state.playing and math.clamp(math.sqrt(math.max(0,state.loudness)/500),0,1) or 0
-        table.remove(history,1);history[#history+1]=value
-        for i,bar in ipairs(bars) do bar.Size=UDim2.new(barWidth,0,history[i],0)end
+        -- Text/transport refresh is independent of the visual sample rate.
+        elapsedStatus+=wave.Interval
+        if elapsedStatus>=0.12 then elapsedStatus=0;update(state) end
+        local value=state.playing and wave.amplitude(state.loudness) or 0
+        sampleHead=sampleHead%sampleCount+1;history[sampleHead]=value
+        for i,bar in ipairs(bars) do
+            local height=history[(sampleHead+i-1)%sampleCount+1]
+            if math.abs(bar.Size.Y.Scale-height)>0.002 then bar.Size=UDim2.new(barWidth,0,height,0) end
+        end
     end
     local playlistRevision=playlist.revision()
     local function sync()

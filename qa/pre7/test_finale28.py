@@ -9,6 +9,8 @@ def part(a,b):
 suite=r'''
 local api,tab,w,v,recovery={},{},{},{},{}
 local loc={API=api}
+local ver={sion="-pre.QA"}
+local function warn(...)end
 local n=0
 local function check(x) n+=1;assert(x,"case "..n) end
 local s={HttpService={}}
@@ -190,6 +192,42 @@ check(not run(q13,apple,banana,"banana","off"))
 count=18 -- 216 units per panel, so two fit and three overflow.
 check(run(q13,apple,banana,"banana")==apple.."\n"..banana)
 check(not run(q14,fox.."\n"..cat,wolf,"wolf"))
+-- One malformed panel between valid siblings, with protected whitespace.
+api.GenerationTrace.json=function(_,_)return {code="JSON_SYNTAX",stage="JSON Syntax"}end
+api.GenerationTrace.native=function(_,issue)return {code=issue.code,stage="Marker extraction"}end
+api.GenerationTrace.format=function(issue)return issue.code end
+count=1
+local broken='[[ARCSEN_NATIVE]]{"type":"interactive-panel", "title":"wolf", ]}[[/ARCSEN_NATIVE]]'
+local original=fox.."\n"..broken.."\n"..cat
+local function namedRepair(answer)
+    local meta={NativeIntent="illustration",PictureCount=3,PictureSubjects=names(q14),NativeResponseEnabled=true,AttachmentCount=0}
+    local raw,entries=api.ProtectNativeResponse(original,{finishReason="STOP"})
+    local _,_,err,issue,keep=api.ResolveUIResponse(raw,{},meta,entries)
+    assert(err and keep and issue)
+    local calls=0
+    api.Request=function(msg,guide,_,owner,purpose)
+        calls+=1
+        check(msg[1].content=="Draw separately: wolf" and owner==meta and purpose=="UI recovery")
+        check(guide:find("Maximum remaining geometry: 406",1,true)~=nil)
+        if not answer then error("503")end
+        return answer,{finishReason="STOP"}
+    end
+    local fixed=recovery.fillPictures(raw,entries,meta,{Token=4096},function()return true end)
+    check(calls==1 and not meta.Recovering and meta.RecoveryAttempt==1)
+    if not fixed then
+        local retained=api.RestoreNativeResponse(raw,entries)
+        check(retained:find(fox,1,true) and retained:find(cat,1,true))
+        return
+    end
+    local rendered=api.RestoreNativeResponse(fixed.prose,fixed.protected)
+    check(rendered:find(fox,1,true) and rendered:find(wolf,1,true) and rendered:find(cat,1,true))
+    check(not rendered:find("ARCSEN_NATIVE_DATA_PLACEHOLDER",1,true) and not rendered:find("JSON Extraction",1,true))
+    check(rendered:find(fox,1,true)<rendered:find(wolf,1,true) and rendered:find(wolf,1,true)<rendered:find(cat,1,true))
+    return true
+end
+check(namedRepair(wolf))
+check(not namedRepair(nil))
+check(not namedRepair(cat))
 local task={wait=function()end,spawn=function(fn)fn()end}
 local function ding()end
 local persisted
