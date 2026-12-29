@@ -124,11 +124,25 @@ check(caps.nativeLayout and not caps.illustrations)
 check(not api.ShouldSearchImages("Sketch a picture of a fox"))
 check(api.ShouldSearchImages("Find a photo of a fox"))
 print(n,"prompt routing and assembly checks passed")
-local priorCount=n
 art=true;chart=true;images=true
 api.ChatPreferences.NewAIResponse=true
 api.ChatData.a={Messages={}}
 local vis=api.VisualIntent
+do
+    local before=n
+    for _,persona in ipairs({"Default","Literally Friend"}) do
+        w.personal.Personality=persona
+        for _,query in ipairs({"Draw two separate images of an apple and a banana","Draw three separate pictures of a fox, wolf and cat"}) do
+            route(query,"Native","illustration")
+            check(not api.ShouldSearchImages(query))
+            local prompt,sections=api.BuildSystemPrompt("a",query)
+            check(sections.Native and has(prompt,"IMAGE BY LAYOUT"))
+        end
+    end
+    w.personal.Personality="Default"
+    print(n-before,"Pre.7.28 Android prompt routing fixture checks passed")
+end
+local priorCount=n
 local function result(text,routeName,kind,mode,index,chatID)
     local r,_,_,scene,k,analysis=api.GetResponseRoute(chatID or "a",text,index)
     check(r==routeName,text.." route "..r)

@@ -70,7 +70,7 @@ api.EnsureHereChatTab=function()return "here" end
 api.DrawMessage=function()drawn+=1 end
 api.CommitChatCanvas=function()commits+=1 end
 api.PendingNewMessageMarkers={}
-''' + part('        local savePending=false\n        local function queueHereSave','        commandCore.setOutput(')+r'''
+''' + part('        local dirtyCount\n        local savePending=false\n        local function queueHereSave','        commandCore.setOutput(')+r'''
 for i=1,12 do api.AppendHereChatMessage("test",{displayName="fixture"}) end
 check(#api.ChatData.here.Messages==12 and drawn==12 and commits==12)
 check(saves==0 and delayed==1)
@@ -79,6 +79,22 @@ check(saves==1)
 api.ActiveChatID="regular"
 api.AppendHereChatMessage("background",{})
 check(drawn==12 and commits==12)
+-- Incoming messages while a sliced write yields require a second flush.
+local serial=delayed
+api.SaveChats=function(reason)
+    check(reason=="HereChat")
+    saves+=1
+    if saves==2 then api.AppendHereChatMessage("mid-write",{}) end
+end
+pending()
+check(saves==2 and delayed==serial+1)
+pending()
+check(saves==3 and delayed==serial+1)
+api.PolicyReadOnly=true
+queueHereSave(5000)
+pending()
+check(saves==3)
+api.PolicyReadOnly=false
 local request,waits
 api.ResponseGuard={RequestSeconds=30,HTTPAttemptLimit=9}
 api.CheckRequestAlive=function(meta)assert(not meta.Cancelled)end
