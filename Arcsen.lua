@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.7.28-p3 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.7.28-p4 ",
 	channel = "Development",
 	logs = [[
+(Pre: 30/12/2026) Pre.7.28 patch 4: targeted picture recovery, Settings and mobile controls. QA only.
 (Pre: 30/12/2026) Pre.7.28 FINALE stabilization patch 3: inline Native failure details and responsive compact panels. QA only.
 (Pre: 30/12/2026) Pre.7.28 FINALE stabilization patch 2: model-selected memory tools, preview and scoped consent, bounded follow-up. QA only.
 (Pre: 30/12/2026) Pre.7.28 FINALE stabilization patch 1: recall evidence, multi-picture repair, frame-budget HereChat and Audio controls. QA only.
@@ -4082,6 +4083,7 @@ do
     local index=loc.SettingsIndex
     local bar=Instance.new("Frame")
     bar.Name="SettingsSearchBar"
+    bar.ZIndex=1
     bar.Size=UDim2.new(1,-8,0,25)
     bar.Position=UDim2.fromOffset(4,0)
     bar.BackgroundColor3=Color3.fromRGB(42,50,65)
@@ -4104,6 +4106,7 @@ do
     searchIcon(bar,16).Position=UDim2.fromOffset(5,4)
     local box=Instance.new("TextBox")
     box.Name="SearchSettings"
+    box.ZIndex=1
     box.Size=UDim2.new(1,-34,1,0)
     box.Position=UDim2.fromOffset(25,0)
     box.BackgroundTransparency=1
@@ -4428,6 +4431,42 @@ local function o(parent, fill, option_, isrt, isb, tb, isselect, isi, tih, scrip
         SelectedValue = nil
     }
 
+    -- Keep help independent of the setting action. A drag must not count as a tap.
+    function ui.Help(detail)
+        local b=Instance.new("ImageButton")
+        b.Name="Information";b.Image=loc.ResolveArcsenIcon("info")
+        b.BackgroundTransparency=1;b.Size=UDim2.fromOffset(24,24)
+        b.ImageColor3=Color3.fromRGB(175,213,251)
+        b.ZIndex=txt.ZIndex;b.Parent=frame
+        local pad=txt:FindFirstChildOfClass("UIPadding") or Instance.new("UIPadding");pad.PaddingRight=UDim.new(0,27);pad.Parent=txt
+        local function position()
+            b.Position=UDim2.new(txt.Size.X.Scale,txt.Size.X.Offset-25,0,0)
+        end
+        position();txt:GetPropertyChangedSignal("Size"):Connect(position)
+        local help=Instance.new("TextLabel")
+        help.Name="SettingHelp";help.Text=detail;help.RichText=false
+        help.BackgroundTransparency=1;help.TextColor3=Color3.fromRGB(215,221,234)
+        help.TextSize=13;help.TextWrapped=true;help.TextXAlignment=Enum.TextXAlignment.Left
+        help.AutomaticSize=Enum.AutomaticSize.Y;help.Size=UDim2.new(1,-6,0,0)
+        help.Parent=inside
+        local scroll=frame:FindFirstAncestorWhichIsA("ScrollingFrame")
+        local start,origin,touch,moved
+        b.InputBegan:Connect(function(input)
+            if input.UserInputType==Enum.UserInputType.Touch or input.UserInputType==Enum.UserInputType.MouseButton1 then
+                start=input.Position;touch=input;origin=scroll and scroll.CanvasPosition;moved=false
+            end
+        end)
+        b.InputChanged:Connect(function(input)
+            if start and (input==touch or input.UserInputType==Enum.UserInputType.MouseMovement)
+                and (input.Position-start).Magnitude>8 then moved=true end
+        end)
+        b.Activated:Connect(function(input)
+            if input and input.UserInputType==Enum.UserInputType.Touch and (touch~=input or not start or (input.Position-start).Magnitude>8) then return end
+            if moved or (origin and (scroll.CanvasPosition-origin).Magnitude>2) then return end
+            inside.Visible=not inside.Visible
+            b.ImageColor3=inside.Visible and Color3.fromRGB(80,220,255) or Color3.fromRGB(175,213,251)
+        end)
+    end
     local interaction
     function ui.MarkUsed()
         if interaction and not interaction.counted and category then
@@ -4489,7 +4528,7 @@ local function o(parent, fill, option_, isrt, isb, tb, isselect, isi, tih, scrip
     if glyph and category and caption~="Media path" and caption~="Modify Memory"
         and caption~="Feedback & Appeal (Beta Feature)" then
         local function fit()
-            local width=math.floor(frame.AbsoluteSize.X)
+            local width=math.floor(loc.API.LayoutUnits and loc.API.LayoutUnits.width(frame) or frame.AbsoluteSize.X)
             if width<1 then return end
             local control=(isb or isi or isselect)
             local both=isb and isi
@@ -5733,6 +5772,116 @@ do
         text=text:gsub("tvly%-[%w_%-]+","[redacted]"):gsub("eyJ[%w_%-]+%.[%w_%-]+%.[%w_%-]+","[redacted]")
         return text
     end
+    -- Only preferences belong here. No keys, session grants, chat bodies or memory records.
+    loc.API.SettingsStore={}
+    do
+        local api,store=loc.API,loc.API.SettingsStore
+        local path="ExperienceSettings/Arcsen/ArcsenSettings.json"
+        local backup=path..".bak"
+        local buckets={
+            ChatSettings={"Style","StyleType","UserRichText","CopyRichText","AutoResizeInput","InputTextSize"},
+            Appearance={"AssistantColor","UserColor","UserMessageBackgroundTransparency","UserMessageTextAlignment","ChatBackgroundTransparency"},
+            IntelligentAndNativeUI={"Rendering","RenderPresets","JSONRecovery","Preview","ErrorDetail","NewLookResponse","NewAIResponse","MathRendering","MarkdownRendering"}
+        }
+        local function valid(d)
+            if type(d)~="table" or d.SchemaVersion~=1 then return false end
+            for group in pairs(buckets) do if type(d[group])~="table" then return false end end
+            return type(d.Personalization)=="table" and type(d.Audio)=="table" and type(d.APISettings)=="table"
+        end
+        local function read(file)
+            local d=w.read(file,262144)
+            if valid(d) then return d end
+            if type(d)=="table" and type(d.SchemaVersion)=="number" and d.SchemaVersion>1 then store.locked=true end
+        end
+        store.data=read(path) or read(backup)
+        local sorts={"Recent Activity","Oldest Activity","Newest Created","Oldest Created","Name (A–Z)","Name (Z–A)"}
+        local sort=store.data and store.data.ChatSettings.HistorySort
+        store.historySort=table.find(sorts,sort) and sort or sorts[1]
+        local function finite(n) return type(n)=="number" and n==n and math.abs(n)<math.huge end
+        function store.capture()
+            local p=api.NormalizeChatPreferences(api.ChatPreferences)
+            local list=api.NativePlaylist or {}
+            local d={SchemaVersion=1,Personalization=w.personalize(w.personal),APISettings={SaveEnabled=store.optIn==true},
+                Audio={Volume=list.volume or 0.25,PlaybackSpeed=list.speed or 1,Loop=list.loop==true}}
+            for group,keys in pairs(buckets) do
+                d[group]={}
+                for _,key in ipairs(keys) do d[group][key]=p[key] end
+            end
+            d.ChatSettings.HistorySort=store.historySort
+            d.ChatSettings.DisplayTimeFormat=api.DisplayTimeFormat or "24Hours"
+            if store.optIn then
+                local a=api.Active
+                d.APISettings.Model=a.Model
+                d.APISettings.Token=a.Token
+                d.APISettings.Temperature=a.Temperature
+            end
+            return d
+        end
+        local function equal(a,b,depth)
+            if a==b then return true end
+            if depth>14 or type(a)~="table" or type(b)~="table" then return false end
+            for k,v in pairs(a) do if not equal(v,b[k],depth+1) then return false end end
+            for k in pairs(b) do if a[k]==nil then return false end end
+            return true
+        end
+        local function verified(file,d)
+            return w.write(file,d,262144) and equal(d,read(file),0)
+        end
+        local generation=0
+        function store.flush()
+            generation+=1
+            if not store.ready or store.locked or api.PolicyReadOnly or type(readfile)~="function" then return false end
+            local ok,result=pcall(function()
+                local d=store.capture()
+                if equal(d,store.last,0) then return true end
+                store.last=nil
+                if not verified(path,d) then return false end
+                if not verified(backup,d) then return false end
+                store.last=d
+                return true
+            end)
+            if not ok or not result then
+                if not store.warned then ding("Settings save could not be verified. Check local storage.",5,255,185,100) end
+                store.warned=true
+                return false
+            end
+            store.warned=false
+            return true
+        end
+        function store.queue()
+            if not store.ready or store.locked or api.PolicyReadOnly then return end
+            generation+=1
+            local ticket=generation
+            task.delay(.35,function() if ticket==generation then store.flush() end end)
+        end
+        function store.apply(d)
+            local prefs={}
+            for group,keys in pairs(buckets) do
+                for _,key in ipairs(keys) do prefs[key]=d[group][key] end
+            end
+            api.ChatPreferences=api.NormalizeChatPreferences(prefs)
+            api.DisplayTimeFormat=d.ChatSettings.DisplayTimeFormat=="12Hours (AM/PM)" and "12Hours (AM/PM)" or "24Hours"
+            if api.ChatOptionRows and api.ChatOptionRows.DisplayTimeAs then api.ChatOptionRows.DisplayTimeAs.Box.Text=api.DisplayTimeFormat end
+            local a=d.APISettings
+            store.optIn=a.SaveEnabled==true
+            if store.optIn and type(a.Model)=="string" and api.ProviderByModel[a.Model] and finite(a.Token) and finite(a.Temperature) then
+                for _,target in ipairs({api.Active,api.Draft}) do
+                    target.Model=a.Model
+                    target.Token=math.clamp(math.floor(a.Token),1,api.GetModelMaxTokens(a.Model))
+                    target.Temperature=math.clamp(a.Temperature,0.1,api.GetTemperatureMax(a.Model))
+                end
+                api.Rows.Model.Button.Text=a.Model
+                api.Rows.Token.Input.Text=tostring(api.Active.Token)
+                api.Rows.Token.Label.Text="Output token limit (max "..api.GetModelMaxTokens(a.Model)..")"
+                api.Rows.Temperature.Input.Text=tostring(api.Active.Temperature)
+                api.Rows.Temperature.Label.Text=api.GetTemperatureLabel(a.Model)
+            end
+            if api.Rows.SaveAPI then api.Rows.SaveAPI.SetToggle(store.optIn) end
+            api.ApplyChatBackgroundTransparency(api.ChatPreferences.ChatBackgroundTransparency)
+            if api.RefreshNativeResponsePreference then api.RefreshNativeResponsePreference() end
+            if api.RefreshChatPreferencesUI then api.RefreshChatPreferencesUI() end
+        end
+    end
     w.personalPath="ExperienceSettings/Arcsen/Personalization.json"
     w.choices={
         Personality={"Default","Friendly","Professional","Technical","Creative","Instructor","Literally Friend"},
@@ -5768,6 +5917,7 @@ do
         return p
     end
     local file=w.read(w.personalPath,16000)
+    if loc.API.SettingsStore.data then file=loc.API.SettingsStore.data.Personalization end
     local legacy=loc.API.Active or {}
     if not file or file.Version~=1 then
         file={UserNickname=legacy.UserNickname,CustomInstructions=legacy.CustomPrompt}
@@ -8970,7 +9120,9 @@ do
                 if not schema.checkFields(shape,keys,at,fail) then return false end
                 for key,value in pairs(shape) do
                     local check=attributes[key] or (kind=="text" and textFields[key])
-                    if check and not check(value) then return fail(at.."."..key,"ART_PROPERTY","Invalid illustration property.") end
+                    if check and not check(value) then
+                        return fail(at.."."..key,"ART_PROPERTY",key=="strokeWidth" and "Use a numeric strokeWidth from 1 to 24, or omit it." or "Invalid illustration property.")
+                    end
                 end
                 if kind=="text" and ((shape.gradientRotation~=nil and not shape.gradientEndColor)
                     or (shape.gradientEndColor and type(shape.bindings)=="table" and shape.bindings.fill)) then
@@ -9232,12 +9384,13 @@ do
         local names={}
         for name in pairs(shapeTypes) do names[#names+1]=name end
         table.sort(names)
-        return "\nIMAGE BY LAYOUT: Match the requested count. Separate pictures use separate [[ARCSEN_NATIVE]] JSON [[/ARCSEN_NATIVE]] blocks in one reply, each an independent interactive-panel with one illustration in layout. For a scene keep its objects together. Interleave requested explanation or chart blocks in reading order. Use separate panel-local state and animation controls. Max 12 blocks total, 16384 bytes each, 440 geometry units combined. Simplify before writing and close each block before the next. Prefer one closed filled bezier silhouette for organic objects over overlapping circles. Align details and text to a shared local group, with explicit layers. Coordinates are logical viewBox units, never compensate for screen scale. Embed an illustration leaf in interactive-panel.layout (states:[] for static art). Fields: type, label (description), viewBox:[width,height], shapes:[...], optional when/style. Coordinates share viewBox units, x right/y down; use 0–1000 and stay in bounds. Shape types: "..table.concat(names,", ")..". Boxes/groups require x,y,width,height; optional rotation, scale, opacity, layer. Shape-specific fields: fill/stroke RGB and strokeWidth on solid boxes; rounded-rectangle radius; gradient fill and endColor; text text/textSize/fill, font (Gotham, GothamBold, SourceSans, SourceSansBold, Code, Arial, Roboto), textScaled, textWrapped, textXAlignment, textYAlignment, textDirection, textTruncate, lineHeight, textStroke RGB, textStrokeTransparency, textTransparency, backgroundColor RGB, backgroundTransparency, visible, richText (balanced b/i/u/s tags), anchorX/anchorY (0–1, x/y remain top-left), padding (0–40), gradientEndColor RGB and gradientRotation. Place label inside the target shape bounds using its local x,y,width,height, a higher layer than the background and textScaled:true if needed; do not place requested clothing text as a caption. Text accepts up to 480 UTF-8 bytes; icon icon/fill; image digit-only assetId/fill. capsule is a rounded Frame with full corner radius; circle requires equal width/height; ellipse uses a white PNG mask and bounded fallback; triangle-box is a stretchable upright white triangle mask, tint with fill and rotate to orient. Use triangle with three points for exact custom vertices. Images stretch to the requested dimensions; icons retain aspect ratio. group/layer use transparent Frame children in local group coordinates; keep children inside their declared bounds for animation. Default clip=false, optional clip at zero rotation. line needs two points, triangle exactly three, polygon 3–12, polyline/path 2–12; points are [x,y]. These support stroke/strokeWidth; fills on triangles, polygons and closed paths only, using antialiased local raster fill when available, bounded scan-strip fallback otherwise. For smooth outlines use bezier with points:[[x,y],...] and tangents:[[leftX,leftY,rightX,rightY],...] matching each point; signed offsets within -1000..1000, optional closed, stroke/strokeWidth. For filled freeform shapes use closed:true, fill and at least three bezier points. Opaque strokes use native Path2D when available, otherwise sampled segments. The client chooses the renderer; a successful descriptor does not prove engine API availability. No SVG or raw code. Max depth 3, 48 shapes, 192 Bezier control points, 220 bounded fallback units per illustration and 440 per response. Filled Bezier shapes reserve 24 fallback strips each; strokes reserve four segments per curve edge. Raster uses a separate bounded pixel budget. Prefer a few smooth filled curves over many fragmented pieces. Favor circles and rounded rectangles (1 unit each). Ellipses cost up to 33 units with their fallback. triangle-box costs 9 units including its fallback. For clean straight silhouettes prefer triangle-box, capsule, circle, and layered rectangles; use points for exact geometry. Compose detailed subjects from many purposeful layers, not a single symbolic blob. Do not substitute stock art. For animal drawings, plan distinct proportions: head, muzzle/nose, ears, eyes and coat markings; for a full body add torso, legs and a tail appropriate to the species. Use layered shapes with intentional overlap; distinguish pointed fox ears and long narrow muzzle, broader wolf muzzle and fur, and the rounder feline muzzle with whiskers. Keep anatomy readable at thumbnail size. Avoid abstract repeated circles or flames as a stand-in. No scripts or remote image tools.\n"
+        return "\nIMAGE BY LAYOUT: Match the requested count. Separate pictures use separate [[ARCSEN_NATIVE]] JSON [[/ARCSEN_NATIVE]] blocks in one reply, each an independent interactive-panel with one illustration in layout. For a scene keep its objects together. Interleave requested explanation or chart blocks in reading order. Use separate panel-local state and animation controls. Max 12 blocks total, 16384 bytes each, 440 geometry units combined. Simplify before writing and close each block before the next. Prefer one closed filled bezier silhouette for organic objects over overlapping circles. Align details and text to a shared local group, with explicit layers. Coordinates are logical viewBox units, never compensate for screen scale. Embed an illustration leaf in interactive-panel.layout (states:[] for static art). Fields: type, label (description), viewBox:[width,height], shapes:[...], optional when/style. Coordinates share viewBox units, x right/y down; use 0–1000 and stay in bounds. Shape types: "..table.concat(names,", ")..". Boxes/groups require x,y,width,height; optional rotation, scale, opacity, layer. strokeWidth is optional, a number from 1 to 24 inclusive, never a string. Omit stroke and strokeWidth for no outline. Rotation is -180..180, scale 0.25..2, opacity 0..1, layer an integer 0..12, radius 1..80. Shape-specific fields: fill/stroke RGB and strokeWidth on solid boxes; rounded-rectangle radius; gradient fill and endColor; text text/textSize/fill, font (Gotham, GothamBold, SourceSans, SourceSansBold, Code, Arial, Roboto), textScaled, textWrapped, textXAlignment, textYAlignment, textDirection, textTruncate, lineHeight, textStroke RGB, textStrokeTransparency, textTransparency, backgroundColor RGB, backgroundTransparency, visible, richText (balanced b/i/u/s tags), anchorX/anchorY (0–1, x/y remain top-left), padding (0–40), gradientEndColor RGB and gradientRotation. Place label inside the target shape bounds using its local x,y,width,height, a higher layer than the background and textScaled:true if needed; do not place requested clothing text as a caption. Text accepts up to 480 UTF-8 bytes; icon icon/fill; image digit-only assetId/fill. capsule is a rounded Frame with full corner radius; circle requires equal width/height; ellipse uses a white PNG mask and bounded fallback; triangle-box is a stretchable upright white triangle mask, tint with fill and rotate to orient. Use triangle with three points for exact custom vertices. Images stretch to the requested dimensions; icons retain aspect ratio. group/layer use transparent Frame children in local group coordinates; keep children inside their declared bounds for animation. Default clip=false, optional clip at zero rotation. line needs two points, triangle exactly three, polygon 3–12, polyline/path 2–12; points are [x,y]. These support stroke/strokeWidth; fills on triangles, polygons and closed paths only, using antialiased local raster fill when available, bounded scan-strip fallback otherwise. For smooth outlines use bezier with points:[[x,y],...] and tangents:[[leftX,leftY,rightX,rightY],...] matching each point; signed offsets within -1000..1000, optional closed, stroke/strokeWidth. For filled freeform shapes use closed:true, fill and at least three bezier points. Opaque strokes use native Path2D when available, otherwise sampled segments. The client chooses the renderer; a successful descriptor does not prove engine API availability. No SVG or raw code. Max depth 3, 48 shapes, 192 Bezier control points, 220 bounded fallback units per illustration and 440 per response. Filled Bezier shapes reserve 24 fallback strips each; strokes reserve four segments per curve edge. Raster uses a separate bounded pixel budget. Prefer a few smooth filled curves over many fragmented pieces. Favor circles and rounded rectangles (1 unit each). Ellipses cost up to 33 units with their fallback. triangle-box costs 9 units including its fallback. For clean straight silhouettes prefer triangle-box, capsule, circle, and layered rectangles; use points for exact geometry. Compose detailed subjects from many purposeful layers, not a single symbolic blob. Do not substitute stock art. For animal drawings, plan distinct proportions: head, muzzle/nose, ears, eyes and coat markings; for a full body add torso, legs and a tail appropriate to the species. Use layered shapes with intentional overlap; distinguish pointed fox ears and long narrow muzzle, broader wolf muzzle and fur, and the rounder feline muzzle with whiskers. Keep anatomy readable at thumbnail size. Avoid abstract repeated circles or flames as a stand-in. No scripts or remote image tools.\n"
     end
     function art.raiseGlobalOverlay(root,base)
         local collector=root:FindFirstAncestorWhichIsA("LayerCollector")
         if not collector or collector.ZIndexBehavior~=Enum.ZIndexBehavior.Global then return end
         local function raise(node)
+            if root.Name=="SettingsPage" and (node==root or node.Name=="SettingsSearchBar" or node:FindFirstAncestor("SettingsSearchBar")) then return end
             if node:IsA("GuiObject") and node.ZIndex<base then
                 node.ZIndex=base+math.clamp(node.ZIndex,0,127)
             end
@@ -16134,6 +16287,39 @@ loc.API.SettingsFrame = addset("API", "API Settings", 80, 200, 255, function(fra
 
     loc.API.Rows.Temperature.Label.Text = loc.API.GetTemperatureLabel(loc.API.Draft.Model)
 
+    local store=loc.API.SettingsStore
+    local consent=Instance.new("Frame")
+    consent.Name="SaveAPIConsent";consent.BackgroundTransparency=1;consent.Visible=false
+    consent.Size=UDim2.new(1,0,0,0);consent.AutomaticSize=Enum.AutomaticSize.Y
+    ListLayout(consent,0,5,"HLeft","VTop","SLayout","FillV")
+    local function setSaving(value)
+        store.optIn=value
+        if not store.flush() then
+            store.last=nil
+            store.optIn=false
+            loc.API.Rows.SaveAPI.SetToggle(false)
+            store.queue()
+            ding("Could not verify saved settings. Check storage before closing.",5,255,185,90)
+            return
+        end
+        loc.API.Rows.SaveAPI.SetToggle(value)
+        consent.Visible=false
+    end
+    loc.API.Rows.SaveAPI=o(frame,nil,"Save API Settings",false,true,"Off",false,false,nil,nil,function(_,source)
+        if source~="button" then return end
+        if store.optIn then setSaving(false) else consent.Visible=not consent.Visible end
+    end)
+    loc.API.Rows.SaveAPI.SetToggle(false)
+    consent.Parent=frame
+    local risk=Instance.new("TextLabel")
+    risk.Size=UDim2.new(1,-8,0,0);risk.AutomaticSize=Enum.AutomaticSize.Y
+    risk.BackgroundTransparency=1;risk.TextWrapped=true;risk.TextSize=14;risk.TextColor3=Color3.fromRGB(255,216,152)
+    risk.Text="Save the submitted model, token limit and temperature on this device? Other apps or scripts with file access may read them. API keys stay in this session. Saving is off by default."
+    risk.Parent=consent
+    o(consent,nil,"Save preferences",false,true,"Enable",false,false,nil,nil,function(_,source)
+        if source=="button" and consent.Visible then setSaving(true) end
+    end)
+    o(consent,nil,"Keep session only",false,true,"Cancel",false,false,nil,nil,function() consent.Visible=false end)
     loc.API.Rows.Submit = o(frame, "None", "Submit", false, true, "Submit", false, false, nil, nil,
         function(_, source)
             if source ~= "button" then
@@ -16151,8 +16337,8 @@ loc.API.SettingsFrame = addset("API", "API Settings", 80, 200, 255, function(fra
             loc.API.Rows.Token.Label.Text = "Output token limit (max " .. tostring(loc.API.GetModelMaxTokens(loc.API.Active.Model)) .. ")"
             loc.API.Rows.Temperature.Label.Text = loc.API.GetTemperatureLabel(loc.API.Active.Model)
 
-            local saved = type(loc.API.SaveChats) == "function" and loc.API.SaveChats()
-            ding((saved and "Model saved. Other API settings are session-only. Model: " or "Session only; model could not be saved. Model: ") .. loc.API.Active.Model, 4, 80, 255, 120)
+            local saved=store.optIn and store.flush()
+            ding((saved and "Model settings saved. Keys are session-only. " or "Applied for this session. ")..loc.API.Active.Model,4,150,220,245)
         end
     )
 
@@ -16162,6 +16348,8 @@ loc.API.SettingsFrame = addset("API", "API Settings", 80, 200, 255, function(fra
                 return
             end
 
+            consent.Visible=false
+            if store.optIn then setSaving(false) end
             loc.API.Draft = table.clone(loc.API.Default)
             loc.API.Active = table.clone(loc.API.Default)
             loc.API.WebTurn.reset()
@@ -29526,7 +29714,7 @@ do
         end,native
     end
 
-    -- Each eligible turn gets at most one request for missing subjects.
+    -- Share the turn budget. Only retry changed, correctable descriptor failures.
     -- Accept only complete validated static panels and retain all originals.
     function recovery.pictureBatch(entries,names)
         local found={}
@@ -29551,7 +29739,7 @@ do
     end
     function recovery.fillPictures(original,entries,meta,config,live)
         local names=meta.PictureSubjects
-        if not names or not entries or #entries==0 or meta.RecoveryAttempt
+        if not names or not entries or #entries==0 or meta.RecoveryAttempt or meta.RecoveryLimit==0
             or meta.AttachmentCount~=0 or meta.WorkspaceRetry or meta.diagnosticRetry
             or meta.NativeIntent~="illustration" or meta.ExpectsChatUI or meta.VisualText
             or meta.WebSearchResults or meta.PublicURL or meta.NativeQuery or not live() then return end
@@ -29576,32 +29764,72 @@ do
             .."\nComplete ONLY the missing pictures. Return "..#missing.." separate Native blocks, one static interactive-panel per supplied title, exact title, states=[], layout.type=group containing one illustration. Use recognizable silhouettes with well-positioned details. Prefer 12–24 simple low-cost shapes where useful, fewer for simple subjects. Maximum remaining geometry: "..spare.." total, aim for "..math.min(220,math.floor(spare/#missing)).." units per missing picture. No prose, scripts, state markers, tools or downloads."
         local request=table.clone(config)
         request.Token=math.min(tonumber(request.Token) or 4096,4096)
-        meta.RecoveryAttempt=1
-        api.SetThinkingStatus(meta.ChatID,"Completing "..#missing.." missing picture(s)…")
-        local previous=meta.CheckChatAccess
-        meta.CheckChatAccess=function() return live() and (not previous or previous()) end
-        meta.Recovering=true
-        local ok,raw,info=pcall(api.Request,{{role="user",content="Draw separately: "..table.concat(missing,", ")}},prompt,request,meta,"UI recovery")
-        meta.CheckChatAccess=previous
-        meta.Recovering=false
-        if not ok or not live() or type(raw)~="string" or #raw>36000 or (info and (info.truncated or api.IsProviderRefusal(info.finishReason))) then return end
-        local rest,extra=api.ProtectNativeResponse(raw,info)
-        if not extra or #extra~=#missing then return end
-        for _,entry in ipairs(extra) do
-            if entry.issue or entry.displayProse then return end
-            rest=rest:gsub(entry.token,"")
-            local parts,_,issue=api.ParseNativeResponse(entry.text)
-            if issue or #parts~=1 or not parts[1].data or not api.ValidateNativeRecoveryObject(parts[1].data) then return end
-            entry.parts=parts
+        local function decode(raw,info)
+            local rest,extra=api.ProtectNativeResponse(raw,info)
+            if not extra or #extra~=#missing then return nil,"Panel count must equal "..#missing end
+            for _,entry in ipairs(extra) do
+                if entry.displayProse then return nil,"Omit prose." end
+                rest=rest:gsub(entry.token,"")
+                local parts,_,issue=api.ParseNativeResponse(entry.text)
+                issue=entry.issue or issue
+                if issue then
+                    local code=tostring(issue.code or ""):upper():gsub("-","_")
+                    if code:find("EXEC") or code:find("SCRIPT") or code:find("PERMISSION") or code:find("MARKER") then return end
+                    local path=tostring(issue.path or "$"):gsub("[^%w_.$%[%]]",""):sub(1,120)
+                    return nil,code:gsub("[^%w_]",""):sub(1,48).." at "..path..(path:find("strokeWidth",1,true) and " Use a number 1 to 24 or omit strokeWidth." or "")
+                end
+                if #parts~=1 or not parts[1].data or not api.ValidateNativeRecoveryObject(parts[1].data) then return end
+                entry.parts=parts
+            end
+            if rest:find("%S") then return nil,"Omit prose." end
+            local left,added=recovery.pictureBatch(extra,missing)
+            if not left or #left~=0 then return nil,"Match the exact missing titles, once each." end
+            return added
         end
-        if rest:find("%S") then return end
-        local left,added=recovery.pictureBatch(extra,missing)
-        if not left or #left~=0 then return end
+        local limit=math.clamp(math.floor(tonumber(meta.RecoveryLimit) or 1),0,5)
+        local seen,feedback={}, ""
+        local info,added
+        for attempt=1,limit do
+            if not live(attempt) then return end
+            api.SetThinkingStatus(meta.ChatID,"Completing missing pictures ("..attempt.."/"..limit..")")
+            local previous=meta.CheckChatAccess
+            meta.CheckChatAccess=function() return live(attempt) and (not previous or previous()) end
+            meta.Recovering=true
+            meta.RecoveryAttempt=attempt
+            local ok,raw,response=pcall(api.Request,{{role="user",content="Draw separately: "..table.concat(missing,", ")}},prompt..feedback,request,meta,"UI recovery")
+            meta.CheckChatAccess=previous
+            meta.Recovering=false
+            if not ok or not live(attempt) or type(raw)~="string" or #raw>36000 or (response and (response.truncated or api.IsProviderRefusal(response.finishReason))) then return end
+            info=response
+            local reason
+            added,reason=decode(raw,info)
+            if added then break end
+            if not reason or seen[reason] then return end
+            seen[reason]=true
+            feedback="\nCorrect this validation error: "..reason
+        end
+        if not added then return end
         local merged,replacements=original,{}
-        for _,entry in ipairs(damaged) do
-            local at,last=merged:find(entry.token,1,true)
-            if not at or merged:find(entry.token,last+1,true) then return end
-            merged=merged:sub(1,at-1)..merged:sub(last+1)
+        if #damaged>0 then
+            -- A lost panel cannot safely be matched to a title unless the surviving anchors agree.
+            if #damaged~=#missing then return end
+            local index=0
+            for _,entry in ipairs(entries) do
+                if not entry.displayProse then
+                    index+=1
+                    local name=names[index]
+                    if entry.issue or entry.parseIssue then
+                        if not added[name] then return end
+                        local replacement=table.clone(added[name])
+                        replacement.token=entry.token
+                        replacements[#replacements+1]=replacement
+                    elseif existing[name]==entry then replacements[#replacements+1]=entry
+                    else return end
+                else replacements[#replacements+1]=entry end
+            end
+            local spec,prose,failure,issue=api.ResolveUIResponse(original,info,meta,replacements)
+            if spec or failure or issue then return end
+            return {prose=prose,protected=replacements}
         end
         local before={}
         for i,name in ipairs(names) do
@@ -30445,10 +30673,10 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
             local _,_,errorText,diagnostic,preservable=loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeProtected)
             local blocked=type(responseInfo)=="table" and loc.API.IsProviderRefusal(responseInfo.finishReason)
             if errorText and not blocked and diagnostic and (diagnostic.code=="NATIVE_COUNT" or (requestMeta.PictureSubjects and preservable)) then
-                local function live()
+                local function live(attempt)
                     return current() and loc.API.ActiveChatID==chatID and loc.IsArcsenChatOpen()
                         and loc.API.ChatPreferences.NewAIResponse==true and loc.API.RenderPolicy.enabled("Illustrations")
-                        and loc.API.RenderPolicy.recoveryLimit(loc.API.ChatPreferences.JSONRecovery)>0
+                        and loc.API.RenderPolicy.recoveryLimit(loc.API.ChatPreferences.JSONRecovery)>=(attempt or 1)
                 end
                 local ok,result=pcall(loc.API.UIRecovery.fillPictures,responseText,nativeProtected,requestMeta,startingChat.RequestConfig,live)
                 requestMeta.Recovering=false
@@ -31793,11 +32021,12 @@ loc.API.SaveChats = function(reason)
     w.saveSerial=(w.saveSerial or 0)+1
     local version=w.saveSerial
     local background=reason=="HereChat"
+    if not background and loc.API.SettingsStore then loc.API.SettingsStore.queue() end
     local slice=os.clock()
     local saveData = {
         Version = 2,
         LegacyDrafts = w.legacyDrafts,
-        Model = tostring(loc.API.Active.Model or loc.API.Default.Model),
+        -- Model preferences are opt-in and stored separately.
         DisplayTimeFormat = tostring(loc.API.DisplayTimeFormat or "24Hours"),
         ChatUILimit = loc.API.ChatUILimit == "Unlimited" and "Unlimited" or "Limit",
         ChatPreferences = loc.API.NormalizeChatPreferences(loc.API.ChatPreferences),
@@ -31937,25 +32166,6 @@ loc.API.LoadChats = function()
     if not loc.API.LoadOK or type(loc.API.LoadData) ~= "table" or type(loc.API.LoadData.Chats) ~= "table" then
         warn("[Arcsen] Saved chat JSON could not be read; starting with empty chat list.")
         return
-    end
-    local savedModel = loc.API.LoadData.Model
-    if type(savedModel) == "string" and not loc.API.ProviderByModel[savedModel] then
-        local previousModel = savedModel
-        savedModel = loc.API.LegacyModelMigration[previousModel] or loc.API.Default.Model
-        -- API keys are session-only; no inference or charge is triggered by migration.
-        warn("[Arcsen] Retired/unsupported model replaced in settings: " .. previousModel .. " -> " .. savedModel .. ". Review API Settings before sending.")
-    end
-    if type(savedModel) == "string" and loc.API.ProviderByModel[savedModel] then
-        loc.API.Active.Model = savedModel
-        loc.API.Draft.Model = savedModel
-        loc.API.Active.Token = math.clamp(loc.API.Active.Token, 1, loc.API.GetModelMaxTokens(savedModel))
-        loc.API.Draft.Token = loc.API.Active.Token
-        if loc.API.Rows.Model then loc.API.Rows.Model.Button.Text = savedModel end
-        if loc.API.Rows.Token then
-            loc.API.Rows.Token.Input.Text = tostring(loc.API.Active.Token)
-            loc.API.Rows.Token.Label.Text = "Output token limit (max " .. tostring(loc.API.GetModelMaxTokens(savedModel)) .. ")"
-        end
-        if loc.API.Rows.Temperature then loc.API.Rows.Temperature.Label.Text = loc.API.GetTemperatureLabel(savedModel) end
     end
     loc.API.ChatPreferences = loc.API.NormalizeChatPreferences(loc.API.LoadData.ChatPreferences)
     loc.API.ApplyChatBackgroundTransparency(loc.API.ChatPreferences.ChatBackgroundTransparency)
@@ -33755,11 +33965,28 @@ do
         row.Box.MultiLine = true
         row.Box.TextWrapped = false
         row.Box.TextSize = 12
-        row.Box.TextScaled = false
+        row.Box.ClipsDescendants=true
+        row.Box.BorderSizePixel=3
+        row.Button.BorderMode=Enum.BorderMode.Inset
+        row.Button.BorderSizePixel=3
+        row.Label.Size=UDim2.new(.28,-3,1,0)
+        row.Box.Position=UDim2.fromScale(.28,0)
+        row.Box.Size=UDim2.new(.52,-3,1,0)
+        row.Button.Position=UDim2.fromScale(.8,0)
+        row.Button.Size=UDim2.fromScale(.2,1)
+        local constraint=Instance.new("UITextSizeConstraint")
+        constraint.MinTextSize=10;constraint.MaxTextSize=14;constraint.Parent=row.Box
+        local function fitCommand()
+            row.Box.TextScaled=row.Box.Text=="" and not row.Box:IsFocused()
+            row.Box.TextWrapped=false
+        end
+        row.Box.Focused:Connect(fitCommand)
+        row.Box.FocusLost:Connect(fitCommand)
+        fitCommand()
         row.Box.TextXAlignment = Enum.TextXAlignment.Left
         row.Box.TextYAlignment = Enum.TextYAlignment.Center
         row.Box.ClearTextOnFocus = false
-        row.Box.PlaceholderText = "/cal, /music, /assetbrowser…"
+        row.Box.PlaceholderText = "/cal, /music…"
     end
 end
 
@@ -34643,7 +34870,7 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
                 ui.SetToggle(draft[key])
                 if key=="MascotVisible" or key=="PetVisible" or key=="CharacterAnimation" then
                     art.applyVisibility(key,draft,loc.API)
-                    if not w.write(w.personalPath,w.personal,16000) then ding("Character change applied for this session.",3) end
+                    if not loc.API.SettingsStore.flush() then ding("Character change applied for this session.",3) end
                 end
                 ui.MarkUsed()
                 refreshCharacterPreview()
@@ -35271,7 +35498,7 @@ loc.API.PersonalizationFrame=addset("Personalization","Personalization",145,185,
         draft=table.clone(w.personal); sync()
         w.refreshWelcome(true)
         if loc.API.RefreshChatPreferencesUI then loc.API.RefreshChatPreferencesUI() end
-        local saved=w.write(w.personalPath,w.personal,16000)
+        local saved=loc.API.SettingsStore.flush()
         ding(saved and "Personalization saved." or "Personalization applied for this session.",3,120,220,180)
         local id=loc.API.ActiveChatID
         local chat=id and loc.API.ChatData[id]
@@ -38370,6 +38597,13 @@ do
     local requested,paused=false,false
     local trackID
     local message="Playlist · manual playback only."
+    local persisted=loc.API.SettingsStore and loc.API.SettingsStore.data
+    if persisted then
+        local a=persisted.Audio
+        if playlist.validAudio(a.Volume,a.PlaybackSpeed) and playlist.validateValues(a.Volume*100,a.PlaybackSpeed) then
+            playlist.volume=a.Volume;playlist.speed=a.PlaybackSpeed;playlist.loop=a.Loop==true
+        end
+    end
     local volume,speed,loop=playlist.volume or 0.25,playlist.speed or 1,playlist.loop==true
     local destroyed=false
     local function finite(n) return type(n)=="number" and n==n and n~=math.huge and n~=-math.huge end
@@ -38432,12 +38666,13 @@ do
         end
         volume,speed=v,r
         playlist.volume=volume;playlist.speed=speed
+        if loc.API.SettingsStore then loc.API.SettingsStore.queue() end
         if playlist.persist then playlist.persist()end
         notify();return true
     end
     function audio.setLoop(value)
         if type(value)~="boolean" then return false end
-        loop=value;playlist.loop=value;if playlist.persist then playlist.persist()end
+        loop=value;playlist.loop=value;if loc.API.SettingsStore then loc.API.SettingsStore.queue() end;if playlist.persist then playlist.persist()end
         if sound then
             local ok=pcall(function()sound.Looped=loop end)
             if not ok then audio.stop("Loop could not be applied.");return false end
@@ -39874,7 +40109,7 @@ if loc.API.RefreshArcsenCommandList then loc.API.RefreshArcsenCommandList() end
 loc.API.WorkspaceHistoryFrame=addset("WorkspaceHistory","Chat History",130,190,255,function(frame)
     ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
     local w=loc.API.Workspace
-    local query,sortBy="", "Recent Activity"
+    local query,sortBy="", loc.API.SettingsStore.historySort
     local refresh,version=nil,0
     local search=o(frame,nil,"Search",false,false,"",false,true,"Search titles or messages",nil,function(value,source)
         if source=="input" then query=value; if refresh then refresh() end end
@@ -39889,7 +40124,7 @@ loc.API.WorkspaceHistoryFrame=addset("WorkspaceHistory","Chat History",130,190,2
     o(frame,nil,"Sort",false,false,sortBy,true,false,nil,function(ui)
         for _,choice in ipairs({"Recent Activity","Oldest Activity","Newest Created","Oldest Created","Name (A–Z)","Name (Z–A)"}) do ui.AddSelect(choice) end
     end,function(value,source,ui)
-        if source=="select" and sortBy~=value then sortBy=value; ui.MarkUsed(); refresh() end
+        if source=="select" and sortBy~=value then sortBy=value; loc.API.SettingsStore.historySort=value; loc.API.SettingsStore.queue(); ui.MarkUsed(); refresh() end
     end)
     o(frame,nil,"Rename Open Chat",false,true,"Rename",false,true,"New chat title",nil,function(_,source,ui)
         local chat=loc.API.ChatData[tostring(loc.API.ActiveChatID or "")]
@@ -40212,6 +40447,21 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
         if type(loc.API.SaveChats) == "function" then loc.API.SaveChats() end
         if type(loc.API.RefreshChatPreferencesUI) == "function" then loc.API.RefreshChatPreferencesUI() end
     end
+    local resetUntil=0
+    o(frame,nil,"Reset chat and rendering preferences",false,true,"Reset",false,false,nil,nil,function(_,source,ui)
+        if source~="button" then return end
+        if os.clock()>=resetUntil then
+            resetUntil=os.clock()+6;ui.Button.Text="Confirm"
+            task.delay(6,function() if ui.Button.Parent and os.clock()>=resetUntil then ui.Button.Text="Reset" end end)
+            return
+        end
+        resetUntil=0;ui.Button.Text="Reset"
+        loc.API.ChatPreferences=loc.API.NormalizeChatPreferences({})
+        loc.API.ApplyChatBackgroundTransparency(0)
+        loc.API.RefreshNativeResponsePreference()
+        saved()
+        loc.API.SettingsStore.flush()
+    end)
     rows.Style = o(frame, nil, "Chat Style", false, false, "Instant", true, false, nil,
         function(ui)
             for _, style in ipairs({"Instant", "Each Text", "Each Line"}) do ui.AddSelect(style) end
@@ -40250,6 +40500,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
                 local valid, rgb, format = loc.API.ParseChatColor(ui.Input.Text)
                 if not valid then
                     if colorHelp then
+                        colorHelp.Visible=true
                         colorHelp.Text = format
                         colorHelp.TextColor3 = Color3.fromRGB(255,130,130)
                     end
@@ -40416,7 +40667,11 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
     note.TextColor3 = Color3.fromRGB(210,210,210)
     note.Text = "Local preview only. Style Type is unavailable in Instant. Colors and RichText are not applied to HereChat."
     note.LayoutOrder = 1001
-    note.Parent = frame
+    rows.Style.Help(note.Text)
+    note:Destroy()
+    for _,key in ipairs({"AssistantColor","UserColor"}) do
+        rows[key].Help("RGB: 100, 180, 255  |  HEX: #64B4FF  |  Default")
+    end
     loc.API.RefreshChatPreferencesUI = function()
         local p = loc.API.ChatPreferences
         rows.Style.Button.Text = p.Style
@@ -40446,7 +40701,7 @@ loc.API.ChatSettingsFrame = addset("ChatSettings", "Chat Settings", 100, 190, 25
                 rows[key].Input.Text = string.format("#%02X%02X%02X",v[1],v[2],v[3])
             end
         end
-        colorHelp.Text = "RGB: 100, 180, 255  |  HEX: #64B4FF  |  Default"
+        colorHelp.Visible=false
         colorHelp.TextColor3 = Color3.fromRGB(210,210,210)
         local w=loc.API.Workspace
         refresh(w.personal)
@@ -40579,6 +40834,8 @@ loc.API.NativeRenderingFrame=addset("NativeRendering","Intelligent and Native UI
         if count>0 then ding("AI-assisted recovery can consume additional provider tokens.",4,235,195,120)
         elseif loc.API.UIRecovery.cancelActive then loc.API.UIRecovery.cancelActive() end
     end)
+    recoveryRow.Help("Maximum attempts per reply. Repeated errors, cancellation or network failure may stop recovery earlier. Retries can use provider tokens.")
+    detailRow.Help("Choose how much diagnostic information appears when rendering fails.")
     page:GetPropertyChangedSignal("Visible"):Connect(function()
         if not page.Visible then return end
         detailRow.Button.Text=preferences().ErrorDetail or "Standard"
@@ -40893,6 +41150,20 @@ loc.API.LoadGlobalMemory()
 if type(loc.API.RefreshMemoryReviewText) == "function" then loc.API.RefreshMemoryReviewText() end
 loc.API.RefreshPendingAttachmentUI()
 loc.API.LoadChats()
+do
+    local store=loc.API.SettingsStore
+    if store.data and not pcall(store.apply,store.data) then
+        store.locked=true
+        store.loadFailed=true
+    end
+    store.ready=true
+    if store.loadFailed then ding("Could not restore settings. Saving disabled.",5,255,185,100)
+    elseif store.locked then ding("Newer settings file detected. Saving disabled.",5,255,185,100)
+    elseif type(writefile)=="function" then store.queue() end
+    settingsPage.Destroying:Connect(function()
+        if store.ready then store.flush();store.ready=false end
+    end)
+end
 loc.SettingsIndex.loadUsage()
 do
     local art=loc.API.NativeIllustration
