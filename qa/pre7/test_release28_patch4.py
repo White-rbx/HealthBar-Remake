@@ -132,7 +132,7 @@ s.queue() s.queue()
 waiting[1]() assert(writes==0)
 waiting[2]() assert(writes==2)
 local d=files[file]
-assert(d.Audio.Volume==2 and d.Audio.Loop and d.Audio.PlaybackSpeed==.75)
+assert(d.Tools.Audio.Volume==2 and d.Tools.Audio.Loop and d.Tools.Audio.PlaybackSpeed==.75)
 assert(d.ChatSettings.Style=="Instant" and not d.ChatSettings.APIKey)
 assert(not d.APISettings.SaveEnabled and not d.APISettings.Model)
 assert(s.flush() and writes==2)
@@ -152,7 +152,7 @@ assert(s.flush() and not files[file..".bak"].APISettings.Model and not files[fil
 api.PolicyReadOnly=true
 assert(not s.flush())
 api.PolicyReadOnly=false
-files[file]={SchemaVersion=2}
+files[file]={SchemaVersion=3}
 s=boot()
 assert(s.locked and not s.flush())
 print("AUDIT settings fixtures PASS")
