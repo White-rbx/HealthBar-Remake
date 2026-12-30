@@ -102,7 +102,7 @@ start()
 check(out=="123" and frames==3)
 local nativeOpen="[[ARCSEN_NATIVE]]"
 local recovery={}
-"""+part('    function recovery.target','    function recovery.prepare')+part('loc.API.ParseNativeResponse = function','loc.API.NativeScalar = function')+r"""
+"""+part('    function recovery.target','    function recovery.prepare')+part('loc.API.NativeFailure={}','loc.API.ProtectNativeResponse = function')+part('loc.API.ParseNativeResponse = function','loc.API.NativeScalar = function')+r"""
 local left=nativeOpen..'{"type":"interactive-panel"}[[/ARCSEN_NATIVE]]'
 local right=nativeOpen..'{"type":"chart"}[[/ARCSEN_NATIVE]]'
 s.HttpService={JSONDecode=function(_,p)
@@ -117,7 +117,7 @@ api.NativeDiagnosticText=function()return "damaged"end
 local parts,found,issue=api.ParseNativeResponse("before"..left.."between"..left..right)
 check(found and not issue and #parts==5 and parts[3].text=="between" and parts[5].data.type=="chart")
 parts,found,issue=api.ParseNativeResponse(left..nativeOpen..'bad[[/ARCSEN_NATIVE]]'..right)
-check(issue.code=="invalid-json" and parts[1].kind=="block" and parts[3].data.type=="chart")
+check(issue.code=="invalid-json" and parts[1].kind=="block" and parts[2].kind=="native-error" and parts[3].data.type=="chart")
 check(recovery.target("abc",{{token="a",text=left},{token="b",parseIssue=issue},{token="c",text=right}})==2)
 parts,found,issue=api.ParseNativeResponse(left..left..left)
 check(issue.code=="illustration-budget" and parts[2].kind=="block")

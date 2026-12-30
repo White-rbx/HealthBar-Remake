@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.7.28-p2 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.7.28-p3 ",
 	channel = "Development",
 	logs = [[
+(Pre: 30/12/2026) Pre.7.28 FINALE stabilization patch 3: inline Native failure details and responsive compact panels. QA only.
 (Pre: 30/12/2026) Pre.7.28 FINALE stabilization patch 2: model-selected memory tools, preview and scoped consent, bounded follow-up. QA only.
 (Pre: 30/12/2026) Pre.7.28 FINALE stabilization patch 1: recall evidence, multi-picture repair, frame-budget HereChat and Audio controls. QA only.
 (Pre: 30/12/2026) Pre.7.28 FINALE: memory isolation, independent pictures and bounded HereChat views. QA only.
@@ -7870,6 +7871,50 @@ loc.API.ScanNativeObject = function(raw,startAt)
     return nil,nil,"incomplete-or-size-limit"
 end
 
+-- Display-only failure descriptor. Never a valid executable or recovery component.
+loc.API.NativeFailure={}
+do
+    local nf=loc.API.NativeFailure
+    nf.label="Uncompleted Native UI, Show the details."
+    local function safe(value,pattern,fallback,limit)
+        if type(value)=="string" and #value<=limit and value:match(pattern) then return value end
+        return fallback
+    end
+    function nf.info(issue,kind,meta)
+        issue=type(issue)=="table" and issue or {}
+        local current=type(meta)=="table"
+        meta=current and meta or {}
+        local stage=safe(issue.stage,"^[%a ]+$","Schema Validation",40)
+        local code=safe(issue.code,"^[%w_%-]+$","NATIVE_INVALID",64)
+        local path=safe(issue.path,"^[%w_%$%.%[%]%-]+$","$",120)
+        local category=safe(kind or issue.component,"^[%a%-]+$","unknown",32)
+        local function count(v)
+            local n=tonumber(v)
+            if not n or n~=n or math.abs(n)==math.huge then return 0 end
+            return math.floor(math.clamp(n,0,5))
+        end
+        local limit=count(current and (meta.RecoveryLimit or 0) or issue.limit)
+        local attempted=count(current and (meta.RecoveryAttempt or 0) or issue.attempted)
+        return {stage=stage,code=code,path=path,component=category,
+            attempted=attempted,limit=math.max(attempted,limit)}
+    end
+    function nf.wire(issue,kind,meta)
+        local d=nf.info(issue,kind,meta)
+        -- All fields are bounded and restricted to JSON-safe characters.
+        return string.format('[[ARCSEN_NATIVE]]{"type":"native-error","stage":"%s","code":"%s","path":"%s","component":"%s","attempted":%d,"limit":%d}[[/ARCSEN_NATIVE]]',
+            d.stage,d.code,d.path,d.component,d.attempted,d.limit)
+    end
+    function nf.hasSlots(entries)
+        for _,entry in ipairs(entries or {}) do
+            if not entry.displayProse and (entry.issue or entry.parseIssue) then return true end
+        end
+        return false
+    end
+    function nf.details(d)
+        return "Stage: "..d.stage.."\nCode: "..d.code.."\nPath: "..d.path.."\nRecovery: "..d.attempted.."/"..d.limit.." attempts"
+    end
+end
+
 loc.API.ProtectNativeResponse = function(raw,info)
     if type(raw) ~= "string" then return raw,nil end
     local open,close="[[ARCSEN_NATIVE]]","[[/ARCSEN_NATIVE]]"
@@ -7908,11 +7953,15 @@ loc.API.ProtectNativeResponse = function(raw,info)
         local trace=loc.API.GenerationTrace
         local detail=trace and ((reason=="invalid-json" or reason=="mismatched-brackets") and trace.json(source,"native")
             or trace.native(stage,issue))
-        return "\n"..loc.API.NativeDiagnosticText(stage,count,kind,issue).."\n",detail,bytes
+        if not detail and trace then detail=trace.native(stage,issue) end
+        local failure=loc.API.NativeFailure.info(detail or issue,kind,{})
+        failure.stage=stage
+        return "\n"..loc.API.NativeDiagnosticText(stage,count,kind,issue).."\n",detail or issue,bytes,failure
     end
     local function stash(value,issue,bytes,displayProse)
         local token=prefix..tostring(#replacements+1).."_END"
-        replacements[#replacements+1]={token=token,text=value,issue=issue,bytes=bytes,displayProse=displayProse}
+        replacements[#replacements+1]={token=token,text=value,issue=issue,bytes=bytes,
+            displayProse=displayProse==true,failure=type(displayProse)=="table" and displayProse or nil}
         chunks[#chunks+1]=token
     end
     local function prose(value)
@@ -7982,11 +8031,16 @@ loc.API.ProtectNativeResponse = function(raw,info)
     return table.concat(chunks),count>0 and replacements or nil
 end
 
-loc.API.RestoreNativeResponse = function(textValue,replacements)
+loc.API.RestoreNativeResponse = function(textValue,replacements,meta)
     if type(replacements)~="table" then return textValue end
     local result=tostring(textValue or "")
     for _,entry in ipairs(replacements) do
-        result=result:gsub(entry.token,function() return entry.text end)
+        local value=entry.text
+        if not entry.displayProse and (entry.issue or entry.parseIssue) and not (meta and meta.ExpectsChatUI) then
+            local detail=entry.failure or entry.parseIssue or entry.issue
+            value=loc.API.NativeFailure.wire(detail,detail.component,meta)
+        end
+        result=result:gsub(entry.token,function() return value end)
     end
     return result
 end
@@ -8025,7 +8079,7 @@ loc.API.ParseNativeResponse = function(raw,stripProse)
                 local nextOpen=source:find(open,a+#open,true)
                 blocks+=1
                 found=true
-                local issue,kind
+                local issue,kind,storedFailure
                 local stage="JSON Extraction"
                 if not e or (nextOpen and nextOpen<e) then
                     issue=loc.API.NativeWireIssue("missing-close")
@@ -8042,7 +8096,12 @@ loc.API.ParseNativeResponse = function(raw,stripProse)
                         if ok and type(value)=="table" then
                             kind=value.type
                             local panel
-                            issue,panel=loc.API.NativeComponentIssue(value)
+                            if kind=="native-error" then
+                                storedFailure=loc.API.NativeFailure.info(value,value.component)
+                                issue=loc.API.NativeWireIssue("invalid-json")
+                            else
+                                issue,panel=loc.API.NativeComponentIssue(value)
+                            end
                             stage="Schema Validation"
                             if not issue and panel then
                                 geometry+=panel.geometry or 0
@@ -8053,8 +8112,11 @@ loc.API.ParseNativeResponse = function(raw,stripProse)
                     end
                 end
                 if issue then
-                    if not firstIssue and loc.API.GenerationTrace then firstIssue=loc.API.GenerationTrace.native(stage,issue) end
-                    pushText("\n"..loc.API.NativeDiagnosticText(stage,blocks,kind,issue).."\n")
+                    local detail=loc.API.GenerationTrace and loc.API.GenerationTrace.native(stage,issue) or issue
+                    if not firstIssue then firstIssue=detail end
+                    local display=storedFailure or loc.API.NativeFailure.info(detail,kind)
+                    if not storedFailure then display.stage=stage end
+                    parts[#parts+1]={kind="native-error",index=blocks,error=display}
                     if blocks>12 then break end
                 end
             else
@@ -11126,6 +11188,7 @@ loc.API.NativeResponsePlain = function(parts)
     for _,part in ipairs(parts) do
         if part.kind=="text" then out[#out+1]=part.text
         elseif part.kind=="icon" then out[#out+1]="["..part.name.."]"
+        elseif part.kind=="native-error" then out[#out+1]="\n"..loc.API.NativeFailure.label.."\n"
         else
             local d=part.data
             local lines={}
@@ -12764,6 +12827,76 @@ loc.API.PanelQueue27=function(root,alive)
     end
     return add,start
 end
+loc.API.NativeBatch={}
+do
+    local batch=loc.API.NativeBatch
+    function batch.compact(part)
+        if part.kind=="native-error" then
+            local kind=part.error.component
+            return kind=="unknown" or kind=="image" or kind=="progress" or kind=="interactive-panel"
+        end
+        if part.kind~="block" or not part.validated then return false end
+        local d=part.data
+        if d.type=="image" or d.type=="progress" then return true end
+        if d.type~="interactive-panel" or not d.layout then return false end
+        local visuals,other=0,0
+        local function simple(node)
+            if node.type=="group" or node.type=="card" then
+                for _,child in ipairs(node.children or {}) do if not simple(child) then return false end end
+                return true
+            end
+            return node.type=="illustration" or node.type=="color-swatch" or node.type=="gradient-swatch"
+                or node.type=="checkbox" or node.type=="button"
+        end
+        if not simple(d.layout) then return false end
+        loc.API.NativeSchema.walkLeaves(d,function(leaf)
+            if leaf.type=="illustration" or leaf.type=="color-swatch" or leaf.type=="gradient-swatch" then
+                visuals+=1
+                if leaf.type=="illustration" and leaf.viewBox and leaf.viewBox[1]/leaf.viewBox[2]>2 then other+=1 end
+            elseif leaf.type~="checkbox" and leaf.type~="button" then other+=1 end
+        end)
+        return visuals==1 and other==0
+    end
+    function batch.groups(parts)
+        local groups,skip={},{}
+        local run,gaps={},{}
+        local function flush()
+            if #run>=2 then
+                groups[run[1]]=run
+                for _,part in ipairs(gaps) do skip[part]=true end
+            end
+            run,gaps={},{}
+        end
+        local pending={}
+        for _,part in ipairs(parts) do
+            if batch.compact(part) then
+                for _,gap in ipairs(pending) do gaps[#gaps+1]=gap end
+                pending={}
+                run[#run+1]=part
+            elseif part.kind=="text" and not part.text:find("%S") and #run>0 then
+                pending[#pending+1]=part
+            else flush(); pending={} end
+        end
+        flush()
+        return groups,skip
+    end
+    function batch.plan(width,count)
+        width=math.max(1,math.floor(width))
+        local cols=math.min(count,3,math.max(1,math.floor((width+8)/168)))
+        return cols,math.max(1,math.floor((width-8*(cols-1))/cols))
+    end
+    function batch.positions(cols,cell,heights)
+        local positions,y,rowHeight={},0,0
+        for i,h in ipairs(heights) do
+            local col=(i-1)%cols
+            if col==0 and i>1 then y+=rowHeight+8; rowHeight=0 end
+            positions[i]={x=col*(cell+8),y=y}
+            rowHeight=math.max(rowHeight,math.ceil(h))
+        end
+        return positions,y+rowHeight
+    end
+end
+
 loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOptions)
     mathOptions=mathOptions or {}
     font=font or Enum.Font.SourceSans
@@ -12812,6 +12945,79 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
         local b=frame(root,1,0,nil); b.AutomaticSize=Enum.AutomaticSize.Y; b.LayoutOrder=order
         ListLayout(b,0,4,"HLeft","VTop","SLayout","FillV")
         return b
+    end
+    local groups,skip=loc.API.NativeBatch.groups(parts)
+    local slots={}
+    local function slot(part)
+        if slots[part] then return slots[part] end
+        local group=groups[part]
+        if not group then return block() end
+        local host=block()
+        host.Name="NativeCompactGroup"
+        host:FindFirstChildOfClass("UIListLayout"):Destroy()
+        host.AutomaticSize=Enum.AutomaticSize.None
+        local children,connections={},{}
+        local dead,queued=false,false
+        local function schedule()
+            if dead or queued then return end
+            queued=true
+            task.defer(function()
+                queued=false
+                if dead or not host.Parent then return end
+                local width=loc.API.LayoutUnits.width(host)
+                if width<1 then return end
+                local cols,cell=loc.API.NativeBatch.plan(width,#children)
+                local heights={}
+                for i,child in ipairs(children) do
+                    local size=UDim2.fromOffset(cell,0)
+                    if child.Size~=size then child.Size=size end
+                    heights[i]=loc.API.LayoutUnits.height(child)
+                end
+                local positions,height=loc.API.NativeBatch.positions(cols,cell,heights)
+                for i,child in ipairs(children) do
+                    local position=UDim2.fromOffset(positions[i].x,positions[i].y)
+                    if child.Position~=position then child.Position=position end
+                end
+                local size=UDim2.new(1,0,0,height)
+                if host.Size~=size then host.Size=size end
+            end)
+        end
+        for i,item in ipairs(group) do
+            local child=frame(host,1,0,nil)
+            child.Name="NativeCompactSlot"; child.LayoutOrder=i
+            child.AutomaticSize=Enum.AutomaticSize.Y
+            ListLayout(child,0,4,"HLeft","VTop","SLayout","FillV")
+            children[i]=child; slots[item]=child
+            connections[#connections+1]=child:GetPropertyChangedSignal("AbsoluteSize"):Connect(schedule)
+        end
+        connections[#connections+1]=host:GetPropertyChangedSignal("AbsoluteSize"):Connect(schedule)
+        local ancestor=host.Parent
+        while ancestor do
+            local scale=ancestor:FindFirstChildOfClass("UIScale")
+            if scale then connections[#connections+1]=scale:GetPropertyChangedSignal("Scale"):Connect(schedule) end
+            ancestor=ancestor.Parent
+        end
+        host.Destroying:Connect(function()
+            dead=true
+            for _,connection in ipairs(connections) do connection:Disconnect() end
+        end)
+        schedule()
+        return slots[part]
+    end
+    local function errorSlot(p,detail)
+        serial+=1
+        local button=Instance.new("TextButton")
+        button.Name="NativeFailureDetails"
+        button.LayoutOrder=serial; button.Size=UDim2.new(1,0,0,58)
+        button.BackgroundColor3=Color3.fromRGB(65,48,30)
+        button.BorderSizePixel=0; button.TextColor3=Color3.fromRGB(255,210,150)
+        button.Font=font; button.TextSize=math.max(11,textSize)
+        button.RichText=false; button.TextWrapped=true
+        button.Text=loc.API.NativeFailure.label; button.Parent=p
+        Corner(0,5,button)
+        local info=label(p,loc.API.NativeFailure.details(detail),detailSize)
+        info.Name="NativeFailureInfo"; info.Visible=false
+        button.Activated:Connect(function() info.Visible=not info.Visible end)
     end
     local function finite(n) return type(n)=="number" and n==n and math.abs(n)<1e100 end
     local function nums(t,min,max)
@@ -14454,7 +14660,9 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
         local failure={path="$",code="RENDER_ERROR",reason="This component could not be displayed. The rest of the response was kept."}
         local trace=loc.API.GenerationTrace
         if trace then trace.record(nil,"Rendering",trace.issue("Rendering",failure.code,failure.path,"A Native component that can mount in this client",nil)) end
-        label(parent,loc.API.NativeDiagnosticText("Rendering",index,kind,failure),detailSize)
+        if index then
+            errorSlot(parent,loc.API.NativeFailure.info({stage="Rendering",code=failure.code,path="$"},kind))
+        else label(parent,loc.API.NativeDiagnosticText("Rendering",index,kind,failure),detailSize) end
         return false
     end
     local warnedMath=false
@@ -14467,7 +14675,11 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
         label(host,summary,detailSize)
     end
     for _,part in ipairs(parts) do
-        if part.kind=="math-warning" then
+        if skip[part] then continue end
+        if part.kind=="native-error" then
+            flushStats(); flushParagraph(); proseGroup=nil
+            errorSlot(slot(part),part.error)
+        elseif part.kind=="math-warning" then
             flushStats()
             flushParagraph()
             proseGroup=nil
@@ -14543,7 +14755,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             flushStats()
             flushParagraph()
             proseGroup=nil
-            local d=part.data; local p=block(); local success=true
+            local d=part.data; local p=slot(part); local success=true
             if d.type~="code-block" and scalar(d.title)~="" then label(p,scalar(d.title),textSize+2) end
             if d.type=="code-block" then
                 safeMount(p,part.index,d.type,loc.API.ContentPreview.mount,d,color,textSize,label)
@@ -14637,10 +14849,8 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                     ListLayout(host,0,4,"HLeft","VTop","SLayout","FillV")
                     if not pcall(interactiveTable,host,d) then
                         host:Destroy()
-                        label(p,loc.API.NativeDiagnosticText("Rendering",part.index,d.type,{
-                            path="$",code="RENDER_ERROR",reason="Table rendering failed. Showing text data."
-                        }),detailSize)
-                        success=false
+                        errorSlot(p,loc.API.NativeFailure.info({stage="Rendering",code="RENDER_ERROR",path="$"},d.type))
+                        label(p,loc.API.NativeResponsePlain({part}))
                     end
                 end
             elseif d.type=="interactive-panel" then
@@ -14654,11 +14864,8 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                         if not ok then
                             local trace=loc.API.GenerationTrace
                             if trace then trace.record(nil,"Rendering",trace.issue("Rendering","NATIVE_PANEL_MOUNT","native.layout","A panel that can mount in this client",nil)) end
-                            label(p,loc.API.NativeDiagnosticText("Rendering",part.index,d.type,{
-                                path="$",code="RENDER_ERROR",reason="Panel rendering failed. Showing initial values."
-                            }),detailSize)
                         end
-                        label(p,loc.API.NativeResponsePlain({part}))
+                        errorSlot(p,loc.API.NativeFailure.info({stage="Rendering",code="NATIVE_PANEL_MOUNT",path="$"},d.type))
                     end
                 end)
             elseif d.type=="numeric-demo" then
@@ -14668,12 +14875,8 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                 local ok,rendered=pcall(numericDemo,demoHost,d,part.validated)
                 if not ok or rendered~=true then
                     demoHost:Destroy()
-                    if not ok then
-                        label(p,loc.API.NativeDiagnosticText("Rendering",part.index,d.type,{
-                            path="$",code="RENDER_ERROR",reason="Numeric demo rendering failed. Showing the initial value."
-                        }),detailSize)
-                    end
-                    success=false
+                    errorSlot(p,loc.API.NativeFailure.info({stage="Rendering",code="RENDER_ERROR",path="$"},d.type))
+                    label(p,loc.API.NativeResponsePlain({part}))
                 end
             else success=false end
             if not success then label(p,loc.API.NativeResponsePlain({part})) end
@@ -28913,6 +29116,14 @@ function loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeP
                 local parts,_,problem=loc.API.ParseNativeResponse(text)
                 replacement.parts=parts
                 replacement.parseIssue=problem
+                if problem then
+                    for _,part in ipairs(parts) do
+                        if part.kind=="native-error" then
+                            replacement.failure=loc.API.NativeFailure.info(problem,part.error.component)
+                            break
+                        end
+                    end
+                end
                 nativeProblem=nativeProblem or problem
                 for _,part in ipairs(parts) do if part.kind=="block" then validNative=true; break end end
             end
@@ -28924,7 +29135,7 @@ function loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeP
     end
     local hasSurrounding=hasProtectedProse or ordinaryProse:gsub("%[%[ARCSEN_[^%]]+%]%]",""):find("%S")~=nil
     local canPreserve=not requestMeta.ExpectsChatUI and not knownAt and requestMeta.NativeResponseEnabled~=false
-        and (hasSurrounding or validNative) and (nativeProblem~=nil or standaloneNative)
+        and (hasSurrounding or validNative or nativeProblem~=nil) and (nativeProblem~=nil or standaloneNative)
     local partial=canPreserve and requestMeta.AllowPartialNative==true
     local unknown=loc.API.UnknownResponseProtocol(prose,requestMeta.ExpectsChatUI)
     local failure=loc.API.ValidateRequestedUI(spec,requestMeta,responseInfo,markerError or unknown,descriptorError,standaloneNative)
@@ -28932,7 +29143,7 @@ function loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeP
     if not kind and nativeProtected and not requestMeta.ExpectsChatUI then
         if nativeProblem then
             structured=nativeProblem
-            if not canPreserve then failure=failure or trace.format(structured) end
+            failure=failure or trace.format(structured)
         end
     end
     local policy=loc.API.RenderPolicy
@@ -29035,7 +29246,8 @@ function loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeP
     if failure or structured then trace.capture(raw or nativeRaw) end
     local preservable=canPreserve and not unknown and not markerError and not descriptorError
         and (not failure or not failure:find("^Permission"))
-        and not (structured and (structured.code=="NATIVE_EXEC_DISABLED" or structured.code=="UNKNOWN_PROTOCOL"))
+        and not (structured and (structured.code=="NATIVE_EXEC_DISABLED" or structured.code=="UNKNOWN_PROTOCOL"
+            or structured.code:find("NESTED_MARKER",1,true) or structured.code:find("PERMISSION",1,true)))
         and not (failure and failure:find("^Resource budget"))
     return spec,prose,failure,structured,preservable
 end
@@ -30418,7 +30630,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
                 if requestMeta.RecoveryAttempt then status..=" Missing pictures could not be completed." end
             end
             if partialIssue and partialIssue.recovery then status..=" Recovery: "..partialIssue.recovery.code.."." end
-            prose..="\n\n"..status
+            if not loc.API.NativeFailure.hasSlots(nativeProtected) then prose..="\n\n"..status end
             if loc.API.ActiveChatID==chatID then ding(status,5,255,185,110) end
         end
         if requestMeta.preview17 and not failure and not issue then
@@ -30472,7 +30684,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
                 end
             end
             for _,segment in ipairs(parsedMessages) do
-                segment.text=loc.API.RestoreNativeResponse(segment.text,nativeProtected)
+                segment.text=loc.API.RestoreNativeResponse(segment.text,nativeProtected,requestMeta)
                 segment.downloads={}
             end
         end
