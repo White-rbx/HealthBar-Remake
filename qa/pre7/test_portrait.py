@@ -77,6 +77,9 @@ local function current()return true end
 local raw='{"type":"Frame","backgroundColor":"#2E8B57","children":[]}'
 local requests=0
 function api.Request()requests+=1;return raw,{}end
+local tab={}
+''' + part('    function tab.toolCandidate(raw)', '    function tab.toolParse(raw)') + r'''
+local memory=tab
 local function run(standardPortrait,portrait)
     local requestMeta={AttachmentCount=0,NativeResponseEnabled=true}
     local startingChat=chat
