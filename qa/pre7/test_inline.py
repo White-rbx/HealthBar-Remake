@@ -27,6 +27,7 @@ local copied
 local setclipboard=function(t)copied=t end
 local Enum=setmetatable({},{__index=function()return {}end})
 Enum.UserInputType={Touch=1}
+Enum.TextTruncate={}
 local nodes={}
 local signal={Connect=function(self,cb) self.cb=cb;return {Disconnect=noop}end}
 local Instance={}
@@ -41,7 +42,11 @@ function Instance.new(class,parent)
         for _,v in ipairs(nodes) do if v.Parent==self then table.insert(out,v) end end
         return out
     end
-    function obj:GetPropertyChangedSignal()return signal end
+    function obj:GetPropertyChangedSignal(key)
+        self.signals=self.signals or {}
+        self.signals[key]=self.signals[key] or setmetatable({},{__index=signal})
+        return self.signals[key]
+    end
     function obj:GetDescendants()return {}end
     function obj:Destroy()self.Parent=nil end
     table.insert(nodes,obj)
@@ -97,17 +102,20 @@ check(body.Parent==c_scr and body.LayoutOrder==1)
 check(not pcall(find,"TaggedObjects"))
 explorer.world=true -- fixture represents a session permission already granted in Settings
 find("Refresh").click()
+local function caption(button)
+    for _,node in ipairs(nodes) do if node.Parent==button and node.Name=="NameLabel" then return node.Text end end
+end
 local row=find("InspectIn")
-check(row.Text:find("Workspace"))
+check(caption(row):find("Workspace"))
 row.click()
-check(row.Text:find("Workspace"))
+check(caption(row):find("Workspace"))
 now+=.5
 row.click()
-check(row.Text:find("Workspace"))
+check(caption(row):find("Workspace"))
 now+=.2
 row.click()
 row=find("InspectIn")
-check(row.Text:find("Block"))
+check(caption(row):find("Block"))
 local model=Instance.new("Model",ws)
 model.Name="Nested"
 function model:HasTag(t)return t=="ArcsenInspectable" end
@@ -124,13 +132,13 @@ local function firstRow()
     for _,v in ipairs(nodes) do if v.Name=="InspectIn" and v.Visible then return v end end
 end
 row=firstRow()
-check(row.Text:find("Nested"))
+check(caption(row):find("Nested"))
 local reads=ws.reads
 row.click()
 check(ws.reads==reads)
 find("OpenSelected").click()
 row=find("InspectIn")
-check(row.Text:find("Contents") and find("ExplorerStatus").Text:find("1 hidden"))
+check(caption(row):find("Contents") and find("ExplorerStatus").Text:find("1 hidden"))
 local function childOf(parent,name)
     for _,v in ipairs(nodes)do if v.Parent==parent and v.Name==name then return v end end
 end
@@ -138,7 +146,7 @@ local image=childOf(row,"ClassIcon")
 local badge=childOf(row,"ClassFallback")
 local function listed()
     local labels={}
-    for _,v in ipairs(nodes)do if v.Name=="InspectIn" and v.Visible then labels[#labels+1]=v.Text end end
+    for _,v in ipairs(nodes)do if v.Name=="InspectIn" and v.Visible then labels[#labels+1]=caption(v) end end
     return table.concat(labels,",")
 end
 find("ShowHidden").click()
@@ -152,16 +160,19 @@ check(image.ImageRectOffset.X==77*16)
 for i=1,#delayed do delayed[i]()end
 check(image.Image=="rbxassetid://6031094678")
 local extra={}
-for i=1,5 do
+for i=1,20 do
     local obj=Instance.new("Model",model)
     obj.Name="Z"..i
     obj.HasTag=model.HasTag
     extra[i]=obj
 end
 find("Refresh").click()
-find("Next").click()
-check(listed():find("Z5") and not listed():find("Contents"))
-find("Previous").click()
+local scroller=find("Explorer")
+check(scroller.ClassName=="ScrollingFrame" and scroller.CanvasSize[2]==21*36)
+scroller.CanvasPosition=Vector2.new(0,9*36)
+scroller.signals.CanvasPosition.cb()
+check(listed():find("Z9") and not listed():find("Contents"))
+scroller.CanvasPosition=Vector2.new(0,0);scroller.signals.CanvasPosition.cb()
 for i=#delayed,1,-1 do delayed[i]() end
 check(image.ImageRectOffset.X==77*16 and badge.Text=="Fo")
 for _,obj in ipairs(extra)do obj.Parent=nil end
@@ -174,7 +185,7 @@ find("Out").click()
 model.Parent=nil
 find("Refresh").click()
 row=find("InspectIn")
-check(row.Text:find("Block"))
+check(caption(row):find("Block"))
 local press={UserInputType=1,UserInputState=1,Position={X=10,Y=10}}
 row.InputBegan.cb(press)
 row.click(press)
@@ -192,7 +203,7 @@ find("CopySelectedPath").click()
 check(find("ExplorerStatus").Text:find("Use Copy"))
 SetClipboard=nil
 row.click()
-check(row.Text:find("Block"))
+check(caption(row):find("Block"))
 row.click()
 check(not row.Visible)
 check(find("Properties").Parent==find("Explorer").Parent)
@@ -204,7 +215,25 @@ check(card.Parent==find("ExpandedExplorer"))
 find("ExpandExplorer").click()
 check(card.Parent==body)
 find("Out").click()
-check(find("InspectIn").Text:find("Block"))
+check(caption(find("InspectIn")):find("Block"))
+local untagged=Instance.new("Model",ws)
+untagged.Name="Map"
+local tile=Instance.new("Part",untagged)
+tile.Name="Tile";tile.Transparency=0
+part.Parent=nil
+find("Refresh").click()
+check(listed()=="" and find("ExplorerStatus").Text:find("Local view"))
+find("LocalView").click()
+check(listed()=="Map" and find("PathLabel").Text=="Workspace")
+firstRow().click();firstRow().click()
+check(listed()=="Tile" and find("PathLabel").Text=="Workspace / Map")
+firstRow().click()
+find("Draft").click()
+check(find("ExplorerStatus").Text:find("Sharing is unavailable"))
+check(not explorer.permitted(tile) and not explorer.editable(tile))
+find("LocalView").click()
+check(not listed():find("Tile"))
+part.Parent=ws;untagged.Parent=nil
 local p=explorer.proposal(part,.4,chat)
 panel.reviewExplorer(p)
 check(find("AskFirst").Visible and part.Transparency==0)

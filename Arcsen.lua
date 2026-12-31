@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.7.28-p12 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.7.28-p13 ",
 	channel = "Development",
 	logs = [[
+(Pre: 31/12/2026) Pre.7.28 patch 13: scrollable Explorer, path header, child counts and optional local read-only Workspace view.
 (Pre: 31/12/2026) Pre.7.28 patch 12: independent Explorer selection, class ordering, inherited properties and Copy Path. QA only.
 (Pre: 31/12/2026) Pre.7.28 patch 11: Explorer direct child navigation, In button, Show Hidden Instances and class icon fallback. QA only.
 (Pre: 31/12/2026) Pre.7.28 patch 10: ten Tool Mentions, mobile suggestions and permission-aware single-turn routing. QA only.
@@ -40038,12 +40039,24 @@ end
             return v
         end
         local split=Instance.new("Frame")
-        split.Size=UDim2.new(1,0,0,332);split.BackgroundColor3=Color3.fromRGB(38,41,46);split.BorderSizePixel=0;split.Parent=panel
-        local left=Instance.new("Frame")
-        left.Name="Explorer";left.Size=UDim2.new(.49,-2,1,0);left.BackgroundColor3=Color3.fromRGB(47,51,57);left.BorderSizePixel=0;left.Parent=split
-        ListLayout(left,0,4,"HLeft","VTop","SLayout","FillV")
+        split.Size=UDim2.new(1,0,0,332);split.BackgroundColor3=Color3.fromRGB(30,30,35);split.BorderSizePixel=0;split.Parent=panel
+        local header=Instance.new("Frame")
+        header.Size=UDim2.new(1,0,0,46);header.BackgroundColor3=Color3.fromRGB(40,40,48);header.BorderSizePixel=0;header.Parent=split
+        local function title(parent,name,caption,x,dx,width,dw)
+            local t=Instance.new("TextLabel")
+            t.Name=name;t.Text=caption;t.TextSize=13;t.TextColor3=Color3.fromRGB(240,240,245)
+            t.TextXAlignment=Enum.TextXAlignment.Left;t.TextTruncate=Enum.TextTruncate.AtEnd
+            t.BackgroundTransparency=1;t.Size=UDim2.new(width,dw,1,0);t.Position=UDim2.new(x,dx,0,0);t.Parent=parent
+            return t
+        end
+        local pathTitle=title(header,"PathLabel","Explorer",0,74,.5,-78)
+        title(header,"PropTitle","Properties",.5,6,.5,-10)
+        local left=Instance.new("ScrollingFrame")
+        left.Name="Explorer";left.Size=UDim2.new(.5,-12,1,-58);left.Position=UDim2.fromOffset(6,52)
+        left.BackgroundTransparency=1;left.BorderSizePixel=0;left.ScrollBarThickness=5
+        left.ScrollingDirection=Enum.ScrollingDirection.Y;left.CanvasPosition=Vector2.new(0,0);left.Parent=split
         local properties=Instance.new("ScrollingFrame")
-        properties.Name="Properties";properties.Size=UDim2.new(.51,-3,1,0);properties.Position=UDim2.new(.49,3,0,0)
+        properties.Name="Properties";properties.Size=UDim2.new(.5,-12,1,-58);properties.Position=UDim2.new(.5,6,0,52)
         properties.CanvasSize=UDim2.new();properties.AutomaticCanvasSize=Enum.AutomaticSize.Y
         properties.BackgroundColor3=Color3.fromRGB(47,51,57);properties.BorderSizePixel=0
         properties.ScrollingDirection=Enum.ScrollingDirection.Y;properties.ScrollBarThickness=3;properties.Parent=split
@@ -40081,9 +40094,23 @@ end
         pathBox.BackgroundColor3=Color3.fromRGB(31,35,41);pathBox.TextColor3=Color3.fromRGB(229,236,245)
         pathBox.ClearTextOnFocus=false;pathBox.TextEditable=false;pathBox.TextSize=14
         pathBox.Text="";pathBox.Visible=false;pathBox.Parent=panel
+        -- Local presentation only. Never use this predicate for sharing or editing.
+        local localView=false
+        local function localReadable(node)
+            if not localView or not explorer.world or api.PolicyReadOnly or not tools.allowed("Inspector") then return false end
+            for _=1,24 do
+                if not node then return false end
+                if node.Parent==game then return node.ClassName=="Workspace" end
+                if not classes[node.ClassName] and node.ClassName~="Terrain" and not node:IsA("BasePart") then return false end
+                if node:HasTag("ArcsenHidden") then return false end
+                node=node.Parent
+            end
+            return false
+        end
+        local function browse(node)return explorer.permitted(node) or localReadable(node) end
         local function valid(item)
             return item and tools.allowed("Inspector") and not api.PolicyReadOnly
-                and ((item.ref and explorer.permitted(item.ref)) or live(item))
+                and ((item.ref and browse(item.ref)) or live(item))
         end
         local function enter(item)
             if not valid(item) or (not showHidden and hidden(item)) then refresh(page);return end
@@ -40094,7 +40121,7 @@ end
         end
         local renderProperties
         local function selectItem(item,hold)
-            if not valid(item) then return end
+            if not valid(item) then refresh(1);return end
             local now=os.clock()
             local key=item.ref or item.gui
             if not hold and lastTap==key and now-tappedAt<=.45 then
@@ -40110,17 +40137,26 @@ end
                 pathBox.CursorPosition=#pathBox.Text+1;pathBox.SelectionStart=1
             else lastTap=key;tappedAt=os.clock() end
         end
-        ui.row(left,"Navigation",{
-            {"Out","Out",function()if #stack>0 then table.remove(stack) end;refresh(1)end},
-            {"Previous","Prev",function()refresh(page-1)end},
-            {"Next","Next",function()refresh(page+1)end},
-            {"Refresh","Refresh",function()refresh(page)end}
-        })
-        local open=ui.button(left,"OpenSelected","In",function()
-            if preview then enter(preview) end
+        local backButton=ui.button(header,"Out","< Back",function()
+            if #stack>0 then table.remove(stack) end
+            refresh(1)
         end)
-        open.Size=UDim2.new(1,0,0,32)
-        local toggle=ui.button(left,"ShowHidden","",function()
+        backButton.Size=UDim2.fromOffset(64,30);backButton.Position=UDim2.new(0,6,.5,-15)
+        local nav=ui.row(panel,"Navigation",{
+            {"OpenSelected","In",function()if preview then enter(preview) end end},
+            {"Refresh","Refresh",function()refresh(1)end},
+            {"LocalView","Local view",function()
+                if not explorer.world or not tools.allowed("Inspector") or api.PolicyReadOnly then return end
+                localView=not localView
+                local ws=game:FindFirstChildOfClass("Workspace")
+                if localView and ws and explorer.permitted(ws) then
+                    stack={{ref=ws,class="Workspace",label="Workspace"}}
+                end
+                refresh(1)
+            end}
+        })
+        local open=nav[1]
+        local toggle=ui.button(panel,"ShowHidden","",function()
             if not tools.allowed("Inspector") or api.PolicyReadOnly then return end
             showHidden=not showHidden
             if not showHidden then
@@ -40134,10 +40170,13 @@ end
             refresh(1)
         end)
         toggle.Size=UDim2.new(1,0,0,38);toggle.TextWrapped=true;toggle.TextSize=12
-        for i=1,5 do
-            local suppressed
+        local directory,first={},0
+        for i=1,12 do
+            local suppressed,pressed
             local button=ui.button(left,"InspectIn","",function(input)
                 if input and suppressed==input then suppressed=nil;return end
+                if pressed and pressed~=rows[i].item then pressed=nil;return end
+                pressed=nil
                 selectItem(rows[i].item,false)
             end)
             button.InputBegan:Connect(function(input)
@@ -40148,6 +40187,7 @@ end
                     return s.UserInputService:GetMouseLocation()
                 end
                 local item,start,at=rows[i].item,pointer(),os.clock()
+                pressed=item
                 if not valid(item) then return end
                 suppressed=nil
                 task.spawn(function()
@@ -40163,19 +40203,49 @@ end
                     end
                 end)
             end)
-            button.Size=UDim2.new(1,0,0,36);button.RichText=false
-            button.TextXAlignment=Enum.TextXAlignment.Left;button.TextSize=14
-            button.BackgroundColor3=Color3.fromRGB(47,51,57)
+            button.Size=UDim2.new(1,-6,0,32);button.RichText=false
+            button.BackgroundTransparency=0;button.BorderSizePixel=0
+            button.BackgroundColor3=Color3.fromRGB(45,45,53)
+            local name=title(button,"NameLabel","",0,24,1,-60)
+            local count=title(button,"Badge","",1,-36,0,36)
+            count.TextXAlignment=Enum.TextXAlignment.Right;count.TextSize=11
             local icon=Instance.new("ImageLabel")
-            icon.Size=UDim2.fromOffset(20,20);icon.Position=UDim2.new(0,4,0.5,-10);icon.BackgroundTransparency=1;icon.Parent=button
+            icon.Size=UDim2.fromOffset(18,18);icon.Position=UDim2.new(0,0,0.5,-9);icon.BackgroundTransparency=1;icon.Parent=button
             icon.Name="ClassIcon";icon.ZIndex=(button.ZIndex or 1)+1
             local badge=Instance.new("TextLabel")
             badge.Name="ClassFallback";badge.BackgroundTransparency=1;badge.TextSize=12
             badge.TextColor3=Color3.fromRGB(161,221,255);badge.ZIndex=icon.ZIndex
             badge.Size=icon.Size;badge.Position=icon.Position;badge.Parent=button
             icon:GetPropertyChangedSignal("IsLoaded"):Connect(function()badge.Visible=not icon.IsLoaded end)
-            rows[i]={button=button,icon=icon,badge=badge}
+            rows[i]={button=button,icon=icon,badge=badge,name=name,count=count}
         end
+        local function redraw()
+            local unit=36
+            if left.AbsoluteCanvasSize and left.AbsoluteCanvasSize.Y>0 and #directory>8 then unit=left.AbsoluteCanvasSize.Y/#directory end
+            local start=math.clamp(math.floor(left.CanvasPosition.Y/unit),0,math.max(0,#directory-#rows))
+            if start==first then return end
+            first=start
+            for i,row in ipairs(rows) do
+                local item=directory[first+i]
+                row.item=item;row.button.Visible=item~=nil
+                if item then
+                    row.button.Position=UDim2.fromOffset(0,(first+i-1)*36)
+                    row.button.BackgroundColor3=item==preview and Color3.fromRGB(0,120,215) or Color3.fromRGB(45,45,53)
+                    row.name.Text=(item.hidden and "[Hidden] " or "")..item.label
+                    local n=0
+                    if valid(item) then
+                        for _,child in ipairs((item.ref or item.gui):GetChildren()) do
+                            if item.ref and browse(child) and (showHidden or not hidden({ref=child})) then n+=1
+                            elseif item.gui and api.ChatUIAllowedClasses[child.ClassName] and (showHidden or not hidden({gui=child})) then n+=1 end
+                        end
+                    end
+                    row.count.Text=n>0 and (tostring(n).." >") or ""
+                    paint(row,item.class)
+                else row.revision=(row.revision or 0)+1 end
+            end
+        end
+        left:GetPropertyChangedSignal("CanvasPosition"):Connect(redraw)
+        left:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(redraw)
         local status=label("ExplorerStatus",22)
         copy=ui.button(panel,"CopySelectedPath","Copy Path",function()
             if not valid(preview) or not copy.Visible then return end
@@ -40228,10 +40298,12 @@ end
                 local item=current()
                 if not item then return end
                 local ref=item.ref
+                if ref and not explorer.permitted(ref) then status.Text="Local view only. Sharing is unavailable.";return end
                 local text="Explorer selection · "..item.class.." · "..(ref and ref:GetFullName() or item.label)
                 if ref and ref:IsA("BasePart") then text..=" · Transparency="..ref.Transparency end
                 local children,items={},{}
                 for _,row in ipairs(preview and {} or rows) do
+                    if #items>=5 then break end
                     local child=row.item
                     if child and (not child.ref or explorer.permitted(child.ref)) and (not child.gui or live(child)) then
                         items[#items+1]=child
@@ -40319,25 +40391,23 @@ end
                 end
             elseif permitted then
                 for _,child in ipairs(ref:GetChildren()) do
-                    if child.Parent==ref and explorer.permitted(child) then
+                    if child.Parent==ref and browse(child) then
                         add({ref=child,label=child.Name,class=child.ClassName})
                     end
                 end
             end
             table.sort(entries,before)
-            page=math.clamp(position,1,math.max(1,math.ceil(#entries/5)))
             local path={"Explorer"}
             for _,item in ipairs(stack) do path[#path+1]=item.label end
-            for i,row in ipairs(rows) do
-                local item=entries[(page-1)*5+i]
-                row.item=item;row.button.Visible=item~=nil
-                if item then
-                    row.button.Text="        › "..(item.hidden and "[Hidden] " or "")..item.label
-                    paint(row,item.class)
-                else
-                    row.revision=(row.revision or 0)+1
-                end
-            end
+            pathTitle.Text=table.concat(path," / ",#stack>0 and 2 or 1)
+            backButton.Interactable=#stack>0
+            nav[3].Visible=permitted and explorer.world==true
+            nav[3].Text=localView and "Local view On" or "Local view"
+            nav[3].TextScaled=true
+            first=-1;directory=entries
+            left.CanvasPosition=Vector2.new(0,0)
+            left.CanvasSize=UDim2.fromOffset(0,#entries*36)
+            redraw()
             -- Keep the current directory stable during preview and long press.
             local total=#entries
             local currentInstance=selected
@@ -40348,7 +40418,7 @@ end
                 pathBox.Visible=false;pathBox.Text="";copy.Visible=false
                 show(nil);status.Text=""
                 for _,row in ipairs(rows) do
-                    row.button.BackgroundColor3=focus and row.item==focus and Color3.fromRGB(36,91,163) or Color3.fromRGB(47,51,57)
+                    row.button.BackgroundColor3=focus and row.item==focus and Color3.fromRGB(0,120,215) or Color3.fromRGB(45,45,53)
                 end
                 if valid(focus) then
                     preview=focus;selected=focus;ref=focus.ref
@@ -40356,7 +40426,7 @@ end
                 open.Text=preview and "In › "..preview.label or "In · select a row"
                 open.Interactable=preview~=nil
                 if omitted>0 then status.Text=omitted.." hidden · Show Hidden Instances to view."
-                elseif total==0 and #stack>0 then status.Text=ref and "No authorized children. Check ArcsenInspectable tags." or "No supported UI children." end
+                elseif total==0 and #stack>0 then status.Text=ref and (localView and "No supported children." or "No authorized children. Tap Local view for read-only Workspace.") or "No supported UI children." end
                 for _,row in ipairs(fields) do row:Destroy() end
                 table.clear(fields)
                 properties.CanvasPosition=Vector2.zero
@@ -40364,7 +40434,8 @@ end
                 if not permitted then field("Enable Explorer in Native Permissions.")
                 else
                     field(table.concat(path," / ")..(preview and ("  ›  "..preview.label) or ""))
-                    field(total.." matches · "..page.." / "..math.max(1,math.ceil(total/5)))
+                    field(total.." children")
+                    if ref and not explorer.permitted(ref) then field("Local view · Read-only") end
                     if selected then
                         local instance=ref or (live(selected) and selected.gui)
                         field("Data")
@@ -40399,7 +40470,7 @@ end
         end
         local function clear()
             input.Text=""
-            showHidden=false;stack={};undo=nil;shared=nil;table.clear(explorer.requests);table.clear(docs);refresh(1)
+            localView=false;showHidden=false;stack={};undo=nil;shared=nil;table.clear(explorer.requests);table.clear(docs);refresh(1)
         end
         local unwatch=tools.watch("Inspector",clear)
         local world=tools.watch("ExplorerWorld",function(value)explorer.world=value==true;clear()end)
@@ -40869,6 +40940,7 @@ do
                 expand=nativeUI.button(header,"ExpandExplorer","Expand",function()
                     if active~=record or record.body~=body or record.chatID~=chatKey() then return end
                     if record.expanded then
+                        if record.restoreLayers then record.restoreLayers();record.restoreLayers=nil end
                         card.Parent=body;card.Size=UDim2.new(.9,0,0,0)
                         record.expanded:Destroy();record.expanded=nil
                         expand.Text="Expand"
@@ -40881,6 +40953,26 @@ do
                         view.ZIndex=50;view.BackgroundColor3=Color3.fromRGB(29,32,37)
                         view.BorderSizePixel=0;view.Parent=gpt
                         record.expanded=view;card.Size=UDim2.new(1,-6,0,0);card.Parent=view
+                        if loc.API.NativeIllustration then
+                            local collector=view:FindFirstAncestorWhichIsA("LayerCollector")
+                            if collector and collector.ZIndexBehavior==Enum.ZIndexBehavior.Global then
+                                local original=setmetatable({},{__mode="k"})
+                                local function raise(node)
+                                    if node:IsA("GuiObject") and not original[node] then
+                                        original[node]=node.ZIndex
+                                        node.ZIndex=1152+math.clamp(node.ZIndex,0,127)
+                                    end
+                                end
+                                view.ZIndex=1152
+                                raise(card)
+                                for _,node in ipairs(card:GetDescendants()) do raise(node) end
+                                local connection=card.DescendantAdded:Connect(raise)
+                                record.restoreLayers=function()
+                                    connection:Disconnect()
+                                    for node,z in pairs(original) do if node.Parent then node.ZIndex=z end end
+                                end
+                            end
+                        end
                         expand.Text="Inline"
                     end
                 end)
