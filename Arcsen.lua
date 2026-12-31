@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.7.28-p10 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.7.28-p11 ",
 	channel = "Development",
 	logs = [[
+(Pre: 31/12/2026) Pre.7.28 patch 11: Explorer direct child navigation, In button, Show Hidden Instances and class icon fallback. QA only.
 (Pre: 31/12/2026) Pre.7.28 patch 10: ten Tool Mentions, mobile suggestions and permission-aware single-turn routing. QA only.
 (Pre: 31/12/2026) Pre.7.28 patch 9: immediate Chat History, local AllTabChat text backup and confirmed recovery as copies. QA only.
 (Pre: 31/12/2026) Pre.7.28 patch 8: direct photos with Search off, named subject-first illustration recovery and single-line header. QA only.
@@ -39888,17 +39889,41 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
         Part=1,MeshPart=73,SpawnLocation=25,PointLight=13,Sound=11,Camera=5,Frame=48,TextLabel=50,
         ImageLabel=49,ImageButton=52,TextButton=51,ViewportFrame=52,WorldModel=19,Script=6,LocalScript=18,
         CanvasGroup=48,TextBox=51,ScrollingFrame=48}
+    local function atlas(class,upper)
+        local index=indices[class] or (class:sub(1,2)=="UI" and 26 or 0)
+        return {Image=upper and "rbxasset://textures/ClassImages.PNG" or "rbxasset://textures/ClassImages.png",
+            ImageRectSize=Vector2.new(16,16),ImageRectOffset=Vector2.new(index*16,0)}
+    end
     function explorer.icon(class)
         if not explorer.icons[class] then
             local ok,icon=pcall(function()return game:GetService("StudioService"):GetClassIcon(class) end)
             if not ok or type(icon)~="table" or not icon.Image or icon.Image=="" then
-                local index=indices[class] or (class:sub(1,2)=="UI" and 26 or 0)
-                icon={Image="rbxasset://textures/ClassImages.png",ImageRectSize=Vector2.new(16,16),
-                    ImageRectOffset=Vector2.new(index*16,0)}
+                icon=atlas(class,false)
             end
             explorer.icons[class]=icon
         end
         return explorer.icons[class]
+    end
+    local function paint(row,class)
+        local image,badge=row.icon,row.badge
+        local function apply(info)
+            image.ImageRectOffset=info.ImageRectOffset or Vector2.zero
+            image.ImageRectSize=info.ImageRectSize or Vector2.zero
+            image.Image=info.Image
+            badge.Visible=not image.IsLoaded
+        end
+        if row.iconClass==class and image.IsLoaded then return end
+        row.iconClass=class
+        row.revision=(row.revision or 0)+1
+        local revision=row.revision
+        badge.Text=class:sub(1,2)
+        apply(explorer.icon(class))
+        if image.IsLoaded then return end
+        task.delay(1,function()
+            if revision~=row.revision or not image.Parent or image.IsLoaded then return end
+            local fallback=atlas(class,image.Image=="rbxasset://textures/ClassImages.png")
+            apply(fallback)
+        end)
     end
     function explorer.url(class)
         if classes[class] or explorer.services[class] or (loc.API.ChatUIAllowedClasses and loc.API.ChatUIAllowedClasses[class]) or class=="Frame" or class=="TextLabel" or class=="ImageLabel" then
@@ -40016,6 +40041,12 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
             return item.gui==item.root or item.gui:IsDescendantOf(item.root)
         end
         local refresh,preview,lastTap,tappedAt,copy
+        local showHidden=false
+        local function hidden(item)
+            local obj=item.ref or item.gui
+            return obj:HasTag("ArcsenHidden") or (item.gui and obj:IsA("GuiObject") and not obj.Visible)
+                or (item.ref and obj:IsA("BasePart") and obj.Transparency>=1)
+        end
         local pathBox=Instance.new("TextBox")
         pathBox.Name="CopyPath";pathBox.Size=UDim2.new(1,0,0,36)
         pathBox.BackgroundColor3=Color3.fromRGB(31,35,41);pathBox.TextColor3=Color3.fromRGB(229,236,245)
@@ -40025,12 +40056,19 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
             return item and tools.allowed("Inspector") and not api.PolicyReadOnly
                 and ((item.ref and explorer.permitted(item.ref)) or live(item))
         end
+        local function enter(item)
+            if not valid(item) or (not showHidden and hidden(item)) then refresh(page);return end
+            local parent=stack[#stack]
+            if parent and (item.ref or item.gui).Parent~=(parent.ref or parent.gui) then refresh(page);return end
+            stack[#stack+1]=item
+            refresh(1)
+        end
         local function selectItem(item,hold)
             if not valid(item) then return end
             local now=os.clock()
             local key=item.ref or item.gui
-            if not hold and lastTap==key and now-tappedAt<=.36 then
-                stack[#stack+1]=item;refresh(1)
+            if not hold and lastTap==key and now-tappedAt<=.45 then
+                enter(item)
                 return
             end
             refresh(page,item)
@@ -40038,7 +40076,7 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
                 if not valid(item) then return end
                 pathBox.Text=key:GetFullName();pathBox.Visible=true;copy.Visible=true
                 pathBox.CursorPosition=#pathBox.Text+1;pathBox.SelectionStart=1
-            else lastTap=key;tappedAt=now end
+            else lastTap=key;tappedAt=os.clock() end
         end
         ui.row(left,"Navigation",{
             {"Out","Out",function()if #stack>0 then table.remove(stack) end;refresh(1)end},
@@ -40046,6 +40084,24 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
             {"Next","Next",function()refresh(page+1)end},
             {"Refresh","Refresh",function()refresh(page)end}
         })
+        local open=ui.button(left,"OpenSelected","In",function()
+            if preview then enter(preview) end
+        end)
+        open.Size=UDim2.new(1,0,0,32)
+        local toggle=ui.button(left,"ShowHidden","",function()
+            if not tools.allowed("Inspector") or api.PolicyReadOnly then return end
+            showHidden=not showHidden
+            if not showHidden then
+                for i,item in ipairs(stack) do
+                    if not valid(item) or hidden(item) then
+                        for j=#stack,i,-1 do stack[j]=nil end
+                        break
+                    end
+                end
+            end
+            refresh(1)
+        end)
+        toggle.Size=UDim2.new(1,0,0,38);toggle.TextWrapped=true;toggle.TextSize=12
         for i=1,5 do
             local suppressed
             local button=ui.button(left,"InspectIn","",function(input)
@@ -40080,7 +40136,13 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
             button.BackgroundColor3=Color3.fromRGB(47,51,57)
             local icon=Instance.new("ImageLabel")
             icon.Size=UDim2.fromOffset(20,20);icon.Position=UDim2.new(0,4,0.5,-10);icon.BackgroundTransparency=1;icon.Parent=button
-            rows[i]={button=button,icon=icon}
+            icon.Name="ClassIcon";icon.ZIndex=(button.ZIndex or 1)+1
+            local badge=Instance.new("TextLabel")
+            badge.Name="ClassFallback";badge.BackgroundTransparency=1;badge.TextSize=12
+            badge.TextColor3=Color3.fromRGB(161,221,255);badge.ZIndex=icon.ZIndex
+            badge.Size=icon.Size;badge.Position=icon.Position;badge.Parent=button
+            icon:GetPropertyChangedSignal("IsLoaded"):Connect(function()badge.Visible=not icon.IsLoaded end)
+            rows[i]={button=button,icon=icon,badge=badge}
         end
         local status=label("ExplorerStatus",22)
         copy=ui.button(panel,"CopySelectedPath","Copy Path",function()
@@ -40194,7 +40256,15 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
             local selected=current()
             if not permitted or not selected then stack={};selected=nil end
             local entries={}
-            local function add(item) entries[#entries+1]=item end
+            local omitted=0
+            toggle.Text="Show Hidden Instances · "..(showHidden and "On" or "Off")
+            toggle.Visible=permitted
+            open.Visible=permitted
+            local function add(item)
+                item.hidden=hidden(item)
+                if item.hidden and not showHidden then omitted+=1;return end
+                entries[#entries+1]=item
+            end
             local ref=selected and selected.ref
             if permitted and live(selected) then
                 for _,child in ipairs(selected.gui:GetChildren()) do
@@ -40217,7 +40287,7 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
                     end
                 end
             elseif permitted then
-                for _,child in ipairs(game:GetService("CollectionService"):GetTagged("ArcsenInspectable")) do
+                for _,child in ipairs(ref:GetChildren()) do
                     if child.Parent==ref and explorer.permitted(child) then
                         add({ref=child,label=child.Name,class=child.ClassName})
                     end
@@ -40230,6 +40300,10 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
             if valid(focus) then
                 preview=focus;selected=focus;ref=focus.ref
             end
+            open.Text=preview and "In › "..preview.label or "In · select a row"
+            open.Interactable=preview~=nil
+            if omitted>0 then status.Text=omitted.." hidden · Show Hidden Instances to view."
+            elseif #entries==0 and #stack>0 then status.Text=ref and "No authorized children. Check ArcsenInspectable tags." or "No supported UI children." end
             for _,row in ipairs(fields) do row:Destroy() end
             table.clear(fields)
             properties.CanvasPosition=Vector2.zero
@@ -40260,10 +40334,10 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
                 if item then
                     row.button.BackgroundColor3=preview and (preview.ref or preview.gui)==(item.ref or item.gui)
                         and Color3.fromRGB(36,91,163) or Color3.fromRGB(47,51,57)
-                    row.button.Text="        › "..item.label
-                    local icon=explorer.icon(item.class)
-                    row.icon.Image=icon.Image or "";row.icon.ImageRectOffset=icon.ImageRectOffset or Vector2.zero
-                    row.icon.ImageRectSize=icon.ImageRectSize or Vector2.zero
+                    row.button.Text="        › "..(item.hidden and "[Hidden] " or "")..item.label
+                    paint(row,item.class)
+                else
+                    row.revision=(row.revision or 0)+1
                 end
             end
         end
@@ -40282,7 +40356,7 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
         end
         local function clear()
             input.Text=""
-            stack={};undo=nil;shared=nil;table.clear(explorer.requests);table.clear(docs);refresh(1)
+            showHidden=false;stack={};undo=nil;shared=nil;table.clear(explorer.requests);table.clear(docs);refresh(1)
         end
         local unwatch=tools.watch("Inspector",clear)
         local world=tools.watch("ExplorerWorld",function(value)explorer.world=value==true;clear()end)

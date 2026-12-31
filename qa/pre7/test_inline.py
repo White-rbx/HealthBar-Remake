@@ -20,7 +20,8 @@ local Color3={fromRGB=tuple}
 local Vector2={zero={},new=function(x,y)return setmetatable({X=x,Y=y},{__sub=function()return {Magnitude=0}end})end}
 local now=0
 local os={clock=function()return now end}
-local task={spawn=function(f)f()end,wait=function(dt)now+=dt end}
+local delayed={}
+local task={delay=function(dt,f)table.insert(delayed,f)end,spawn=function(f)f()end,wait=function(dt)now+=dt end}
 local copied
 local setclipboard=function(t)copied=t end
 local Enum=setmetatable({},{__index=function()return {}end})
@@ -31,6 +32,12 @@ local Instance={}
 function Instance.new(class,parent)
     local obj={ClassName=class,Name=class,Parent=parent,CaptureFocus=noop,InputBegan=setmetatable({},{__index=signal}),Destroying=signal,Text="",Visible=true}
     function obj:IsA(c)return c==class end
+    function obj:HasTag()return false end
+    function obj:GetChildren()
+        local out={}
+        for _,v in ipairs(nodes) do if v.Parent==self then table.insert(out,v) end end
+        return out
+    end
     function obj:GetPropertyChangedSignal()return signal end
     function obj:GetDescendants()return {}end
     function obj:Destroy()self.Parent=nil end
@@ -76,7 +83,7 @@ function part:HasTag(tag)return tag=="ArcsenInspectable" or tag=="ArcsenEditable
 function part:GetFullName()return "Workspace.Block"end
 function game:FindFirstChildOfClass(c)if c=="Workspace" then return ws end end
 function game:GetService(c)
-    if c=="CollectionService" then return {GetTagged=function()return {part}end}end
+    if c=="CollectionService" then error("Explorer must enumerate the selected parent directly") end
     error("Studio icons unavailable")
 end
 ''' + section('    local explorer={requests=', '    loc.API.OwnedInspector=addset(') + section('loc.API.ChatLocalTools={}', '    local function urlPanel(parent,record)') + section('    function panel.mount()', '-- Settings-only tools') + r'''
@@ -96,6 +103,66 @@ row.click()
 check(row.Text:find("Workspace"))
 now+=.2
 row.click()
+row=find("InspectIn")
+check(row.Text:find("Block"))
+local model=Instance.new("Model",ws)
+model.Name="Nested"
+function model:HasTag(t)return t=="ArcsenInspectable" end
+local child=Instance.new("Folder",model)
+child.Name="Contents"
+function child:HasTag(t)return t=="ArcsenInspectable"end
+local private=Instance.new("Folder",model)
+private.Name="Restricted"
+local hidden=Instance.new("Part",model)
+hidden.Name="Optional"
+function hidden:HasTag(t)return t=="ArcsenInspectable" or t=="ArcsenHidden"end
+find("Refresh").click()
+row=find("InspectIn")
+check(row.Text:find("Nested"))
+row.click()
+find("OpenSelected").click()
+row=find("InspectIn")
+check(row.Text:find("Contents") and find("ExplorerStatus").Text:find("1 hidden"))
+local function childOf(parent,name)
+    for _,v in ipairs(nodes)do if v.Parent==parent and v.Name==name then return v end end
+end
+local image=childOf(row,"ClassIcon")
+local badge=childOf(row,"ClassFallback")
+local function listed()
+    local labels={}
+    for _,v in ipairs(nodes)do if v.Name=="InspectIn" and v.Visible then labels[#labels+1]=v.Text end end
+    return table.concat(labels,",")
+end
+find("ShowHidden").click()
+check(listed():find("Optional") and listed():find("Hidden") and not listed():find("Restricted"))
+find("ShowHidden").click()
+check(not listed():find("Optional"))
+for _,fn in ipairs(delayed)do fn()end
+check(image.Image=="rbxasset://textures/ClassImages.PNG")
+check(badge.Text=="Fo")
+check(image.ImageRectOffset.X==77*16)
+local extra={}
+for i=1,5 do
+    local obj=Instance.new("Model",model)
+    obj.Name="Z"..i
+    obj.HasTag=model.HasTag
+    extra[i]=obj
+end
+find("Refresh").click()
+find("Next").click()
+check(listed():find("Z5") and not listed():find("Contents"))
+find("Previous").click()
+for i=#delayed,1,-1 do delayed[i]() end
+check(image.ImageRectOffset.X==77*16 and badge.Text=="Fo")
+for _,obj in ipairs(extra)do obj.Parent=nil end
+find("Refresh").click()
+row.click();now+=.41;row.click()
+check(listed()=="" and find("ExplorerStatus").Text:find("authorized"))
+find("Out").click()
+check(listed():find("Contents"))
+find("Out").click()
+model.Parent=nil
+find("Refresh").click()
 row=find("InspectIn")
 check(row.Text:find("Block"))
 local press={UserInputType=1,UserInputState=1,Position={X=10,Y=10}}
