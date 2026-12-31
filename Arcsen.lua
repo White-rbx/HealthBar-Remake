@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.7.28-p14 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.7.28-p15 ",
 	channel = "Development",
 	logs = [[
+(Pre: 31/12/2026) Pre.7.28 patch 15: restore notification text brightness under Global ZIndex. QA only.
 (Pre: 31/12/2026) Pre.7.28 patch 14: Game root and expanded local Service directories in Explorer. QA only.
 (Pre: 31/12/2026) Pre.7.28 patch 13: scrollable Explorer, path header, child counts and optional local read-only Workspace view.
 (Pre: 31/12/2026) Pre.7.28 patch 12: independent Explorer selection, class ordering, inherited properties and Copy Path. QA only.
@@ -786,6 +787,9 @@ local function ding(txt, time, R, G, B)
     text.TextWrapped = true
     text.RichText = true
     text.TextColor3 = Color3.fromRGB(R or 255, G or 255, B or 255)
+    -- Menu uses Global ZIndex. Do not let the translucent black Body dim this text.
+    text.ZIndex = body.ZIndex + 1
+    text.TextTransparency = 0
     text.Text = txt == nil and "<b>Failed</b>: Uhm.. I forgot" or tostring(txt)
     text.Parent = body
 
