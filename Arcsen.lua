@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.7.28-p11 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.7.28-p12 ",
 	channel = "Development",
 	logs = [[
+(Pre: 31/12/2026) Pre.7.28 patch 12: independent Explorer selection, class ordering, inherited properties and Copy Path. QA only.
 (Pre: 31/12/2026) Pre.7.28 patch 11: Explorer direct child navigation, In button, Show Hidden Instances and class icon fallback. QA only.
 (Pre: 31/12/2026) Pre.7.28 patch 10: ten Tool Mentions, mobile suggestions and permission-aware single-turn routing. QA only.
 (Pre: 31/12/2026) Pre.7.28 patch 9: immediate Chat History, local AllTabChat text backup and confirmed recovery as copies. QA only.
@@ -39904,6 +39905,8 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
         end
         return explorer.icons[class]
     end
+    -- Fallback IDs from the supplied Explorer reference. No external HTTP.
+    local fallbackIDs={Folder="6031094678",Model="6034287517",Sound="6034287514",TextLabel="6034287525",TextButton="6034287525"}
     local function paint(row,class)
         local image,badge=row.icon,row.badge
         local function apply(info)
@@ -39923,6 +39926,10 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
             if revision~=row.revision or not image.Parent or image.IsLoaded then return end
             local fallback=atlas(class,image.Image=="rbxasset://textures/ClassImages.png")
             apply(fallback)
+            task.delay(1,function()
+                if revision~=row.revision or not image.Parent or image.IsLoaded then return end
+                apply({Image="rbxassetid://"..(fallbackIDs[class] or "6034509993")})
+            end)
         end)
     end
     function explorer.url(class)
@@ -39969,12 +39976,15 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
     -- Readable subset of MaximumADHD/Roblox-Client-Tracker Mini-API-Dump.json
     -- blob 295ef0514e1e27a9cc5b9253e5be13bd20744f8d. Metadata never grants write access.
     explorer.properties={
+        Instance={{"Archivable","bool","Data",false}},
+        Model={{"WorldPivot","CFrame","Pivot",false}},
+        GuiButton={{"AutoButtonColor","bool","Appearance",false}},
         GuiBase2d={{"AbsoluteSize","Vector2","Data",false}},
-        GuiObject={{"BackgroundTransparency","float","Data",true},{"Size","UDim2","Data",true},{"Visible","bool","Data",true}},
+        GuiObject={{"Rotation","float","Data",false},{"ZIndex","int","Data",false},{"BackgroundTransparency","float","Data",true},{"Size","UDim2","Data",true},{"Visible","bool","Data",true}},
         Light={{"Brightness","float","Appearance",true},{"Color","Color3","Appearance",true},{"Enabled","bool","Appearance",true}},
         PointLight={{"Range","float","Appearance",true}},
         Lighting={{"Brightness","float","Appearance",true},{"ClockTime","float","Data",true}},
-        BasePart={{"Anchored","bool","Part",true},{"CanCollide","bool","Collision",true},{"CastShadow","bool","Appearance",true},{"Color","Color3","Appearance",true},{"Material","Material","Appearance",true},{"Size","Vector3","Transform",true},{"Transparency","float","Appearance",true}},
+        BasePart={{"Position","Vector3","Transform",false},{"Material","Material","Appearance",false},{"Anchored","bool","Part",true},{"CanCollide","bool","Collision",true},{"CastShadow","bool","Appearance",true},{"Color","Color3","Appearance",true},{"Material","Material","Appearance",true},{"Size","Vector3","Transform",true},{"Transparency","float","Appearance",true}},
         SpawnLocation={{"Enabled","bool","Behavior",true}},
         Camera={{"FieldOfView","float","Camera",true}},
         Workspace={{"Gravity","float","Behavior",true}},
@@ -39995,6 +40005,25 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
             return a[1]<b[1]
         end)
         return lines
+    end
+local function copyExplorerPath(path)
+    local writer=SetClipboard
+    if type(writer)~="function" then writer=setclipboard end
+    if type(writer)~="function" then writer=toclipboard end
+    if type(writer)~="function" then writer=set_clipboard end
+    if type(writer)~="function" then return false end
+    local ok,result=pcall(writer,path)
+    return ok and result~=false
+end
+
+    local order={Workspace=1,Lighting=2,ReplicatedStorage=3,SoundService=4,
+        Camera=5,Folder=6,Model=7,Part=8,MeshPart=8,SpawnLocation=8,Sound=10}
+    local function before(a,b)
+        local x,y=order[a.class] or (a.gui and 9 or 11),order[b.class] or (b.gui and 9 or 11)
+        if x~=y then return x<y end
+        if a.label:lower()~=b.label:lower() then return a.label:lower()<b.label:lower() end
+        if a.class~=b.class then return a.class<b.class end
+        return a.sequence<b.sequence
     end
     function explorer.mount(panel,record)
         ListLayout(panel,0,5,"HLeft","VTop","SLayout","FillV")
@@ -40063,6 +40092,7 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
             stack[#stack+1]=item
             refresh(1)
         end
+        local renderProperties
         local function selectItem(item,hold)
             if not valid(item) then return end
             local now=os.clock()
@@ -40071,10 +40101,12 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
                 enter(item)
                 return
             end
-            refresh(page,item)
+            lastTap=nil
+            renderProperties(item)
+            if not valid(item) then return end
+            pathBox.Text=key:GetFullName();copy.Visible=true
             if hold then
-                if not valid(item) then return end
-                pathBox.Text=key:GetFullName();pathBox.Visible=true;copy.Visible=true
+                pathBox.Visible=true
                 pathBox.CursorPosition=#pathBox.Text+1;pathBox.SelectionStart=1
             else lastTap=key;tappedAt=os.clock() end
         end
@@ -40146,14 +40178,12 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
         end
         local status=label("ExplorerStatus",22)
         copy=ui.button(panel,"CopySelectedPath","Copy Path",function()
-            if not valid(preview) or not pathBox.Visible then return end
+            if not valid(preview) or not copy.Visible then return end
             local path=(preview.ref or preview.gui):GetFullName()
             if path~=pathBox.Text then refresh(page);return end
-            local writer=setclipboard or toclipboard or set_clipboard
-            local ok,result=pcall(writer,path)
-            if ok and result~=false then status.Text="Path copied."
+            if copyExplorerPath(path) then status.Text="Path copied."
             else
-                pathBox:CaptureFocus();pathBox.CursorPosition=#path+1;pathBox.SelectionStart=1
+                pathBox.Visible=true;pathBox:CaptureFocus();pathBox.CursorPosition=#path+1;pathBox.SelectionStart=1
                 status.Text="Use Copy on the selected path."
             end
         end)
@@ -40248,7 +40278,7 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
         local back=ui.button(panel,"Undo","Undo local edit",function()local p=undo;undo=nil;applyManual(p) end)
         back.Size=UDim2.new(1,0,0,34)
         review.LayoutOrder=1001;controls[1].Parent.LayoutOrder=1002
-        refresh=function(position,focus)
+        refresh=function(position)
             lastTap=nil;preview=nil
             pathBox.Visible=false;pathBox.Text="";copy.Visible=false
             show(nil);status.Text=""
@@ -40263,6 +40293,7 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
             local function add(item)
                 item.hidden=hidden(item)
                 if item.hidden and not showHidden then omitted+=1;return end
+                item.sequence=#entries+1
                 entries[#entries+1]=item
             end
             local ref=selected and selected.ref
@@ -40293,53 +40324,65 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
                     end
                 end
             end
-            table.sort(entries,function(a,b)return a.label<b.label end)
+            table.sort(entries,before)
             page=math.clamp(position,1,math.max(1,math.ceil(#entries/5)))
             local path={"Explorer"}
             for _,item in ipairs(stack) do path[#path+1]=item.label end
-            if valid(focus) then
-                preview=focus;selected=focus;ref=focus.ref
-            end
-            open.Text=preview and "In › "..preview.label or "In · select a row"
-            open.Interactable=preview~=nil
-            if omitted>0 then status.Text=omitted.." hidden · Show Hidden Instances to view."
-            elseif #entries==0 and #stack>0 then status.Text=ref and "No authorized children. Check ArcsenInspectable tags." or "No supported UI children." end
-            for _,row in ipairs(fields) do row:Destroy() end
-            table.clear(fields)
-            properties.CanvasPosition=Vector2.zero
-            field("Properties")
-            if not permitted then field("Enable Explorer in Native Permissions.")
-            else
-                field(table.concat(path," / ")..(preview and ("  ›  "..preview.label) or ""))
-                field(#entries.." matches · "..page.." / "..math.max(1,math.ceil(#entries/5)))
-                if selected then
-                    local instance=ref or (live(selected) and selected.gui)
-                    field("Data")
-                    field("Name",instance and instance.Name or selected.label)
-                    field("ClassName",selected.class)
-                    field("Parent",instance and instance.Parent and instance.Parent.Name or path[#path-1] or "Explorer")
-                    if instance then
-                        local group
-                        for _,prop in ipairs(explorer.describe(instance)) do
-                            if prop[1]~=group then group=prop[1];field(group) end
-                            field(prop[2],prop[3])
-                        end
-                    end
-                elseif #entries==0 and not explorer.world then field("Game objects are disabled. Enable authorized game objects in Settings → Native Permissions.")
-                else field("Tap to preview · Double tap to open · Hold to copy path") end
-            end
             for i,row in ipairs(rows) do
                 local item=entries[(page-1)*5+i]
                 row.item=item;row.button.Visible=item~=nil
                 if item then
-                    row.button.BackgroundColor3=preview and (preview.ref or preview.gui)==(item.ref or item.gui)
-                        and Color3.fromRGB(36,91,163) or Color3.fromRGB(47,51,57)
                     row.button.Text="        › "..(item.hidden and "[Hidden] " or "")..item.label
                     paint(row,item.class)
                 else
                     row.revision=(row.revision or 0)+1
                 end
             end
+            -- Keep the current directory stable during preview and long press.
+            local total=#entries
+            local currentInstance=selected
+            renderProperties=function(focus)
+                local selected=currentInstance
+                local ref=selected and selected.ref
+                preview=nil
+                pathBox.Visible=false;pathBox.Text="";copy.Visible=false
+                show(nil);status.Text=""
+                for _,row in ipairs(rows) do
+                    row.button.BackgroundColor3=focus and row.item==focus and Color3.fromRGB(36,91,163) or Color3.fromRGB(47,51,57)
+                end
+                if valid(focus) then
+                    preview=focus;selected=focus;ref=focus.ref
+                end
+                open.Text=preview and "In › "..preview.label or "In · select a row"
+                open.Interactable=preview~=nil
+                if omitted>0 then status.Text=omitted.." hidden · Show Hidden Instances to view."
+                elseif total==0 and #stack>0 then status.Text=ref and "No authorized children. Check ArcsenInspectable tags." or "No supported UI children." end
+                for _,row in ipairs(fields) do row:Destroy() end
+                table.clear(fields)
+                properties.CanvasPosition=Vector2.zero
+                field("Properties")
+                if not permitted then field("Enable Explorer in Native Permissions.")
+                else
+                    field(table.concat(path," / ")..(preview and ("  ›  "..preview.label) or ""))
+                    field(total.." matches · "..page.." / "..math.max(1,math.ceil(total/5)))
+                    if selected then
+                        local instance=ref or (live(selected) and selected.gui)
+                        field("Data")
+                        field("Name",instance and instance.Name or selected.label)
+                        field("ClassName",selected.class)
+                        field("Parent",instance and instance.Parent and instance.Parent.Name or path[#path-1] or "Explorer")
+                        if instance then
+                            local group
+                            for _,prop in ipairs(explorer.describe(instance)) do
+                                if prop[1]~=group then group=prop[1];field(group) end
+                                field(prop[2],prop[3])
+                            end
+                        end
+                    elseif total==0 and not explorer.world then field("Game objects are disabled. Enable authorized game objects in Settings → Native Permissions.")
+                    else field("Tap to preview · Double tap to open · Hold to copy path") end
+                end
+            end
+            renderProperties(nil)
         end
         local function reviewOffer(p)
             if not explorer.world or not p or p.chat~=active() or p.used or p.expires<=os.clock() then return end

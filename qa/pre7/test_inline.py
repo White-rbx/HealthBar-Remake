@@ -22,6 +22,7 @@ local now=0
 local os={clock=function()return now end}
 local delayed={}
 local task={delay=function(dt,f)table.insert(delayed,f)end,spawn=function(f)f()end,wait=function(dt)now+=dt end}
+local SetClipboard
 local copied
 local setclipboard=function(t)copied=t end
 local Enum=setmetatable({},{__index=function()return {}end})
@@ -32,8 +33,10 @@ local Instance={}
 function Instance.new(class,parent)
     local obj={ClassName=class,Name=class,Parent=parent,CaptureFocus=noop,InputBegan=setmetatable({},{__index=signal}),Destroying=signal,Text="",Visible=true}
     function obj:IsA(c)return c==class end
+    function obj:GetFullName()return self.Name end
     function obj:HasTag()return false end
     function obj:GetChildren()
+        self.reads=(self.reads or 0)+1
         local out={}
         for _,v in ipairs(nodes) do if v.Parent==self then table.insert(out,v) end end
         return out
@@ -117,9 +120,14 @@ local hidden=Instance.new("Part",model)
 hidden.Name="Optional"
 function hidden:HasTag(t)return t=="ArcsenInspectable" or t=="ArcsenHidden"end
 find("Refresh").click()
-row=find("InspectIn")
+local function firstRow()
+    for _,v in ipairs(nodes) do if v.Name=="InspectIn" and v.Visible then return v end end
+end
+row=firstRow()
 check(row.Text:find("Nested"))
+local reads=ws.reads
 row.click()
+check(ws.reads==reads)
 find("OpenSelected").click()
 row=find("InspectIn")
 check(row.Text:find("Contents") and find("ExplorerStatus").Text:find("1 hidden"))
@@ -137,10 +145,12 @@ find("ShowHidden").click()
 check(listed():find("Optional") and listed():find("Hidden") and not listed():find("Restricted"))
 find("ShowHidden").click()
 check(not listed():find("Optional"))
-for _,fn in ipairs(delayed)do fn()end
+for i=1,#delayed do delayed[i]()end
 check(image.Image=="rbxasset://textures/ClassImages.PNG")
 check(badge.Text=="Fo")
 check(image.ImageRectOffset.X==77*16)
+for i=1,#delayed do delayed[i]()end
+check(image.Image=="rbxassetid://6031094678")
 local extra={}
 for i=1,5 do
     local obj=Instance.new("Model",model)
@@ -171,6 +181,16 @@ row.click(press)
 check(find("CopyPath").Text=="Workspace.Block" and not copied)
 find("CopySelectedPath").click()
 check(copied=="Workspace.Block")
+SetClipboard=function(path) copied="upper "..path end
+find("CopySelectedPath").click()
+check(copied=="upper Workspace.Block")
+SetClipboard=function()return false end
+find("CopySelectedPath").click()
+check(find("ExplorerStatus").Text:find("Use Copy"))
+SetClipboard=function()error("unsupported")end
+find("CopySelectedPath").click()
+check(find("ExplorerStatus").Text:find("Use Copy"))
+SetClipboard=nil
 row.click()
 check(row.Text:find("Block"))
 row.click()
