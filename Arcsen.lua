@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.7.28-p8 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.7.28-p9 ",
 	channel = "Development",
 	logs = [[
+(Pre: 31/12/2026) Pre.7.28 patch 9: immediate Chat History, local AllTabChat text backup and confirmed recovery as copies. QA only.
 (Pre: 31/12/2026) Pre.7.28 patch 8: direct photos with Search off, named subject-first illustration recovery and single-line header. QA only.
 (Pre: 31/12/2026) Pre.7.28 patch 7: Gemini Hydrogen, tool handbooks, photo guidance and illustration reliability. QA only.
 (Pre: 31/12/2026) Pre.7.28 patch 6: multi-picture repair, ChatBox preview layers, photo routing and update awareness. QA only.
@@ -6325,14 +6326,14 @@ do
         end
         return visible,totalNormal+totalPinned,pinned+normal+extraMatched,totalNormal+totalPinned-pinned-normal-extraMatched
     end
-    w.history=function(chats,query,sortBy,step)
+    w.history=function(chats,query,sortBy,step,resultLimit)
         local ordered={}
         local loaded=0
         for id,chat in pairs(chats) do
             loaded+=1
             if loaded>1000 then break end
             if step and loaded%40==0 and not step() then return nil end
-            if not chat.IsHereChat and not chat.IsOpenChat and not chat.IsDraft then
+            if not chat.IsHereChat and not chat.IsOpenChat and (not chat.IsDraft or chat.HistoryDraft) then
                 ordered[#ordered+1]=w.historyItem(id,chat)
             end
         end
@@ -6366,7 +6367,7 @@ do
             end
             if hit or preview then
                 results[#results+1]={id=item.id,title=title,preview=preview,messageID=messageID,pinned=item.chat.Pinned==true}
-                if #results>=40 then break end
+                if #results>=(resultLimit or 40) then break end
             end
         end
         return results
@@ -18406,7 +18407,7 @@ do
             for index,tab in ipairs(loc.API.ChatList) do
                 if index%64==0 then task.wait(); if revision~=token or not scr.Parent then return end end
                 local chat=loc.API.ChatData[tab.Name]
-                if chat and not chat.IsHereChat and not chat.IsOpenChat and not chat.IsDraft then
+                if chat and not chat.IsHereChat and not chat.IsOpenChat and (not chat.IsDraft or chat.HistoryDraft) then
                     ordered[#ordered+1]=w.historyItem(tab.Name,chat)
                 end
             end
@@ -18777,6 +18778,7 @@ loc.API.Workspace.recordSubmission=function(chat,message,files)
         chat.DraftText=message.text
         chat.DraftAttachments=table.clone(files)
         chat.Title=loc.API.DraftChatTitle(message.text)
+        if chat.TitleLabel then chat.TitleLabel.Text=chat.Title end
         chat.Messages[1]=message
         return previous==nil
     end
@@ -18799,6 +18801,7 @@ loc.API.Workspace.promoteDraft=function(id,chat)
     for _,message in ipairs(chat.Messages) do
         if message.role=="assistant" then
             chat.IsDraft=false
+            chat.HistoryDraft=nil
             chat.DraftSaved=nil
             chat.DraftText=nil
             chat.DraftAttachments=nil
@@ -27011,7 +27014,9 @@ do
         if destroyed then return end
         frame.Position=c_scr.Position
         frame.Size=c_scr.Size
-        local visible=c_scr.Visible and loc.API.ActiveChatID==nil and not loc.API.PolicyReadOnly
+        local active=loc.API.ChatData and loc.API.ChatData[loc.API.ActiveChatID]
+        local empty=active and active.HistoryDraft and #active.Messages==0
+        local visible=c_scr.Visible and (loc.API.ActiveChatID==nil or empty) and not loc.API.PolicyReadOnly
             and not (loc.API.ChatLocalTools and loc.API.ChatLocalTools.isOpen())
             and (not loc.IsArcsenChatOpen or loc.IsArcsenChatOpen())
         if not visible then
@@ -27065,7 +27070,7 @@ do
             if loc.API.RefreshPendingAttachmentUI then loc.API.RefreshPendingAttachmentUI() end
         end
         for id,entry in pairs(loc.API.ChatData) do
-            if entry.IsDraft and not entry.Busy then
+            if entry.IsDraft and not entry.HistoryDraft and not entry.Busy then
                 loc.API.ChatData[id]=nil
                 if loc.API.LastRenderedCounts then loc.API.LastRenderedCounts[id]=nil end
             end
@@ -30265,6 +30270,12 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         loc.API.FailGeneration(chatID,runID,userIndex,"Generation timed out. Retry manually.")
     end)
     startingChat.RequestMeta.WorkspaceWatchdog=watchdog
+    if startingChat.HistoryDraft then
+        w.syncTabs(loc.API.ActiveChatID)
+        if w.refreshHistory then w.refreshHistory() end
+        if not loc.API.SaveChats() then ding("Chat available in this session. Local save failed.",5,255,185,100) end
+        if not preparing() then return false end
+    end
     loc.API.StartThinkingClock(chatID)
     if type(loc.API.UpdateSendButton) == "function" then loc.API.UpdateSendButton() end
     loc.API.ChatData[chatID].RequestConfig = table.clone(loc.API.Active)
@@ -31822,7 +31833,7 @@ loc.API.CreateChat = function(firstMessage)
         ID = loc.API.NewChatID,
         CreatedAt = os.time(), UpdatedAt=os.time(),
         Title = loc.API.DraftChatTitle(firstMessage),
-        IsDraft = true,
+        IsDraft = true, HistoryDraft = true,
         DraftText = tostring(firstMessage or ""),
         Messages = {},
         State = "Normal",
@@ -31833,7 +31844,11 @@ loc.API.CreateChat = function(firstMessage)
     }
     loc.API.WebTurn.transfer(loc.API.ChatData[loc.API.NewChatID])
     loc.API.TabMemory.transfer(loc.API.ChatData[loc.API.NewChatID])
-    return loc.API.NewChatID
+    local id=loc.API.NewChatID
+    local chat=loc.API.ChatData[id]
+    chat.Tab=addchat(nil,chat.Title,id)
+    if loc.API.Workspace.refreshHistory then loc.API.Workspace.refreshHistory() end
+    return id
 end
 
 loc.API.PendingInputFiles = loc.API.PendingInputFiles or {}
@@ -32305,6 +32320,7 @@ loc.API.SendMessage = function(rawText)
     -- Its preparation already saves and renders the current chat.
     if not loc.API.GenerateResponse(sentChatID, sentIndex) then
         loc.API.Workspace.restoreDraft(sentChatID,draft)
+        if draft.HistoryDraft and not loc.API.PolicyReadOnly then loc.API.SaveChats() end
         if loc.API.ActiveChatID==sentChatID and loc.API.LastRenderedChatID~=sentChatID then loc.API.RenderChat(sentChatID,true) end
     end
 end
@@ -32329,6 +32345,236 @@ loc.API.EnsureArcsenStorage = function()
         end
     end
 end
+-- Local transcript mirror. Never a source for model prompts or TabMemory.
+do
+    local api,w=loc.API,loc.API.Workspace
+    local file="ExperienceSettings/Arcsen/AllTabChat.json"
+    local limit=16*1024*1024
+    local b={status="AllTabChat.json · local text backup"}
+    api.HistoryBackup=b
+    local last,pending,ready,revision=nil,nil,false,0
+    local function status(t)
+        b.status=t
+        if b.note then b.note.Text=t end
+    end
+    local function read()
+        assert(type(readfile)=="function" and type(isfile)=="function" and type(writefile)=="function")
+        if not isfile(file) then return false end
+        local bytes=readfile(file)
+        assert(type(bytes)=="string" and #bytes<=limit)
+        return bytes
+    end
+    local function array(t)
+        assert(type(t)=="table")
+        local count=0
+        for i in pairs(t) do
+            assert(type(i)=="number" and i%1==0 and i>=1 and i<=#t)
+            count+=1
+        end
+        assert(count==#t)
+    end
+    local function clean(s)
+        assert(type(s)=="string" and utf8.len(s))
+        return w.shareText(s)
+    end
+    local function time(n)
+        if n==nil then return 0 end
+        assert(type(n)=="number" and n>=0 and n<253402300800)
+        return math.floor(n)
+    end
+    local function transcript(id,chat,importing)
+        assert(type(id)=="string" and #id>0 and #id<=128 and not id:find("[^%w_%-]"))
+        local row={ID=id,Title=clean(chat.Title or "New Chat"),CreatedAt=time(chat.CreatedAt),
+            UpdatedAt=time(chat.UpdatedAt),Pinned=chat.Pinned==true,Messages={}}
+        assert(row.Title~="OpenChat")
+        array(chat.Messages)
+        for _,m in ipairs(chat.Messages) do
+            assert(type(m)=="table")
+            if m.role=="assistant" or m.role=="user" then
+                table.insert(row.Messages,{role=m.role,text=clean(m.text),timestamp=time(m.timestamp)})
+            else assert(not importing and m.role=="chat-safety") end
+        end
+        return row
+    end
+    function b.project(chats)
+        local rows={}
+        for id,chat in pairs(chats) do
+            if not chat.IsHereChat and not chat.IsOpenChat and not chat.NoSessionMemory and chat.Title~="OpenChat"
+                and (not chat.IsDraft or chat.HistoryDraft) then
+                rows[#rows+1]=transcript(id,chat,false)
+            end
+        end
+        table.sort(rows,function(x,y)return x.ID<y.ID end)
+        assert(#rows<=1000)
+        return {Format="Arcsen.AllTabChat",Version=1,Chats=rows}
+    end
+    local function same(a,c)
+        if not c or a.Title~=c.Title or #a.Messages~=#c.Messages then return false end
+        for i,m in ipairs(a.Messages) do
+            local other=c.Messages[i]
+            if m.role~=other.role or m.text~=other.text or m.timestamp~=other.timestamp then return false end
+        end
+        return true
+    end
+    function b.parse(raw)
+        assert(type(raw)=="string" and #raw<=limit)
+        local doc=s.HttpService:JSONDecode(raw)
+        assert(type(doc)=="table" and doc.Format=="Arcsen.AllTabChat" and doc.Version==1)
+        array(doc.Chats)
+        assert(#doc.Chats<=1000)
+        local seen,rows={},{}
+        for _,t in ipairs(doc.Chats) do
+            assert(type(t)=="table" and not seen[t.ID] and not t.IsHereChat and not t.IsOpenChat and type(t.Title)=="string")
+            rows[#rows+1]=transcript(t.ID,t,true)
+            seen[t.ID]=true
+        end
+        return rows
+    end
+    local function encode(chats)
+        local doc=b.project(chats)
+        local raw=s.HttpService:JSONEncode(doc)
+        assert(#raw<=limit)
+        return raw,#doc.Chats
+    end
+    local function put(raw,expected)
+        assert(not api.PolicyReadOnly and read()==expected)
+        api.EnsureArcsenStorage()
+        assert(not api.PolicyReadOnly and read()==expected)
+        local ok=pcall(function()
+            writefile(file,raw)
+            assert(read()==raw)
+        end)
+        if not ok then
+            if expected then pcall(writefile,file,expected) end
+            error("backup write")
+        end
+        ready,last=true,raw
+    end
+    function b.bind()
+        if api.PolicyReadOnly then return end
+        local ok=pcall(function()
+            local raw=read()
+            if raw then
+                local saved=b.parse(raw)
+                local live=b.project(api.ChatData).Chats
+                assert(#saved==#live)
+                for i,row in ipairs(saved) do
+                    assert(row.ID==live[i].ID and same(row,live[i]) and row.Pinned==live[i].Pinned)
+                end
+            end
+            ready,last=true,raw
+            if not raw and next(api.ChatData) then b.schedule(api.ChatData) end
+        end)
+        status(ok and "AllTabChat.json · auto-save text only · excludes HereChat and Session Memory Off"
+            or "Backup unavailable or different. Auto-save paused. Review Import or Export.")
+    end
+    function b.schedule(chats)
+        if not ready or api.PolicyReadOnly then return end
+        revision+=1
+        local ticket=revision
+        task.delay(0.35,function()
+            if revision~=ticket or api.PolicyReadOnly or not ready then return end
+            local ok=pcall(function()
+                local raw=encode(chats)
+                if raw~=last and revision==ticket then put(raw,last) end
+            end)
+            if not ok then
+                ready=false
+                status("AllTabChat.json not updated. Check storage or review the existing backup.")
+            end
+        end)
+    end
+    function b.cancel()
+        if pending then pending=nil;status("Preview cancelled. No import or export.") end
+    end
+    local function plan(raw)
+        local rows=b.parse(raw)
+        local add,conflicts={},0
+        local total=0
+        local copies={}
+        for _,chat in pairs(api.ChatData) do
+            total+=1
+            if type(chat.RestoredFrom)=="string" then
+                local id=chat.RestoredFrom
+                copies[id]=copies[id] or {}
+                table.insert(copies[id],chat)
+            end
+        end
+        for _,row in ipairs(rows) do
+            local existing=api.ChatData[row.ID]
+            local duplicate=existing and not existing.IsHereChat and not existing.IsOpenChat and same(row,transcript(row.ID,existing,false))
+            for _,copy in ipairs(copies[row.ID] or {}) do
+                if same(row,transcript(row.ID,copy,false)) then duplicate=true;break end
+            end
+            if not duplicate then
+                if existing then conflicts+=1 end
+                add[#add+1]=row
+            end
+        end
+        assert(total+#add<=1000)
+        return add,conflicts
+    end
+    local function restore(rows)
+        local staged={}
+        for _,row in ipairs(rows) do
+            local id=w.id()
+            assert(not api.ChatData[id] and not staged[id])
+            local chat={ID=id,RestoredFrom=row.ID,Title=row.Title,Messages={},Pinned=row.Pinned,CreatedAt=row.CreatedAt,
+                UpdatedAt=row.UpdatedAt,Busy=false,TitleGenerated=true,State="Normal",NoSessionMemory=true,NoGlobalMemory=true}
+            for _,m in ipairs(row.Messages) do
+                chat.Messages[#chat.Messages+1]={role=m.role,text=m.text,timestamp=m.timestamp,
+                    WorkspaceID=w.id(),WorkspaceReplay=true,richText=false}
+            end
+            staged[id]=chat
+        end
+        assert(not api.PolicyReadOnly)
+        for id,chat in pairs(staged) do api.ChatData[id]=chat end
+        local ok,saved=pcall(api.SaveChats,"ImportCopies")
+        if not ok or not saved then
+            for id,chat in pairs(staged) do if api.ChatData[id]==chat then api.ChatData[id]=nil end end
+            error("save failed")
+        end
+        for id,chat in pairs(staged) do chat.Tab=addchat(nil,chat.Title,id) end
+        w.refreshTabs()
+        if w.refreshHistory then w.refreshHistory() end
+    end
+    local function action(kind)
+        assert(not api.PolicyReadOnly and (kind=="Import" or kind=="Export"))
+        local raw=read()
+        local rows,n,conflicts
+        if kind=="Import" then
+            rows,conflicts=plan(raw)
+            n=#rows
+        else
+            rows,n=encode(api.ChatData)
+        end
+        if n==0 then pending=nil;status("No new chats to "..kind:lower()..". Nothing changed.");return end
+        local previous=pending
+        pending=nil
+        if not previous or previous.kind~=kind or previous.untilTime<os.clock() or previous.raw~=raw
+            or previous.serial~=w.saveSerial or previous.count~=n or previous.conflicts~=conflicts then
+            pending={kind=kind,raw=raw,serial=w.saveSerial,count=n,conflicts=conflicts,untilTime=os.clock()+20}
+            status(kind=="Import" and ("Import "..n.." text copies · "..conflicts.." ID conflicts · originals kept · memory off. Tap Import again within 20s.")
+                or ("Replace AllTabChat.json with "..n.." text chats? Tap Export again within 20s."))
+            return
+        end
+        revision+=1
+        if kind=="Import" then
+            restore(rows)
+            status("Imported "..n.." chat copies. Originals kept. Session and Global Memory off for copies.")
+        else
+            put(rows,raw)
+            status("Verified AllTabChat.json · "..n.." text chats. Auto-save on.")
+        end
+    end
+    function b.action(kind)
+        if not pcall(action,kind) then
+            pending=nil
+            status("Could not "..kind:lower()..". Check AllTabChat.json, permissions, format and storage (16 MiB max).")
+        end
+    end
+end
+
 loc.API.SaveChats = function(reason)
     if type(writefile) ~= "function" then return false end
     local w=loc.API.Workspace
@@ -32348,8 +32594,10 @@ loc.API.SaveChats = function(reason)
     }
     for chatID, chatData in pairs(loc.API.ChatData) do
         if chatData.IsOpenChat ~= true and tostring(chatData.Title or "") ~= "OpenChat"
-            and not chatData.IsDraft then
+            and (not chatData.IsDraft or chatData.HistoryDraft) then
         saveData.Chats[chatID] = {
+            PendingFirstReply=chatData.IsDraft and chatData.HistoryDraft or nil,
+            RestoredFrom=type(chatData.RestoredFrom)=="string" and chatData.RestoredFrom or nil,
             ID = chatID,
             Title = w.shareText(chatData.Title or "New Chat"),
             State = tostring(chatData.State or "Normal"),
@@ -32450,10 +32698,26 @@ loc.API.SaveChats = function(reason)
         if version~=w.saveSerial then return end
         local raw=s.HttpService:JSONEncode(saveData)
         if version==w.saveSerial then
-            writefile(loc.API.ChatFile,raw)
+            if reason=="ImportCopies" then
+                local file=loc.API.ChatFile
+                local previous=isfile(file) and readfile(file)
+                local written=pcall(function()
+                    assert(writefile(file,raw)~=false and readfile(file)==raw)
+                end)
+                if not written then
+                    if previous then pcall(writefile,file,previous) end
+                    error("history import write failed")
+                end
+            else
+                assert(writefile(loc.API.ChatFile,raw)~=false)
+            end
             -- HereChat is excluded from session memory. Other chats have
             -- their own save path and do not need a new projection on traffic.
             if background then return end
+            if reason=="ImportCopies" then return end
+            if loc.API.HistoryBackup then
+                loc.API.HistoryBackup.schedule(saveData.Chats)
+            end
             for id in pairs(saveData.Chats)do
                 if version~=w.saveSerial then break end
                 loc.API.TabMemory.sync(tostring(id),loc.API.ChatData[tostring(id)])
@@ -32465,7 +32729,7 @@ loc.API.SaveChats = function(reason)
         if trace then trace.record(nil,"History persistence",trace.issue("History persistence","HISTORY_WRITE","$","Local History storage that can be encoded and written",nil)) end
         warn("[Arcsen] Could not save chat history.")
     end
-    return ok
+    return ok and version==w.saveSerial
 end
 
 loc.API.LoadChats = function()
@@ -32508,7 +32772,15 @@ loc.API.LoadChats = function()
             savedChat.NoGlobalMemory=savedChat.NoGlobalMemory==true
             savedChat.NoSessionMemory=savedChat.NoSessionMemory==true
             savedChat.ResponseVariants=loc.API.Workspace.readVariants(savedChat.ResponseVariants)
-            savedChat.IsDraft=nil
+            local pending=savedChat.PendingFirstReply==true and not savedChat.IsHereChat and
+                (#savedChat.Messages==0 or (#savedChat.Messages==1 and savedChat.Messages[1].role=="user"))
+            savedChat.PendingFirstReply=nil
+            savedChat.IsDraft=pending or nil
+            savedChat.HistoryDraft=pending or nil
+            if pending then
+                savedChat.State="Normal"
+                if savedChat.Messages[1] then savedChat.Messages[1].canRetry=true end
+            end
             savedChat.DraftSaved=nil
             savedChat.DraftText=nil
             savedChat.DraftAttachments=nil
@@ -32557,7 +32829,13 @@ end
 
 new.MouseButton1Click:Connect(function()
     if loc.API.AssetBrowserPage then loc.API.AssetBrowserPage.close()end
-    if not loc.API.PolicyReadOnly then loc.API.Workspace.startWelcome() end
+    if loc.API.PolicyReadOnly then return end
+    loc.API.Workspace.startWelcome()
+    local id=loc.API.CreateChat("")
+    if id then
+        loc.API.RenderChat(id,true)
+        if not loc.API.SaveChats() then ding("Chat available in this session. Local save failed.",5,255,185,100) end
+    end
 end)
 
 -- Snapshot what the button meant when the touch/mouse press began. A Stop
@@ -40482,12 +40760,13 @@ loc.API.WorkspaceHistoryFrame=addset("WorkspaceHistory","Chat History",130,190,2
     ListLayout(frame,0,5,"HLeft","VTop","SLayout","FillV")
     local w=loc.API.Workspace
     local query,sortBy="", loc.API.SettingsStore.historySort
-    local refresh,version=nil,0
+    local refresh,version,pageSize=nil,0,40
     local search=o(frame,nil,"Search",false,false,"",false,true,"Search titles or messages",nil,function(value,source)
         if source=="input" then query=value; if refresh then refresh() end end
     end)
     search.Input:GetPropertyChangedSignal("Text"):Connect(function()
         query=search.Input.Text
+        pageSize=40
         if refresh then refresh() end
     end)
     o(frame,nil,"Clear Search",false,true,"Clear",false,false,nil,nil,function(_,source)
@@ -40497,6 +40776,22 @@ loc.API.WorkspaceHistoryFrame=addset("WorkspaceHistory","Chat History",130,190,2
         for _,choice in ipairs({"Recent Activity","Oldest Activity","Newest Created","Oldest Created","Name (A–Z)","Name (Z–A)"}) do ui.AddSelect(choice) end
     end,function(value,source,ui)
         if source=="select" and sortBy~=value then sortBy=value; loc.API.SettingsStore.historySort=value; loc.API.SettingsStore.queue(); ui.MarkUsed(); refresh() end
+    end)
+    local backup=loc.API.HistoryBackup
+    local note=Instance.new("TextLabel")
+    note.Size=UDim2.new(1,-6,0,54);note.BackgroundTransparency=0.3
+    note.TextWrapped=true;note.TextSize=13;note.TextColor3=Color3.new(1,1,1)
+    note.Parent=frame
+    backup.note=note
+    note.Text=backup.status
+    o(frame,nil,"AllTabChat.json",false,true,"Import",false,false,nil,nil,function(_,source)
+        if source=="button" then backup.action("Import") end
+    end)
+    o(frame,nil,"Update backup",false,true,"Export",false,false,nil,nil,function(_,source)
+        if source=="button" then backup.action("Export") end
+    end)
+    o(frame,nil,"Cancel preview",false,true,"Cancel",false,false,nil,nil,function(_,source)
+        if source=="button" then backup.cancel() end
     end)
     o(frame,nil,"Rename Open Chat",false,true,"Rename",false,true,"New chat title",nil,function(_,source,ui)
         local chat=loc.API.ChatData[tostring(loc.API.ActiveChatID or "")]
@@ -40515,6 +40810,13 @@ loc.API.WorkspaceHistoryFrame=addset("WorkspaceHistory","Chat History",130,190,2
     local status=Instance.new("TextLabel")
     status.Size=UDim2.new(1,0,0,25); status.BackgroundTransparency=1
     status.TextColor3=Color3.fromRGB(215,225,245); status.TextSize=12; status.Parent=list
+    local more=loc.WorkspaceButton(list,"Load more",Color3.fromRGB(55,65,85),function()
+        pageSize=math.min(1000,pageSize+40)
+        refresh()
+    end)
+    more.Size=UDim2.new(1,-6,0,34)
+    more.LayoutOrder=1001
+    more.Visible=false
     local rows={}
     refresh=function()
         version+=1
@@ -40522,11 +40824,13 @@ loc.API.WorkspaceHistoryFrame=addset("WorkspaceHistory","Chat History",130,190,2
         task.delay(0.16,function()
             local function current() return run==version and frame.Parent and frame.Visible end
             if not current() then return end
-            local results=w.history(loc.API.ChatData,query,sortBy,function() task.wait(); return current() end)
+            local results=w.history(loc.API.ChatData,query,sortBy,function() task.wait(); return current() end,pageSize+1)
             if not results or not current() then return end
+            more.Visible=#results>pageSize
+            if more.Visible then table.remove(results) end
             for _,row in ipairs(rows) do row:Destroy() end
             table.clear(rows)
-            status.Text=#results==0 and (query=="" and "No chats yet" or "No matching chats") or tostring(#results).." chats"
+            status.Text=#results==0 and (query=="" and "No chats yet" or "No matching chats") or tostring(#results)..(more.Visible and "+ chats" or " chats")
             for _,item in ipairs(results) do
                 local row=Instance.new("Frame")
                 row.Size=UDim2.new(1,-6,0,item.preview and 64 or 34); row.BackgroundTransparency=1; row.Parent=list
@@ -40554,7 +40858,10 @@ loc.API.WorkspaceHistoryFrame=addset("WorkspaceHistory","Chat History",130,190,2
             end
         end)
     end
-    frame:GetPropertyChangedSignal("Visible"):Connect(function() if frame.Visible then refresh() else version+=1 end end)
+    w.refreshHistory=refresh
+    frame:GetPropertyChangedSignal("Visible"):Connect(function()
+        if frame.Visible then refresh() else version+=1;backup.cancel() end
+    end)
     refresh()
 end)
 
@@ -41541,6 +41848,7 @@ loc.API.LoadGlobalMemory()
 if type(loc.API.RefreshMemoryReviewText) == "function" then loc.API.RefreshMemoryReviewText() end
 loc.API.RefreshPendingAttachmentUI()
 loc.API.LoadChats()
+loc.API.HistoryBackup.bind()
 do
     local store=loc.API.SettingsStore
     if store.data and not pcall(store.apply,store.data) then
