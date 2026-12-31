@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-rc.1.3-pre.7.28-p13 ",
+	sion = " UIs 7.3.52-rc.1.3-pre.7.28-p14 ",
 	channel = "Development",
 	logs = [[
+(Pre: 31/12/2026) Pre.7.28 patch 14: Game root and expanded local Service directories in Explorer. QA only.
 (Pre: 31/12/2026) Pre.7.28 patch 13: scrollable Explorer, path header, child counts and optional local read-only Workspace view.
 (Pre: 31/12/2026) Pre.7.28 patch 12: independent Explorer selection, class ordering, inherited properties and Copy Path. QA only.
 (Pre: 31/12/2026) Pre.7.28 patch 11: Explorer direct child navigation, In button, Show Hidden Instances and class icon fallback. QA only.
@@ -39855,11 +39856,51 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
         end)
         panel.Destroying:Connect(function()for _,disconnect in ipairs(unwatch) do disconnect() end end)
     end,loc.API.PermissionRoot)
-    -- Only explicitly published objects under supported services are visible.
-    -- The host tags every exposed ancestor. Editing requires a second tag on the part.
+    -- Sharing with AI and editing require host-published paths.
+    -- User-only local views have their own read predicate and never grant those permissions.
     local explorer={requests=setmetatable({},{__mode="k"}),icons={},services={Workspace=true,Lighting=true,ReplicatedStorage=true,SoundService=true}}
     loc.API.Explorer=explorer
     local classes={Folder=true,Model=true,Part=true,MeshPart=true,SpawnLocation=true,PointLight=true,Sound=true,Camera=true}
+    -- Order follows the supplied Explorer reference. Include only public client-side service roots
+    -- that already exist, and never instantiate a service just to list it.
+    local serviceOrder={Workspace=1,Players=2,Lighting=3,MaterialService=4,ReplicatedFirst=5,
+        ReplicatedStorage=6,StarterGui=9,StarterPack=10,StarterPlayer=11,Teams=12,
+        SoundService=13,Chat=14,TextChatService=15,LocalizationService=16,TestService=17,
+        CollectionService=18,RunService=19,TweenService=20,PhysicsService=21,PathfindingService=22,
+        Debris=23,ProximityPromptService=24,GuiService=25}
+    -- Only public, non-sensitive object types in content directories.
+    local contentServices={Workspace=true,Lighting=true,MaterialService=true,ReplicatedFirst=true,
+        ReplicatedStorage=true,StarterGui=true,StarterPack=true,StarterPlayer=true,Teams=true,SoundService=true}
+    local publicClasses={Folder=true,Model=true,Terrain=true,Camera=true,Attachment=true,
+        SurfaceAppearance=true,MaterialVariant=true,Decal=true,Texture=true,ParticleEmitter=true,
+        Beam=true,Trail=true,Highlight=true,Tool=true,Sound=true,SoundGroup=true,
+        Sky=true,Atmosphere=true,Clouds=true,Team=true,Animation=true,
+        StarterPlayerScripts=true,StarterCharacterScripts=true,ScreenGui=true,SurfaceGui=true,BillboardGui=true}
+    local function localClass(node)
+        return classes[node.ClassName] or publicClasses[node.ClassName] or node:IsA("BasePart") or node:IsA("Light")
+            or node:IsA("GuiObject") or (loc.API.ChatUIAllowedClasses or {})[node.ClassName]
+    end
+    function explorer.localReadable(ref)
+        if not explorer.world or loc.API.PolicyReadOnly or not tools.allowed("Inspector") then return false end
+        -- Players can be listed as public identity rows only; no player containers or chat.
+        if ref and ref.ClassName=="Player" then
+            local parent=ref.Parent
+            return parent~=nil and parent.ClassName=="Players" and parent.Parent==game
+                and not parent:HasTag("ArcsenHidden") and not ref:HasTag("ArcsenHidden")
+        end
+        local node=ref
+        for _=1,64 do
+            if not node then return false end
+            if node:HasTag("ArcsenHidden") then return false end
+            if node.Parent==game then
+                if serviceOrder[node.ClassName]==nil then return false end
+                return node==ref or contentServices[node.ClassName]==true
+            end
+            if not localClass(node) then return false end
+            node=node.Parent
+        end
+        return false
+    end
     function explorer.permitted(ref)
         if not tools.allowed("Inspector") or not explorer.world or loc.API.PolicyReadOnly then return false end
         for _=1,24 do
@@ -39907,7 +39948,9 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
         return explorer.icons[class]
     end
     -- Fallback IDs from the supplied Explorer reference. No external HTTP.
-    local fallbackIDs={Folder="6031094678",Model="6034287517",Sound="6034287514",TextLabel="6034287525",TextButton="6034287525"}
+    local fallbackIDs={Folder="6031094678",Model="6034287517",Sound="6034287514",TextLabel="6034287525",TextButton="6034287525",
+        ReplicatedStorage="6031094678",ReplicatedFirst="6031094678",StarterPack="6031094678",
+        SoundService="6034287514",StarterGui="6034287517"}
     local function paint(row,class)
         local image,badge=row.icon,row.badge
         local function apply(info)
@@ -39934,7 +39977,7 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
         end)
     end
     function explorer.url(class)
-        if classes[class] or explorer.services[class] or (loc.API.ChatUIAllowedClasses and loc.API.ChatUIAllowedClasses[class]) or class=="Frame" or class=="TextLabel" or class=="ImageLabel" then
+        if classes[class] or explorer.services[class] or serviceOrder[class] or publicClasses[class] or (loc.API.ChatUIAllowedClasses and loc.API.ChatUIAllowedClasses[class]) or class=="Frame" or class=="TextLabel" or class=="ImageLabel" then
             return "https://create.roblox.com/docs/reference/engine/classes/"..class
         end
     end
@@ -39977,6 +40020,17 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
     -- Readable subset of MaximumADHD/Roblox-Client-Tracker Mini-API-Dump.json
     -- blob 295ef0514e1e27a9cc5b9253e5be13bd20744f8d. Metadata never grants write access.
     explorer.properties={
+        Atmosphere={{"Density","float","Appearance",false},{"Offset","float","Appearance",false},{"Color","Color3","State",false},{"Decay","Color3","State",false},{"Haze","float","State",false},{"Glare","float","State",false}},
+        MaterialVariant={{"BaseMaterial","Material","Appearance",false}},
+        Team={{"TeamColor","BrickColor","Data",false},{"AutoAssignable","bool","Data",false}},
+        LayerCollector={{"Enabled","bool","Data",false}},
+        ScreenGui={{"DisplayOrder","int","Data",false},{"IgnoreGuiInset","bool","Data",false}},
+        Decal={{"Color3","Color3","Appearance",false},{"Transparency","float","Appearance",false}},
+        Texture={{"StudsPerTileU","float","Appearance",false},{"StudsPerTileV","float","Appearance",false}},
+        SoundGroup={{"Volume","float","State",false}},
+        ParticleEmitter={{"Enabled","bool","Emission",false},{"Rate","float","Emission",false}},
+        Tool={{"Enabled","bool","State",false},{"RequiresHandle","bool","Behavior",false}},
+        Players={{"MaxPlayers","int","Data",false}},
         Instance={{"Archivable","bool","Data",false}},
         Model={{"WorldPivot","CFrame","Pivot",false}},
         GuiButton={{"AutoButtonColor","bool","Appearance",false}},
@@ -39985,7 +40039,7 @@ loc.API.NativeToolsFrame=addset("NativeTools","Native Tools",130,190,255,functio
         Light={{"Brightness","float","Appearance",true},{"Color","Color3","Appearance",true},{"Enabled","bool","Appearance",true}},
         PointLight={{"Range","float","Appearance",true}},
         Lighting={{"Brightness","float","Appearance",true},{"ClockTime","float","Data",true}},
-        BasePart={{"Position","Vector3","Transform",false},{"Material","Material","Appearance",false},{"Anchored","bool","Part",true},{"CanCollide","bool","Collision",true},{"CastShadow","bool","Appearance",true},{"Color","Color3","Appearance",true},{"Material","Material","Appearance",true},{"Size","Vector3","Transform",true},{"Transparency","float","Appearance",true}},
+        BasePart={{"Position","Vector3","Transform",false},{"Anchored","bool","Part",true},{"CanCollide","bool","Collision",true},{"CastShadow","bool","Appearance",true},{"Color","Color3","Appearance",true},{"Material","Material","Appearance",true},{"Size","Vector3","Transform",true},{"Transparency","float","Appearance",true}},
         SpawnLocation={{"Enabled","bool","Behavior",true}},
         Camera={{"FieldOfView","float","Camera",true}},
         Workspace={{"Gravity","float","Behavior",true}},
@@ -40017,10 +40071,20 @@ local function copyExplorerPath(path)
     return ok and result~=false
 end
 
-    local order={Workspace=1,Lighting=2,ReplicatedStorage=3,SoundService=4,
-        Camera=5,Folder=6,Model=7,Part=8,MeshPart=8,SpawnLocation=8,Sound=10}
+    local function priority(item)
+        local node=item.ref or item.gui
+        if item.ref and item.ref.Parent==game then return serviceOrder[item.class] or 99 end
+        if item.class=="Camera" then return 101 end
+        if item.class=="Terrain" then return 102 end
+        if item.class=="Folder" then return 103 end
+        if item.class=="Model" then return 104 end
+        if node and node:IsA("BasePart") then return 105 end
+        if node and (node:IsA("LayerCollector") or node:IsA("GuiObject")) then return 107 end
+        if item.class=="Sound" then return 109 end
+        return 110
+    end
     local function before(a,b)
-        local x,y=order[a.class] or (a.gui and 9 or 11),order[b.class] or (b.gui and 9 or 11)
+        local x,y=priority(a),priority(b)
         if x~=y then return x<y end
         if a.label:lower()~=b.label:lower() then return a.label:lower()<b.label:lower() end
         if a.class~=b.class then return a.class<b.class end
@@ -40095,19 +40159,20 @@ end
         pathBox.ClearTextOnFocus=false;pathBox.TextEditable=false;pathBox.TextSize=14
         pathBox.Text="";pathBox.Visible=false;pathBox.Parent=panel
         -- Local presentation only. Never use this predicate for sharing or editing.
-        local localView=false
-        local function localReadable(node)
-            if not localView or not explorer.world or api.PolicyReadOnly or not tools.allowed("Inspector") then return false end
-            for _=1,24 do
-                if not node then return false end
-                if node.Parent==game then return node.ClassName=="Workspace" end
-                if not classes[node.ClassName] and node.ClassName~="Terrain" and not node:IsA("BasePart") then return false end
-                if node:HasTag("ArcsenHidden") then return false end
-                node=node.Parent
-            end
-            return false
+        -- World permission is an explicit user choice; the local view requires no extra setting.
+        local localView=explorer.world==true and tools.allowed("Inspector") and not api.PolicyReadOnly
+        local function browse(node)return explorer.permitted(node) or (localView and explorer.localReadable(node)) end
+        local function mayEnumerate(node)
+            return node.ClassName~="Player" and not (node.Parent==game and not contentServices[node.ClassName] and node.ClassName~="Players")
         end
-        local function browse(node)return explorer.permitted(node) or localReadable(node) end
+        local function initialWorkspace()
+            stack={}
+            local ws=game:FindFirstChildOfClass("Workspace")
+            if localView and ws and browse(ws) then
+                stack={{ref=ws,class="Workspace",label=ws.Name}}
+            end
+        end
+        initialWorkspace()
         local function valid(item)
             return item and tools.allowed("Inspector") and not api.PolicyReadOnly
                 and ((item.ref and browse(item.ref)) or live(item))
@@ -40148,10 +40213,7 @@ end
             {"LocalView","Local view",function()
                 if not explorer.world or not tools.allowed("Inspector") or api.PolicyReadOnly then return end
                 localView=not localView
-                local ws=game:FindFirstChildOfClass("Workspace")
-                if localView and ws and explorer.permitted(ws) then
-                    stack={{ref=ws,class="Workspace",label="Workspace"}}
-                end
+                if localView then initialWorkspace() else stack={} end
                 refresh(1)
             end}
         })
@@ -40233,7 +40295,7 @@ end
                     row.button.BackgroundColor3=item==preview and Color3.fromRGB(0,120,215) or Color3.fromRGB(45,45,53)
                     row.name.Text=(item.hidden and "[Hidden] " or "")..item.label
                     local n=0
-                    if valid(item) then
+                    if valid(item) and (not item.ref or mayEnumerate(item.ref)) then
                         for _,child in ipairs((item.ref or item.gui):GetChildren()) do
                             if item.ref and browse(child) and (showHidden or not hidden({ref=child})) then n+=1
                             elseif item.gui and api.ChatUIAllowedClasses[child.ClassName] and (showHidden or not hidden({gui=child})) then n+=1 end
@@ -40355,8 +40417,16 @@ end
             pathBox.Visible=false;pathBox.Text="";copy.Visible=false
             show(nil);status.Text=""
             local permitted=tools.allowed("Inspector") and not api.PolicyReadOnly
-            local selected=current()
-            if not permitted or not selected then stack={};selected=nil end
+            if permitted then
+                for i,item in ipairs(stack) do
+                    local parent=stack[i-1]
+                    if not valid(item) or (parent and (item.ref or item.gui).Parent~=(parent.ref or parent.gui)) then
+                        for j=#stack,i,-1 do stack[j]=nil end
+                        break
+                    end
+                end
+            else stack={} end
+            local selected=stack[#stack]
             local entries={}
             local omitted=0
             toggle.Text="Show Hidden Instances · "..(showHidden and "On" or "Off")
@@ -40384,12 +40454,20 @@ end
                     end
                 end
                 if not selected and explorer.world then
-                    for class in pairs(explorer.services) do
-                        local service=game:FindFirstChildOfClass(class)
-                        if service and explorer.permitted(service) then add({class=class,label=class,ref=service}) end
+                    if localView then
+                        for _,service in ipairs(game:GetChildren()) do
+                            if service.Parent==game and serviceOrder[service.ClassName] and browse(service) then
+                                add({class=service.ClassName,label=service.Name,ref=service})
+                            end
+                        end
+                    else
+                        for class in pairs(explorer.services) do
+                            local service=game:FindFirstChildOfClass(class)
+                            if service and explorer.permitted(service) then add({class=class,label=service.Name,ref=service}) end
+                        end
                     end
                 end
-            elseif permitted then
+            elseif permitted and mayEnumerate(ref) then
                 for _,child in ipairs(ref:GetChildren()) do
                     if child.Parent==ref and browse(child) then
                         add({ref=child,label=child.Name,class=child.ClassName})
@@ -40397,7 +40475,7 @@ end
                 end
             end
             table.sort(entries,before)
-            local path={"Explorer"}
+            local path={explorer.world and "Game" or "Explorer"}
             for _,item in ipairs(stack) do path[#path+1]=item.label end
             pathTitle.Text=table.concat(path," / ",#stack>0 and 2 or 1)
             backButton.Interactable=#stack>0
@@ -40426,7 +40504,9 @@ end
                 open.Text=preview and "In › "..preview.label or "In · select a row"
                 open.Interactable=preview~=nil
                 if omitted>0 then status.Text=omitted.." hidden · Show Hidden Instances to view."
-                elseif total==0 and #stack>0 then status.Text=ref and (localView and "No supported children." or "No authorized children. Tap Local view for read-only Workspace.") or "No supported UI children." end
+                elseif total==0 and #stack>0 then
+                    status.Text=ref and (not mayEnumerate(ref) and "Service overview · local metadata only" or (localView and "No supported children." or "No authorized children. Tap Local view for read-only Workspace.")) or "No supported UI children."
+                end
                 for _,row in ipairs(fields) do row:Destroy() end
                 table.clear(fields)
                 properties.CanvasPosition=Vector2.zero
@@ -40473,7 +40553,12 @@ end
             localView=false;showHidden=false;stack={};undo=nil;shared=nil;table.clear(explorer.requests);table.clear(docs);refresh(1)
         end
         local unwatch=tools.watch("Inspector",clear)
-        local world=tools.watch("ExplorerWorld",function(value)explorer.world=value==true;clear()end)
+        local world=tools.watch("ExplorerWorld",function(value)
+            explorer.world=value==true;clear()
+            if explorer.world and tools.allowed("Inspector") and not api.PolicyReadOnly then
+                localView=true;initialWorkspace();refresh(1)
+            end
+        end)
         local reset=tools.watch("Reset",clear)
         local history=tools.watch("HistoryCleared",clear)
         local close=tools.watch("PanelClosed",function()show(nil)end)

@@ -81,7 +81,9 @@ function api.LocalToolUI.row(parent,name,controls)
     for i,c in ipairs(controls)do t[i]=button(row,c[1],c[2],c[3]) end
     return t
 end
-local tools={allowed=function()return true end,watch=function()return noop end,ownedTree=function()return {}end}
+local enabled=true
+local watchers={}
+local tools={allowed=function()return enabled end,watch=function(key,fn)watchers[key]=fn;return noop end,ownedTree=function()return {}end}
 local game={}
 local ws=Instance.new("Workspace",game)
 local part=Instance.new("Part",ws)
@@ -89,7 +91,14 @@ part.Name="Block";part.Transparency=0
 function part:IsA(c)return c=="BasePart" end
 function part:HasTag(tag)return tag=="ArcsenInspectable" or tag=="ArcsenEditable"end
 function part:GetFullName()return "Workspace.Block"end
-function game:FindFirstChildOfClass(c)if c=="Workspace" then return ws end end
+function game:GetChildren()
+    local out={}
+    for _,v in ipairs(nodes) do if v.Parent==game then out[#out+1]=v end end
+    return out
+end
+function game:FindFirstChildOfClass(c)
+    for _,v in ipairs(self:GetChildren()) do if v.ClassName==c then return v end end
+end
 function game:GetService(c)
     if c=="CollectionService" then error("Explorer must enumerate the selected parent directly") end
     error("Studio icons unavailable")
@@ -234,6 +243,82 @@ check(not explorer.permitted(tile) and not explorer.editable(tile))
 find("LocalView").click()
 check(not listed():find("Tile"))
 part.Parent=ws;untagged.Parent=nil
+-- The supplied reference opens Workspace then uses Back to reach Game.
+local services={}
+local names={"SoundService","Players","Lighting","MaterialService","ReplicatedFirst","ReplicatedStorage","StarterGui",
+    "StarterPack","StarterPlayer","Teams","Chat","TextChatService","LocalizationService","TestService",
+    "CollectionService","RunService","TweenService","PhysicsService","PathfindingService","Debris","ProximityPromptService","GuiService"}
+for _,name in ipairs(names)do services[name]=Instance.new(name,game) end
+local core=Instance.new("CoreGui",game)
+local server=Instance.new("ServerStorage",game)
+local serverScriptService=Instance.new("ServerScriptService",game)
+local allowedFolder=Instance.new("Folder",services.ReplicatedStorage)
+allowedFolder.Name="Assets"
+local allowedModel=Instance.new("Model",allowedFolder)
+allowedModel.Name="Tree"
+local secret=Instance.new("ModuleScript",allowedFolder)
+secret.Name="Private"
+local sg=Instance.new("ScreenGui",services.StarterGui)
+sg.Name="Menu"
+local frame=Instance.new("Frame",sg)
+frame.Name="Content"
+api.ChatUIAllowedClasses={Frame=true}
+local other=Instance.new("Folder",services.Players)
+other.Name="PrivateChild"
+local player=Instance.new("Player",services.Players)
+player.Name="PublicPlayer"
+local playerGui=Instance.new("Folder",player)
+playerGui.Name="PlayerGui"
+local blocked=Instance.new("Folder",services.ReplicatedStorage)
+function blocked:HasTag(t)return t=="ArcsenHidden" end
+-- Toggle on: no artificial roots and no server/protected services.
+watchers.ExplorerWorld(true)
+check(find("PathLabel").Text=="Workspace")
+find("Out").click()
+check(find("PathLabel").Text=="Game" and find("Out").Interactable==false)
+check(listed():find("Workspace,Players,Lighting,MaterialService,ReplicatedFirst,ReplicatedStorage"))
+check(not listed():find("CoreGui") and not listed():find("ServerStorage"))
+local function selectName(name)
+    for _,v in ipairs(nodes)do
+        if v.Name=="InspectIn" and v.Visible and caption(v)==name then
+            v.click()
+            find("OpenSelected").click()
+            return
+        end
+    end
+    error("missing service "..name)
+end
+selectName("ReplicatedStorage")
+check(find("PathLabel").Text=="ReplicatedStorage" and listed()=="Assets")
+selectName("Assets")
+check(listed()=="Tree")
+check(explorer.localReadable(allowedModel) and not explorer.permitted(allowedModel))
+check(not explorer.localReadable(secret) and not explorer.localReadable(blocked))
+find("Out").click()
+find("Out").click()
+selectName("StarterGui")
+selectName("Menu")
+check(listed()=="Content")
+find("Out").click();find("Out").click()
+selectName("Players")
+check(listed()=="PublicPlayer" and explorer.localReadable(player))
+check(not explorer.localReadable(other) and not explorer.localReadable(playerGui))
+selectName("PublicPlayer")
+check(listed()=="" and find("ExplorerStatus").Text:find("metadata"))
+find("Out").click();find("Out").click()
+local scroller=find("Explorer")
+check(scroller.CanvasSize[2]==23*36)
+scroller.CanvasPosition=Vector2.new(0,12*36)
+scroller.signals.CanvasPosition.cb()
+check(listed():find("GuiService"))
+check(not explorer.localReadable(core) and not explorer.localReadable(server) and not explorer.localReadable(serverScriptService))
+check(not explorer.editable(allowedModel))
+watchers.ExplorerWorld(false)
+check(not explorer.localReadable(allowedFolder) and listed()=="")
+for _,service in pairs(services)do service.Parent=nil end
+core.Parent=nil;server.Parent=nil;serverScriptService.Parent=nil
+watchers.ExplorerWorld(true)
+check(find("PathLabel").Text=="Workspace")
 local p=explorer.proposal(part,.4,chat)
 panel.reviewExplorer(p)
 check(find("AskFirst").Visible and part.Transparency==0)
@@ -271,3 +356,24 @@ with tempfile.TemporaryDirectory() as tmp:
     test=Path(tmp)/"inline.luau"
     test.write_text(suite,encoding="utf-8")
     subprocess.run(["luau",str(test)],check=True)
+
+# Validate the public local directory metadata against the cached engine catalog.
+import json, re, os
+cache=Path(os.environ.get("ROBLOX_API_DUMP",".api-cache/Mini-API-Dump.json"))
+if cache.is_file():
+    catalog={c["Name"]:c for c in json.loads(cache.read_text())["Classes"]}
+    services=re.findall(r'(\w+)=\d+',section('    local serviceOrder={','    -- Only public'))
+    for name in services:
+        assert "Service" in catalog[name]["Tags"], name
+    prop_count=0
+    for line in section('    explorer.properties={','    function explorer.describe(ref)').splitlines():
+        match=re.match(r'\s*(\w+)=\{(.*)\},',line)
+        if not match: continue
+        c,body=match.groups()
+        for name,kind,category in re.findall(r'\{"([^"]+)","([^"]+)","([^"]+)",false\}',body):
+            prop=next(m for m in catalog[c]["Members"] if m["Name"]==name and m["MemberType"]=="Property")
+            assert prop["Security"]["Read"]=="None" and prop["ValueType"]["Name"]==kind,(c,name)
+            prop_count+=1
+    print(len(services)+prop_count,"Explorer service/property metadata checks passed")
+else:
+    print("Explorer metadata check skipped: no cached API dump")
