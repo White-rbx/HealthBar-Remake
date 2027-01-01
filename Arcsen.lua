@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-legacy-hotfix-qa.1 ",
+	sion = " UIs 7.3.52-legacy-hotfix-qa.2 ",
 	channel = "Development",
 	logs = [[
+(QA: 02/01/2027) Legacy Stability QA.2: restore original hand-drawn character defaults, correct Native settings navigation, synchronize Native preference reads and animation guidance. Permission boundaries unchanged.
 (QA: 02/01/2027) Legacy Stability QA.1: preserve complete memory records, accept grouped Markdown headings, restore opt-in mascot/pet defaults, persist bounded offline Learning Lab projects and chat UI limit. No permission changes.
 (Pre: 31/12/2026) Pre.7.28 patch 15: restore notification text brightness under Global ZIndex. QA only.
 (Pre: 31/12/2026) Pre.7.28 patch 14: Game root and expanded local Service directories in Explorer. QA only.
@@ -5982,7 +5983,7 @@ do
         return {Version=1,AINickname="Arcsen",UserNickname=w.clean(loc.API.Default.UserNickname,120) or "User",
             CustomInstructions="",WelcomePrompt="What's on your list?",WelcomePromptCustom=false,
             DynamicGreeting=true,DynamicSubtitle=true,WelcomeAnimation=true,WelcomeAnimationStyle="Smooth Reveal",Personality="Default",ResponseLength="Auto",EmojiUsage="Auto",ResponseLanguage="Auto",
-             MascotVisible=false,PetVisible=false,CharacterAnimation=true,MascotVariant=loc.CharacterArt.FURSUIT,PetVariant=loc.CharacterArt.FURSUIT}
+             MascotVisible=true,PetVisible=true,CharacterAnimation=true,MascotVariant=loc.CharacterArt.FURSUIT,PetVariant=loc.CharacterArt.FURSUIT}
     end
     w.personalize=function(raw)
         local p=w.personalDefaults()
@@ -5995,8 +5996,7 @@ do
         local subtitle=w.clean(raw.WelcomePrompt,120)
         p.WelcomePromptCustom=subtitle~=nil and subtitle~="" and (raw.WelcomePromptCustom==true
             or (raw.WelcomePromptCustom==nil and subtitle~=w.personalDefaults().WelcomePrompt))
-        for _,key in ipairs({"DynamicGreeting","DynamicSubtitle","WelcomeAnimation","CharacterAnimation"}) do p[key]=raw[key]~=false end
-        for _,key in ipairs({"MascotVisible","PetVisible"}) do p[key]=raw[key]==true end
+        for _,key in ipairs({"DynamicGreeting","DynamicSubtitle","WelcomeAnimation","MascotVisible","PetVisible","CharacterAnimation"}) do p[key]=raw[key]~=false end
         p.MascotVariant=loc.CharacterArt.variant(raw.MascotVariant)
         p.PetVariant=loc.CharacterArt.variant(raw.PetVariant)
         if table.find(w.welcomeStyles,raw.WelcomeAnimationStyle) then p.WelcomeAnimationStyle=raw.WelcomeAnimationStyle end
@@ -7471,7 +7471,7 @@ end
 -- Search results contain direct thumbnail URLs returned by the API, never guessed URLs.
 function loc.API.imageCapabilities(chat,active,displayOnly)
     local mode=loc.API.WebTurn.get(chat)
-    local native=loc.API.ChatPreferences.NewAIResponse==true
+    local native=loc.ResolveNewLookResponse(loc.API.ChatPreferences)
     local policy=loc.API.RenderPolicy
     local config=chat and chat.RequestConfig or loc.API.Active or {}
     local enabled=not displayOnly and mode~="Off"
@@ -15310,7 +15310,7 @@ do
         local api=loc.API
         if api.PolicyReadOnly or not table.find(ids,id) then return false end
         if id=="product" or manual.chapters[id] then return true end
-        if not api.ChatPreferences.NewAIResponse then return false end
+        if not loc.ResolveNewLookResponse(api.ChatPreferences) then return false end
         local enabled=api.RenderPolicy.enabled
         if id=="illustration" or id=="text_art" then return enabled("Illustrations") end
         if id=="animation" or id=="animated_text" then return enabled("Illustrations") and enabled("Animations") end
@@ -15390,16 +15390,18 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
         loc.API.SystemPromptBase ..= "\n"..loc.API.VisualRoutingGuide
         sections.VisualRouting=#loc.API.VisualRoutingGuide
     end
-    local nativeOn = loc.API.ChatPreferences and loc.API.ChatPreferences.NewAIResponse == true
+    local nativeOn = loc.ResolveNewLookResponse(loc.API.ChatPreferences)
     local policy=loc.API.RenderPolicy
     local sceneEnabled=not policy or policy.enabled("Scene3D")
     local mathOn = loc.API.NativeMath.enabled(loc.API.ChatPreferences)
     local chartsOn=nativeOn and (not policy or policy.enabled("Charts"))
     local artOn=nativeOn and (not policy or policy.enabled("Illustrations"))
+    local animationOn=artOn and (not policy or policy.enabled("Animations"))
     local portraitBlocked=nativeIntent=="illustration" and loc.API.Portrait.intent(loc.API.VisualIntent.normalize(userText)) and not loc.API.Portrait.allowed()
     local nativeBlocked=portraitBlocked or nativeIntent=="script-disabled" or not nativeOn
         or ((nativeIntent=="graph" or nativeIntent=="plot" or nativeIntent=="science") and not chartsOn)
         or ((nativeIntent=="illustration" or nativeIntent=="animation") and not artOn)
+        or (nativeIntent=="animation" and not animationOn)
     local uiAllowed = tostring(loc.API.ChatUIMode or "Don't") == "Allow"
     loc.API.SystemPromptBase ..= "\n\nRESPONSE ROUTE HINT: " .. route
         .. ". New Look Response: " .. (nativeOn and "ON" or "OFF")
@@ -15409,6 +15411,7 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
         .. ". The hint is not permission and does not override the user's actual request."
     local capabilities="\nCAPABILITY STATUS: Native UI tables and controls "..(nativeOn and "available" or "off")
         .."; charts "..(chartsOn and "available" or "off").."; Image by Layout "..(artOn and "available" or "off")
+        .."; drawing animation "..(animationOn and "available" or "off")
         .."; Generative UI "..(uiAllowed and "available" or "off")
         .."; scene3d "..(uiAllowed and sceneEnabled and "available" or "off").."."
         .." Image by Layout draws original artwork using declarative shapes; Native controls support local state, formulas and animation."
@@ -15426,14 +15429,14 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
         analysisGuide..=" This message is a reaction, not a creation command. Respond naturally in text only."
     elseif analysis and analysis.previous then
         analysisGuide..=" Continue the previous visual task ("..analysis.mode.."). Respect the latest subject/change; use the active reply only, not an alternate version. If only the request is known, do not claim to modify an existing rendered object."
-        if analysis.mode=="animate" then analysisGuide..=" Animate the prior drawing itself, not an unrelated size slider. Preserve the composition; connect an initially playing animation track to an illustration group." end
+        if analysis.mode=="animate" and animationOn then analysisGuide..=" Animate the prior drawing itself, not an unrelated size slider. Preserve the composition; connect an initially playing animation track to an illustration group." end
     elseif analysis and analysis.mode=="optional-illustration" then
         analysisGuide..=" The format is ambiguous. If the user intends a drawing, use the supplied illustration schema; otherwise answer in prose or ask one clarification. Do not force a visual."
     end
     if artOn and (nativeIntent=="illustration" or nativeIntent=="animation") and loc.API.VisualIntent.textOnArt(userText) then
         analysisGuide..=" Place the requested words in a type=text shape inside the illustration. Use object-local coordinates, readable contrast and a higher layer than the object. Keep text and object together during motion. No external caption or simulation."
     end
-    if nativeIntent=="animation" and analysis and analysis.mode=="animate" then
+    if animationOn and nativeIntent=="animation" and analysis and analysis.mode=="animate" then
         local motion=loc.API.VisualIntent.motionKind(userText)
         analysisGuide..=" Include Play / Pause and reset-all. "..(motion=="bounce" and "Bind y with low/high/low keyframes. Ignore the rotation in the example." or motion=="spin" and "Bind group rotation for a full turn." or "Bind the requested property.")
     end
@@ -15483,6 +15486,8 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
         loc.API.SystemPromptBase..="\nThe self-reference image permission is off. Explain how to enable Image preview."
     elseif nativeIntent and not nativeOn then
         loc.API.SystemPromptBase ..= "\nEnable New Look Response for this Native creation; explain the prerequisite without sending a substitute component."
+    elseif nativeIntent=="animation" and not animationOn then
+        loc.API.SystemPromptBase..="\nDrawing animation is off in Intelligent and Native UI. Explain which rendering or animation setting is disabled; do not promise motion or emit an animation descriptor."
     elseif nativeIntent and policy and (((nativeIntent=="graph" or nativeIntent=="plot" or nativeIntent=="science") and not policy.enabled("Charts"))
         or ((nativeIntent=="illustration" or nativeIntent=="animation") and not policy.enabled("Illustrations"))) then
         loc.API.SystemPromptBase..="\nThis visual is disabled in Intelligent and Native UI. Provide a prose description or readable data."
@@ -17117,7 +17122,7 @@ do
             preview.stage(meta,"3D · geometry preview")
             local count=api.Scene3D.preview17(r,spec.scene3d)
             preview.stage(meta,tostring(count).." preview parts")
-        elseif api.ChatPreferences.NewAIResponse then
+        elseif loc.ResolveNewLookResponse(api.ChatPreferences) then
             for _,entry in ipairs(blocks or {}) do
                 if entry.issue or entry.parseIssue then continue end
                 for _,part in ipairs(entry.parts or {}) do
@@ -20707,7 +20712,7 @@ end
 
 loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
     local t = loc.API.VisualIntent.normalize(requestText)
-    local nativeOn = loc.API.ChatPreferences and loc.API.ChatPreferences.NewAIResponse == true
+    local nativeOn = loc.ResolveNewLookResponse(loc.API.ChatPreferences)
     local function any(list, value)
         value = value or t
         for _, word in ipairs(list) do
@@ -23451,9 +23456,9 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
         context.projections[#context.projections+1]={widget=widget,part=part,spec=anchor,width=w,height=h}
     end
     function scene.spatial(context,spec)
-        if context.graphLabels or (loc.API.ChatPreferences and loc.API.ChatPreferences.NewAIResponse) then
+        if context.graphLabels or loc.ResolveNewLookResponse(loc.API.ChatPreferences) then
             local labels=table.clone(context.graphLabels or {})
-            if loc.API.ChatPreferences and loc.API.ChatPreferences.NewAIResponse then
+            if loc.ResolveNewLookResponse(loc.API.ChatPreferences) then
                 for _,entry in ipairs(spec.labels or {}) do labels[#labels+1]=entry end
             end
             for _,entry in ipairs(labels) do
@@ -23532,7 +23537,7 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
     end
     function scene.native(context,spec,parent,message)
         local bridgeSpec=spec.native
-        if not bridgeSpec or not loc.API.ChatPreferences or not loc.API.ChatPreferences.NewAIResponse then return end
+        if not bridgeSpec or not loc.ResolveNewLookResponse(loc.API.ChatPreferences) then return end
         local host=Instance.new("Frame")
         host.LayoutOrder=bridgeSpec.placement=="above" and 5 or 30
         host.Size=UDim2.fromScale(1,0)
@@ -29424,7 +29429,7 @@ function loc.API.ValidateRequestedUI(spec,meta,info,markerError,descriptorError,
         if intent.syntheticTerrain and (not scene.graph or scene.graph.kind~="surface") then
             return "Output contract · SCENE_SURFACE_REQUIRED · Use scene3d.graph.kind surface for wireframe terrain."
         end
-        if (intent.native or intent.labels or intent.projected or intent.hud) and (not loc.API.ChatPreferences or not loc.API.ChatPreferences.NewAIResponse) then
+        if (intent.native or intent.labels or intent.projected or intent.hud) and (not loc.ResolveNewLookResponse(loc.API.ChatPreferences)) then
             return "Permission · Enable New Look Response for the requested Native controls."
         end
         if intent.native and (not scene.native or #(scene.native.bindings or {})==0 and not scene.native.selection and not scene.graph) then
@@ -29564,7 +29569,8 @@ function loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeP
     end
     local policy=loc.API.RenderPolicy
     if policy and (((kind=="graph" or kind=="plot" or kind=="science") and not policy.enabled("Charts"))
-        or ((kind=="illustration" or kind=="animation") and not policy.enabled("Illustrations"))) then kind=nil end
+        or ((kind=="illustration" or kind=="animation") and not policy.enabled("Illustrations"))
+        or (kind=="animation" and not policy.enabled("Animations"))) then kind=nil end
     if not failure and kind then
         if standaloneNative then loc.API.RequestStage(requestMeta,"Descriptor validation") end
         local _,luaMarker=loc.API.UnknownResponseProtocol(responseText,false,"LUA_SCRIPT")
@@ -29572,7 +29578,7 @@ function loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeP
             failure="Output contract · NATIVE_EXEC_DISABLED · Use only declarative behavior for this request."
         elseif kind=="script-disabled" then
             if spec or standaloneNative then failure="Output contract · NATIVE_EXEC_DISABLED · Explain the declarative alternatives in prose." end
-        elseif not requestMeta.NativeResponseEnabled or not (loc.API.ChatPreferences and loc.API.ChatPreferences.NewAIResponse) then
+        elseif not requestMeta.NativeResponseEnabled or not loc.ResolveNewLookResponse(loc.API.ChatPreferences) then
             failure="Permission · Enable Intelligent and Native UI → New Look Response to render this Native component."
         elseif spec then failure="Output contract · WRONG_ROUTE · Use the Native marker for this layout."
         else
@@ -30372,7 +30378,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
     local systemPrompt,sections,profile,compactKind=loc.API.BuildSystemPrompt(chatID,routeText,responseRoute,includeGenerativeGuide,sceneIntent,nativeIntent,intentAnalysis)
     portrait=portrait and nativeIntent=="illustration" and responseRoute=="Native"
     if portrait then
-        if loc.API.ChatPreferences.NewAIResponse and loc.API.RenderPolicy.enabled("Illustrations") and loc.API.Portrait.allowed() then
+        if loc.ResolveNewLookResponse(loc.API.ChatPreferences) and loc.API.RenderPolicy.enabled("Illustrations") and loc.API.Portrait.allowed() then
             systemPrompt..=loc.API.Portrait.guide(startingChat)
         else
             systemPrompt..="\nPortrait unavailable. Explain how to enable New Look Response, Illustrations and Image preview. Plain text only."
@@ -30497,7 +30503,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
     session.globalSummary=startingChat.NoGlobalMemory and "off" or ((sections.Memory or 0)>0 and "provided" or "empty or unavailable")
     session.model=startingChat.RequestConfig.Model
     session.provider=loc.API.ProviderByModel[session.model]
-    session.nativeUI=loc.API.ChatPreferences.NewAIResponse==true
+    session.nativeUI=loc.ResolveNewLookResponse(loc.API.ChatPreferences)
     session.webPermission=loc.API.WebSearchMode=="Allow"
     local memory=loc.API.TabMemory
     session.localOnly=memory.toolOptOut(routeText)
@@ -30573,8 +30579,10 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         VisualText = (nativeIntent=="illustration" or nativeIntent=="animation") and loc.API.VisualIntent.textOnArt(routeText) or false,
         VisualMotion = intentAnalysis and intentAnalysis.mode=="animate" or false,
         VisualMotionKind = intentAnalysis and intentAnalysis.mode=="animate" and loc.API.VisualIntent.motionKind(routeText) or nil,
-        RecoveryLimit=not loc.API.VisualIntent.proseOnly(intentAnalysis) and loc.API.RenderPolicy and loc.API.RenderPolicy.recoveryLimit(loc.API.ChatPreferences.JSONRecovery) or 0,
-        NativeResponseEnabled = not loc.API.VisualIntent.proseOnly(intentAnalysis) and loc.API.ChatPreferences and loc.API.ChatPreferences.NewAIResponse == true,
+        RecoveryLimit=not loc.API.VisualIntent.proseOnly(intentAnalysis) and loc.API.RenderPolicy
+            and not (nativeIntent=="animation" and not loc.API.RenderPolicy.enabled("Animations"))
+            and loc.API.RenderPolicy.recoveryLimit(loc.API.ChatPreferences.JSONRecovery) or 0,
+        NativeResponseEnabled = not loc.API.VisualIntent.proseOnly(intentAnalysis) and loc.ResolveNewLookResponse(loc.API.ChatPreferences),
         ExpectsChatUI = expectsGenerativeUI == true,
         CharacterControlSerial = tonumber(loc.API.CharacterActionSerial) or 0,
         ModifyFileMode = tostring(loc.API.ModifyFileMode or "Don't"),
@@ -30789,7 +30797,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         local localMotion
         if requestMeta.VisualMotion and requestMeta.NativeResponseEnabled and not manualRetry and not workspaceRetry
             and not imageTurn and not requestMeta.PublicURL and not requestMeta.WebSearchResults and requestMeta.AttachmentCount==0
-            and loc.API.ChatPreferences.NewAIResponse and loc.API.RenderPolicy.enabled("Illustrations")
+            and loc.ResolveNewLookResponse(loc.API.ChatPreferences) and loc.API.RenderPolicy.enabled("Illustrations")
             and loc.API.RenderPolicy.enabled("Animations") then
             local ok,descriptor=pcall(loc.API.VisualIntent.localMotion,startingChat,routeText,userIndex)
             if ok and descriptor then
@@ -31038,7 +31046,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
             if errorText and not blocked and diagnostic and (diagnostic.code=="NATIVE_COUNT" or (requestMeta.PictureSubjects and preservable)) then
                 local function live(attempt)
                     return current() and loc.API.ActiveChatID==chatID and loc.IsArcsenChatOpen()
-                        and loc.API.ChatPreferences.NewAIResponse==true and loc.API.RenderPolicy.enabled("Illustrations")
+                        and loc.ResolveNewLookResponse(loc.API.ChatPreferences) and loc.API.RenderPolicy.enabled("Illustrations")
                         and loc.API.RenderPolicy.recoveryLimit(loc.API.ChatPreferences.JSONRecovery)>=(attempt or 1)
                 end
                 local ok,result=pcall(loc.API.UIRecovery.fillPictures,responseText,nativeProtected,requestMeta,startingChat.RequestConfig,live)
@@ -31058,7 +31066,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
                     local function stillRecovering()
                         return current() and loc.API.ActiveChatID==chatID and loc.IsArcsenChatOpen()
                             and loc.API.RenderPolicy.recoveryLimit(loc.API.ChatPreferences.JSONRecovery)>=math.max(1,requestMeta.RecoveryAttempt or 1)
-                            and (native and loc.API.ChatPreferences.NewAIResponse==true
+                            and (native and loc.ResolveNewLookResponse(loc.API.ChatPreferences)
                                 or not native and loc.API.ChatUIMode=="Allow")
                     end
                     local function status(stage)
@@ -32268,10 +32276,14 @@ do
                 return "Unavailable","Select Gemini or configure Tavily.",api.SettingsFrame
             end
         elseif name=="draw" or name=="native" then
-            if not api.ChatPreferences.NewAIResponse or (name=="draw" and not api.RenderPolicy.enabled("Illustrations")) then
-                return "Disabled","Enable Native responses and the requested renderer.",api.ChatSettingsFrame
+            if not loc.ResolveNewLookResponse(api.ChatPreferences) then
+                return "Disabled","Enable New Look Response in Intelligent and Native UI → Rendering.",api.NativeRenderingFrame
+            end
+            if name=="draw" and not api.RenderPolicy.enabled("Illustrations") then
+                return "Disabled","Enable Image by Layout in Intelligent and Native UI → Rendering.",api.NativeRenderingFrame
             end
         elseif name=="3d" then
+            if not api.RenderPolicy.enabled("Scene3D") then return "Disabled","Enable Native 3D Rendering in Intelligent and Native UI → Rendering.",api.NativeRenderingFrame end
             if api.ChatUIMode~="Allow" then return "Disabled","Enable Chat UI Generator.",api.SandboxSettingsFrame end
         elseif name=="memory" then
             if chat and not api.TabMemory.toolAllowed(chat) then
