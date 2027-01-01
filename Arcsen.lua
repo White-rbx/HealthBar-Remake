@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-legacy-hotfix-qa.3 ",
+	sion = " UIs 7.3.52-anl-g1-qa.1 ",
 	channel = "Development",
 	logs = [[
+(QA: 02/01/2027) ANL Group 1: opt-in panel language, local state, arithmetic bindings and controls. Native JSON remains default and recovery fallback. No permission changes.
 (QA: 02/01/2027) Legacy Stability QA.3: grouped memory output compatibility, memory scope checks, bounce-specific examples and isolated ANL V1 prototype. JSON remains default. Permission boundaries unchanged.
 (QA: 02/01/2027) Legacy Stability QA.2: restore original hand-drawn character defaults, correct Native settings navigation, synchronize Native preference reads and animation guidance. Permission boundaries unchanged.
 (QA: 02/01/2027) Legacy Stability QA.1: preserve complete memory records, accept grouped Markdown headings, restore opt-in mascot/pet defaults, persist bounded offline Learning Lab projects and chat UI limit. No permission changes.
@@ -5817,7 +5818,7 @@ do
         local buckets={
             ChatSettings={"Style","StyleType","UserRichText","CopyRichText","AutoResizeInput","InputTextSize"},
             Appearance={"AssistantColor","UserColor","UserMessageBackgroundTransparency","UserMessageTextAlignment","ChatBackgroundTransparency"},
-            IntelligentAndNativeUI={"Rendering","RenderPresets","JSONRecovery","Preview","ErrorDetail","NewLookResponse","NewAIResponse","MathRendering","MarkdownRendering"}
+            IntelligentAndNativeUI={"Rendering","RenderPresets","JSONRecovery","Preview","ErrorDetail","NewLookResponse","NewAIResponse","MathRendering","MarkdownRendering","ANLBeta"}
         }
         local function valid(d)
             if type(d)~="table" or (d.SchemaVersion~=1 and d.SchemaVersion~=2) then return false end
@@ -8077,7 +8078,7 @@ loc.API.ScanNativeObject = function(raw,startAt)
         elseif c=='"' then quoted=true
         elseif c=="[" and raw:sub(i,i+#close-1)==close then
             return i,nil,"incomplete-json"
-        elseif c=="[" and raw:sub(i,i+#open-1)==open then
+        elseif c=="[" and (raw:sub(i,i+#open-1)==open or raw:sub(i,i+#"[[ARCSEN_NATIVE:"-1)=="[[ARCSEN_NATIVE:") then
             return nil,nil,"incomplete-json",i
         elseif c=="{" or c=="[" then
             stack[#stack+1]=c
@@ -8192,10 +8193,11 @@ do
     end
 end
 
-loc.API.ProtectNativeResponse = function(raw,info)
+loc.API.ProtectNativeResponse = function(raw,info,meta)
     if type(raw) ~= "string" then return raw,nil end
     local open,close="[[ARCSEN_NATIVE]]","[[/ARCSEN_NATIVE]]"
-    if not raw:find(open,1,true) then return raw,nil end
+    local anlPrefix="[[ARCSEN_NATIVE:"
+    if not raw:find(open,1,true) and not raw:find(anlPrefix,1,true) then return raw,nil end
     local prefix="ARCSEN_NATIVE_DATA_PLACEHOLDER_"
     while raw:find(prefix,1,true) do prefix ..= "X" end
     local chunks,replacements,cursor={}, {},1
@@ -8259,6 +8261,27 @@ loc.API.ProtectNativeResponse = function(raw,info)
             stash(diagnostic("component-limit"))
             break
         end
+        if raw:sub(a,a+#anlPrefix-1)==anlPrefix then
+            local anl=loc.API.NativeANL
+            local ending=raw:find(close,a+#anlPrefix,true)
+            local _,following=loc.API.UnknownResponseProtocol(raw,false,"NATIVE",a+#anlPrefix)
+            local complete=ending and (not following or ending<following) and ending+#close-a<=16384
+            local value,code,line
+            if not anl.allowed(meta) then code="ANL_PERMISSION"
+            elseif not complete or truncated or (finish~="STOP" and finish~="END_TURN" and finish~="STOP_SEQUENCE") then code="ANL_INCOMPLETE"
+            else value,code,line=anl.toLegacy(raw:sub(a,ending+#close-1),true) end
+            if value then stash(value)
+            else
+                local path=type(line)=="number" and "anl["..line.."]" or "$"
+                stash(diagnostic("anl-invalid",{path=path,code=code or "ANL_SCHEMA",reason="ANL panel could not be validated.",
+                    expected="Use a complete supported panel or Native JSON. Respect the current Native settings."},"interactive-panel"))
+                recoveredTail=true
+            end
+            if ending and (not following or ending<following) then cursor=ending+#close
+            elseif following then cursor=following
+            else break end
+            continue
+        end
         local e,body,reason,resumeAt,issue,kind=loc.API.ScanNativeObject(raw,a+#open)
         if reason=="valid" or reason=="trailing-comma-repaired" then
             stash(open..body..close)
@@ -8283,6 +8306,8 @@ loc.API.ProtectNativeResponse = function(raw,info)
         else
             local searchFrom=a+#open
             local nextOpen=resumeAt or nextBoundary(searchFrom,open)
+            local _,nextNative=loc.API.UnknownResponseProtocol(raw,false,"NATIVE",searchFrom)
+            if nextNative and (not nextOpen or nextNative<nextOpen) then nextOpen=nextNative end
             local nextClose=nextBoundary(searchFrom,close)
             if not nextClose and (reason=="mismatched-brackets" or reason=="object-required") then
                 local candidate=raw:find(close,searchFrom,true)
@@ -10840,9 +10865,8 @@ loc.API.ValidateNativeInteractivePanel = function(d)
 end
 
 
--- Experimental ANL V1: isolated data-only parser. Not registered in the live
--- response router or model prompts. Output uses the existing Native validator
--- and descriptor, so any future preview must use the normal render policy.
+-- ANL V1 Group 1: declarative panels use the existing Native validator and renderer.
+-- Legacy Canvas prototype remains isolated; live Beta handles panels only.
 loc.API.NativeANL={}
 do
     local anl=loc.API.NativeANL
@@ -10874,7 +10898,7 @@ do
         if #value==0 or #value>480 or value:find("%c") or not utf8.len(value) then return nil end
         return value
     end
-    function anl.parse(raw)
+    local function parseCanvas(raw)
         if type(raw)~="string" or #raw>16384 or not utf8.len(raw) then return nil,"ANL_SIZE_OR_UTF8" end
         raw=raw:gsub("\r\n","\n")
         local lines={}
@@ -10935,10 +10959,160 @@ do
         if not defs then return nil,issue and issue.code or "ANL_SCHEMA" end
         return descriptor
     end
-    -- Explicit conversion for an isolated QA preview, never a live action.
-    function anl.toLegacy(raw)
-        local descriptor,issue=anl.parse(raw)
-        if not descriptor then return nil,issue end
+    -- Group 1: a bounded, panel-local data language; no executable expressions.
+    local function tokens(line)
+        local out,i={},1
+        if line:gsub("\t",""):find("%c") or line:find("[[",1,true) or line:find("]]",1,true) then return end
+        while i<=#line do
+            local ch=line:sub(i,i)
+            if ch==" " or ch=="\t" then i+=1;continue end
+            local start=i
+            if ch=='"' then
+                i+=1
+                while i<=#line and line:sub(i,i)~='"' do
+                    if line:sub(i,i)=="\\" then i+=1 end
+                    i+=1
+                end
+                if i>#line then return end
+                i+=1
+                if i<=#line and not line:sub(i,i):match("[ \t]") then return end
+            else
+                while i<=#line and not line:sub(i,i):match("[ \t]") do
+                    if line:sub(i,i)=='"' then return end
+                    i+=1
+                end
+            end
+            out[#out+1]=line:sub(start,i-1)
+            if #out>10 then return end
+        end
+        return out
+    end
+    local function parsePanel(raw)
+        local schema=loc.API.NativeSchema
+        local lines={}
+        raw=raw:gsub("\r\n","\n")
+        if raw:sub(-1)=="\n" then raw=raw:sub(1,-2) end
+        for line in (raw.."\n"):gmatch("(.-)\n") do
+            lines[#lines+1]=line
+            if #lines>24 or #line>1024 then return nil,"ANL_LINE_LIMIT" end
+        end
+        if lines[1]~=anl.open or lines[#lines]~=anl.close or lines[#lines-1]~="END" then return nil,"ANL_WRAPPER" end
+        local head=tokens(lines[2] or "")
+        local title=head and #head==2 and head[1]=="PANEL" and quoted(head[2])
+        if not schema.short(title) then return nil,"ANL_PANEL_TITLE" end
+        local states,derived,children,registry={},{},{},{}
+        local function num(v)
+            if not v or not v:match("^%-?%d+$") or #v>6 then return nil end
+            local n=tonumber(v)
+            if n and math.abs(n)<=10000 then return n end
+        end
+        local function reserve(id,kind,index)
+            if not schema.id(id) or registry[id] then return false end
+            registry[id]={kind=kind,index=index}
+            return true
+        end
+        local function arg(v)
+            local n=num(v)
+            if n~=nil then return n end
+            local r=registry[v]
+            if r and (r.kind=="state" or r.kind=="derived") then return {ref=v} end
+        end
+        local operators={ADD="add",SUBTRACT="subtract",MULTIPLY="multiply",DIVIDE="divide"}
+        local controls={VALUE="value",SLIDER="slider",TOGGLE="checkbox",SELECT="select",METER="meter"}
+        local actions={INCREMENT="increment",DECREMENT="decrement",RESET="reset",RESET_ALL="reset-all"}
+        for i=3,#lines-2 do
+            if lines[i]:find("[[",1,true) or lines[i]:find("]]",1,true) then return nil,"ANL_NESTED_MARKER",i end
+            local t=tokens(lines[i])
+            if not t or #t<2 then return nil,"ANL_SYNTAX",i end
+            local op,id=t[1],t[2]
+            if op=="STATE" then
+                local d={id=id}
+                if t[3]=="NUMBER" and #t==7 then
+                    d.kind="number";d.value=num(t[4]);d.min=num(t[5]);d.max=num(t[6]);d.step=num(t[7])
+                    if not d.value or not d.min or not d.max or not d.step then return nil,"ANL_NUMBER",i end
+                elseif t[3]=="BOOLEAN" and #t==4 and (t[4]=="true" or t[4]=="false") then
+                    d.kind="boolean";d.value=t[4]=="true"
+                elseif t[3]=="CHOICE" and #t>=6 and #t<=10 then
+                    d.kind="choice";d.value=quoted(t[4]);d.options={}
+                    if not d.value then return nil,"ANL_CHOICE",i end
+                    for j=5,#t do
+                        local option=quoted(t[j])
+                        if not option then return nil,"ANL_CHOICE",i end
+                        d.options[#d.options+1]=option
+                    end
+                else return nil,"ANL_STATE",i end
+                if #states>=schema.limits.states or not reserve(id,"state",#states+1) then return nil,"ANL_STATE_ID",i end
+                states[#states+1]=d
+            elseif op=="CONST" or op=="DERIVE" then
+                local expr
+                if op=="CONST" and #t==3 then expr=num(t[3])
+                elseif op=="DERIVE" and #t==5 and operators[t[3]] then
+                    local a,b=arg(t[4]),arg(t[5])
+                    if a~=nil and b~=nil then expr={op=operators[t[3]],args={a,b}} end
+                end
+                if expr==nil then return nil,"ANL_EXPRESSION",i end
+                if #derived>=schema.limits.derived or not reserve(id,"derived",#derived+1) then return nil,"ANL_DERIVED_ID",i end
+                derived[#derived+1]={id=id,expr=expr}
+            else
+                local c
+                if op=="LABEL" and #t==3 then c={type="text",label=quoted(t[3])}
+                elseif op=="DIVIDER" and #t==2 then c={type="divider"}
+                elseif controls[op] and #t==4 then c={type=controls[op],bind=t[3],label=quoted(t[4])}
+                elseif op=="BUTTON" and actions[t[3]] then
+                    if t[3]=="RESET_ALL" and #t==4 then c={type="button",op=actions[t[3]],label=quoted(t[4])}
+                    elseif t[3]~="RESET_ALL" and #t==5 then c={type="button",op=actions[t[3]],bind=t[4],label=quoted(t[5])} end
+                end
+                if not c or (c.type~="divider" and not schema.short(c.label)) then return nil,"ANL_COMPONENT",i end
+                if c.bind then
+                    local r=registry[c.bind]
+                    if not r or (r.kind~="state" and r.kind~="derived") then return nil,"ANL_BIND",i end
+                end
+                if #children>=schema.limits.children or not reserve(id,"component",#children+1) then return nil,"ANL_COMPONENT_ID",i end
+                children[#children+1]=c
+            end
+        end
+        if #children==0 then return nil,"ANL_EMPTY" end
+        local descriptor={type="interactive-panel",title=title,states=states,layout={type="group",children=children}}
+        if #derived>0 then descriptor.derived=derived end
+        local defs,_,issue=loc.API.ValidateNativeInteractivePanel(descriptor)
+        if not defs then return nil,issue and issue.code or "ANL_SCHEMA" end
+        return descriptor,nil,registry
+    end
+    function anl.parse(raw,panelOnly)
+        if type(raw)~="string" or #raw>16384 or not utf8.len(raw) then return nil,"ANL_SIZE_OR_UTF8" end
+        if raw:match("^%[%[ARCSEN_NATIVE:ANL_V1%]%]\r?\nPANEL[ \t]") then return parsePanel(raw) end
+        if panelOnly then return nil,"ANL_PANEL_REQUIRED" end
+        return parseCanvas(raw)
+    end
+    function anl.enabled()
+        local api=loc.API
+        local p=api.ChatPreferences
+        return not api.PolicyReadOnly and type(p)=="table" and p.ANLBeta==true and loc.ResolveNewLookResponse(p)==true
+    end
+    function anl.allowed(meta)
+        return anl.enabled() and type(meta)=="table" and meta.ANLAllowed==true and meta.NativeResponseEnabled==true
+            and meta.ResponseRoute=="Native" and meta.NativeIntent=="composition" and not meta.ExpectsChatUI and not meta.SceneIntent
+    end
+    function anl.guide()
+        return [=[
+ANL Beta Group 1 is available for simple interactive panels only. For those panels prefer this exact line protocol over the JSON examples above; unsupported layouts use the existing Native JSON protocol. Keep the required response state marker first. No Markdown fences, Lua, CONNECT, callbacks, external references, or scripts. One independently scoped panel per wrapper; IDs are unique, ASCII letter then letters/digits/underscore, max 24. Declare variables before use. Integers -10000..10000. Up to 6 state, 6 derived, 8 components. Quote labels (max 120 bytes); only escape quotes/backslashes. STATE id NUMBER initial min max step (valid grid); STATE id BOOLEAN true/false; STATE id CHOICE "initial" "option1" "option2" (2-6 options). CONST id integer; DERIVE id ADD/SUBTRACT/MULTIPLY/DIVIDE operand operand (number or preceding numeric ID). LABEL id "text"; VALUE/SLIDER/TOGGLE/SELECT/METER id state "label"; DIVIDER id; BUTTON id INCREMENT/DECREMENT/RESET state "label"; BUTTON id RESET_ALL "label". VALUE also accepts derived IDs; sliders/buttons mutate only compatible local writable state. Example:
+[[ARCSEN_NATIVE:ANL_V1]]
+PANEL "Counter"
+STATE count NUMBER 0 0 100 1
+CONST two 2
+DERIVE doubled MULTIPLY count two
+VALUE total count "Count"
+VALUE result doubled "Double"
+BUTTON plus INCREMENT count "Increase"
+BUTTON reset RESET_ALL "Reset"
+END
+[[/ARCSEN_NATIVE]]
+]=]
+    end
+    -- Canonical JSON is the only wire passed to the existing renderer.
+    function anl.toLegacy(raw,panelOnly)
+        local descriptor,issue,line=anl.parse(raw,panelOnly)
+        if not descriptor then return nil,issue,line end
         local ok,body=pcall(s.HttpService.JSONEncode,s.HttpService,descriptor)
         if not ok or type(body)~="string" or #body>16384 then return nil,"ANL_LEGACY_SIZE" end
         if body:find("[[ARCSEN_",1,true) or body:find("[[/ARCSEN_",1,true) then return nil,"ANL_NESTED_MARKER" end
@@ -15389,6 +15563,7 @@ do
     chapter(g,"math","Use inline notation for short expressions. Explain variables, keep units consistent and use a supported math layout only if offered. If rendering is unavailable show readable plain text.")
     chapter(g,"charts","Use a chart for measured series and a plot for functions. Label axes, units and domain. Keep series lengths aligned. Do not invent missing observations.")
     chapter(g,"interaction","Bind controls to declared state IDs. Keep state local to each panel. Specify valid initial values and ranges. Reset should restore initial values without affecting other panels.")
+    chapter(g,"anl","ANL Group 1 is optional, under Intelligent and Native UI. It supports declarative panels, scoped IDs, read-only constants and arithmetic, and local controls. JSON remains the default and recovery format. No executable code or external references.")
     chapter(g,"json_repair","Locate the failed slot and validation path. Preserve valid siblings and prose. Repair only the invalid object. Use quoted keys, finite numbers and balanced delimiters. Never retry a denied action.")
     g="Environment"
     chapter(g,"explorer","With authorized selection context, preview with one tap, open with two, hold for path selection. Inspect In enters a child. Out returns to an allowed parent. Property edits need explicit approval.")
@@ -15412,6 +15587,7 @@ do
     function manual.allowed(id)
         local api=loc.API
         if api.PolicyReadOnly or not table.find(ids,id) then return false end
+        if id=="anl" then return api.NativeANL.enabled() end
         if id=="product" or manual.chapters[id] then return true end
         if not loc.ResolveNewLookResponse(api.ChatPreferences) then return false end
         local enabled=api.RenderPolicy.enabled
@@ -15444,7 +15620,7 @@ do
         local prompt
         if manual.chapters[id] then
             prompt=api.Workspace.chatCore(true)..api.Workspace.personalPrompt()..(meta.ToolSnapshot or "")
-                .."\nReference only: "..manual.chapters[id].."\nExplain in the user's language. Plain text only. No actions or further tool calls."
+                .."\nReference only: "..manual.chapters[id]..(id=="anl" and api.NativeANL.guide() or "").."\nExplain in the user's language. Plain text only. No actions or further tool calls."
         elseif id=="product" then
             prompt=api.Workspace.chatCore(true)..api.Workspace.personalPrompt()
                 ..api.ProductManual("ExperienceSettings ProfileStatus Toggle Settings Searcher Editor About Arcsen Recommended Script")
@@ -15461,6 +15637,7 @@ do
             if meta.VisualText then prompt..="\nUse a text shape inside the illustrated object on a higher layer." end
             prompt..="\nUse the original request and current chat. Produce the requested "..kind.." Native layout(s), one block per independent visual. No scripts, tools, further guide calls or Markdown. Example:\n"..(kind=="animation" and api.VisualIntent.motionKind(text)=="bounce" and api.NativeCapabilityExamples.bounce or api.NativeCapabilityExamples[kind])
             meta.ResponseRoute="Native";meta.NativeIntent=kind;meta.WorkspaceSchema=profile
+            if api.NativeANL.allowed(meta) then prompt..="\n"..api.NativeANL.guide() end
             if api.ActiveChatID==meta.ChatID then pcall(api.Preview17.start,meta) end
         end
         meta.WorkspaceSections.OnDemand=#prompt
@@ -15704,6 +15881,10 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
                 end
                 loc.API.SystemPromptBase ..= guide
                 sections.Native+=#guide
+            end
+            if nativeIntent=="composition" and loc.API.NativeANL.enabled() then
+                local guide=loc.API.NativeANL.guide()
+                loc.API.SystemPromptBase..="\n"..guide;sections.Native+=#guide
             end
         end
         end
@@ -30228,6 +30409,7 @@ do
             return header.."\n"..api.Scene3D.prompt(meta.NativeResponseEnabled,true)
         end
         if native then
+            if meta.ANLAllowed then header..=" Recover only the invalid slot as canonical Native JSON, not ANL. Do not repeat valid siblings." end
             local reference=meta.NativeIntent=="preview" and "" or api.Workspace.nativeReference(api.NativeResponseFullPrompt,meta.Message and meta.Message.text,meta.NativeIntent)
             local extra=meta.NativeIntent and api.NativeCapabilityExamples[meta.NativeIntent]
             local guide=api.NativeSchema.layoutGuide()
@@ -30679,6 +30861,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         CompactKind = compactKind,
         SceneIntent = sceneIntent,
         NativeIntent = nativeIntent,
+        ANLAllowed = loc.API.NativeANL.enabled(),
         PictureCount=(nativeIntent=="illustration" or nativeIntent=="animation") and loc.API.VisualIntent.pictureCount(routeText) or nil,
         VisualText = (nativeIntent=="illustration" or nativeIntent=="animation") and loc.API.VisualIntent.textOnArt(routeText) or false,
         VisualMotion = intentAnalysis and intentAnalysis.mode=="animate" or false,
@@ -30996,7 +31179,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
                     responseOK=false;responseText="Invalid Native data. Check the number of cells or numeric values and retry."
                     return
                 end
-                responseText,nativeProtected=loc.API.ProtectNativeResponse(responseText,responseInfo)
+                responseText,nativeProtected=loc.API.ProtectNativeResponse(responseText,responseInfo,requestMeta)
                 actionText=loc.API.ResponseView.mask(tostring(responseText or ""))
             end
         end
@@ -31665,7 +31848,7 @@ loc.API.RetryFrom = function(chatID,assistantIndex)
 end
 
 -- Chat preferences are UI-only and contain no API credentials.
-loc.API.ChatPreferences = {Style = "Instant", StyleType = "Normal", UserRichText = false, CopyRichText = false, NewLookResponse = false, NewAIResponse = false, MathRendering = true, MarkdownRendering = true, AutoResizeInput = true, InputTextSize = 22, UserMessageTextAlignment = "Right", ChatBackgroundTransparency = 0}
+loc.API.ChatPreferences = {Style = "Instant", StyleType = "Normal", UserRichText = false, CopyRichText = false, NewLookResponse = false, NewAIResponse = false, ANLBeta = false, MathRendering = true, MarkdownRendering = true, AutoResizeInput = true, InputTextSize = 22, UserMessageTextAlignment = "Right", ChatBackgroundTransparency = 0}
 loc.API.NormalizeChatBackgroundTransparency = function(value)
     if type(value)~="number" or value~=value or math.abs(value)==math.huge then return 0 end
     return math.floor(math.clamp(value,0,1)*20+0.5)/20
@@ -31699,7 +31882,7 @@ loc.API.NormalizeChatPreferences = function(value)
         JSONRecovery=render and render.recoveryLimit(v.JSONRecovery) or 0,
         Preview=loc.API.ContentPreview.normalize(v.Preview),
         ErrorDetail=(v.ErrorDetail=="Simple" or v.ErrorDetail=="Developer") and v.ErrorDetail or "Standard",
-        CopyRichText=v.CopyRichText == true, NewLookResponse=newLook, NewAIResponse=newLook, MathRendering=v.MathRendering~=false, MarkdownRendering=v.MarkdownRendering~=false,
+        CopyRichText=v.CopyRichText == true, NewLookResponse=newLook, NewAIResponse=newLook, ANLBeta=v.ANLBeta==true, MathRendering=v.MathRendering~=false, MarkdownRendering=v.MarkdownRendering~=false,
         AutoResizeInput=v.AutoResizeInput~=false, InputTextSize=loc.API.NormalizeInputTextSize(v.InputTextSize), AssistantColor=rgb(v.AssistantColor), UserColor=rgb(v.UserColor),
         UserMessageBackgroundTransparency=loc.userTransparency(v.UserMessageBackgroundTransparency),
         UserMessageTextAlignment=loc.NormalizeUserMessageTextAlignment(v.UserMessageTextAlignment),
@@ -42194,6 +42377,7 @@ loc.API.NativeRenderingFrame=addset("NativeRendering","Intelligent and Native UI
     end
     section("Rendering")
     switch("NewLookResponse","New Look Response",true,true)
+    switch("ANLBeta","Arcsen Native Language (Beta)",true,false)
     switch("MathRendering","Native Math Rendering",true,true)
     switch("MarkdownRendering","Native Markdown Rendering",true,true)
     switch("Charts","Native Charts",false,true)
