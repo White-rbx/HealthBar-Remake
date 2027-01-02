@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-anl-g2-qa.3 ",
+	sion = " UIs 7.3.52-anl-g2-qa.4 ",
 	channel = "Development",
 	logs = [[
+(QA: 02/01/2027) ANL Group 2 color/routing hotfix: preserve local text tint on reactive redraw; distinguish negated Generative UI and typography font list intent.
 (QA: 02/01/2027) ANL Group 2 font routing hotfix: distinguish the Code font from code requests; document inline text styles without changing permissions.
 (QA: 02/01/2027) ANL Group 2 Routing Hotfix: prioritize supported ANL panels, refresh stale retry routes, isolate Native output, and label validated ANL/JSON fallback.
 (QA: 02/01/2027) ANL Group 2: nested responsive UI, local styles and themes, scoped illustration geometry, paths and transforms. New Look Response and message transparency defaults updated. JSON compatibility retained.
@@ -11335,7 +11336,7 @@ STYLE title TEXTCOLOR #FFFFFF
 END
 [[/ARCSEN_NATIVE]]
 For themes, use THEME @ROOT DARK, LIGHT or OCEAN (one declaration per container). Use separate groups or separate panels to demonstrate multiple themes.
-Font/color example: Code is a font name, not executable code. For supported basic text and controls use STYLE on the individual leaf ID. Do not style @ROOT with FONT or TEXTCOLOR. Labels are plain text; do not use RichText markup or scripts. No Chat UI Generator permission is needed for these inline Native labels.
+Font/color example: Code is a font name, not executable code. For supported basic text and controls use STYLE on the individual leaf ID. Do not style @ROOT with FONT or TEXTCOLOR. Labels are plain text; do not use RichText markup or scripts. Apply STYLE id TEXTCOLOR #RRGGBB individually to each label, even inside a theme; an explicitly set leaf color takes precedence over its theme default. No Chat UI Generator permission is needed for these inline Native labels.
 [[ARCSEN_NATIVE:ANL_V1]]
 PANEL "Typography"
 LABEL bold "GothamBold"
@@ -14445,6 +14446,12 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             local function tint(default)
                 return colors[schema.branch(c.colorWhen,values,"")] or default or color
             end
+            -- All text watchers must honor the local validated style on every
+            -- redraw. Conditional colors retain precedence; fills still use tint().
+            local function textTint()
+                local rgb=c.style and c.style.textColor
+                return tint(rgb and Color3.fromRGB(table.unpack(rgb)) or color)
+            end
             local function enabled()
                 return not destroyed and schema.condition(c.enableWhen,values)
             end
@@ -14466,7 +14473,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             local function styleButton(b,available)
                 b.Active=available; b.Interactable=available
                 b.TextTransparency=available and 0 or 0.5
-                b.TextColor3=tint()
+                b.TextColor3=textTint()
                 if c.align then alignText(b) end
             end
             watch(function() host.Visible=schema.condition(c.when,values) end)
@@ -14570,10 +14577,10 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                 end
             elseif c.type=="text" then
                 local v=alignText(label(host,"",textSize))
-                watch(function() v.Text=caption(); v.TextColor3=tint() end)
+                watch(function() v.Text=caption(); v.TextColor3=textTint() end)
             elseif c.type=="value" or c.type=="stat" then
                 local v=alignText(label(host,"",textSize+(c.type=="stat" and 4 or 2)))
-                watch(function() v.Text=caption()..": "..schema.display(values[id]); v.TextColor3=tint() end)
+                watch(function() v.Text=caption()..": "..schema.display(values[id]); v.TextColor3=textTint() end)
             elseif c.type=="meter" then
                 local meterLabel=(c.label or c.textWhen or def.expr) and alignText(label(host,"",detailSize))
                 local track=frame(host,1,12,Color3.fromRGB(45,45,55)); Corner(0,5,track)
@@ -14581,7 +14588,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                 local fill=rect(track,0,0,0,1,palette[1]); Corner(0,5,fill)
                 watch(function()
                     local value=values[id]
-                    if meterLabel then meterLabel.Text=caption()..(def.expr and (": "..schema.display(value)) or ""); meterLabel.TextColor3=tint() end
+                    if meterLabel then meterLabel.Text=caption()..(def.expr and (": "..schema.display(value)) or ""); meterLabel.TextColor3=textTint() end
                     fill.Visible=value~=nil
                     local ratio=math.clamp(((value or def.min)-def.min)/(def.max-def.min),0,1)
                     fill.Size=UDim2.fromScale(ratio,1)
@@ -14610,7 +14617,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                     local available=enabled()
                     styleButton(b,available)
                     sliderLabel.Text=caption()..": "..tostring(values[id]).." ("..def.min.."–"..def.max..")"
-                    sliderLabel.TextColor3=tint()
+                    sliderLabel.TextColor3=textTint()
                     fill.BackgroundColor3=available and tint(palette[1]) or colors.Muted
                     thumb.BackgroundColor3=fill.BackgroundColor3
                     fill.Size=UDim2.fromScale(ratio,1); thumb.Position=UDim2.fromScale(ratio,0.5)
@@ -14917,12 +14924,13 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             if not node.style and not (groupNode and node.when~=nil) then return mountExisting(parent,node) end
             local shell,content,measure=styled(parent,node)
             mountExisting(content,node)
-            if node.style and (node.style.font or node.style.textColor) then
-                local selected=node.style.font and Enum.Font[node.style.font]
-                for _,child in ipairs(content:GetDescendants()) do
-                    if child:IsA("TextLabel") or child:IsA("TextButton") then
-                        if selected then child.Font=selected end
-                        if node.style.textColor then child.TextColor3=Color3.fromRGB(table.unpack(node.style.textColor)) end
+            -- Text color is applied by the leaf watcher, not a one-shot
+            -- descendant override (which would fight conditional text colors).
+            if node.style and node.style.font then
+                local selected=Enum.Font[node.style.font]
+                if selected then
+                    for _,child in ipairs(content:GetDescendants()) do
+                        if child:IsA("TextLabel") or child:IsA("TextButton") then child.Font=selected end
                     end
                 end
             end
@@ -21308,7 +21316,31 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
     local custom = token("ui") or token("game") or token("button") or token("form") or any({"interface","dashboard","panel","widget","minigame","mini game","flappy bird","interactive","calculator","simulation","custom ui","generative ui","เกม","หน้าต่าง","อินเทอร์เฟซ","ปุ่ม","เครื่องคิดเลข","จำลอง","โต้ตอบ"})
     local data = any({"chart","graph","plot","table","scatter","candlestick","pie chart","bar chart","line chart","statistics","progress bar","compare","comparison","icon","divider","กราฟ","ตาราง","แผนภูมิ","สถิติ","เปรียบเทียบ","ไอคอน","เส้นคั่น","แท่งเทียน"})
     local explicitNative = any({"native response","native chart","native table","native component","new ai response","native interactive","interactive native","native numeric demo","native slider","composable native","native interactive panel","interactive-panel","native state binding","native dashboard","native panel","native reactive","native calculator","native ui","intelligent ui"})
-    local explicitGenerative = any({"generative ui","custom ui","interactive ui","arcsen_ui"})
+    -- Remove a bounded set of explicitly negated route mentions, not the
+    -- surrounding request. A separate positive mention remains meaningful.
+    local generativeText,negated=t,0
+    for _,prefix in ipairs({"do not use","don't use","dont use","never use","avoid","without using","without","no","not","instead of","rather than","do not generate","don't generate","do not create","don't create","ไม่ใช้"}) do
+        for _,name in ipairs({"generative ui","custom ui","interactive ui","arcsen_ui"}) do
+            local pattern=(prefix:match("^[%a ]+$") and "%f[%w]" or "")..prefix.."%s+"..name.."%f[%W]"
+            local count
+            generativeText,count=generativeText:gsub(pattern," ")
+            negated+=count
+        end
+    end
+    -- A coordinated negative phrase such as "do not use the default theme
+    -- text color or Generative UI" is still negative. Do not swallow a new
+    -- sentence, contrast, or second affirmative request.
+    for _,prefix in ipairs({"do not use","don't use","dont use","never use","avoid"}) do
+        local count
+        generativeText,count=generativeText:gsub("%f[%w]"..prefix.."%s+([^%.!?;\r\n]-)%s+or%s+generative ui%f[%W]",function(middle)
+            if #middle<=100 and not any({"but","then","use","create","generate","prefer","instead"},middle) then
+                negated+=1
+                return " "
+            end
+            return prefix.." "..middle.." or generative ui"
+        end)
+    end
+    local explicitGenerative = any({"generative ui","custom ui","interactive ui","arcsen_ui"},generativeText)
     local compare = any({"compare","comparison","เปรียบเทียบ"})
     local chartKinds={"pie chart","pie graph","pie charts","pie graphs","pie","circular chart","circular graph","circle chart","bar chart","bar graph","bar charts","bar graphs","horizontal bar","line chart","line graph","line charts","line graphs","scatter plot","scatter chart","candlestick","แผนภูมิวงกลม","กราฟวงกลม","กราฟแท่ง","กราฟเส้น","กราฟกระจาย","กราฟแท่งเทียน"}
     local namedChart=any(chartKinds)
@@ -21322,7 +21354,7 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
     local asksForNative=explicitNative or supportedInteractive
     local tutorial=t:match("^%s*explain") or t:match("^%s*how%s") or t:match("^%s*what%s") or t:match("^%s*why%s")
     local plainFormat=any({"markdown formatting","markdown demonstration","markdown headings","markdown examples","untagged code fences","untagged fences","ตัวอย่าง markdown"})
-    local avoidGenerative=any({"do not use generative ui","without generative ui","no generative ui","instead of generative ui","rather than generative ui","ไม่ใช้ generative"})
+    local avoidGenerative=(negated>0 or any({"ไม่ใช้ generative"})) and not explicitGenerative
     local reactive=any({"reactive chart","reactive graph","reactive charts","reactive graphs","native interactive chart","native interactive graph","กราฟโต้ตอบ","กราฟปรับค่าได้","reactive pie","reactive scatter","reactive candlestick","reactive bar","reactive line"})
     local preview=any({"content preview","code preview","code block","code fence","code fences","fenced block","กล่องโค้ด","พรีวิวโค้ด"})
     local titled=any({"titled","with the title","named preview","ตั้งชื่อ","ชื่อกล่อง"})
@@ -21385,6 +21417,11 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
         local fontTerms=t:gsub([=[["'`]]=]," ")
         fontTerms=fontTerms:gsub("%f[%w]code%f[%W]%s+fonts?%f[%W]","font")
         fontTerms=fontTerms:gsub("%f[%w]fonts?%f[%W]%s*[:=]?%s*code%f[%W]","font")
+        -- Typography specimens may pair a known font with a named/hex color.
+        -- Only remove the Code token in this bounded label form.
+        for _,sep in ipairs({"—","–","%-",":"}) do
+            fontTerms=fontTerms:gsub("%f[%w]code%f[%W](%s*"..sep.."%s*[%a ]+%s*%(#%x%x%x%x%x%x%))","font%1")
+        end
         for _,name in ipairs({"gotham","gothambold","sourcesans","sourcesansbold","arial","arialbold"}) do
             fontTerms=fontTerms:gsub("(%f[%w]"..name.."%f[%W][,%s]+)and%s+code%f[%W]","%1font")
             fontTerms=fontTerms:gsub("(%f[%w]"..name.."%f[%W][,%s]+)code%f[%W]","%1font")
