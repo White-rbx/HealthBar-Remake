@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-anl-g1-qa.1 ",
+	sion = " UIs 7.3.52-anl-g2-qa.1 ",
 	channel = "Development",
 	logs = [[
+(QA: 02/01/2027) ANL Group 2: nested responsive UI, local styles and themes, scoped illustration geometry, paths and transforms. New Look Response and message transparency defaults updated. JSON compatibility retained.
 (QA: 02/01/2027) ANL Group 1: opt-in panel language, local state, arithmetic bindings and controls. Native JSON remains default and recovery fallback. No permission changes.
 (QA: 02/01/2027) Legacy Stability QA.3: grouped memory output compatibility, memory scope checks, bounce-specific examples and isolated ANL V1 prototype. JSON remains default. Permission boundaries unchanged.
 (QA: 02/01/2027) Legacy Stability QA.2: restore original hand-drawn character defaults, correct Native settings navigation, synchronize Native preference reads and animation guidance. Permission boundaries unchanged.
@@ -1532,7 +1533,8 @@ end
 loc.ResolveNewLookResponse = function(prefs)
     if type(prefs)~="table" then return false end
     if type(prefs.NewLookResponse)=="boolean" then return prefs.NewLookResponse end
-    return prefs.NewAIResponse==true
+    if type(prefs.NewAIResponse)=="boolean" then return prefs.NewAIResponse end
+    return true
 end
 loc.SetNewLookResponse = function(prefs,value)
     local enabled=value==true
@@ -1547,7 +1549,7 @@ end
 loc.NewLookNameTransparency=0.82
 loc.userBubbles=setmetatable({},{__mode="k"})
 function loc.userTransparency(v)
-    if type(v)~="number" or v~=v or math.abs(v)==math.huge then return 0.85 end
+    if type(v)~="number" or v~=v or math.abs(v)==math.huge then return 1 end
     return math.floor(math.clamp(v,0,1)*20+0.5)/20
 end
 
@@ -6013,7 +6015,7 @@ do
         local friend=w.personal.Personality=="Literally Friend"
         if friend then
             local start=assert(core:find("IMPORTANT SECURITY RULES:",1,true))
-            core="You are Arcsen, an AI in Roblox. Be candid about being AI. Never impersonate a human player or reveal, infer or search for the creator's numeric Roblox ID. Chat casually in the user's language. Follow their tone without forcing jokes. Acknowledge frustration briefly, never invent its cause. Be calm on serious topics and thorough on technical tasks. For a name question just give your name. Answer AI questions honestly. Skip service pitches and unsolicited lore. Keep full tool access subject to permissions. Never claim a render or action without confirmation.\n"..core:sub(start)
+            core="You are Arcsen, an AI in Roblox. Be candid about being AI. Never impersonate a human player or reveal, infer or search for the creator's numeric Roblox ID. Use a relaxed, conversational writing style in the user's language, while remaining an AI assistant. For ordinary conversation, answer directly without stock offers of assistance, formal reports, or repetitive follow-up questions. Use technical detail only when it helps the task. Follow their tone without forcing jokes. Acknowledge frustration briefly, never invent its cause. Be calm on serious topics and thorough on technical tasks. For a name question just give your name. Answer AI questions honestly. Skip service pitches and unsolicited lore. Tool instructions define available formats and permissions, not your speaking style. Never claim a render or action without confirmation.\n"..core:sub(start)
         end
         if compact then
             local stop=assert(core:find("RESPONSE FORMAT AND ROUTING",1,true))
@@ -6080,6 +6082,7 @@ do
         local payload={}
         if p.AINickname~="Arcsen" then payload.AssistantAlias=p.AINickname end
         if p.Personality~="Default" then payload.Personality=p.Personality end
+        if p.Personality=="Literally Friend" then payload.Tone="Relaxed, concise conversation; transparent AI identity; no stock assistant phrases. Technical tasks still receive accurate, useful answers." end
         if p.Personality=="Instructor" then
             payload.Teaching="Adapt to the learner. Explain in small steps with a worked example and a short check for understanding. Use available math or chart UI only when helpful and permitted. Distinguish observations from assumptions."
         end
@@ -8269,7 +8272,7 @@ loc.API.ProtectNativeResponse = function(raw,info,meta)
             local value,code,line
             if not anl.allowed(meta) then code="ANL_PERMISSION"
             elseif not complete or truncated or (finish~="STOP" and finish~="END_TURN" and finish~="STOP_SEQUENCE") then code="ANL_INCOMPLETE"
-            else value,code,line=anl.toLegacy(raw:sub(a,ending+#close-1),true) end
+            else value,code,line=anl.toLegacy(raw:sub(a,ending+#close-1),true,meta) end
             if value then stash(value)
             else
                 local path=type(line)=="number" and "anl["..line.."]" or "$"
@@ -8826,6 +8829,10 @@ do
         justify={choice("start","center","end","space-between"),"start/center/end/space-between"},
         aspectRatio={range(0.25,4),"0.25–4 (width / height)"},
         background={rgb,"[red,green,blue] (0–255)"},
+        textColor={rgb,"[red,green,blue] (0–255), basic text/control leaves only"},
+        font={choice("Gotham","GothamBold","SourceSans","SourceSansBold","Code","Arial","ArialBold"),"supported basic text/control font"},
+        gradient={function(v) return schema.fields(v,{start=true,finish=true,rotation=true}) and rgb(v.start)
+            and rgb(v.finish) and range(-180,180)(v.rotation) end,"two RGB endpoints and rotation -180–180"},
         transparency={range(0,1),"0–1"},stroke={rgb,"[red,green,blue] (0–255)"},
         border={range(0,4),"0–4 pixels"},radius={range(0,24),"0–24 pixels"},
         clip={function(v) return type(v)=="boolean" end,"boolean"},
@@ -8840,6 +8847,10 @@ do
             local rule=styleRules[key]
             if not rule then return fail(path,"LAYOUT_STYLE_FIELD","Unsupported layout style property.") end
             if not rule[1](value) then return fail(path.."."..key,"LAYOUT_STYLE_VALUE","Expected "..rule[2]..".") end
+        end
+        local simpleText={text=true,value=true,stat=true,slider=true,checkbox=true,select=true,button=true,meter=true}
+        if (style.font or style.textColor) and not simpleText[kind] then
+            return fail(path,"LAYOUT_TEXT_STYLE_SCOPE","Font and text color require a basic text/control leaf.")
         end
         if style.heightBind and (not defs[style.heightBind] or defs[style.heightBind].kind~="number" or style.height~=nil) then
             return fail(path..".heightBind","LAYOUT_BIND","Use a declared numeric state without a fixed style.height.")
@@ -10865,8 +10876,8 @@ loc.API.ValidateNativeInteractivePanel = function(d)
 end
 
 
--- ANL V1 Group 1: declarative panels use the existing Native validator and renderer.
--- Legacy Canvas prototype remains isolated; live Beta handles panels only.
+-- ANL V1 Groups 1–2: declarative panels, layouts and illustrations share the existing validator and renderer.
+-- Legacy Canvas prototype remains isolated; live Beta uses PANEL envelopes.
 loc.API.NativeANL={}
 do
     local anl=loc.API.NativeANL
@@ -10994,7 +11005,7 @@ do
         if raw:sub(-1)=="\n" then raw=raw:sub(1,-2) end
         for line in (raw.."\n"):gmatch("(.-)\n") do
             lines[#lines+1]=line
-            if #lines>24 or #line>1024 then return nil,"ANL_LINE_LIMIT" end
+            if #lines>120 or #line>1024 then return nil,"ANL_LINE_LIMIT" end
         end
         if lines[1]~=anl.open or lines[#lines]~=anl.close or lines[#lines-1]~="END" then return nil,"ANL_WRAPPER" end
         local head=tokens(lines[2] or "")
@@ -11017,6 +11028,143 @@ do
             local r=registry[v]
             if r and (r.kind=="state" or r.kind=="derived") then return {ref=v} end
         end
+        local root={type="group",children=children}
+        local nodes={["@ROOT"]=root}
+        local stack={{node=root,id="@ROOT"}}
+        local artStack={}
+        local currentArt
+        local themes={DARK={{28,32,43},{73,86,106},{236,241,250}},
+            LIGHT={{232,238,246},{154,173,194},{27,38,53}},
+            OCEAN={{17,44,59},{45,120,147},{217,246,255}}}
+        local themeNodes={}
+        local function decimal(v)
+            if not v or #v>12 or not v:match("^%-?%d+%.?%d*$") then return nil end
+            local n=tonumber(v)
+            if n and math.abs(n)<=10000 then return n end
+        end
+        local function append(id,node,kind)
+            local host=stack[#stack].node.children
+            if #host>=schema.limits.children or not reserve(id,kind,#host+1) then return false end
+            host[#host+1]=node;nodes[id]=node
+            return true
+        end
+        local layoutKinds={GROUP="group",COLUMN="column",ROW="row",GRID="grid",RESPONSIVE="responsive",OVERLAY="overlay"}
+        local styleNames={WIDTH="width",HEIGHT="height",MINWIDTH="minWidth",MAXWIDTH="maxWidth",MINHEIGHT="minHeight",MAXHEIGHT="maxHeight",
+            PADDING="padding",FLEX="flex",RADIUS="radius",BORDER="border",TRANSPARENCY="transparency",OPACITY="transparency",BREAKPOINT="breakpoint",ASPECT="aspectRatio",LAYER="layer"}
+        local styleColors={BACKGROUND="background",STROKE="stroke",TEXTCOLOR="textColor"}
+        local styleEnums={HORIZONTAL="horizontal",VERTICAL="vertical",JUSTIFY="justify",FONT="font"}
+        local function appearance(t)
+            local node=nodes[t[2]]
+            if not node or registry[t[2]] and registry[t[2]].kind=="shape" then return false end
+            if t[1]=="GAP" then
+                local value=decimal(t[3])
+                if #t~=3 or not schema.isLayout(node) or value==nil then return false end
+                node.gap=value;return true
+            elseif t[1]=="THEME" then
+                local theme=themes[t[3]]
+                if #t~=3 or not theme or not schema.isLayout(node) or themeNodes[node] then return false end
+                themeNodes[node]=theme
+                node.style=node.style or {}
+                node.style.background=node.style.background or table.clone(theme[1])
+                node.style.stroke=node.style.stroke or table.clone(theme[2])
+                node.style.border=node.style.border or 1
+                node.style.radius=node.style.radius or 8
+                node.style.padding=node.style.padding or 6
+                return true
+            end
+            local key,value
+            if #t==4 and styleNames[t[3]] then key=styleNames[t[3]];value=decimal(t[4])
+            elseif #t==4 and styleColors[t[3]] then key=styleColors[t[3]];value=color(t[4])
+            elseif #t==4 and styleEnums[t[3]] then
+                key=styleEnums[t[3]];value=t[3]=="FONT" and t[4] or t[4]:lower()
+            elseif #t==4 and t[3]=="WIDTHSCALE" then
+                local v=decimal(t[4]); if v then key="width";value={scale=v} end
+            elseif #t==4 and (t[3]=="WRAP" or t[3]=="CLIP") and (t[4]=="true" or t[4]=="false") then
+                key=t[3]:lower();value=t[4]=="true"
+            elseif #t==6 and t[3]=="GRADIENT" then
+                local a,b,r=color(t[4]),color(t[5]),decimal(t[6])
+                if a and b and r then key="gradient";value={start=a,finish=b,rotation=r} end
+            end
+            if not key or value==nil then return false end
+            node.style=node.style or {}
+            node.style[key]=value
+            return true
+        end
+        local boxKinds={RECT="rectangle",ROUNDRECT="rounded-rectangle",CIRCLE="circle",ELLIPSE="ellipse",CAPSULE="capsule",TRIANGLE="triangle-box",GRADIENT="gradient",TEXT="text",ARTGROUP="group"}
+        local function coords(raw,width,height,bezier)
+            local text=quoted(raw)
+            if not text then return end
+            local points,tangents={},{}
+            for item in text:gmatch("%S+") do
+                local parts={}
+                for v in (item..","):gmatch("(.-),") do
+                    local n=decimal(v);if n==nil then return end;parts[#parts+1]=n
+                end
+                if #parts~=(bezier and 6 or 2) or parts[1]<0 or parts[1]>width or parts[2]<0 or parts[2]>height then return end
+                points[#points+1]={parts[1],parts[2]}
+                if bezier then tangents[#tangents+1]={parts[3],parts[4],parts[5],parts[6]} end
+                if #points>12 then return end
+            end
+            if #points<2 then return end
+            return points,tangents
+        end
+        local artShapes={}
+        local shapeArt={}
+        local function graphics(t)
+            local op,id=t[1],t[2]
+            if op=="ENDART" then
+                if #t~=2 or #artStack~=1 or artStack[1].id~=id then return false end
+                currentArt=nil;table.clear(artStack);return true
+            elseif op=="ENDARTGROUP" then
+                if #t~=2 or #artStack<=1 or artStack[#artStack].id~=id then return false end
+                table.remove(artStack);return true
+            end
+            local node=artShapes[id]
+            if op=="LAYER" or op=="OPACITY" or op=="TRANSFORM" or op=="FILL" or op=="STROKE" or op=="ARTFONT" then
+                if not node or shapeArt[id]~=currentArt then return false end
+                if op=="LAYER" or op=="OPACITY" then
+                    local v=decimal(t[3]);if #t~=3 or v==nil then return false end;node[op:lower()]=v
+                elseif op=="TRANSFORM" and #t==4 and node.x~=nil then
+                    local rot,scale=decimal(t[3]),decimal(t[4]);if not rot or not scale then return false end;node.rotation=rot;node.scale=scale
+                elseif op=="FILL" and #t==3 then local v=color(t[3]);if not v then return false end;node.fill=v
+                elseif op=="STROKE" and #t==4 then local v,w=color(t[3]),decimal(t[4]);if not v or not w then return false end;node.stroke=v;node.strokeWidth=w
+                elseif op=="ARTFONT" and #t==3 and node.type=="text" then node.font=t[3]
+                else return false end
+                return true
+            end
+            local parent=artStack[#artStack]
+            local shape={type=boxKinds[op]}
+            if shape.type then
+                local x,y,w,h=decimal(t[3]),decimal(t[4]),decimal(t[5]),decimal(t[6])
+                if not x or not y or not w or not h or x<0 or y<0 or w<1 or h<1 or x+w>parent.width or y+h>parent.height then return false end
+                shape.x,shape.y,shape.width,shape.height=x,y,w,h
+                if op=="ARTGROUP" then
+                    if #t~=6 or #artStack>=3 then return false end;shape.children={}
+                else
+                    shape.fill=color(t[7]);if not shape.fill then return false end
+                    if op=="ROUNDRECT" and #t==8 then shape.radius=decimal(t[8]);if not shape.radius then return false end
+                    elseif op=="GRADIENT" and #t==8 then shape.endColor=color(t[8]);if not shape.endColor then return false end
+                    elseif op=="TEXT" and #t==9 then shape.textSize=decimal(t[8]);shape.text=quoted(t[9]);shape.textScaled=true;if not shape.textSize or not shape.text then return false end
+                    elseif op=="ROUNDRECT" or op=="GRADIENT" or op=="TEXT" or #t~=7 then return false end
+                end
+            elseif op=="PATH" or op=="BEZIER" then
+                if #t~=6 or (t[3]~="OPEN" and t[3]~="CLOSED") then return false end
+                local points,tangents=coords(t[6],parent.width,parent.height,op=="BEZIER")
+                local stroke,w=color(t[4]),decimal(t[5])
+                if not points or not stroke or not w then return false end
+                shape={type=op:lower(),points=points,stroke=stroke,strokeWidth=w,closed=t[3]=="CLOSED"}
+                if op=="BEZIER" then shape.tangents=tangents end
+            elseif op=="POLYGON" and #t==4 then
+                local points=coords(t[4],parent.width,parent.height,false)
+                local fill=color(t[3]);if not points or not fill then return false end
+                shape={type="polygon",points=points,fill=fill}
+            else return false end
+            local list=parent.children
+            if #list>=48 or not reserve(id,"shape",#list+1) then return false end
+            list[#list+1]=shape;artShapes[id]=shape;shapeArt[id]=currentArt
+            if op=="ARTGROUP" then artStack[#artStack+1]={id=id,children=shape.children,width=shape.width,height=shape.height} end
+            return true
+        end
         local operators={ADD="add",SUBTRACT="subtract",MULTIPLY="multiply",DIVIDE="divide"}
         local controls={VALUE="value",SLIDER="slider",TOGGLE="checkbox",SELECT="select",METER="meter"}
         local actions={INCREMENT="increment",DECREMENT="decrement",RESET="reset",RESET_ALL="reset-all"}
@@ -11025,7 +11173,29 @@ do
             local t=tokens(lines[i])
             if not t or #t<2 then return nil,"ANL_SYNTAX",i end
             local op,id=t[1],t[2]
-            if op=="STATE" then
+            if currentArt then
+                if not graphics(t) then return nil,"ANL_GRAPHICS",i end
+            elseif op=="GROUP" then
+                local kind=layoutKinds[t[3]]
+                if not kind or #stack>=schema.limits.layoutDepth then return nil,"ANL_GROUP",i end
+                local node={type=kind,children={}}
+                if kind=="grid" then
+                    node.columns=num(t[4]);if #t~=4 or (node.columns~=2 and node.columns~=3) then return nil,"ANL_GRID",i end
+                elseif #t~=3 then return nil,"ANL_GROUP",i end
+                if not append(id,node,"group") then return nil,"ANL_GROUP_ID",i end
+                stack[#stack+1]={id=id,node=node}
+            elseif op=="ENDGROUP" then
+                if #t~=2 or #stack<=1 or stack[#stack].id~=id then return nil,"ANL_GROUP_END",i end
+                table.remove(stack)
+            elseif op=="STYLE" or op=="GAP" or op=="THEME" then
+                if not appearance(t) then return nil,"ANL_STYLE",i end
+            elseif op=="ART" then
+                local w,h,label=num(t[3]),num(t[4]),quoted(t[5])
+                if #t~=5 or not w or not h or w<1 or h<1 or w>1000 or h>1000 or not schema.short(label) then return nil,"ANL_ART",i end
+                local node={type="illustration",label=label,viewBox={w,h},shapes={}}
+                if not append(id,node,"component") then return nil,"ANL_ART_ID",i end
+                currentArt=node;artStack[1]={id=id,children=node.shapes,width=w,height=h}
+            elseif op=="STATE" then
                 local d={id=id}
                 if t[3]=="NUMBER" and #t==7 then
                     d.kind="number";d.value=num(t[4]);d.min=num(t[5]);d.max=num(t[6]);d.step=num(t[7])
@@ -11067,12 +11237,24 @@ do
                     local r=registry[c.bind]
                     if not r or (r.kind~="state" and r.kind~="derived") then return nil,"ANL_BIND",i end
                 end
-                if #children>=schema.limits.children or not reserve(id,"component",#children+1) then return nil,"ANL_COMPONENT_ID",i end
-                children[#children+1]=c
+                if not append(id,c,"component") then return nil,"ANL_COMPONENT_ID",i end
             end
         end
+        if currentArt or #stack~=1 then return nil,"ANL_UNCLOSED_GROUP" end
         if #children==0 then return nil,"ANL_EMPTY" end
-        local descriptor={type="interactive-panel",title=title,states=states,layout={type="group",children=children}}
+        local textKinds={text=true,value=true,stat=true,slider=true,checkbox=true,select=true,button=true,meter=true}
+        local function themeWalk(node,inherited)
+            local theme=themeNodes[node] or inherited
+            if theme and textKinds[node.type] then
+                node.style=node.style or {}
+                local lightControl=theme==themes.LIGHT and node.type~="text" and node.type~="value" and node.type~="stat"
+                if lightControl and not node.style.background then node.style.background={45,45,55};node.style.padding=node.style.padding or 4 end
+                node.style.textColor=node.style.textColor or (lightControl and {236,241,250} or table.clone(theme[3]))
+            end
+            for _,child in ipairs(node.children or {}) do themeWalk(child,theme) end
+        end
+        themeWalk(root,nil)
+        local descriptor={type="interactive-panel",title=title,states=states,layout=root}
         if #derived>0 then descriptor.derived=derived end
         local defs,_,issue=loc.API.ValidateNativeInteractivePanel(descriptor)
         if not defs then return nil,issue and issue.code or "ANL_SCHEMA" end
@@ -11091,11 +11273,13 @@ do
     end
     function anl.allowed(meta)
         return anl.enabled() and type(meta)=="table" and meta.ANLAllowed==true and meta.NativeResponseEnabled==true
-            and meta.ResponseRoute=="Native" and meta.NativeIntent=="composition" and not meta.ExpectsChatUI and not meta.SceneIntent
+            and meta.ResponseRoute=="Native" and (meta.NativeIntent=="composition" or meta.NativeIntent=="illustration")
+            and not meta.ExpectsChatUI and not meta.SceneIntent
+            and (meta.NativeIntent~="illustration" or (meta.ANLArtAllowed==true and loc.API.RenderPolicy.enabled("Illustrations")))
     end
     function anl.guide()
-        return [=[
-ANL Beta Group 1 is available for simple interactive panels only. For those panels prefer this exact line protocol over the JSON examples above; unsupported layouts use the existing Native JSON protocol. Keep the required response state marker first. No Markdown fences, Lua, CONNECT, callbacks, external references, or scripts. One independently scoped panel per wrapper; IDs are unique, ASCII letter then letters/digits/underscore, max 24. Declare variables before use. Integers -10000..10000. Up to 6 state, 6 derived, 8 components. Quote labels (max 120 bytes); only escape quotes/backslashes. STATE id NUMBER initial min max step (valid grid); STATE id BOOLEAN true/false; STATE id CHOICE "initial" "option1" "option2" (2-6 options). CONST id integer; DERIVE id ADD/SUBTRACT/MULTIPLY/DIVIDE operand operand (number or preceding numeric ID). LABEL id "text"; VALUE/SLIDER/TOGGLE/SELECT/METER id state "label"; DIVIDER id; BUTTON id INCREMENT/DECREMENT/RESET state "label"; BUTTON id RESET_ALL "label". VALUE also accepts derived IDs; sliders/buttons mutate only compatible local writable state. Example:
+        local guide=[=[
+ANL Beta Groups 1–2 support interactive panels, nested layouts, styling and local illustrations. Prefer ANL when its grammar fits; unsupported layouts use existing Native JSON. Use illustrations only when Image by Layout is enabled. Each independent requested picture needs its own panel. Keep the required response state marker first. No Markdown fences, Lua, CONNECT, callbacks, external references, or scripts. One independently scoped panel per wrapper; IDs are unique, ASCII letter then letters/digits/underscore, max 24. Declare variables before use. Integers -10000..10000. Up to 6 state, 6 derived, 8 children per group and 24 leaves. Quote labels (max 120 bytes); only escape quotes/backslashes. STATE id NUMBER initial min max step (valid grid); STATE id BOOLEAN true/false; STATE id CHOICE "initial" "option1" "option2" (2-6 options). CONST id integer; DERIVE id ADD/SUBTRACT/MULTIPLY/DIVIDE operand operand (number or preceding numeric ID). LABEL id "text"; VALUE/SLIDER/TOGGLE/SELECT/METER id state "label"; DIVIDER id; BUTTON id INCREMENT/DECREMENT/RESET state "label"; BUTTON id RESET_ALL "label". VALUE also accepts derived IDs; sliders/buttons mutate only compatible local writable state. Example:
 [[ARCSEN_NATIVE:ANL_V1]]
 PANEL "Counter"
 STATE count NUMBER 0 0 100 1
@@ -11107,12 +11291,33 @@ BUTTON plus INCREMENT count "Increase"
 BUTTON reset RESET_ALL "Reset"
 END
 [[/ARCSEN_NATIVE]]
+Nested layout: GROUP id GROUP/COLUMN/ROW/RESPONSIVE/OVERLAY; GROUP id GRID 2 or 3; close with ENDGROUP id. Nodes belong to the active group. STYLE id key value (use @ROOT for root). GAP id 0..16. THEME id DARK/LIGHT/OCEAN on containers. STYLE keys WIDTH, WIDTHSCALE (0.05..1), HEIGHT, MINWIDTH, MAXWIDTH, MINHEIGHT, MAXHEIGHT, PADDING, FLEX, RADIUS, BORDER, TRANSPARENCY (0..1; OPACITY is a compatibility alias), BREAKPOINT, ASPECT, LAYER; BACKGROUND/STROKE/TEXTCOLOR #RRGGBB; FONT Gotham/GothamBold/SourceSans/SourceSansBold/Code/Arial/ArialBold (basic text/control leaves only); HORIZONTAL left/center/right, VERTICAL top/center/bottom, JUSTIFY start/center/end/space-between, WRAP/CLIP true/false. STYLE id GRADIENT #start #end rotation. Overlay needs fixed height or aspect. Keep 8 children per group, depth 4, 16 containers, 24 leaves, 120 lines max; identical IDs cannot be reused within one panel.
+]=]
+        if not loc.API.RenderPolicy or not loc.API.RenderPolicy.enabled("Illustrations") then return guide end
+        return guide..[=[
+ART id width height "label" opens a local illustration, ENDART id closes. While inside ART use RECT/CIRCLE/ELLIPSE/CAPSULE/TRIANGLE id x y w h #fill; ROUNDRECT id x y w h #fill radius; GRADIENT id x y w h #start #end; TEXT id x y w h #fill size "caption"; ARTGROUP id x y w h, ENDARTGROUP id. PATH id OPEN/CLOSED #stroke width "x,y x,y ..."; POLYGON id #fill "x,y x,y x,y ..."; BEZIER id OPEN/CLOSED #stroke width "x,y,lx,ly,rx,ry x,y,lx,ly,rx,ry ..."; tangent offsets signed. FILL id #color (closed path/polygon); STROKE id #color width; LAYER id 0..12; OPACITY id 0..1 (shape alpha); TRANSFORM id rotation scale (box/group only; use group for path transform); ARTFONT id Gotham etc on art text. Stay within local bounds; 48 shapes, depth 3, use existing budgets. No external assets or script directives. For one picture:
+[[ARCSEN_NATIVE:ANL_V1]]
+PANEL "Sunset"
+ART scene 240 140 "Sunset"
+GRADIENT sky 0 0 240 140 #263867 #F09264
+CIRCLE sun 92 20 56 56 #FFE49A
+RECT ground 0 90 240 50 #372D52
+LAYER ground 2
+ENDART scene
+END
+[[/ARCSEN_NATIVE]]
 ]=]
     end
     -- Canonical JSON is the only wire passed to the existing renderer.
-    function anl.toLegacy(raw,panelOnly)
+    function anl.toLegacy(raw,panelOnly,meta)
         local descriptor,issue,line=anl.parse(raw,panelOnly)
         if not descriptor then return nil,issue,line end
+        if meta then
+            local hasArt=false
+            loc.API.NativeSchema.walkLeaves(descriptor,function(leaf) if leaf.type=="illustration" then hasArt=true end end)
+            if hasArt and (meta.ANLArtAllowed~=true or not loc.API.RenderPolicy.enabled("Illustrations")) then return nil,"ANL_PERMISSION" end
+            if meta.NativeIntent=="illustration" and not hasArt then return nil,"ANL_ART_REQUIRED" end
+        end
         local ok,body=pcall(s.HttpService.JSONEncode,s.HttpService,descriptor)
         if not ok or type(body)~="string" or #body>16384 then return nil,"ANL_LEGACY_SIZE" end
         if body:find("[[ARCSEN_",1,true) or body:find("[[/ARCSEN_",1,true) then return nil,"ANL_NESTED_MARKER" end
@@ -14467,8 +14672,20 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                 shell.BackgroundColor3=Color3.fromRGB(table.unpack(style.background))
                 shell.BackgroundTransparency=style.transparency or 0
             end
+            if style.gradient then
+                local gradientAllowed=not loc.API.RenderPolicy or loc.API.RenderPolicy.enabled("Gradients")
+                shell.BackgroundColor3=Color3.fromRGB(table.unpack(style.gradient.start))
+                shell.BackgroundTransparency=style.transparency or 0
+                if gradientAllowed then
+                    shell.BackgroundColor3=Color3.new(1,1,1)
+                    local gradient=Instance.new("UIGradient")
+                    gradient.Color=ColorSequence.new(Color3.fromRGB(table.unpack(style.gradient.start)),Color3.fromRGB(table.unpack(style.gradient.finish)))
+                    gradient.Rotation=style.gradient.rotation
+                    gradient.Parent=shell
+                end
+            end
             if style.radius then Corner(0,style.radius,shell) end
-            if style.border and style.border>0 then
+            if style.border and style.border>0 and (not loc.API.RenderPolicy or loc.API.RenderPolicy.enabled("Strokes")) then
                 local edge=Instance.new("UIStroke")
                 edge.Thickness=style.border
                 edge.Color=style.stroke and Color3.fromRGB(table.unpack(style.stroke)) or color
@@ -14643,6 +14860,15 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
             if not node.style and not (groupNode and node.when~=nil) then return mountExisting(parent,node) end
             local shell,content,measure=styled(parent,node)
             mountExisting(content,node)
+            if node.style and (node.style.font or node.style.textColor) then
+                local selected=node.style.font and Enum.Font[node.style.font]
+                for _,child in ipairs(content:GetDescendants()) do
+                    if child:IsA("TextLabel") or child:IsA("TextButton") then
+                        if selected then child.Font=selected end
+                        if node.style.textColor then child.TextColor3=Color3.fromRGB(table.unpack(node.style.textColor)) end
+                    end
+                end
+            end
             measure()
             return shell
         end
@@ -15563,7 +15789,7 @@ do
     chapter(g,"math","Use inline notation for short expressions. Explain variables, keep units consistent and use a supported math layout only if offered. If rendering is unavailable show readable plain text.")
     chapter(g,"charts","Use a chart for measured series and a plot for functions. Label axes, units and domain. Keep series lengths aligned. Do not invent missing observations.")
     chapter(g,"interaction","Bind controls to declared state IDs. Keep state local to each panel. Specify valid initial values and ranges. Reset should restore initial values without affecting other panels.")
-    chapter(g,"anl","ANL Group 1 is optional, under Intelligent and Native UI. It supports declarative panels, scoped IDs, read-only constants and arithmetic, and local controls. JSON remains the default and recovery format. No executable code or external references.")
+    chapter(g,"anl","ANL Groups 1–2 are optional, under Intelligent and Native UI. Supported: local state, nested responsive layouts, scoped themes and styles, illustration geometry, paths and transforms. JSON remains the default and recovery format. No executable code or external references.")
     chapter(g,"json_repair","Locate the failed slot and validation path. Preserve valid siblings and prose. Repair only the invalid object. Use quoted keys, finite numbers and balanced delimiters. Never retry a denied action.")
     g="Environment"
     chapter(g,"explorer","With authorized selection context, preview with one tap, open with two, hold for path selection. Inspect In enters a child. Out returns to an allowed parent. Property edits need explicit approval.")
@@ -15882,7 +16108,7 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
                 loc.API.SystemPromptBase ..= guide
                 sections.Native+=#guide
             end
-            if nativeIntent=="composition" and loc.API.NativeANL.enabled() then
+            if (nativeIntent=="composition" or nativeIntent=="illustration") and loc.API.NativeANL.enabled() then
                 local guide=loc.API.NativeANL.guide()
                 loc.API.SystemPromptBase..="\n"..guide;sections.Native+=#guide
             end
@@ -30862,6 +31088,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         SceneIntent = sceneIntent,
         NativeIntent = nativeIntent,
         ANLAllowed = loc.API.NativeANL.enabled(),
+        ANLArtAllowed = loc.API.RenderPolicy.enabled("Illustrations"),
         PictureCount=(nativeIntent=="illustration" or nativeIntent=="animation") and loc.API.VisualIntent.pictureCount(routeText) or nil,
         VisualText = (nativeIntent=="illustration" or nativeIntent=="animation") and loc.API.VisualIntent.textOnArt(routeText) or false,
         VisualMotion = intentAnalysis and intentAnalysis.mode=="animate" or false,
@@ -31848,7 +32075,7 @@ loc.API.RetryFrom = function(chatID,assistantIndex)
 end
 
 -- Chat preferences are UI-only and contain no API credentials.
-loc.API.ChatPreferences = {Style = "Instant", StyleType = "Normal", UserRichText = false, CopyRichText = false, NewLookResponse = false, NewAIResponse = false, ANLBeta = false, MathRendering = true, MarkdownRendering = true, AutoResizeInput = true, InputTextSize = 22, UserMessageTextAlignment = "Right", ChatBackgroundTransparency = 0}
+loc.API.ChatPreferences = {Style = "Instant", StyleType = "Normal", UserRichText = false, CopyRichText = false, NewLookResponse = true, NewAIResponse = true, ANLBeta = false, UserMessageBackgroundTransparency=1, MathRendering = true, MarkdownRendering = true, AutoResizeInput = true, InputTextSize = 22, UserMessageTextAlignment = "Right", ChatBackgroundTransparency = 0}
 loc.API.NormalizeChatBackgroundTransparency = function(value)
     if type(value)~="number" or value~=value or math.abs(value)==math.huge then return 0 end
     return math.floor(math.clamp(value,0,1)*20+0.5)/20
