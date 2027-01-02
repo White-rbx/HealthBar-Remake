@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-anl-g3-qa.2 ",
+	sion = " UIs 7.3.52-anl-g4-qa.1 ",
 	channel = "Development",
 	logs = [[
+(QA: 02/01/2027) ANL Group 4: scoped 3D, reactive charts, tables, math, Roblox images and manual playlist audio in a shared Native panel.
 (QA: 02/01/2027) ANL Group 3 QA.2: validated circle translation, explicit typography routing, bounce guidance and bounded ANL recovery/HTTP usage.
 (QA: 02/01/2027) ANL Group 3: bounded tween/timeline tracks, local activation and conditions, typed panel-owned property bindings. Native JSON renderer and permissions retained.
 (QA: 02/01/2027) ANL Group 2 color/routing hotfix: preserve local text tint on reactive redraw; distinguish negated Generative UI and typography font list intent.
@@ -8934,11 +8935,13 @@ do
         return math.max(1,math.min(count,desired,capacity))
     end
     function schema.panelKind(d)
-        local art,data=false,false
+        local art,data,advanced=false,false,false
         schema.walkLeaves(d,function(node)
             if node.type=="illustration" then art=true
-            elseif node.type=="chart" or node.type=="graph" or node.type=="stat" or node.type=="table" then data=true end
+            elseif node.type=="chart" or node.type=="graph" or node.type=="stat" or node.type=="table" then data=true
+            elseif loc.API.NativeAdvanced and loc.API.NativeAdvanced.kinds[node.type] then advanced=true end
         end)
+        if advanced then return "Multi Native" end
         if art and not data then return d.animations and "Animation" or "Image by Layout" end
         return "Simulated data"
     end
@@ -10643,6 +10646,155 @@ function loc.API.NativeSchema.probePanel(d,defs,order)
     return count
 end
 
+loc.API.NativeAdvanced={}
+do
+    local advanced=loc.API.NativeAdvanced
+    local schema=loc.API.NativeSchema
+    advanced.kinds={["scene-preview"]=true,["native-image"]=true,["native-audio"]=true,["native-math"]=true}
+    function advanced.assetID(id)
+        return type(id)=="string" and #id<=20 and id:match("^[1-9]%d*$")~=nil
+    end
+    function advanced.allowed(kind,meta)
+        local api=loc.API
+        if api.PolicyReadOnly then return false end
+        if kind=="scene-preview" then
+            return api.ChatUIMode=="Allow" and api.RenderPolicy.enabled("Scene3D")
+                and (not meta or meta.ChatUIMode=="Allow")
+        elseif kind=="native-image" or kind=="native-audio" then
+            local scope=kind=="native-image" and "Image" or "Audio"
+            return api.NativeTools and api.NativeTools.allowed(scope)
+                and (not meta or (kind=="native-image" and meta.ANLImageAllowed==true or kind=="native-audio" and meta.ANLAudioAllowed==true))
+        elseif kind=="native-math" then return api.NativeMath and api.NativeMath.enabled(api.ChatPreferences)
+        end
+        return true
+    end
+    function advanced.validate(c,defs,path,fail,budget)
+        local kind=c.type
+        local fields={type=true,label=true,style=true,when=true}
+        local function bad(field,code,expected)
+            return fail(path..field,code,expected)
+        end
+        if kind=="scene-preview" then
+            fields.scene=true;fields.bindings=true
+            if not schema.checkFields(c,fields,path,fail) then return false end
+            local spec=c.scene
+            if not schema.fields(spec,{height=true,nodes=true,camera=true,interaction=true})
+                or not schema.array(spec.nodes,1,12)
+                or not schema.fields(spec.camera,{mode=true}) or spec.camera.mode~="static"
+                or not schema.fields(spec.interaction,{AutoFit=true}) or spec.interaction.AutoFit~=true then
+                return bad(".scene","ANL_SCENE","Use 1–12 local primitives with the fixed auto-fit camera.")
+            end
+            local ids={}
+            for _,node in ipairs(spec.nodes) do
+                if not schema.fields(node,{id=true,class=true,properties=true}) or not schema.id(node.id) or ids[node.id]
+                    or node.class~="Part" or not schema.fields(node.properties,{Size=true,CFrame=true,Color=true,Shape=true})
+                    or not schema.array(node.properties.Size,3,3) or not schema.array(node.properties.CFrame,6,6)
+                    or not schema.rgb(node.properties.Color) or not ({Block=true,Ball=true,Cylinder=true})[node.properties.Shape] then
+                    return bad(".scene.nodes","ANL_SCENE_PART","Use unique local Part IDs with Size, CFrame, Color and primitive Shape only.")
+                end
+                ids[node.id]=true
+            end
+            if not loc.API.Scene3D.validate({title=c.label or "3D",scene3d=spec},12) then
+                return bad(".scene","ANL_SCENE_RANGE","Check primitive sizes, color, positions and viewport height.")
+            end
+            if c.bindings~=nil and not schema.array(c.bindings,1,12) then return bad(".bindings","ANL_SCENE_BIND","At most 12 local numeric bindings.") end
+            local seen={}
+            for _,b in ipairs(c.bindings or {}) do
+                if not schema.fields(b,{object=true,property=true,bind=true}) or type(b.bind)~="string" then return bad(".bindings","ANL_SCENE_BIND","Use typed local binding.") end
+                local def=defs[b.bind]
+                local camera=b.object=="@camera" and b.property=="FOV"
+                local yaw=type(b.object)=="string" and ids[b.object] and b.property=="YAW"
+                local key=tostring(b.object)..":"..tostring(b.property)
+                local lo,hi=camera and 20 or -180,camera and 100 or 180
+                if not (camera or yaw) or seen[key] or not def or def.kind~="number"
+                    or not def.min or not def.max or def.min<lo or def.max>hi then
+                    return bad(".bindings","ANL_SCENE_BIND","FOV range 20–100; local part YAW -180–180, declared numeric state only.")
+                end
+                seen[key]=true
+            end
+        elseif kind=="native-image" or kind=="native-audio" then
+            fields.assetId=true
+            if not schema.checkFields(c,fields,path,fail) or not advanced.assetID(c.assetId) then
+                return bad(".assetId","ANL_ASSET","Use an exact numeric Roblox asset ID, not a URL or file path.")
+            end
+        elseif kind=="native-math" then
+            fields.formula=true
+            if not schema.checkFields(c,fields,path,fail) or type(c.formula)~="string" or #c.formula>400
+                or not loc.API.NativeMath.parse(c.formula) then
+                return bad(".formula","ANL_MATH","Use one supported bounded LaTeX expression.")
+            end
+        else return false end
+        return c.when==nil or schema.validateCondition(c.when,defs,budget,1,path..".when",fail)
+    end
+    function advanced.checkPanel(d,meta)
+        local denied
+        schema.walkLeaves(d,function(c)
+            if advanced.kinds[c.type] and not advanced.allowed(c.type,meta) then denied=c.type
+            elseif meta and (c.type=="native-image" or c.type=="native-audio") then
+                local text=type(meta.Message)=="table" and tostring(meta.Message.text or "") or ""
+                if not text:match("%f[%d]"..c.assetId.."%f[%D]") then denied=c.type end
+            end
+        end)
+        return not denied,denied
+    end
+    function advanced.guide(raw)
+        local guide=[=[
+Group 4: place all cooperating leaves in ONE PANEL wrapper; state, derived values, WHEN, buttons and tracks share that panel only. Separate wrappers never share state. CHART id BAR/HORIZONTAL/LINE/PIE "label"; SERIES chartId numberState "caption" (1–6 distinct numbers; line ≥2; use nonnegative state ranges). TABLE id pageSize "label" "Header1" ... (1–6 headers); ROW tableId "text" number true ... (matching column count, ≤60 rows; static local data, searchable/sortable). Do not claim simulated values are live.
+[[ARCSEN_NATIVE:ANL_V1]]
+PANEL "Shared data"
+STATE quantity NUMBER 3 0 10 1
+SLIDER qty quantity "Quantity"
+VALUE total quantity "Quantity"
+CHART graph BAR "Quantity"
+SERIES graph quantity "Units"
+TABLE inventory 3 "Items" "Name" "Price"
+ROW inventory "Apple" 5
+END
+[[/ARCSEN_NATIVE]]
+]=]
+        if not loc.API.RenderPolicy.enabled("Charts") then
+            guide="\nGroup 4: shared state only within one PANEL. Chart rendering is disabled. TABLE id pageSize \"label\" \"Header1\" ...; ROW tableId cell... (matching header count, 60 rows max)."
+        end
+        if advanced.allowed("scene-preview") then guide..=[=[
+3D: SCENE id height "label" (140–480); PART sceneId uniquePartId BOX/BALL/CYLINDER x y z width height depth #RRGGBB (positions ±256; size 0.05–128; ≤12 primitives). BIND partId YAW numberState (-180..180); BIND sceneId FOV numberState (20..100). User opens local preview manually. Camera auto-fit, no scripts, Workspace, external models or physics. One scene per panel. Use shared sliders/animation tracks for typed bindings.
+[[ARCSEN_NATIVE:ANL_V1]]
+PANEL "Shared 3D"
+STATE angle NUMBER 0 0 180 1
+STATE fov NUMBER 50 20 100 1
+SCENE view 220 "Local cube"
+PART view cube BOX 0 0 0 3 3 3 #00AAFF
+BIND cube YAW angle
+BIND view FOV fov
+SLIDER turn angle "Rotation"
+SLIDER zoom fov "Field of view"
+CHART bars BAR "Angle"
+SERIES bars angle "Degrees"
+END
+[[/ARCSEN_NATIVE]]
+]=]
+            if not loc.API.RenderPolicy.enabled("Charts") then
+                guide=guide:gsub('CHART bars BAR "Angle"\nSERIES bars angle "Degrees"\n',"")
+            end
+        else guide..="\n3D preview disabled: requires Native 3D Rendering and Chat UI Generator Allow. Explain rather than emit a scene." end
+        if advanced.allowed("native-math") then guide..="\nMATH id \"formula\" uses bounded static LaTeX (escape each backslash in ANL). Use VALUE for reactive calculated numbers." end
+        if advanced.allowed("native-image") then guide..="\nIMAGE id numericAssetId \"label\" uses an exact user-supplied Roblox image asset ID only; no URLs, downloads or invented IDs." end
+        if advanced.allowed("native-audio") then guide..="\nAUDIO id numericAssetId \"label\" references an exact user-supplied ID already in the local playlist. Manual play/pause only; no autoplay, URL, download or invented ID." end
+        return guide
+    end
+    function advanced.jsonGuide(meta)
+        local guide="\nGroup 4 JSON recovery: keep one interactive-panel layout with shared states. Existing chart and interactive-table leaves retain their schema."
+        if advanced.allowed("scene-preview",meta) then guide..=' Scene leaf example: {"type":"scene-preview","label":"Cube","scene":{"height":220,"nodes":[{"id":"cube","class":"Part","properties":{"Shape":"Block","Size":[3,3,3],"CFrame":[0,0,0,0,0,0],"Color":[0,170,255]}}],"camera":{"mode":"static"},"interaction":{"AutoFit":true}},"bindings":[{"object":"cube","property":"YAW","bind":"angle"}]}. Camera binding object "@camera", property "FOV". Use bounded numeric states. No other classes or properties.' end
+        if advanced.allowed("native-math",meta) then guide..=' Math leaf: {"type":"native-math","formula":"x^2"}. ' end
+        if advanced.allowed("native-image",meta) then guide..=' Image leaf: {"type":"native-image","assetId":"<exact user ID>","label":"Image"}. ' end
+        if advanced.allowed("native-audio",meta) then guide..=' Audio leaf: {"type":"native-audio","assetId":"<exact existing playlist ID>","label":"Audio"}; manual only. ' end
+        return guide
+    end
+    -- At most one explicitly opened inline 3D viewport; no external Instance references.
+    function advanced.closeScene()
+        if advanced.activeScene then advanced.activeScene() end
+    end
+end
+
 loc.API.ValidateNativeInteractivePanel = function(d)
     local schema=loc.API.NativeSchema
     local limits,array,short,idx=schema.limits,schema.array,schema.short,schema.index
@@ -10716,6 +10868,7 @@ loc.API.ValidateNativeInteractivePanel = function(d)
         if not order or not schema.validateAnimations(d.animations,defs,fail) then return nil end
         local total,charts,pies,tables,containers,illustrations,geometry=0,0,0,0,0,0,0
         local conditionBudget={left=limits.conditionNodes}
+        local advancedCount,sceneCount,audioCount=0,0,0
         local initial=schema.initial(defs,order)
         local function validateLeaf(c,rowSize,path)
             total+=1
@@ -10736,7 +10889,17 @@ loc.API.ValidateNativeInteractivePanel = function(d)
                 if writable and def.expr then return fail(path..".bind","READ_ONLY_BIND","Derived state cannot be changed by a control.") end
                 return true
             end
-            if kind=="graph" then
+            if loc.API.NativeAdvanced.kinds[kind] then
+                advancedCount+=1
+                if kind=="scene-preview" then sceneCount+=1 end
+                if kind=="native-audio" then audioCount+=1 end
+                if advancedCount>6 or sceneCount>1 or audioCount>1 then
+                    return fail(path,"ANL_ADVANCED_BUDGET","At most six advanced leaves, one scene and one audio player per panel.")
+                end
+                if not loc.API.NativeAdvanced.validate(c,defs,path,fail,conditionBudget) then return false end
+                geometry+=kind=="scene-preview" and #c.scene.nodes*12 or 8
+                return true
+            elseif kind=="graph" then
                 local valid,cost=loc.API.NativeGraph.validate(c,defs,path,fail)
                 if not valid then return false end
                 geometry+=cost
@@ -10894,7 +11057,7 @@ loc.API.ValidateNativeInteractivePanel = function(d)
 end
 
 
--- ANL V1 Groups 1–3: declarative panels, layouts and illustrations share the existing validator and renderer.
+-- ANL V1 Groups 1–4: declarative panels, layouts and advanced leaves share the existing validator and renderer.
 -- Legacy Canvas prototype remains isolated; live Beta uses PANEL envelopes.
 loc.API.NativeANL={}
 do
@@ -11012,7 +11175,7 @@ do
                 end
             end
             out[#out+1]=line:sub(start,i-1)
-            if #out>10 then return end
+            if #out>11 or (#out>10 and out[1]~="PART") then return end
         end
         return out
     end
@@ -11189,6 +11352,57 @@ do
         local actions={INCREMENT="increment",DECREMENT="decrement",RESET="reset",RESET_ALL="reset-all",TOGGLE="toggle"}
         local shapeProperties={X="x",Y="y",WIDTH="width",HEIGHT="height",ROTATION="rotation",OPACITY="opacity",FILL="fill"}
         local comparisons={EQ="eq",NE="ne",GT="gt",GE="ge",LT="lt",LE="le"}
+        local sceneParts={}
+        local chartTypes={BAR="bar",HORIZONTAL="horizontal-bar",LINE="line",PIE="pie"}
+        local function advancedDirective(t)
+            local op,id=t[1],t[2]
+            local c=nodes[id]
+            if op=="SCENE" and #t==4 then
+                local height=num(t[3]);local title=quoted(t[4])
+                if not height or not schema.short(title) then return false end
+                return append(id,{type="scene-preview",label=title,scene={height=height,nodes={},camera={mode="static"},interaction={AutoFit=true}}},"component")
+            elseif op=="PART" and #t==11 then
+                if not c or c.type~="scene-preview" or #c.scene.nodes>=12 or not reserve(t[3],"scene-part",#c.scene.nodes+1) then return false end
+                local shape=({BOX="Block",BALL="Ball",CYLINDER="Cylinder"})[t[4]]
+                local x,y,z,w,h,d=decimal(t[5]),decimal(t[6]),decimal(t[7]),decimal(t[8]),decimal(t[9]),decimal(t[10])
+                local rgb=color(t[11])
+                if not shape or not x or not y or not z or not w or not h or not d or not rgb then return false end
+                c.scene.nodes[#c.scene.nodes+1]={id=t[3],class="Part",properties={Shape=shape,Size={w,h,d},CFrame={x,y,z,0,0,0},Color=rgb}}
+                sceneParts[t[3]]=c;return true
+            elseif op=="CHART" and #t==4 then
+                local kind=chartTypes[t[3]];local title=quoted(t[4])
+                if not kind or not schema.short(title) then return false end
+                return append(id,{type="chart",chartType=kind,label=title,series={}},"component")
+            elseif op=="SERIES" and #t==4 then
+                local r=registry[t[3]];local title=quoted(t[4])
+                if not c or c.type~="chart" or not r or (r.kind~="state" and r.kind~="derived") or not schema.short(title) or #c.series>=6 then return false end
+                c.series[#c.series+1]={bind=t[3],label=title};return true
+            elseif op=="TABLE" and #t>=5 and #t<=10 then
+                local size=num(t[3]);local title=quoted(t[4]);local headers={}
+                if not size or not schema.short(title) then return false end
+                for j=5,#t do local v=quoted(t[j]);if not v then return false end;headers[#headers+1]=v end
+                return append(id,{type="interactive-table",label=title,headers=headers,rows={},pageSize=size},"component")
+            elseif op=="ROW" then
+                if not c or c.type~="interactive-table" or #t~=2+#c.headers or #c.rows>=60 then return false end
+                local row={}
+                for j=3,#t do
+                    local v=quoted(t[j])
+                    if v==nil then v=decimal(t[j]);if v==nil then if t[j]=="true" or t[j]=="false" then v=t[j]=="true" else return false end end end
+                    row[#row+1]=v
+                end
+                c.rows[#c.rows+1]=row;return true
+            elseif (op=="IMAGE" or op=="AUDIO") and #t==4 then
+                local title=quoted(t[4])
+                if not loc.API.NativeAdvanced.assetID(t[3]) or not schema.short(title) then return false end
+                return append(id,{type=op=="IMAGE" and "native-image" or "native-audio",assetId=t[3],label=title},"component")
+            elseif op=="MATH" and #t==3 then
+                local formula=quoted(t[3])
+                if not formula then return false end
+                return append(id,{type="native-math",formula=formula},"component")
+            end
+            return false
+        end
+        local advancedOps={SCENE=true,PART=true,CHART=true,SERIES=true,TABLE=true,ROW=true,IMAGE=true,AUDIO=true,MATH=true}
         local function localRef(id)
             local r=registry[id]
             if r and (r.kind=="state" or r.kind=="derived") then return {ref=id} end
@@ -11229,6 +11443,13 @@ do
                     shape.bindings[prop]=t[4];return true
                 end
                 local node=nodes[id]
+                local sceneNode=sceneParts[id] or (node and node.type=="scene-preview" and node)
+                if not currentArt and sceneNode and ((sceneParts[id] and t[3]=="YAW") or (node==sceneNode and t[3]=="FOV")) then
+                    sceneNode.bindings=sceneNode.bindings or {}
+                    if #sceneNode.bindings>=12 then return false end
+                    sceneNode.bindings[#sceneNode.bindings+1]={object=sceneParts[id] and id or "@camera",property=t[3],bind=t[4]}
+                    return true
+                end
                 if currentArt or not node or t[3]~="HEIGHT" then return false end
                 node.style=node.style or {}
                 if node.style.heightBind or node.style.height~=nil then return false end
@@ -11272,6 +11493,8 @@ do
                 if not interaction(t) then return nil,"ANL_INTERACTION",i end
             elseif currentArt then
                 if not graphics(t) then return nil,"ANL_GRAPHICS",i end
+            elseif advancedOps[op] then
+                if not advancedDirective(t) then return nil,"ANL_ADVANCED",i end
             elseif op=="GROUP" then
                 local kind=layoutKinds[t[3]]
                 if not kind or #stack>=schema.limits.layoutDepth then return nil,"ANL_GROUP",i end
@@ -11392,6 +11615,29 @@ do
             or t:find("using json",1,true)~=nil or t:find("in json",1,true)~=nil
             or t:find("json only",1,true)~=nil or t:find("without anl",1,true)~=nil
     end
+    function anl.advancedDenied(raw)
+        local t=tostring(raw or ""):lower()
+        local function has(word) return t:match("%f[%w]"..word.."%f[%W]")~=nil end
+        local advanced=loc.API.NativeAdvanced
+        if (has("3d") or has("viewport") or t:find("สามมิติ",1,true)) and not advanced.allowed("scene-preview") then
+            return "Native 3D Rendering and Chat UI Generator Allow are required for this 3D preview."
+        elseif (has("chart") or t:find("กราฟ",1,true)) and not loc.API.RenderPolicy.enabled("Charts") then
+            return "Native chart rendering is disabled."
+        elseif (has("math") or has("formula")) and not advanced.allowed("native-math") then
+            return "Native Math Rendering is disabled."
+        elseif (has("audio") or has("playlist")) and not advanced.allowed("native-audio") then
+            return "Native Audio permission is disabled."
+        elseif t:find("image asset",1,true) and not advanced.allowed("native-image") then
+            return "Native Image permission is disabled."
+        end
+    end
+    function anl.advancedRequested(raw)
+        local t=tostring(raw or ""):lower()
+        for _,word in ipairs({"3d","viewport","chart","table","math","formula","multimedia","audio","playlist","image asset","multi native","multi-native"}) do
+            if t:match("%f[%w]"..word:gsub("%-","%%-").."%f[%W]") then return true end
+        end
+        return t:find("กราฟ",1,true)~=nil or t:find("ตาราง",1,true)~=nil or t:find("สามมิติ",1,true)~=nil
+    end
     function anl.motionKind(raw)
         local t=tostring(raw or ""):lower()
         if t:match("%f[%w]bounce%f[%W]") or t:match("%f[%w]bouncing%f[%W]") or t:find("เด้ง",1,true) then return "bounce" end
@@ -11422,7 +11668,7 @@ do
     function anl.guide(raw)
         -- Small focused extra guide for fresh ANL bounce requests.
         local guide=[=[
-ANL Beta Groups 1–3 support interactive panels, nested layouts, styling, local illustrations, bounded motion and typed local events. Prefer ANL when its grammar fits; unsupported layouts use existing Native JSON. Use illustrations only when Image by Layout is enabled. Each independent requested picture needs its own panel. Keep the required response state marker first. No Markdown fences, Lua, CONNECT, callbacks, external references, or scripts. One independently scoped panel per wrapper; IDs are unique, ASCII letter then letters/digits/underscore, max 24. Declare variables before use. Integers -10000..10000. Up to 6 state, 6 derived, 8 children per group and 24 leaves. Quote labels (max 120 bytes); only escape quotes/backslashes. STATE id NUMBER initial min max step (valid grid); STATE id BOOLEAN true/false; STATE id CHOICE "initial" "option1" "option2" (2-6 options). CONST id integer; DERIVE id ADD/SUBTRACT/MULTIPLY/DIVIDE operand operand (number or preceding numeric ID). LABEL id "text"; VALUE/SLIDER/TOGGLE/SELECT/METER id state "label"; DIVIDER id; BUTTON id INCREMENT/DECREMENT/TOGGLE/RESET state "label"; BUTTON id RESET_ALL "label". VALUE also accepts derived IDs; sliders/buttons mutate only compatible local writable state. Example:
+ANL Beta Groups 1–4 support interactive panels, nested layouts, styling, local illustrations, bounded motion and typed local events. Prefer ANL when its grammar fits; unsupported layouts use existing Native JSON. Use illustrations only when Image by Layout is enabled. Each independent requested picture needs its own panel. Keep the required response state marker first. No Markdown fences, Lua, CONNECT, callbacks, external references, or scripts. One independently scoped panel per wrapper; IDs are unique, ASCII letter then letters/digits/underscore, max 24. Declare variables before use. Integers -10000..10000. Up to 6 state, 6 derived, 8 children per group and 24 leaves. Quote labels (max 120 bytes); only escape quotes/backslashes. STATE id NUMBER initial min max step (valid grid); STATE id BOOLEAN true/false; STATE id CHOICE "initial" "option1" "option2" (2-6 options). CONST id integer; DERIVE id ADD/SUBTRACT/MULTIPLY/DIVIDE operand operand (number or preceding numeric ID). LABEL id "text"; VALUE/SLIDER/TOGGLE/SELECT/METER id state "label"; DIVIDER id; BUTTON id INCREMENT/DECREMENT/TOGGLE/RESET state "label"; BUTTON id RESET_ALL "label". VALUE also accepts derived IDs; sliders/buttons mutate only compatible local writable state. Example:
 [[ARCSEN_NATIVE:ANL_V1]]
 PANEL "Counter"
 STATE count NUMBER 0 0 100 1
@@ -11492,6 +11738,7 @@ END
 [[/ARCSEN_NATIVE]]
 ]=]
         else guide..="\nUI Animations are off: do not emit TWEEN, TIMELINE or KEY." end
+        if anl.advancedRequested(raw) then guide..=loc.API.NativeAdvanced.guide(raw) end
         if not loc.API.RenderPolicy or not loc.API.RenderPolicy.enabled("Illustrations") then return guide end
         guide..=[=[
 ART id width height "label" opens a local illustration, ENDART id closes. While inside ART use RECT/CIRCLE/ELLIPSE/CAPSULE/TRIANGLE id x y w h #fill; ROUNDRECT id x y w h #fill radius; GRADIENT id x y w h #start #end; TEXT id x y w h #fill size "caption"; ARTGROUP id x y w h, ENDARTGROUP id. PATH id OPEN/CLOSED #stroke width "x,y x,y ..."; POLYGON id #fill "x,y x,y x,y ..."; BEZIER id OPEN/CLOSED #stroke width "x,y,lx,ly,rx,ry x,y,lx,ly,rx,ry ..."; tangent offsets signed. FILL id #color (closed path/polygon); STROKE id #color width; LAYER id 0..12; OPACITY id 0..1 (shape alpha); TRANSFORM id rotation scale (box/group only; use group for path transform); ARTFONT id Gotham etc on art text. Stay within local bounds; 48 shapes, depth 3, use existing budgets. No external assets or script directives. For one picture:
@@ -11559,6 +11806,7 @@ END
         local descriptor,issue,line=anl.parse(raw,panelOnly)
         if not descriptor then return nil,issue,line end
         if meta then
+            if not loc.API.NativeAdvanced.checkPanel(descriptor,meta) then return nil,"ANL_ADVANCED_PERMISSION" end
             local hasArt=false
             loc.API.NativeSchema.walkLeaves(descriptor,function(leaf) if leaf.type=="illustration" then hasArt=true end end)
             if hasArt and (meta.ANLArtAllowed~=true or not loc.API.RenderPolicy.enabled("Illustrations")) then return nil,"ANL_PERMISSION" end
@@ -12269,6 +12517,8 @@ loc.API.NativeResponsePlain = function(parts)
                             lines[#lines+1]=row(c.headers)
                             for i=1,math.min(#c.rows,20) do lines[#lines+1]=row(c.rows[i]) end
                             lines[#lines+1]="[Interactive table · "..#c.rows.." rows]"
+                        elseif loc.API.NativeAdvanced.kinds[c.type] then
+                            lines[#lines+1]=(c.label or c.type)..(c.formula and (": "..c.formula) or "")
                         elseif c.type=="text" or c.type=="icon" then
                             local caption=schema.branch(c.textWhen,values,c.label or "")
                             lines[#lines+1]=(c.type=="icon" and ("["..c.name.."] ") or "")..caption
@@ -14363,6 +14613,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
         end
         local watchers,connections,cleanups,tableResets={},{},{},{}
         local resetAnimation
+        local advancedMathScope
         local destroyed=false
         local dragInput,dragMouse,dragRail,dragId,dragAllowed=nil,false,nil,nil,nil
         p.Destroying:Connect(function()
@@ -14667,7 +14918,13 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                 if c.align then alignText(b) end
             end
             watch(function() host.Visible=schema.condition(c.when,values) end)
-            if c.type=="graph" then
+            if loc.API.NativeAdvanced.kinds[c.type] then
+                if c.type=="native-math" then
+                    advancedMathScope=advancedMathScope or mathOptions.scope or loc.API.NativeMath.newRenderScope()
+                end
+                loc.API.NativeAdvanced.mount(host,c,{watch=watch,connect=connect,cleanups=cleanups,mathScope=advancedMathScope,resets=tableResets,read=function(id) return values[id] end,
+                    canAct=canAct,control=control,label=label,frame=frame,font=font,color=color,textSize=detailSize})
+            elseif c.type=="graph" then
                 if not policy or policy.enabled("Charts") then
                     loc.API.NativeGraph.render(host,c,values,watch,connect,frame,label,palette,detailSize,font,color,mathOptions)
                 else label(host,loc.API.NativeResponsePlain({{data={type="interactive-panel",states=d.states,derived=d.derived,
@@ -16190,7 +16447,9 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
     loc.API.SystemPromptBase..=capabilities
     sections.Capabilities=#capabilities
     local analysisGuide="\nBefore answering, check the latest task, requested format, relevant current-tab context and enabled capabilities. Treat trailing reaction emojis as tone unless explicitly requested as subjects. Inherit a prior task only for a clear continuation. If essential intent is missing, ask a short clarifying question; do not invent a subject or tool result. Check the output contract privately, then answer directly."
-    if analysis and analysis.mode=="clarify-subject" then
+    if analysis and analysis.mode=="anl-advanced-disabled" then
+        analysisGuide..=" "..tostring(analysis.reason).." Explain the setting in prose; emit no action or descriptor."
+    elseif analysis and analysis.mode=="clarify-subject" then
         analysisGuide..=" No drawing subject is established: ask what to draw; output prose only."
     elseif analysis and analysis.mode=="answered-drawing" then
         analysisGuide..=" The user supplied the requested subject. Draw it now with Image by Layout, not a code preview."
@@ -21448,7 +21707,7 @@ do
         return analysis and (analysis.mode=="clarify-subject" or analysis.mode=="clarify-continuation") or false
     end
     function v.proseOnly(analysis)
-        return v.clarification(analysis) or (analysis and analysis.mode=="reaction-only") or false
+        return v.clarification(analysis) or (analysis and (analysis.mode=="reaction-only" or analysis.mode=="anl-advanced-disabled")) or false
     end
     function v.textOnlyReply(text,replacements)
         local prose=tostring(text or "")
@@ -21590,6 +21849,14 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
                 return "Standard",false,false,nil,nil,{mode="clarify-subject"}
             end
         end
+    end
+    if action and not tutorial and not explanatory and not preview and not plainFormat and not explicitGenerative
+        and loc.API.NativeANL.requested(t) and not loc.API.NativeANL.jsonRequested(t)
+        and loc.API.NativeANL.advancedRequested(t)
+        and not any({"script","lua","luau","code","game","workspace","service","download","import","execute","web search","external","สคริปต์","โค้ด","เกม"}) then
+        local denied=loc.API.NativeANL.enabled() and loc.API.NativeANL.advancedDenied(t)
+        if denied then return "Standard",false,false,nil,nil,{mode="anl-advanced-disabled",reason=denied} end
+        return "Native",false,false,nil,"composition",{mode="anl-panel",anlRequested=true}
     end
     if not tutorial and not avoidGenerative then
         local sceneIntent=loc.API.GetSceneIntent(t,chatID,userIndex)
@@ -24570,6 +24837,7 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
         end
     end
     function scene.close()
+        if loc.API.NativeAdvanced then loc.API.NativeAdvanced.closeScene() end
         local context=scene.active
         if not context then return end
         scene.active=nil
@@ -24584,6 +24852,139 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
         table.clear(context.objects)
         if context.button.Parent then context.button.Text=context.caption end
     end
+    function loc.API.NativeAdvanced.mount(host,c,ctx)
+        local advanced=loc.API.NativeAdvanced
+        local kind=c.type
+        local function allowed() return advanced.allowed(kind) end
+        local function visible()
+            if not host.Parent or not loc.IsArcsenChatOpen() or not ctx.canAct() then return false end
+            local top,bottom=host.AbsolutePosition.Y,host.AbsolutePosition.Y+host.AbsoluteSize.Y
+            local start=c_scr.AbsolutePosition.Y
+            return bottom>start and top<start+c_scr.AbsoluteWindowSize.Y
+        end
+        local status=ctx.label(host,c.label or "",ctx.textSize)
+        status.Visible=c.label~=nil
+        if kind=="native-math" then
+            local engine=loc.API.NativeMath
+            if not allowed() then status.Text=c.formula;status.Visible=true;return end
+            local ast=engine.parse(c.formula)
+            local pane=ctx.frame(host,1,0,nil)
+            local release=ast and engine.renderFlow(pane,{{kind="math",source=c.formula,raw=c.formula,ast=ast,display=true}},
+                ctx.color,ctx.textSize,ctx.font,{scope=ctx.mathScope},true)
+            if type(release)=="function" then ctx.cleanups[#ctx.cleanups+1]=release
+            else status.Text=c.formula;status.Visible=true end
+            return
+        end
+        if kind=="native-image" then
+            local function mountImage()
+                if not allowed() then status.Text="Image permission disabled";status.Visible=true;return end
+                local image=Instance.new("ImageLabel")
+                image.Name="ANLImage";image.BackgroundTransparency=1;image.Size=UDim2.new(1,0,0,150)
+                image.ScaleType=Enum.ScaleType.Fit;image.Image="rbxassetid://"..c.assetId
+                image.Parent=host
+                local live=true
+                ctx.cleanups[#ctx.cleanups+1]=function() live=false;image:Destroy() end
+                ctx.cleanups[#ctx.cleanups+1]=loc.API.NativeTools.watch("Image",function(on)
+                    if not on and live then live=false;image:Destroy();status.Text="Image permission revoked";status.Visible=true end
+                end)
+                task.delay(8,function()
+                    if live and image.Parent and not image.IsLoaded then status.Text="Image unavailable · check asset access";status.Visible=true end
+                end)
+            end
+            mountImage();return
+        end
+        local owner={}
+        local active,button,heartbeat
+        local function stop()
+            if kind=="scene-preview" then
+                if advanced.activeScene==stop then advanced.activeScene=nil end
+                local old=active;active=nil
+                if old then
+                    for _,conn in ipairs(old.connections) do conn:Disconnect() end
+                    if old.viewport then old.viewport:Destroy() end
+                    table.clear(old.objects)
+                end
+            else
+                local audio=loc.API.NativeAudioSession
+                if audio and audio.owns(owner) then audio.stop("Native panel closed.") end
+            end
+            if heartbeat then heartbeat:Disconnect();heartbeat=nil end
+            if button and button.Parent then button.Text=kind=="scene-preview" and "Open 3D preview" or "Play / Pause" end
+        end
+        ctx.cleanups[#ctx.cleanups+1]=stop
+        if kind=="native-audio" and ctx.resets then ctx.resets[#ctx.resets+1]=stop end
+        local function monitor()
+            if heartbeat then return end
+            local elapsed=0
+            heartbeat=s.RunService.Heartbeat:Connect(function(dt)
+                elapsed+=dt
+                if elapsed<0.25 then return end
+                elapsed=0
+                if not allowed() or not visible() then stop()
+                elseif kind=="native-audio" and not loc.API.NativeAudioSession.owns(owner) then stop() end
+            end)
+        end
+        local function updateScene()
+            if not active then return end
+            for _,b in ipairs(c.bindings or {}) do
+                local v=ctx.read(b.bind)
+                if type(v)=="number" and v==v then
+                    if b.object=="@camera" then active.camera.FieldOfView=math.clamp(v,20,100)
+                    else
+                        local object=active.objects[b.object];local base=active.poses[b.object]
+                        if object and base then object.CFrame=base*CFrame.Angles(0,math.rad(math.clamp(v,-180,180)),0) end
+                    end
+                end
+            end
+        end
+        if kind=="scene-preview" then
+            button=ctx.control(host,"ANLSceneOpen","Open 3D preview")
+            ctx.watch(updateScene)
+            ctx.connect(button.Activated,function()
+                if active then stop();return end
+                if not allowed() or not visible() then status.Text="3D unavailable · check rendering and Chat UI Generator";status.Visible=true;return end
+                advanced.closeScene();scene.close()
+                local context={objects={},connections={},poses={}}
+                active=context;advanced.activeScene=stop
+                local ok=pcall(function()
+                    -- Cap is 12 nodes: scene.build never yields its 16-node batch.
+                    assert(scene.validate({title=c.label or "3D",scene3d=c.scene},12))
+                    local viewport,camera,world=scene.build(context,c.scene)
+                    context.camera=camera
+                    for id,object in pairs(context.objects) do context.poses[id]=object.CFrame end
+                    viewport.LayoutOrder=button.LayoutOrder+1;viewport.Parent=host
+                    scene.camera(context,camera,world,c.scene)
+                    loc.API.RenderPolicy.record(viewport,os.clock())
+                    updateScene()
+                end)
+                if not ok then stop();status.Text="3D preview could not mount";status.Visible=true;return end
+                button.Text="Close 3D preview";monitor()
+            end)
+        else
+            button=ctx.control(host,"ANLAudioPlay","Play / Pause")
+            local audio=loc.API.NativeAudioSession
+            if not audio or not loc.API.NativeTools then button.Text="Audio unavailable";button.Active=false;return end
+            local function refresh()
+                if not host.Parent then return end
+                if not allowed() then status.Text="Audio permission disabled"
+                elseif audio.owns(owner) then status.Text=audio.snapshot().message
+                else status.Text=c.label or "Audio · manual playback" end
+                status.Visible=true
+            end
+            ctx.cleanups[#ctx.cleanups+1]=audio.watch(refresh)
+            ctx.cleanups[#ctx.cleanups+1]=loc.API.NativeTools.watch("Audio",function(on) if not on then stop() end;refresh() end)
+            ctx.connect(button.Activated,function()
+                if not allowed() or not visible() then return end
+                local ok,why=audio.toggle(c.assetId,owner)
+                if not ok then status.Text=why or "Audio unavailable";status.Visible=true;return end
+                if audio.owns(owner) then monitor() end
+                refresh()
+            end)
+            refresh()
+        end
+        ctx.watch(function() if not ctx.canAct() then stop() end end)
+    end
+
     function scene.mount(chatID,message,body)
         local data=message.uiComponent
         if not scene.validate(data,120) then return end
@@ -24632,6 +25033,7 @@ Permission-controlled declarative selection (Chat UI Generator must be Allow; sc
             end
             local validated=scene.validate(data,scene.limit())
             if not validated then button.Text="3D model exceeds the current UI budget"; return end
+            loc.API.NativeAdvanced.closeScene()
             scene.close()
             button.Text="Loading 3D model…"
             if loc.API.GhostTrace then loc.API.GhostTrace.record("scene-open",message) end
@@ -30466,6 +30868,12 @@ function loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeP
                     end
                         if kind=="preview" and part.kind=="block" and part.data.type=="code-block" then found=true end
                     if part.kind=="block" and part.data.type=="interactive-panel" and part.data.layout then
+                        local permitted,denied=loc.API.NativeAdvanced.checkPanel(part.data,requestMeta)
+                        if not permitted then
+                            failure="Permission · Advanced Native component is disabled: "..tostring(denied)
+                            structured=trace.issue("Permission","ANL_ADVANCED_PERMISSION","layout",nil,nil,"Enable the existing relevant setting; do not substitute an executable action.")
+                            break
+                        end
                         if kind=="composition" then found=true
                         elseif kind=="graph" or kind=="plot" or kind=="science" then
                             loc.API.NativeSchema.walkLeaves(part.data,function(leaf)
@@ -30992,6 +31400,9 @@ do
         end
         if native then
             if meta.ANLAllowed then header..=" Recover only the invalid slot as canonical Native JSON, not ANL. Do not repeat valid siblings." end
+            if meta.ANLPreferred and api.NativeANL.advancedRequested(meta.Message and meta.Message.text) then
+                header..=api.NativeAdvanced.jsonGuide(meta)
+            end
             local reference=meta.NativeIntent=="preview" and "" or api.Workspace.nativeReference(api.NativeResponseFullPrompt,meta.Message and meta.Message.text,meta.NativeIntent)
             local extra=meta.NativeIntent and api.NativeCapabilityExamples[meta.NativeIntent]
             local guide=api.NativeSchema.layoutGuide()
@@ -31212,7 +31623,9 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
             sceneIntent=loc.API.CopySceneIntent(routeMessage.uiSceneIntent,sceneIntent)
             local savedNative=routeMessage.uiNativeIntent
             if savedNative and (loc.API.NativeCapabilityExamples[savedNative] or savedNative=="script-disabled") then nativeIntent=savedNative end
-            if not imageTurn and turnWeb~="Search" and not freshScene
+            if intentAnalysis and intentAnalysis.mode=="anl-advanced-disabled" then
+                responseRoute,expectsGenerativeUI,includeGenerativeGuide,sceneIntent,nativeIntent="Standard",false,false,nil,nil
+            elseif not imageTurn and turnWeb~="Search" and not freshScene
                 and (loc.API.NativeANL.preferred(freshRoute,freshIntent,routeText)
                     or (freshRoute=="Native" and intentAnalysis and intentAnalysis.anlRequested)) then
                 responseRoute,expectsGenerativeUI,includeGenerativeGuide,sceneIntent,nativeIntent=freshRoute,false,false,nil,freshIntent
@@ -31454,6 +31867,8 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         ANLUnavailable = responseRoute=="Native" and (nativeIntent=="composition" or nativeIntent=="illustration" or nativeIntent=="animation")
             and loc.API.NativeANL.requested(routeText) and not loc.API.NativeANL.jsonRequested(routeText) and not loc.API.NativeANL.enabled(),
         ANLArtAllowed = loc.API.RenderPolicy.enabled("Illustrations"),
+        ANLImageAllowed = loc.API.NativeTools and loc.API.NativeTools.allowed("Image") or false,
+        ANLAudioAllowed = loc.API.NativeTools and loc.API.NativeTools.allowed("Audio") or false,
         ANLAnimationAllowed = loc.API.RenderPolicy.enabled("Animations"),
         PictureCount=(nativeIntent=="illustration" or nativeIntent=="animation") and loc.API.VisualIntent.pictureCount(routeText) or nil,
         VisualText = (nativeIntent=="illustration" or nativeIntent=="animation") and loc.API.VisualIntent.textOnArt(routeText) or false,
@@ -40382,7 +40797,7 @@ do
     local listeners={}
     local revision=0
     local requested,paused=false,false
-    local trackID
+    local trackID,ownerToken
     local message="Playlist · manual playback only."
     local persisted=loc.API.SettingsStore and loc.API.SettingsStore.data
     if persisted then
@@ -40435,7 +40850,7 @@ do
     function audio.windowChanged() notify() end
     function audio.stop(reason)
         tools.releaseAudio(audio.stop)
-        revision+=1;requested=false;paused=false;trackID=nil
+        revision+=1;requested=false;paused=false;trackID=nil;ownerToken=nil
         if loadConnection then loadConnection:Disconnect();loadConnection=nil end
         if endConnection then endConnection:Disconnect();endConnection=nil end
         local old=sound;sound=nil
@@ -40474,12 +40889,13 @@ do
         if ok then notify();return true end
         return false,"Seek unavailable."
     end
-    local function toggleItem(item)
+    local function toggleItem(item,owner)
         if destroyed or loc.API.PolicyReadOnly==true or not tools.allowed("Audio") then
             return false,"Audio playback is disabled."
         end
         if not item or loc.CharacterArt.assetID(item.id)~=item.id then return false,"Invalid Audio Asset ID."end
         if sound and trackID==item.id then
+            ownerToken=owner
             if requested then
                 if not sound.IsLoaded then audio.stop("Loading cancelled.");return true end
                 local ok=pcall(function()sound:Pause()end)
@@ -40492,7 +40908,7 @@ do
             end
         end
         audio.stop();tools.claimAudio(audio.stop)
-        trackID=item.id;requested=true;paused=false
+        trackID=item.id;requested=true;paused=false;ownerToken=owner
         local ticket=revision
         local ok=pcall(function()
             sound=Instance.new("Sound");sound.Name="ArcsenAudioPreview"
@@ -40519,8 +40935,9 @@ do
         end)
         return true
     end
-    function audio.toggle(id)
-        for i=1,playlist.count() do local candidate=playlist.get(i);if candidate.id==id then return toggleItem(candidate)end end
+    function audio.owns(owner) return owner~=nil and ownerToken==owner end
+    function audio.toggle(id,owner)
+        for i=1,playlist.count() do local candidate=playlist.get(i);if candidate.id==id then return toggleItem(candidate,owner)end end
         return false,"Add a track first."
     end
     -- Manual browser preview only, reusing the existing native Sound lifecycle.
