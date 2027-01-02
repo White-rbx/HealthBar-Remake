@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-anl-g2-qa.1 ",
+	sion = " UIs 7.3.52-anl-g2-qa.2 ",
 	channel = "Development",
 	logs = [[
+(QA: 02/01/2027) ANL Group 2 Routing Hotfix: prioritize supported ANL panels, refresh stale retry routes, isolate Native output, and label validated ANL/JSON fallback.
 (QA: 02/01/2027) ANL Group 2: nested responsive UI, local styles and themes, scoped illustration geometry, paths and transforms. New Look Response and message transparency defaults updated. JSON compatibility retained.
 (QA: 02/01/2027) ANL Group 1: opt-in panel language, local state, arithmetic bindings and controls. Native JSON remains default and recovery fallback. No permission changes.
 (QA: 02/01/2027) Legacy Stability QA.3: grouped memory output compatibility, memory scope checks, bounce-specific examples and isolated ANL V1 prototype. JSON remains default. Permission boundaries unchanged.
@@ -8240,10 +8241,10 @@ loc.API.ProtectNativeResponse = function(raw,info,meta)
         failure.stage=stage
         return "\n"..loc.API.NativeDiagnosticText(stage,count,kind,issue).."\n",detail or issue,bytes,failure
     end
-    local function stash(value,issue,bytes,displayProse)
+    local function stash(value,issue,bytes,displayProse,format)
         local token=prefix..tostring(#replacements+1).."_END"
         replacements[#replacements+1]={token=token,text=value,issue=issue,bytes=bytes,
-            displayProse=displayProse==true,failure=type(displayProse)=="table" and displayProse or nil}
+            displayProse=displayProse==true,failure=type(displayProse)=="table" and displayProse or nil,sourceFormat=format}
         chunks[#chunks+1]=token
     end
     local function prose(value)
@@ -8273,7 +8274,7 @@ loc.API.ProtectNativeResponse = function(raw,info,meta)
             if not anl.allowed(meta) then code="ANL_PERMISSION"
             elseif not complete or truncated or (finish~="STOP" and finish~="END_TURN" and finish~="STOP_SEQUENCE") then code="ANL_INCOMPLETE"
             else value,code,line=anl.toLegacy(raw:sub(a,ending+#close-1),true,meta) end
-            if value then stash(value)
+            if value then stash(value,nil,nil,nil,"ANL")
             else
                 local path=type(line)=="number" and "anl["..line.."]" or "$"
                 stash(diagnostic("anl-invalid",{path=path,code=code or "ANL_SCHEMA",reason="ANL panel could not be validated.",
@@ -8287,14 +8288,14 @@ loc.API.ProtectNativeResponse = function(raw,info,meta)
         end
         local e,body,reason,resumeAt,issue,kind=loc.API.ScanNativeObject(raw,a+#open)
         if reason=="valid" or reason=="trailing-comma-repaired" then
-            stash(open..body..close)
+            stash(open..body..close,nil,nil,nil,"JSON")
             cursor=e+#close
         elseif reason=="missing-close-recovered" then
             -- Only normal provider completion permits this narrowly scoped repair.
             if truncated or (finish~="STOP" and finish~="END_TURN" and finish~="STOP_SEQUENCE") then
                 stash(diagnostic("missing-close",nil,nil,#body))
             else
-                stash(open..body..close)
+                stash(open..body..close,nil,nil,nil,"JSON")
             end
             recoveredTail=true
             cursor=e -- e is immediately after the complete JSON, not a marker.
@@ -8344,6 +8345,10 @@ loc.API.RestoreNativeResponse = function(textValue,replacements,meta)
         if not entry.displayProse and (entry.issue or entry.parseIssue) and not (meta and meta.ExpectsChatUI) then
             local detail=entry.failure or entry.parseIssue or entry.issue
             value=loc.API.NativeFailure.wire(detail,detail.component,meta)
+        elseif not entry.displayProse and not entry.issue and not entry.parseIssue and entry.sourceFormat
+            and meta and meta.ANLPreferred then
+            local format=entry.sourceFormat=="ANL" and "ANL" or "Native JSON (fallback)"
+            value="\nNative format: "..format.."\n"..value
         end
         result=result:gsub(entry.token,function() return value end)
     end
@@ -11277,6 +11282,30 @@ do
             and not meta.ExpectsChatUI and not meta.SceneIntent
             and (meta.NativeIntent~="illustration" or (meta.ANLArtAllowed==true and loc.API.RenderPolicy.enabled("Illustrations")))
     end
+    -- Format choice is declarative only; neither the request nor the Beta switch grants permissions.
+    function anl.requested(raw)
+        local t=tostring(raw or ""):lower()
+        return t:match("%f[%w]anl%f[%W]")~=nil or t:find("anl_v1",1,true)~=nil
+            or t:find("arcsen native language",1,true)~=nil
+    end
+    function anl.jsonRequested(raw)
+        local t=tostring(raw or ""):lower()
+        return t:find("native json",1,true)~=nil or t:find("legacy json",1,true)~=nil
+            or t:find("using json",1,true)~=nil or t:find("in json",1,true)~=nil
+            or t:find("json only",1,true)~=nil or t:find("without anl",1,true)~=nil
+    end
+    function anl.preferred(route,kind,raw)
+        return route=="Native" and (kind=="composition" or kind=="illustration")
+            and not anl.jsonRequested(raw) and anl.enabled()
+            and not (function()
+                local t=tostring(raw or ""):lower()
+                if anl.requested(t) then return false end
+                for _,word in ipairs({"chart","graph","plot","table","animation","animate","conditional","tabs","tabbed","pagination","filterable","searchable","sortable","advanced mathematics","advanced math","quiz"}) do
+                    if t:match("%f[%w]"..word.."%f[%W]") then return true end
+                end
+                return false
+            end)()
+    end
     function anl.guide()
         local guide=[=[
 ANL Beta Groups 1–2 support interactive panels, nested layouts, styling and local illustrations. Prefer ANL when its grammar fits; unsupported layouts use existing Native JSON. Use illustrations only when Image by Layout is enabled. Each independent requested picture needs its own panel. Keep the required response state marker first. No Markdown fences, Lua, CONNECT, callbacks, external references, or scripts. One independently scoped panel per wrapper; IDs are unique, ASCII letter then letters/digits/underscore, max 24. Declare variables before use. Integers -10000..10000. Up to 6 state, 6 derived, 8 children per group and 24 leaves. Quote labels (max 120 bytes); only escape quotes/backslashes. STATE id NUMBER initial min max step (valid grid); STATE id BOOLEAN true/false; STATE id CHOICE "initial" "option1" "option2" (2-6 options). CONST id integer; DERIVE id ADD/SUBTRACT/MULTIPLY/DIVIDE operand operand (number or preceding numeric ID). LABEL id "text"; VALUE/SLIDER/TOGGLE/SELECT/METER id state "label"; DIVIDER id; BUTTON id INCREMENT/DECREMENT/RESET state "label"; BUTTON id RESET_ALL "label". VALUE also accepts derived IDs; sliders/buttons mutate only compatible local writable state. Example:
@@ -11292,6 +11321,19 @@ BUTTON reset RESET_ALL "Reset"
 END
 [[/ARCSEN_NATIVE]]
 Nested layout: GROUP id GROUP/COLUMN/ROW/RESPONSIVE/OVERLAY; GROUP id GRID 2 or 3; close with ENDGROUP id. Nodes belong to the active group. STYLE id key value (use @ROOT for root). GAP id 0..16. THEME id DARK/LIGHT/OCEAN on containers. STYLE keys WIDTH, WIDTHSCALE (0.05..1), HEIGHT, MINWIDTH, MAXWIDTH, MINHEIGHT, MAXHEIGHT, PADDING, FLEX, RADIUS, BORDER, TRANSPARENCY (0..1; OPACITY is a compatibility alias), BREAKPOINT, ASPECT, LAYER; BACKGROUND/STROKE/TEXTCOLOR #RRGGBB; FONT Gotham/GothamBold/SourceSans/SourceSansBold/Code/Arial/ArialBold (basic text/control leaves only); HORIZONTAL left/center/right, VERTICAL top/center/bottom, JUSTIFY start/center/end/space-between, WRAP/CLIP true/false. STYLE id GRADIENT #start #end rotation. Overlay needs fixed height or aspect. Keep 8 children per group, depth 4, 16 containers, 24 leaves, 120 lines max; identical IDs cannot be reused within one panel.
+Style example (one complete inline panel, not an action button):
+[[ARCSEN_NATIVE:ANL_V1]]
+PANEL "Styled Panel"
+STYLE @ROOT GRADIENT #0099FF #9933FF 0
+STYLE @ROOT STROKE #FFFFFF
+STYLE @ROOT BORDER 3
+STYLE @ROOT RADIUS 20
+LABEL title "Styled Panel"
+STYLE title FONT GothamBold
+STYLE title TEXTCOLOR #FFFFFF
+END
+[[/ARCSEN_NATIVE]]
+For themes, use THEME @ROOT DARK, LIGHT or OCEAN (one declaration per container). Use separate groups or separate panels to demonstrate multiple themes.
 ]=]
         if not loc.API.RenderPolicy or not loc.API.RenderPolicy.enabled("Illustrations") then return guide end
         return guide..[=[
@@ -15789,7 +15831,7 @@ do
     chapter(g,"math","Use inline notation for short expressions. Explain variables, keep units consistent and use a supported math layout only if offered. If rendering is unavailable show readable plain text.")
     chapter(g,"charts","Use a chart for measured series and a plot for functions. Label axes, units and domain. Keep series lengths aligned. Do not invent missing observations.")
     chapter(g,"interaction","Bind controls to declared state IDs. Keep state local to each panel. Specify valid initial values and ranges. Reset should restore initial values without affecting other panels.")
-    chapter(g,"anl","ANL Groups 1–2 are optional, under Intelligent and Native UI. Supported: local state, nested responsive layouts, scoped themes and styles, illustration geometry, paths and transforms. JSON remains the default and recovery format. No executable code or external references.")
+    chapter(g,"anl","ANL Groups 1–2 are optional, under Intelligent and Native UI. Supported: local state, nested responsive layouts, scoped themes and styles, illustration geometry, paths and transforms. Beta OFF uses Native JSON. Beta ON prefers ANL for supported panels and illustrations; use an inline versioned wrapper rather than Generative UI or an action card. Unsupported features and targeted recovery can use Native JSON. No executable code or external references.")
     chapter(g,"json_repair","Locate the failed slot and validation path. Preserve valid siblings and prose. Repair only the invalid object. Use quoted keys, finite numbers and balanced delimiters. Never retry a denied action.")
     g="Environment"
     chapter(g,"explorer","With authorized selection context, preview with one tap, open with two, hold for path selection. Inspect In enters a child. Out returns to an allowed parent. Property edits need explicit approval.")
@@ -15863,7 +15905,11 @@ do
             if meta.VisualText then prompt..="\nUse a text shape inside the illustrated object on a higher layer." end
             prompt..="\nUse the original request and current chat. Produce the requested "..kind.." Native layout(s), one block per independent visual. No scripts, tools, further guide calls or Markdown. Example:\n"..(kind=="animation" and api.VisualIntent.motionKind(text)=="bounce" and api.NativeCapabilityExamples.bounce or api.NativeCapabilityExamples[kind])
             meta.ResponseRoute="Native";meta.NativeIntent=kind;meta.WorkspaceSchema=profile
-            if api.NativeANL.allowed(meta) then prompt..="\n"..api.NativeANL.guide() end
+            if api.NativeANL.allowed(meta) and api.NativeANL.preferred("Native",kind,text) then
+                meta.ANLPreferred=true
+                prompt=api.Workspace.chatCore(true)..api.Workspace.personalPrompt()
+                    .."\nCreate the requested inline Native panel using ANL V1. No Generative UI, action buttons, executable scripts or Markdown fences. Keep the required state marker first.\n"..api.NativeANL.guide()
+            end
             if api.ActiveChatID==meta.ChatID then pcall(api.Preview17.start,meta) end
         end
         meta.WorkspaceSections.OnDemand=#prompt
@@ -15904,7 +15950,11 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
     local artOn=nativeOn and (not policy or policy.enabled("Illustrations"))
     local animationOn=artOn and (not policy or policy.enabled("Animations"))
     local portraitBlocked=nativeIntent=="illustration" and loc.API.Portrait.intent(loc.API.VisualIntent.normalize(userText)) and not loc.API.Portrait.allowed()
-    local nativeBlocked=portraitBlocked or nativeIntent=="script-disabled" or not nativeOn
+    local anl=loc.API.NativeANL
+    local anlPreferred=anl.preferred(route,nativeIntent,userText)
+    local anlUnavailable=route=="Native" and (nativeIntent=="composition" or nativeIntent=="illustration")
+        and anl.requested(userText) and not anl.jsonRequested(userText) and not anl.enabled()
+    local nativeBlocked=anlUnavailable or portraitBlocked or nativeIntent=="script-disabled" or not nativeOn
         or ((nativeIntent=="graph" or nativeIntent=="plot" or nativeIntent=="science") and not chartsOn)
         or ((nativeIntent=="illustration" or nativeIntent=="animation") and not artOn)
         or (nativeIntent=="animation" and not animationOn)
@@ -16054,6 +16104,12 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
         loc.API.SystemPromptBase ..= uiAllowed and "\n\nFor this request use the Generative wire only; no Native blocks. If creation is impossible, explain without a substitute UI." or "\n\nChat UI Generator is disabled. Do not emit Generative or Native blocks as a replacement for the requested custom UI."
     elseif route=="Native" and nativeBlocked then
         loc.API.SystemPromptBase..="\nDo not emit Native markers for the disabled requested capability. Explain the relevant setting briefly."
+        if anlUnavailable then loc.API.SystemPromptBase..=" Enable Arcsen Native Language (Beta) and New Look Response in Intelligent and Native UI; do not substitute Generative UI or JSON." end
+    elseif nativeOn and anlPreferred then
+        local guide="\nANL INLINE OUTPUT CONTRACT: use [[ARCSEN_NATIVE:ANL_V1]] for each supported requested panel or illustration. Render inline, never as an Open Panel button or action. Do not emit ARCSEN_UI, Lua, scripts, separate executable actions or fenced code. Keep the required state marker first. Native JSON is only the fallback for genuinely unsupported capabilities or client-directed recovery. If the capability is disabled, explain in prose.\n"..anl.guide()
+        loc.API.SystemPromptBase..=guide
+        selectedProfile="ANL V1"
+        sections.Native=#guide
     elseif nativeOn and route=="Native" and analysis and analysis.mode=="optional-illustration" and not artOn then
         loc.API.SystemPromptBase..="\nImage by Layout is off. Do not emit a drawing descriptor. Clarify the requested format or answer in prose."
     elseif nativeOn and route=="Native" then
@@ -16107,10 +16163,6 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
                 end
                 loc.API.SystemPromptBase ..= guide
                 sections.Native+=#guide
-            end
-            if (nativeIntent=="composition" or nativeIntent=="illustration") and loc.API.NativeANL.enabled() then
-                local guide=loc.API.NativeANL.guide()
-                loc.API.SystemPromptBase..="\n"..guide;sections.Native+=#guide
             end
         end
         end
@@ -21255,7 +21307,7 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
     local asksForNative=explicitNative or supportedInteractive
     local tutorial=t:match("^%s*explain") or t:match("^%s*how%s") or t:match("^%s*what%s") or t:match("^%s*why%s")
     local plainFormat=any({"markdown formatting","markdown demonstration","markdown headings","markdown examples","untagged code fences","untagged fences","ตัวอย่าง markdown"})
-    local avoidGenerative=any({"do not use generative ui","without generative ui","no generative ui","ไม่ใช้ generative"})
+    local avoidGenerative=any({"do not use generative ui","without generative ui","no generative ui","instead of generative ui","rather than generative ui","ไม่ใช้ generative"})
     local reactive=any({"reactive chart","reactive graph","reactive charts","reactive graphs","native interactive chart","native interactive graph","กราฟโต้ตอบ","กราฟปรับค่าได้","reactive pie","reactive scatter","reactive candlestick","reactive bar","reactive line"})
     local preview=any({"content preview","code preview","code block","code fence","code fences","fenced block","กล่องโค้ด","พรีวิวโค้ด"})
     local titled=any({"titled","with the title","named preview","ตั้งชื่อ","ชื่อกล่อง"})
@@ -21304,6 +21356,20 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
         if nativeOn and reactive and action and not explicitGenerative then
             if any({"quadratic","function","ฟังก์ชัน"}) then return "Native",false,false,nil,"plot" end
             return "Native",false,false
+        end
+    end
+    local anl=loc.API.NativeANL
+    local explicitANL=anl.requested(t) and not anl.jsonRequested(t)
+    local explicitJSON=anl.jsonRequested(t)
+    local anlPanel=any({"panel","dashboard","layout","counter","slider","toggle","dropdown","theme","gradient","stroke","corner radius","rounded corners","font","text color","text colour",
+        "แดชบอร์ด","แผง","เลย์เอาต์","ธีม","ไล่สี","มุมโค้ง","สีข้อความ"})
+    local nonANL=any({"game","minigame","mini game","3d","scene3d","viewport","script","lua","luau","code","syntax","documentation","html","svg","web search","download","animation","animate","chart","graph","plot","table","เกม","สคริปต์","โค้ด","กราฟ","ตาราง","เคลื่อนไหว"})
+    if action and not tutorial and not explanatory and not preview and not plainFormat and not nonANL
+        and (not explicitGenerative or avoidGenerative)
+        and (explicitANL or (explicitJSON and (custom or anlPanel)) or (anl.enabled() and anlPanel and not explicitJSON)) then
+        local drawing=any({"draw","sketch","paint","picture","illustration","artwork","image by layout","วาด","ภาพประกอบ"})
+        if explicitANL or explicitJSON or custom or (not drawing and any({"theme","gradient","stroke","corner radius","rounded corners","font","text color","text colour","counter","slider","toggle","dropdown"})) then
+            return "Native",false,false,nil,drawing and "illustration" or "composition",{mode="anl-panel",anlRequested=explicitANL}
         end
     end
     if preview and not explicitNative and (action or token("write")) then
@@ -30002,6 +30068,16 @@ function loc.API.ResolveUIResponse(responseText,responseInfo,requestMeta,nativeP
     local alternateAllowed=requestMeta.ExpectsChatUI and requestMeta.ChatUIMode=="Allow" and loc.API.ChatUIMode=="Allow"
     local _,knownAt=loc.API.UnknownResponseProtocol(responseText,requestMeta.ExpectsChatUI,true)
     local raw,prose,markerError,markerIssue=nil,responseText,nil,nil
+    if (requestMeta.ANLPreferred or requestMeta.ANLUnavailable) then
+        if knownAt then
+            local issue=trace.issue("Output contract","ANL_WRONG_ROUTE","$","Inline ANL V1 or Native JSON fallback",nil,"Retry with the selected Native format. No action was created.")
+            return nil,responseText:sub(1,knownAt-1),"Output contract · ANL_WRONG_ROUTE · Generative UI was not accepted for this inline Native request.",issue,false
+        end
+        if requestMeta.ANLUnavailable then
+            local issue=trace.issue("Permission","ANL_PERMISSION","$","ANL Beta and New Look Response enabled",nil)
+            return nil,"","Permission · Enable Arcsen Native Language (Beta) and New Look Response.",issue,false
+        end
+    end
     if knownAt then
         raw,prose,markerError,markerIssue=loc.API.ExtractChatUIMarker(responseText,responseInfo,alternateAllowed,knownAt)
         if markerError then requestMeta.diagnosticBytes=math.min(500000,#responseText-knownAt+1) end
@@ -30384,7 +30460,7 @@ do
             local _,actualMarker=api.UnknownResponseProtocol(original,false,true)
             if not actualMarker then return nil end
         end
-        if native and (not meta.NativeResponseEnabled or meta.NativeIntent=="script-disabled") then return nil end
+        if native and (not meta.NativeResponseEnabled or meta.NativeIntent=="script-disabled" or meta.ANLUnavailable) then return nil end
         if not native and (meta.ChatUIMode~="Allow" or api.ChatUIMode~="Allow") then return nil end
         local damaged,total=recovery.target(original,protected)
         if (total>0 and not damaged) or (not native and total>0) then return nil end
@@ -30429,13 +30505,13 @@ do
             if native then
                 local merged,replacements=original,{}
                 for index,entry in ipairs(protected or {}) do
-                    replacements[index]=index==damaged and {token=entry.token,text=clean} or entry
+                    replacements[index]=index==damaged and {token=entry.token,text=clean,sourceFormat="JSON"} or entry
                 end
                 if not damaged then
                     local token="ARCSEN_RECOVERY_NATIVE_DATA"
                     while original:find(token,1,true) do token..="X" end
                     merged..="\n"..token
-                    replacements[#replacements+1]={token=token,text=clean}
+                    replacements[#replacements+1]={token=token,text=clean,sourceFormat="JSON"}
                 end
                 local spec,prose,failure,issue=api.ResolveUIResponse(merged,info,meta,replacements)
                 if damaged and (replacements[damaged].parseIssue or replacements[damaged].issue) then
@@ -30854,7 +30930,11 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
             sceneIntent=loc.API.CopySceneIntent(routeMessage.uiSceneIntent,sceneIntent)
             local savedNative=routeMessage.uiNativeIntent
             if savedNative and (loc.API.NativeCapabilityExamples[savedNative] or savedNative=="script-disabled") then nativeIntent=savedNative end
-            if loc.API.VisualIntent.retryOverride(freshRoute,freshIntent,intentAnalysis,imageTurn or turnWeb=="Search") then
+            if not imageTurn and turnWeb~="Search" and not freshScene
+                and (loc.API.NativeANL.preferred(freshRoute,freshIntent,routeText)
+                    or (freshRoute=="Native" and intentAnalysis and intentAnalysis.anlRequested)) then
+                responseRoute,expectsGenerativeUI,includeGenerativeGuide,sceneIntent,nativeIntent=freshRoute,false,false,nil,freshIntent
+            elseif loc.API.VisualIntent.retryOverride(freshRoute,freshIntent,intentAnalysis,imageTurn or turnWeb=="Search") then
                 responseRoute,expectsGenerativeUI,includeGenerativeGuide,sceneIntent,nativeIntent=freshRoute,false,false,freshScene,freshIntent
             elseif sceneIntent then responseRoute,expectsGenerativeUI,includeGenerativeGuide="Generative",true,true
             elseif saved=="Standard" and freshRoute=="Native" and freshIntent and not imageTurn and turnWeb~="Search" then
@@ -31087,7 +31167,10 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         CompactKind = compactKind,
         SceneIntent = sceneIntent,
         NativeIntent = nativeIntent,
-        ANLAllowed = loc.API.NativeANL.enabled(),
+        ANLAllowed = loc.API.NativeANL.enabled() and not loc.API.NativeANL.jsonRequested(routeText),
+        ANLPreferred = loc.API.NativeANL.preferred(responseRoute,nativeIntent,routeText),
+        ANLUnavailable = responseRoute=="Native" and (nativeIntent=="composition" or nativeIntent=="illustration")
+            and loc.API.NativeANL.requested(routeText) and not loc.API.NativeANL.jsonRequested(routeText) and not loc.API.NativeANL.enabled(),
         ANLArtAllowed = loc.API.RenderPolicy.enabled("Illustrations"),
         PictureCount=(nativeIntent=="illustration" or nativeIntent=="animation") and loc.API.VisualIntent.pictureCount(routeText) or nil,
         VisualText = (nativeIntent=="illustration" or nativeIntent=="animation") and loc.API.VisualIntent.textOnArt(routeText) or false,
