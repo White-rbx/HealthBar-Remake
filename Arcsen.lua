@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-anl-g3-qa.1 ",
+	sion = " UIs 7.3.52-anl-g3-qa.2 ",
 	channel = "Development",
 	logs = [[
+(QA: 02/01/2027) ANL Group 3 QA.2: validated circle translation, explicit typography routing, bounce guidance and bounded ANL recovery/HTTP usage.
 (QA: 02/01/2027) ANL Group 3: bounded tween/timeline tracks, local activation and conditions, typed panel-owned property bindings. Native JSON renderer and permissions retained.
 (QA: 02/01/2027) ANL Group 2 color/routing hotfix: preserve local text tint on reactive redraw; distinguish negated Generative UI and typography font list intent.
 (QA: 02/01/2027) ANL Group 2 font routing hotfix: distinguish the Code font from code requests; document inline text styles without changing permissions.
@@ -8181,13 +8182,16 @@ do
         local limit=count(current and (meta.RecoveryLimit or 0) or issue.limit)
         local attempted=count(current and (meta.RecoveryAttempt or 0) or issue.attempted)
         return {stage=stage,code=code,path=path,component=category,
-            attempted=attempted,limit=math.max(attempted,limit)}
+            attempted=attempted,limit=math.max(attempted,limit),requests=(function()
+                local n=tonumber(current and meta.HTTPAttempts or issue.requests)
+                return n and n==n and math.floor(math.clamp(n,0,8)) or nil
+            end)()}
     end
     function nf.wire(issue,kind,meta)
         local d=nf.info(issue,kind,meta)
         -- All fields are bounded and restricted to JSON-safe characters.
-        return string.format('[[ARCSEN_NATIVE]]{"type":"native-error","stage":"%s","code":"%s","path":"%s","component":"%s","attempted":%d,"limit":%d}[[/ARCSEN_NATIVE]]',
-            d.stage,d.code,d.path,d.component,d.attempted,d.limit)
+        return string.format('[[ARCSEN_NATIVE]]{"type":"native-error","stage":"%s","code":"%s","path":"%s","component":"%s","attempted":%d,"limit":%d%s}[[/ARCSEN_NATIVE]]',
+            d.stage,d.code,d.path,d.component,d.attempted,d.limit,d.requests and (',"requests":'..d.requests) or "")
     end
     function nf.hasSlots(entries)
         for _,entry in ipairs(entries or {}) do
@@ -8197,6 +8201,7 @@ do
     end
     function nf.details(d)
         return "Stage: "..d.stage.."\nCode: "..d.code.."\nPath: "..d.path.."\nRecovery: "..d.attempted.."/"..d.limit.." attempts"
+            ..(d.requests and ("\nTurn HTTP attempts: "..d.requests) or "")
     end
 end
 
@@ -9358,7 +9363,7 @@ do
     local boundKeys={x="number",y="number",width="number",height="number",rotation="number",opacity="number",fill="choice"}
     function art.bindingFields(keys,kind)
         if kind=="rectangle" or kind=="rounded-rectangle" or kind=="capsule" then keys.bindings=true; keys.onActivate=true
-        elseif kind=="group" or kind=="layer" or kind=="text" then keys.bindings=true end
+        elseif kind=="group" or kind=="layer" or kind=="text" or kind=="circle" then keys.bindings=true end
     end
     function art.validateBindings(shape,defs,path,fail)
         if shape.bindings~=nil then
@@ -9366,6 +9371,9 @@ do
             for key,id in pairs(shape.bindings) do
                 if (shape.type=="group" or shape.type=="layer") and (key~="x" and key~="y" and key~="rotation") then
                     return fail(path..".bindings."..key,"ART_GROUP_BIND","Groups support x, y and rotation only.")
+                end
+                if shape.type=="circle" and key~="x" and key~="y" then
+                    return fail(path..".bindings."..key,"ART_CIRCLE_BIND","Circle bindings support X and Y translation only; use a group for other transforms.")
                 end
                 if shape.clip and key=="rotation" then return fail(path..".bindings.rotation","ART_CLIP_ROTATION","Clipping groups cannot animate rotation.") end
                 local def=schema.id(id) and defs[id]
@@ -11214,7 +11222,8 @@ do
                 local shape,prop=artShapes[id],shapeProperties[t[3]]
                 if shape then
                     if not prop or (currentArt and shapeArt[id]~=currentArt) then return false end
-                    if not ({rectangle=true,["rounded-rectangle"]=true,capsule=true,text=true,group=true,layer=true})[shape.type] then return false end
+                    if not ({rectangle=true,["rounded-rectangle"]=true,capsule=true,text=true,group=true,layer=true,circle=true})[shape.type] then return false end
+                    if shape.type=="circle" and prop~="x" and prop~="y" then return false end
                     shape.bindings=shape.bindings or {}
                     if shape.bindings[prop] then return false end
                     shape.bindings[prop]=t[4];return true
@@ -11383,6 +11392,18 @@ do
             or t:find("using json",1,true)~=nil or t:find("in json",1,true)~=nil
             or t:find("json only",1,true)~=nil or t:find("without anl",1,true)~=nil
     end
+    function anl.motionKind(raw)
+        local t=tostring(raw or ""):lower()
+        if t:match("%f[%w]bounce%f[%W]") or t:match("%f[%w]bouncing%f[%W]") or t:find("เด้ง",1,true) then return "bounce" end
+        if t:match("%f[%w]spin%f[%W]") or t:match("%f[%w]spinning%f[%W]") or t:find("หมุน",1,true) then return "spin" end
+    end
+    function anl.recoveryBudget(meta)
+        local limit=loc.API.RenderPolicy.recoveryLimit(meta.RecoveryLimit)
+        return meta.ANLPreferred and math.min(limit,2) or limit
+    end
+    function anl.httpBudget(meta,limit)
+        return meta.ANLPreferred and math.min(limit,3) or limit
+    end
     function anl.preferred(route,kind,raw)
         return route=="Native" and (kind=="composition" or kind=="illustration" or kind=="animation")
             and not anl.jsonRequested(raw) and anl.enabled()
@@ -11398,7 +11419,8 @@ do
                 return false
             end)()
     end
-    function anl.guide()
+    function anl.guide(raw)
+        -- Small focused extra guide for fresh ANL bounce requests.
         local guide=[=[
 ANL Beta Groups 1–3 support interactive panels, nested layouts, styling, local illustrations, bounded motion and typed local events. Prefer ANL when its grammar fits; unsupported layouts use existing Native JSON. Use illustrations only when Image by Layout is enabled. Each independent requested picture needs its own panel. Keep the required response state marker first. No Markdown fences, Lua, CONNECT, callbacks, external references, or scripts. One independently scoped panel per wrapper; IDs are unique, ASCII letter then letters/digits/underscore, max 24. Declare variables before use. Integers -10000..10000. Up to 6 state, 6 derived, 8 children per group and 24 leaves. Quote labels (max 120 bytes); only escape quotes/backslashes. STATE id NUMBER initial min max step (valid grid); STATE id BOOLEAN true/false; STATE id CHOICE "initial" "option1" "option2" (2-6 options). CONST id integer; DERIVE id ADD/SUBTRACT/MULTIPLY/DIVIDE operand operand (number or preceding numeric ID). LABEL id "text"; VALUE/SLIDER/TOGGLE/SELECT/METER id state "label"; DIVIDER id; BUTTON id INCREMENT/DECREMENT/TOGGLE/RESET state "label"; BUTTON id RESET_ALL "label". VALUE also accepts derived IDs; sliders/buttons mutate only compatible local writable state. Example:
 [[ARCSEN_NATIVE:ANL_V1]]
@@ -11442,7 +11464,7 @@ END
 [[/ARCSEN_NATIVE]]
 ]=]
         guide..=[=[
-Group 3 typed integration (no executable Luau). Declare all referenced states and local nodes first. BUTTON id EVENT "label" then ON id ACTIVATED INCREMENT/DECREMENT/TOGGLE/RESET state, or ON id ACTIVATED RESET_ALL (exactly one handler). TOGGLE requires boolean, increment/decrement require writable number. No other event names or external references. WHEN id boolState or WHEN id NOT boolState; WHEN id lhs EQ/NE/GT/GE/LT/LE rhs (literal or local state/derived). ENABLEWHEN same syntax on buttons/sliders/toggles/selects. BIND id HEIGHT numericState on local layout/leaf (omit fixed HEIGHT). For art, BIND shapeId X/Y/WIDTH/HEIGHT/ROTATION/OPACITY numericState or FILL paletteChoice; only rectangle, rounded rectangle, capsule and text support all shape bindings; art groups support X/Y/ROTATION only. For clickable rectangle/rounded rectangle/capsule use ON shapeId ACTIVATED TOGGLE/INCREMENT/DECREMENT state. Art bindings/events can follow ENDART. No Instance paths, service calls, arbitrary properties or Lua. Example:
+Group 3 typed integration (no executable Luau). Declare all referenced states and local nodes first. BUTTON id EVENT "label" then ON id ACTIVATED INCREMENT/DECREMENT/TOGGLE/RESET state, or ON id ACTIVATED RESET_ALL (exactly one handler). TOGGLE requires boolean, increment/decrement require writable number. No other event names or external references. WHEN id boolState or WHEN id NOT boolState; WHEN id lhs EQ/NE/GT/GE/LT/LE rhs (literal or local state/derived). ENABLEWHEN same syntax on buttons/sliders/toggles/selects. BIND id HEIGHT numericState on local layout/leaf (omit fixed HEIGHT). For art, BIND shapeId X/Y/WIDTH/HEIGHT/ROTATION/OPACITY numericState or FILL paletteChoice; only rectangle, rounded rectangle, capsule and text support all shape bindings; art groups support X/Y/ROTATION only; CIRCLE supports X/Y translation only (equal width/height). For clickable rectangle/rounded rectangle/capsule use ON shapeId ACTIVATED TOGGLE/INCREMENT/DECREMENT state. Art bindings/events can follow ENDART. No Instance paths, service calls, arbitrary properties or Lua. Example:
 [[ARCSEN_NATIVE:ANL_V1]]
 PANEL "Local events"
 STATE enabled BOOLEAN false
@@ -11486,7 +11508,7 @@ END
 ]=]
         if loc.API.RenderPolicy.enabled("Animations") then
             guide..=[=[
-Animated artwork example: motion is bound to the entire local group, not to the caption or a separate data simulation. Use enough headroom for all keyframes.
+For a bouncing ball use CIRCLE ball x y diameter diameter #fill, BIND ball Y y, and a TIMELINE with 3 keys: 0/start, 0.5/peak, 1/start. Y increases downwards; allow enough room for the full circle at every key. The state must be a writable NUMBER and play a BOOLEAN initially true for immediate motion. For a multi-part object, bind the entire local group, not its caption or a separate data simulation. Use enough headroom for all keyframes.
 [[ARCSEN_NATIVE:ANL_V1]]
 PANEL "Bouncing tile"
 STATE y NUMBER 10 10 70 1
@@ -11502,6 +11524,27 @@ BIND tile Y y
 TIMELINE bounce y playing 10 10 2 LOOP SMOOTH
 KEY bounce 0 10
 KEY bounce 0.5 70
+KEY bounce 1 10
+TOGGLE play playing "Play / Pause"
+BUTTON reset RESET_ALL "Reset"
+END
+[[/ARCSEN_NATIVE]]
+]=]
+        end
+        if loc.API.RenderPolicy.enabled("Animations") and anl.motionKind(raw)=="bounce" then
+            guide..=[=[
+Direct circle timeline example (adapt geometry and appearance to the request; not a fixed response):
+[[ARCSEN_NATIVE:ANL_V1]]
+PANEL "Ball motion"
+STATE y NUMBER 10 10 100 1
+STATE playing BOOLEAN true
+ART scene 200 180 "Ball"
+CIRCLE ball 70 10 60 60 #3498DB
+ENDART scene
+BIND ball Y y
+TIMELINE bounce y playing 10 10 2 LOOP SMOOTH
+KEY bounce 0 10
+KEY bounce 0.5 100
 KEY bounce 1 10
 TOGGLE play playing "Play / Pause"
 BUTTON reset RESET_ALL "Reset"
@@ -16078,8 +16121,9 @@ do
             meta.ResponseRoute="Native";meta.NativeIntent=kind;meta.WorkspaceSchema=profile
             if api.NativeANL.allowed(meta) and api.NativeANL.preferred("Native",kind,text) then
                 meta.ANLPreferred=true
+                meta.RecoveryLimit=api.NativeANL.recoveryBudget(meta)
                 prompt=api.Workspace.chatCore(true)..api.Workspace.personalPrompt()
-                    .."\nCreate the requested inline Native panel using ANL V1. No Generative UI, action buttons, executable scripts or Markdown fences. Keep the required state marker first.\n"..api.NativeANL.guide()
+                    .."\nCreate the requested inline Native panel using ANL V1. No Generative UI, action buttons, executable scripts or Markdown fences. Keep the required state marker first.\n"..api.NativeANL.guide(text)
             end
             if api.ActiveChatID==meta.ChatID then pcall(api.Preview17.start,meta) end
         end
@@ -16277,7 +16321,7 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
         loc.API.SystemPromptBase..="\nDo not emit Native markers for the disabled requested capability. Explain the relevant setting briefly."
         if anlUnavailable then loc.API.SystemPromptBase..=" Enable Arcsen Native Language (Beta) and New Look Response in Intelligent and Native UI; do not substitute Generative UI or JSON." end
     elseif nativeOn and anlPreferred then
-        local guide="\nANL INLINE OUTPUT CONTRACT: use [[ARCSEN_NATIVE:ANL_V1]] for each supported requested panel or illustration. Render inline, never as an Open Panel button or action. Do not emit ARCSEN_UI, Lua, scripts, separate executable actions or fenced code. Keep the required state marker first. Native JSON is only the fallback for genuinely unsupported capabilities or client-directed recovery. If the capability is disabled, explain in prose.\n"..anl.guide()
+        local guide="\nANL INLINE OUTPUT CONTRACT: use [[ARCSEN_NATIVE:ANL_V1]] for each supported requested panel or illustration. Render inline, never as an Open Panel button or action. Do not emit ARCSEN_UI, Lua, scripts, separate executable actions or fenced code. Keep the required state marker first. Native JSON is only the fallback for genuinely unsupported capabilities or client-directed recovery. If the capability is disabled, explain in prose.\n"..anl.guide(userText)
         loc.API.SystemPromptBase..=guide
         selectedProfile="ANL V1"
         sections.Native=#guide
@@ -19783,6 +19827,7 @@ do
             .."\nPath: "..issue.path.."\nExpected: "..issue.expected.."\nReceived: "..issue.received
             ..(issue.line and string.format("\nLine %d, column %d (Unicode code points), byte %d",issue.line,issue.column,issue.byte) or "")
             ..(issue.httpStatus and ("\nHTTP status: "..issue.httpStatus) or "")
+            ..(issue.httpAttempts and ("\nTurn HTTP attempts: "..issue.httpAttempts) or "")
             ..(issue.recoveryAttempt and ("\nRecovery attempts: "..issue.recoveryAttempt..(issue.recoveryLimit and "/"..issue.recoveryLimit or "")) or "")
             ..(issue.correction and ("\nCorrection: "..issue.correction) or "")
             ..(issue.excerpt and ("\nRedacted JSON structure\n"..issue.excerpt) or "")
@@ -20258,8 +20303,9 @@ loc.API.SendHTTP = function(url, method, headers, payload, requestMeta)
             error("Web request changed. Please resend.",0)
         end
         if requestMeta.CheckChatAccess and not requestMeta.CheckChatAccess() then error("Other chat access changed. Please resend.",0) end
+        if requestMeta.LimitKind then error("Provider quota or rate limit reached. No automatic retry.",0) end
         local attempts=requestMeta.HTTPAttempts or 0
-        if attempts >= (requestMeta.HTTPAttemptLimit or loc.API.ResponseGuard.HTTPAttemptLimit) then
+        if attempts >= loc.API.NativeANL.httpBudget(requestMeta,requestMeta.HTTPAttemptLimit or loc.API.ResponseGuard.HTTPAttemptLimit) then
             error("HTTP attempt budget exhausted. Retry manually.",0)
         end
         if not requestMeta.QuotaCharged then
@@ -20302,7 +20348,7 @@ loc.API.SendHTTP = function(url, method, headers, payload, requestMeta)
     local status=type(response)=="table" and tonumber(response.StatusCode or response.Status)
     if (status==503 or status==504 or status==502) and meter.resume<=os.clock() and requestMeta and not requestMeta.retried503
         and ((requestMeta.ChatID and loc.API.RequestUsagePurpose=="Chat") or requestMeta.MemoryRequest)
-        and not requestMeta.WorkspaceRetry and not requestMeta.PublicURL and not requestMeta.NativeQuery
+        and not requestMeta.WorkspaceRetry and not requestMeta.PublicURL and not requestMeta.NativeQuery and not requestMeta.ANLPreferred
         and (requestMeta.AttachmentCount or 0)==0
         and (requestMeta.HTTPAttempts or 0)<(requestMeta.HTTPAttemptLimit or loc.API.ResponseGuard.HTTPAttemptLimit) then
         local h=type(response.Headers)=="table" and response.Headers or {}
@@ -20701,7 +20747,7 @@ loc.API.Request = function(messages, systemPrompt, config, requestMeta, usagePur
         or model:match("^o%d") or model:find("pro",1,true) or model:match("^gpt%-[56]")
     meta.Deadline = meta.Deadline or (os.clock() + (isTitle and guard.TitleSeconds or guard.TurnSeconds))
     meta.TransportSeconds = isTitle and guard.TitleSeconds or (reasoning and guard.ReasoningSeconds or guard.RequestSeconds)
-    meta.HTTPAttemptLimit = meta.HTTPAttemptLimit or (isTitle and 1 or guard.HTTPAttemptLimit)
+    meta.HTTPAttemptLimit = loc.API.NativeANL.httpBudget(meta,meta.HTTPAttemptLimit or (isTitle and 1 or guard.HTTPAttemptLimit))
     local queueDeadline = math.min(os.clock() + guard.QueueSeconds, meta.Deadline)
     while loc.API.RequestBusy do
         loc.API.CheckRequestAlive(meta)
@@ -21561,7 +21607,8 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
     -- Code is also an allowed Enum.Font value. Mask only that font-name
     -- usage in the ANL exclusion scan; keep real code/script words elsewhere.
     local nonANLText=t
-    if any({"font","fonts","fontface","ฟอนต์","แบบอักษร"}) then
+    local fontPair=explicitANL and any({"gotham","gothambold","sourcesans","sourcesansbold","arial","arialbold"})
+    if fontPair or any({"font","fonts","fontface","ฟอนต์","แบบอักษร"}) then
         local fontTerms=t:gsub([=[["'`]]=]," ")
         fontTerms=fontTerms:gsub("%f[%w]code%f[%W]%s+fonts?%f[%W]","font")
         fontTerms=fontTerms:gsub("%f[%w]fonts?%f[%W]%s*[:=]?%s*code%f[%W]","font")
@@ -21573,6 +21620,12 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
         for _,name in ipairs({"gotham","gothambold","sourcesans","sourcesansbold","arial","arialbold"}) do
             fontTerms=fontTerms:gsub("(%f[%w]"..name.."%f[%W][,%s]+)and%s+code%f[%W]","%1font")
             fontTerms=fontTerms:gsub("(%f[%w]"..name.."%f[%W][,%s]+)code%f[%W]","%1font")
+        end
+        if fontPair then
+            for _,color in ipairs({"red","green","blue","white","black","cyan","purple","yellow","orange","pink","gray","grey","magenta","teal","amber"}) do
+                fontTerms=fontTerms:gsub("%f[%w]code%f[%W](%s+in%s+"..color.."%f[%W])","font%1")
+            end
+            fontTerms=fontTerms:gsub("%f[%w]code%f[%W](%s+in%s+#%x%x%x%x%x%x%f[%W])","font%1")
         end
         -- The original utterance remains intact for every other classifier and the prompt.
         nonANLText=fontTerms
@@ -21589,7 +21642,7 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
         and (not explicitGenerative or avoidGenerative)
         and (explicitANL or (explicitJSON and (custom or anlPanel)) or (anl.enabled() and anlPanel and not explicitJSON)) then
         local drawing=any({"draw","sketch","paint","picture","illustration","artwork","image by layout","วาด","ภาพประกอบ"})
-        local animated=any({"animation","animate","animated","tween","timeline","spin","bounce","เคลื่อนไหว"})
+        local animated=any({"animation","animate","animated","tween","timeline","spin","bounce","spinning","bouncing","เคลื่อนไหว"}) or anl.motionKind(t)~=nil
         if explicitANL or explicitJSON or custom or (not drawing and any({"theme","gradient","stroke","corner radius","rounded corners","font","fonts","fontface","text color","text colour","ฟอนต์","แบบอักษร","counter","slider","toggle","dropdown"})) then
             return "Native",false,false,nil,drawing and (animated and "animation" or "illustration") or "composition",{mode="anl-panel",anlRequested=explicitANL}
         end
@@ -30574,9 +30627,9 @@ do
 
     -- Returns a production-validated candidate; drafts and history are committed only once by the caller.
     function recovery.run(meta,first,issue,send,current,status,validate)
-        local limit=api.RenderPolicy.recoveryLimit(meta.RecoveryLimit)
+        local limit=api.NativeANL.recoveryBudget(meta)
         local used=math.clamp(math.floor(tonumber(meta.RecoveryAttempt) or 0),0,5)
-        if used>=limit or not allowed(first,issue) then return nil,first,issue end
+        if meta.LimitKind or used>=limit or not allowed(first,issue) then return nil,first,issue end
         local seen,history={},{}
         status("Checking JSON Structure…")
         status("Analyzing Failed Response…")
@@ -30588,6 +30641,7 @@ do
             reported.recovery=nextIssue or api.GenerationTrace.issue("Recovery","RECOVERY_FAILED","$","A valid replacement descriptor",nil)
             reported.recoveryAttempt=meta.RecoveryAttempt
             reported.recoveryLimit=limit
+            reported.httpAttempts=meta.HTTPAttempts or 0
             return nil,first,reported
         end
         for attempt=used+1,limit do
@@ -30595,6 +30649,10 @@ do
                 return failure(api.GenerationTrace.issue("Recovery","RECOVERY_CANCELLED","$","The active request owner",nil))
             end
             local signature,diagnostic=feedback(issue,reason)
+            if meta.ANLPreferred and issue then
+                signature=tostring(issue.code)..":"..tostring(issue.path or "$"):gsub("%[%d+%]","[]")
+            end
+            if meta.LimitKind then return failure(meta.diagnosticFailure or issue) end
             if seen[signature] then
                 status("Recovery stopped · same validation error")
                 break
@@ -30782,7 +30840,7 @@ do
     end
     function recovery.fillPictures(original,entries,meta,config,live)
         local names=meta.PictureSubjects
-        if not names or not entries or #entries==0 or meta.RecoveryAttempt or meta.RecoveryLimit==0
+        if not names or not entries or #entries==0 or meta.RecoveryAttempt or meta.RecoveryLimit==0 or meta.LimitKind
             or meta.AttachmentCount~=0 or meta.WorkspaceRetry or meta.diagnosticRetry
             or meta.NativeIntent~="illustration" or meta.ExpectsChatUI or meta.VisualText
             or meta.WebSearchResults or meta.PublicURL or meta.NativeQuery or not live() then return end
@@ -30849,7 +30907,7 @@ do
             if not left or #left~=0 then return nil,"Match the exact missing titles, once each." end
             return added
         end
-        local limit=math.clamp(math.floor(tonumber(meta.RecoveryLimit) or 1),0,5)
+        local limit=api.NativeANL.recoveryBudget(meta)
         if #hints>0 then prompt..=" Previous errors: "..table.concat(hints,"; ")..". Use strict JSON, double quotes, no comments or trailing commas. Close every array, object and marker." end
         if #missing>1 then prompt..=" Prefer 6-10 simple shapes per panel. Output budget for each panel: about "..math.floor(request.Token/#missing).." tokens." end
         local seen,feedback={}, ""
@@ -30942,6 +31000,7 @@ do
                 guide..=api.NativeSchema.animationGuide()
                 if meta.VisualMotionKind=="bounce" then
                     extra=api.NativeCapabilityExamples.bounce
+                    guide..=" For a single circle, bind y directly or use a small local group. Preserve its diameter and enough vertical space; use three keys, 0/start, 0.5/peak, 1/start."
                 end
             end
             if meta.VisualText then guide..=" Keep the requested words in a text shape above the object." end
@@ -31043,6 +31102,7 @@ loc.API.FailGeneration = function(chatID, runID, userIndex, reason, issue)
         issue=issue or (meta and meta.diagnosticFailure)
         trace.record(meta,issue and issue.stage or stage,issue or trace.issue(stage,"GENERATION_FAILED","$","A completed request at this stage",nil))
     end
+    if issue and meta then issue.httpAttempts=meta.HTTPAttempts or 0 end
     if issue and meta and meta.RecoveryAttempt and not issue.recoveryAttempt then
         issue.recoveryAttempt=meta.RecoveryAttempt
     end
@@ -31398,7 +31458,8 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         PictureCount=(nativeIntent=="illustration" or nativeIntent=="animation") and loc.API.VisualIntent.pictureCount(routeText) or nil,
         VisualText = (nativeIntent=="illustration" or nativeIntent=="animation") and loc.API.VisualIntent.textOnArt(routeText) or false,
         VisualMotion = intentAnalysis and intentAnalysis.mode=="animate" or false,
-        VisualMotionKind = intentAnalysis and intentAnalysis.mode=="animate" and loc.API.VisualIntent.motionKind(routeText) or nil,
+        VisualMotionKind = (intentAnalysis and intentAnalysis.mode=="animate" and loc.API.VisualIntent.motionKind(routeText))
+            or (nativeIntent=="animation" and loc.API.NativeANL.preferred(responseRoute,nativeIntent,routeText) and loc.API.NativeANL.motionKind(routeText)) or nil,
         RecoveryLimit=not loc.API.VisualIntent.proseOnly(intentAnalysis) and loc.API.RenderPolicy
             and not (nativeIntent=="animation" and not loc.API.RenderPolicy.enabled("Animations"))
             and loc.API.RenderPolicy.recoveryLimit(loc.API.ChatPreferences.JSONRecovery) or 0,
@@ -31423,6 +31484,7 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         HTTPAttempts = 0
     }
     local guideMeta=startingChat.RequestMeta
+    guideMeta.RecoveryLimit=loc.API.NativeANL.recoveryBudget(guideMeta)
     local caps=session.capabilities
     if caps and not caps.displayOnly and responseRoute=="Standard" and not manualRetry and not workspaceRetry and not loc.API.VisualIntent.proseOnly(intentAnalysis) then
         local photo=caps.renderer and "direct image display supported" or "display unavailable"
