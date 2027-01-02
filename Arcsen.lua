@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-anl-g2-qa.4 ",
+	sion = " UIs 7.3.52-anl-g3-qa.1 ",
 	channel = "Development",
 	logs = [[
+(QA: 02/01/2027) ANL Group 3: bounded tween/timeline tracks, local activation and conditions, typed panel-owned property bindings. Native JSON renderer and permissions retained.
 (QA: 02/01/2027) ANL Group 2 color/routing hotfix: preserve local text tint on reactive redraw; distinguish negated Generative UI and typography font list intent.
 (QA: 02/01/2027) ANL Group 2 font routing hotfix: distinguish the Code font from code requests; document inline text styles without changing permissions.
 (QA: 02/01/2027) ANL Group 2 Routing Hotfix: prioritize supported ANL panels, refresh stale retry routes, isolate Native output, and label validated ANL/JSON fallback.
@@ -7751,7 +7752,7 @@ Wire limits: 12 blocks, 16 KB each, JSON depth ≤64, 96 inline icons. Text-only
 Interactive table: headers (1–6 distinct), rows (0–60), optional pageSize 1–8 and 1-based filterColumn. Cells: text ≤120 bytes, boolean, number with |value| ≤1e12, or {"color":[r,g,b]} with integer 0–255 channels. Use title at top level, label and optional when in a panel. Up to 2 per panel.
 [[ARCSEN_NATIVE]]{"type":"interactive-table","headers":["Item","Units"],"rows":[["Cable",2],["Mouse",10]],"pageSize":1}[[/ARCSEN_NATIVE]]
 Panel: states plus exactly one of rows (1–12 arrays of 1–3 leaves, 1–6 states) or layout (0–6 states). State and derived IDs are unique across the same panel (ASCII letter then letters/digits/underscore, ≤24 bytes). Put the states array and optional derived array before rows/layout in generated JSON. Build a registry of these IDs first, then check each bind/ref against it. No formulas, objects, display labels, paths or undeclared names in bind; bind is an exact case-sensitive ID string. kind is number, boolean, choice, or color. Number states and numeric-demo use integer min/max/value/step in ±10000, min<max, step>0, divisible range, value on-grid, ≤1000 steps. Numeric-demo requires label, with optional title and boolean dynamicColor. Boolean states use boolean value. Choice uses 2–6 distinct options and a matching value.
-Leaves: value/stat (bind), meter (numeric bind with min/max, optional colorBind choice of Blue/Green/Purple and enabledBind boolean), slider (writable number bind), checkbox (boolean bind), select (choice bind), button (op increment/decrement for writable number, reset for writable bind, reset-all omits bind). text uses label or textWhen. icon uses lowercase name, optional label. divider and space (height 1–24) only support when. Short panel text ≤120 bytes. align left/center/right on text and standard controls, never charts or tables.
+Leaves: value/stat (bind), meter (numeric bind with min/max, optional colorBind choice of Blue/Green/Purple and enabledBind boolean), slider (writable number bind), checkbox (boolean bind), select (choice bind), button (op increment/decrement for writable number, toggle for writable boolean, reset for writable bind, reset-all omits bind). text uses label or textWhen. icon uses lowercase name, optional label. divider and space (height 1–24) only support when. Short panel text ≤120 bytes. align left/center/right on text and standard controls, never charts or tables.
 Derived: omit if unused, else 1–6 {id,expr,min?,max?}. Use numeric literal, {"ref":"id"}, or {"op":"add","args":[...]}. Never put a formula directly in a display leaf or bind; create a derived ID for each displayed result, then bind that ID. Two args: add, subtract, multiply, divide, modulo, percentage (a/b*100), min, max. Three: clamp. One: round, abs. Max depth 5, 90 nodes per panel. Local numeric refs, no cycles. Decimals allowed with |value| ≤1e12. Zero divisor/modulus gives Unavailable. Derived binds are read-only and need finite min/max with min<max for meters and bar/horizontal-bar/line charts. For chart series, min must be nonnegative; compute a bound from the full input range, not just the initial value. A stat/value can bind an initially unavailable derived ID without requiring bounds.
 [[ARCSEN_NATIVE]]{"type":"interactive-panel","states":[{"id":"x","kind":"number","value":0,"min":0,"max":10,"step":1}],"derived":[{"id":"quotient","expr":{"op":"divide","args":[5,{"ref":"x"}]}},{"id":"rounded","expr":{"op":"round","args":[{"ref":"quotient"}]}},{"id":"remainder","expr":{"op":"modulo","args":[5,{"ref":"x"}]}}],"rows":[[{"type":"slider","bind":"x"}],[{"type":"stat","bind":"quotient","label":"5 / x"}],[{"type":"stat","bind":"rounded","label":"Rounded"}],[{"type":"stat","bind":"remainder","label":"Remainder"}],[{"type":"button","op":"reset-all","label":"Reset"}]]}[[/ARCSEN_NATIVE]]
 Conditions on leaves: when (visibility); enableWhen only on slider/checkbox/select/button. Use a boolean, a boolean ref, or {op,args}. eq/ne compare scalars; gt/lt/ge/le compare numbers; and/or use two conditions, not uses one. ≤5 deep, up to 120 nodes per panel. textWhen/colorWhen use {"if":condition,"then":string,"else":string} on supported text/icon/value/stat/meter and standard controls. Both text branches MUST be nonempty non-whitespace strings of 1–120 bytes; never empty, null, numbers or booleans. To hide a note use a fixed nonempty label plus when, NOT an empty else. To disable an interactive control use enableWhen, not a text or color branch. Colors are exactly Blue, Green, Purple, Red, Amber, Muted. Chart/table leaves accept when only. Use ge/le, never gte/lte or symbols.
@@ -10755,7 +10756,9 @@ loc.API.ValidateNativeInteractivePanel = function(d)
                     if not bind(nil,true) then return false end
                 elseif c.op=="increment" or c.op=="decrement" then
                     if not bind("number",true) then return false end
-                else return fail(path..".op","BUTTON_OPERATION","Unsupported button action.","increment, decrement, reset, reset-all.") end
+                elseif c.op=="toggle" then
+                    if not bind("boolean",true) then return false end
+                else return fail(path..".op","BUTTON_OPERATION","Unsupported button action.","increment, decrement, toggle, reset, reset-all.") end
             elseif kind=="value" or kind=="stat" then
                 if not bind() then return false end
             elseif kind=="text" then
@@ -10883,7 +10886,7 @@ loc.API.ValidateNativeInteractivePanel = function(d)
 end
 
 
--- ANL V1 Groups 1–2: declarative panels, layouts and illustrations share the existing validator and renderer.
+-- ANL V1 Groups 1–3: declarative panels, layouts and illustrations share the existing validator and renderer.
 -- Legacy Canvas prototype remains isolated; live Beta uses PANEL envelopes.
 loc.API.NativeANL={}
 do
@@ -11019,6 +11022,7 @@ do
         local title=head and #head==2 and head[1]=="PANEL" and quoted(head[2])
         if not schema.short(title) then return nil,"ANL_PANEL_TITLE" end
         local states,derived,children,registry={},{},{},{}
+        local tracks,trackIds,pendingEvents={},{},{}
         local function num(v)
             if not v or not v:match("^%-?%d+$") or #v>6 then return nil end
             local n=tonumber(v)
@@ -11174,13 +11178,90 @@ do
         end
         local operators={ADD="add",SUBTRACT="subtract",MULTIPLY="multiply",DIVIDE="divide"}
         local controls={VALUE="value",SLIDER="slider",TOGGLE="checkbox",SELECT="select",METER="meter"}
-        local actions={INCREMENT="increment",DECREMENT="decrement",RESET="reset",RESET_ALL="reset-all"}
+        local actions={INCREMENT="increment",DECREMENT="decrement",RESET="reset",RESET_ALL="reset-all",TOGGLE="toggle"}
+        local shapeProperties={X="x",Y="y",WIDTH="width",HEIGHT="height",ROTATION="rotation",OPACITY="opacity",FILL="fill"}
+        local comparisons={EQ="eq",NE="ne",GT="gt",GE="ge",LT="lt",LE="le"}
+        local function localRef(id)
+            local r=registry[id]
+            if r and (r.kind=="state" or r.kind=="derived") then return {ref=id} end
+        end
+        local function scalar(v)
+            if v=="true" or v=="false" then return v=="true" end
+            local n=decimal(v)
+            if n~=nil then return n end
+            return quoted(v) or localRef(v)
+        end
+        -- All integration directives lower to existing data fields, never code,
+        -- arbitrary property names, paths, objects, callbacks or service handles.
+        local function interaction(t)
+            local op,id=t[1],t[2]
+            if op=="TWEEN" or op=="TIMELINE" then
+                if currentArt or #t~=9 or #tracks>=3 or not localRef(t[3]) or not localRef(t[4])
+                    or (t[8]~="LOOP" and t[8]~="ONCE") or (t[9]~="LINEAR" and t[9]~="SMOOTH") then return false end
+                local from,to,duration=decimal(t[5]),decimal(t[6]),decimal(t[7])
+                if from==nil or to==nil or duration==nil or not reserve(id,"track",#tracks+1) then return false end
+                local track={bind=t[3],playBind=t[4],from=from,to=to,duration=duration,loop=t[8]=="LOOP",easing=t[9]:lower()}
+                if op=="TIMELINE" then track.keyframes={} end
+                tracks[#tracks+1]=track;trackIds[id]=track
+                return true
+            elseif op=="KEY" then
+                local track=trackIds[id]
+                local at,value=decimal(t[3]),decimal(t[4])
+                if currentArt or #t~=4 or not track or not track.keyframes or #track.keyframes>=8 or at==nil or value==nil then return false end
+                track.keyframes[#track.keyframes+1]={at=at,value=value};return true
+            elseif op=="BIND" then
+                if #t~=4 or not localRef(t[4]) then return false end
+                local shape,prop=artShapes[id],shapeProperties[t[3]]
+                if shape then
+                    if not prop or (currentArt and shapeArt[id]~=currentArt) then return false end
+                    if not ({rectangle=true,["rounded-rectangle"]=true,capsule=true,text=true,group=true,layer=true})[shape.type] then return false end
+                    shape.bindings=shape.bindings or {}
+                    if shape.bindings[prop] then return false end
+                    shape.bindings[prop]=t[4];return true
+                end
+                local node=nodes[id]
+                if currentArt or not node or t[3]~="HEIGHT" then return false end
+                node.style=node.style or {}
+                if node.style.heightBind or node.style.height~=nil then return false end
+                node.style.heightBind=t[4];return true
+            elseif op=="ON" then
+                local action=actions[t[4]]
+                if t[3]~="ACTIVATED" or not action or not ((action=="reset-all" and #t==4) or (#t==5 and localRef(t[5]))) then return false end
+                local shape=artShapes[id]
+                if shape then
+                    if (currentArt and shapeArt[id]~=currentArt) or not ({rectangle=true,["rounded-rectangle"]=true,capsule=true})[shape.type]
+                        or shape.onActivate or (action~="toggle" and action~="increment" and action~="decrement") then return false end
+                    shape.onActivate={op=action,bind=t[5]};return true
+                end
+                local node=nodes[id]
+                if currentArt or not node or not pendingEvents[id] then return false end
+                node.op=action;node.bind=t[5];pendingEvents[id]=nil;return true
+            elseif op=="WHEN" or op=="ENABLEWHEN" then
+                local node=nodes[id]
+                if currentArt or not node then return false end
+                if op=="ENABLEWHEN" and not ({button=true,slider=true,checkbox=true,select=true})[node.type] then return false end
+                local condition
+                if #t==3 then condition=localRef(t[3])
+                elseif #t==4 and t[3]=="NOT" and localRef(t[4]) then condition={op="not",args={localRef(t[4])}}
+                elseif #t==5 and comparisons[t[4]] then
+                    local a,b=scalar(t[3]),scalar(t[5])
+                    if a~=nil and b~=nil then condition={op=comparisons[t[4]],args={a,b}} end
+                end
+                local field=op=="WHEN" and "when" or "enableWhen"
+                if condition==nil or node[field]~=nil then return false end
+                node[field]=condition;return true
+            end
+            return false
+        end
+        local interactionOps={TWEEN=true,TIMELINE=true,KEY=true,BIND=true,ON=true,WHEN=true,ENABLEWHEN=true}
         for i=3,#lines-2 do
             if lines[i]:find("[[",1,true) or lines[i]:find("]]",1,true) then return nil,"ANL_NESTED_MARKER",i end
             local t=tokens(lines[i])
             if not t or #t<2 then return nil,"ANL_SYNTAX",i end
             local op,id=t[1],t[2]
-            if currentArt then
+            if interactionOps[op] then
+                if not interaction(t) then return nil,"ANL_INTERACTION",i end
+            elseif currentArt then
                 if not graphics(t) then return nil,"ANL_GRAPHICS",i end
             elseif op=="GROUP" then
                 local kind=layoutKinds[t[3]]
@@ -11235,6 +11316,9 @@ do
                 if op=="LABEL" and #t==3 then c={type="text",label=quoted(t[3])}
                 elseif op=="DIVIDER" and #t==2 then c={type="divider"}
                 elseif controls[op] and #t==4 then c={type=controls[op],bind=t[3],label=quoted(t[4])}
+                elseif op=="BUTTON" and t[3]=="EVENT" and #t==4 then
+                    c={type="button",label=quoted(t[4])}
+                    pendingEvents[id]=true
                 elseif op=="BUTTON" and actions[t[3]] then
                     if t[3]=="RESET_ALL" and #t==4 then c={type="button",op=actions[t[3]],label=quoted(t[4])}
                     elseif t[3]~="RESET_ALL" and #t==5 then c={type="button",op=actions[t[3]],bind=t[4],label=quoted(t[5])} end
@@ -11248,6 +11332,7 @@ do
             end
         end
         if currentArt or #stack~=1 then return nil,"ANL_UNCLOSED_GROUP" end
+        if next(pendingEvents) then return nil,"ANL_EVENT_MISSING" end
         if #children==0 then return nil,"ANL_EMPTY" end
         local textKinds={text=true,value=true,stat=true,slider=true,checkbox=true,select=true,button=true,meter=true}
         local function themeWalk(node,inherited)
@@ -11263,6 +11348,7 @@ do
         themeWalk(root,nil)
         local descriptor={type="interactive-panel",title=title,states=states,layout=root}
         if #derived>0 then descriptor.derived=derived end
+        if #tracks>0 then descriptor.animations=tracks end
         local defs,_,issue=loc.API.ValidateNativeInteractivePanel(descriptor)
         if not defs then return nil,issue and issue.code or "ANL_SCHEMA" end
         return descriptor,nil,registry
@@ -11280,9 +11366,10 @@ do
     end
     function anl.allowed(meta)
         return anl.enabled() and type(meta)=="table" and meta.ANLAllowed==true and meta.NativeResponseEnabled==true
-            and meta.ResponseRoute=="Native" and (meta.NativeIntent=="composition" or meta.NativeIntent=="illustration")
+            and meta.ResponseRoute=="Native" and (meta.NativeIntent=="composition" or meta.NativeIntent=="illustration" or meta.NativeIntent=="animation")
             and not meta.ExpectsChatUI and not meta.SceneIntent
-            and (meta.NativeIntent~="illustration" or (meta.ANLArtAllowed==true and loc.API.RenderPolicy.enabled("Illustrations")))
+            and (meta.NativeIntent=="composition" or (meta.ANLArtAllowed==true and loc.API.RenderPolicy.enabled("Illustrations")))
+            and (meta.NativeIntent~="animation" or (meta.ANLAnimationAllowed==true and loc.API.RenderPolicy.enabled("Animations")))
     end
     -- Format choice is declarative only; neither the request nor the Beta switch grants permissions.
     function anl.requested(raw)
@@ -11297,12 +11384,15 @@ do
             or t:find("json only",1,true)~=nil or t:find("without anl",1,true)~=nil
     end
     function anl.preferred(route,kind,raw)
-        return route=="Native" and (kind=="composition" or kind=="illustration")
+        return route=="Native" and (kind=="composition" or kind=="illustration" or kind=="animation")
             and not anl.jsonRequested(raw) and anl.enabled()
+            and (kind~="animation" or (loc.API.RenderPolicy.enabled("Animations") and loc.API.RenderPolicy.enabled("Illustrations")))
+            -- Preserve the established JSON revision path for implicit follow-ups.
+            and (kind~="animation" or anl.requested(raw) or not loc.API.VisualIntent.followup(loc.API.VisualIntent.normalize(raw)))
             and not (function()
                 local t=tostring(raw or ""):lower()
                 if anl.requested(t) then return false end
-                for _,word in ipairs({"chart","graph","plot","table","animation","animate","conditional","tabs","tabbed","pagination","filterable","searchable","sortable","advanced mathematics","advanced math","quiz"}) do
+                for _,word in ipairs({"chart","graph","plot","table","tabs","tabbed","pagination","filterable","searchable","sortable","advanced mathematics","advanced math","quiz"}) do
                     if t:match("%f[%w]"..word.."%f[%W]") then return true end
                 end
                 return false
@@ -11310,7 +11400,7 @@ do
     end
     function anl.guide()
         local guide=[=[
-ANL Beta Groups 1–2 support interactive panels, nested layouts, styling and local illustrations. Prefer ANL when its grammar fits; unsupported layouts use existing Native JSON. Use illustrations only when Image by Layout is enabled. Each independent requested picture needs its own panel. Keep the required response state marker first. No Markdown fences, Lua, CONNECT, callbacks, external references, or scripts. One independently scoped panel per wrapper; IDs are unique, ASCII letter then letters/digits/underscore, max 24. Declare variables before use. Integers -10000..10000. Up to 6 state, 6 derived, 8 children per group and 24 leaves. Quote labels (max 120 bytes); only escape quotes/backslashes. STATE id NUMBER initial min max step (valid grid); STATE id BOOLEAN true/false; STATE id CHOICE "initial" "option1" "option2" (2-6 options). CONST id integer; DERIVE id ADD/SUBTRACT/MULTIPLY/DIVIDE operand operand (number or preceding numeric ID). LABEL id "text"; VALUE/SLIDER/TOGGLE/SELECT/METER id state "label"; DIVIDER id; BUTTON id INCREMENT/DECREMENT/RESET state "label"; BUTTON id RESET_ALL "label". VALUE also accepts derived IDs; sliders/buttons mutate only compatible local writable state. Example:
+ANL Beta Groups 1–3 support interactive panels, nested layouts, styling, local illustrations, bounded motion and typed local events. Prefer ANL when its grammar fits; unsupported layouts use existing Native JSON. Use illustrations only when Image by Layout is enabled. Each independent requested picture needs its own panel. Keep the required response state marker first. No Markdown fences, Lua, CONNECT, callbacks, external references, or scripts. One independently scoped panel per wrapper; IDs are unique, ASCII letter then letters/digits/underscore, max 24. Declare variables before use. Integers -10000..10000. Up to 6 state, 6 derived, 8 children per group and 24 leaves. Quote labels (max 120 bytes); only escape quotes/backslashes. STATE id NUMBER initial min max step (valid grid); STATE id BOOLEAN true/false; STATE id CHOICE "initial" "option1" "option2" (2-6 options). CONST id integer; DERIVE id ADD/SUBTRACT/MULTIPLY/DIVIDE operand operand (number or preceding numeric ID). LABEL id "text"; VALUE/SLIDER/TOGGLE/SELECT/METER id state "label"; DIVIDER id; BUTTON id INCREMENT/DECREMENT/TOGGLE/RESET state "label"; BUTTON id RESET_ALL "label". VALUE also accepts derived IDs; sliders/buttons mutate only compatible local writable state. Example:
 [[ARCSEN_NATIVE:ANL_V1]]
 PANEL "Counter"
 STATE count NUMBER 0 0 100 1
@@ -11351,8 +11441,37 @@ STYLE mono TEXTCOLOR #A5F3C2
 END
 [[/ARCSEN_NATIVE]]
 ]=]
+        guide..=[=[
+Group 3 typed integration (no executable Luau). Declare all referenced states and local nodes first. BUTTON id EVENT "label" then ON id ACTIVATED INCREMENT/DECREMENT/TOGGLE/RESET state, or ON id ACTIVATED RESET_ALL (exactly one handler). TOGGLE requires boolean, increment/decrement require writable number. No other event names or external references. WHEN id boolState or WHEN id NOT boolState; WHEN id lhs EQ/NE/GT/GE/LT/LE rhs (literal or local state/derived). ENABLEWHEN same syntax on buttons/sliders/toggles/selects. BIND id HEIGHT numericState on local layout/leaf (omit fixed HEIGHT). For art, BIND shapeId X/Y/WIDTH/HEIGHT/ROTATION/OPACITY numericState or FILL paletteChoice; only rectangle, rounded rectangle, capsule and text support all shape bindings; art groups support X/Y/ROTATION only. For clickable rectangle/rounded rectangle/capsule use ON shapeId ACTIVATED TOGGLE/INCREMENT/DECREMENT state. Art bindings/events can follow ENDART. No Instance paths, service calls, arbitrary properties or Lua. Example:
+[[ARCSEN_NATIVE:ANL_V1]]
+PANEL "Local events"
+STATE enabled BOOLEAN false
+BUTTON switch EVENT "Toggle"
+ON switch ACTIVATED TOGGLE enabled
+LABEL note "Enabled"
+WHEN note enabled
+BUTTON reset RESET_ALL "Reset"
+END
+[[/ARCSEN_NATIVE]]
+]=]
+        if loc.API.RenderPolicy and loc.API.RenderPolicy.enabled("Animations") then
+            guide..=[=[
+Motion: TWEEN id numberState playBoolean from to seconds LOOP/ONCE LINEAR/SMOOTH. TIMELINE same arguments, followed by KEY id normalizedTime value (2–8 ascending keys, 0/from and 1/to). Up to 3 tracks; one writer per writable numeric state, duration 0.2–20 seconds, values within numeric state range. Start play=true for immediate animation. TOGGLE playControl playBoolean "Play / Pause"; BUTTON reset RESET_ALL "Reset". Use a local property BIND to animate the actual object. For spin use rotation -180..180; for bounce use y low/high/low with space for travel. No timers, generated TweenService calls or executable event code. Existing runtime pauses offscreen and respects animation settings.
+Example (local meter):
+[[ARCSEN_NATIVE:ANL_V1]]
+PANEL "Tween"
+STATE value NUMBER 0 0 100 1
+STATE playing BOOLEAN true
+METER progress value "Progress"
+TWEEN move value playing 0 100 3 LOOP SMOOTH
+TOGGLE play playing "Play / Pause"
+BUTTON reset RESET_ALL "Reset"
+END
+[[/ARCSEN_NATIVE]]
+]=]
+        else guide..="\nUI Animations are off: do not emit TWEEN, TIMELINE or KEY." end
         if not loc.API.RenderPolicy or not loc.API.RenderPolicy.enabled("Illustrations") then return guide end
-        return guide..[=[
+        guide..=[=[
 ART id width height "label" opens a local illustration, ENDART id closes. While inside ART use RECT/CIRCLE/ELLIPSE/CAPSULE/TRIANGLE id x y w h #fill; ROUNDRECT id x y w h #fill radius; GRADIENT id x y w h #start #end; TEXT id x y w h #fill size "caption"; ARTGROUP id x y w h, ENDARTGROUP id. PATH id OPEN/CLOSED #stroke width "x,y x,y ..."; POLYGON id #fill "x,y x,y x,y ..."; BEZIER id OPEN/CLOSED #stroke width "x,y,lx,ly,rx,ry x,y,lx,ly,rx,ry ..."; tangent offsets signed. FILL id #color (closed path/polygon); STROKE id #color width; LAYER id 0..12; OPACITY id 0..1 (shape alpha); TRANSFORM id rotation scale (box/group only; use group for path transform); ARTFONT id Gotham etc on art text. Stay within local bounds; 48 shapes, depth 3, use existing budgets. No external assets or script directives. For one picture:
 [[ARCSEN_NATIVE:ANL_V1]]
 PANEL "Sunset"
@@ -11365,6 +11484,32 @@ ENDART scene
 END
 [[/ARCSEN_NATIVE]]
 ]=]
+        if loc.API.RenderPolicy.enabled("Animations") then
+            guide..=[=[
+Animated artwork example: motion is bound to the entire local group, not to the caption or a separate data simulation. Use enough headroom for all keyframes.
+[[ARCSEN_NATIVE:ANL_V1]]
+PANEL "Bouncing tile"
+STATE y NUMBER 10 10 70 1
+STATE playing BOOLEAN true
+ART scene 200 160 "Bouncing tile"
+ARTGROUP tile 60 10 80 70
+ROUNDRECT box 0 0 80 70 #3498DB 8
+TEXT caption 5 15 70 40 #FFFFFF 20 "Hello"
+LAYER caption 2
+ENDARTGROUP tile
+ENDART scene
+BIND tile Y y
+TIMELINE bounce y playing 10 10 2 LOOP SMOOTH
+KEY bounce 0 10
+KEY bounce 0.5 70
+KEY bounce 1 10
+TOGGLE play playing "Play / Pause"
+BUTTON reset RESET_ALL "Reset"
+END
+[[/ARCSEN_NATIVE]]
+]=]
+        end
+        return guide
     end
     -- Canonical JSON is the only wire passed to the existing renderer.
     function anl.toLegacy(raw,panelOnly,meta)
@@ -11374,7 +11519,9 @@ END
             local hasArt=false
             loc.API.NativeSchema.walkLeaves(descriptor,function(leaf) if leaf.type=="illustration" then hasArt=true end end)
             if hasArt and (meta.ANLArtAllowed~=true or not loc.API.RenderPolicy.enabled("Illustrations")) then return nil,"ANL_PERMISSION" end
-            if meta.NativeIntent=="illustration" and not hasArt then return nil,"ANL_ART_REQUIRED" end
+            if (meta.NativeIntent=="illustration" or meta.NativeIntent=="animation") and not hasArt then return nil,"ANL_ART_REQUIRED" end
+            if descriptor.animations and (meta.ANLAnimationAllowed~=true or not loc.API.RenderPolicy.enabled("Animations")) then return nil,"ANL_ANIMATION_PERMISSION" end
+            if meta.NativeIntent=="animation" and not descriptor.animations then return nil,"ANL_ANIMATION_REQUIRED" end
         end
         local ok,body=pcall(s.HttpService.JSONEncode,s.HttpService,descriptor)
         if not ok or type(body)~="string" or #body>16384 then return nil,"ANL_LEGACY_SIZE" end
@@ -14650,7 +14797,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                 connect(b.Activated,function() if canAct() then options.Visible=not options.Visible; update() end end)
             elseif c.type=="button" then
                 local op=c.op
-                local default=op=="increment" and ("+ "..tostring(def.step)) or op=="decrement" and ("- "..tostring(def.step)) or "Reset"
+                local default=op=="increment" and ("+ "..tostring(def.step)) or op=="decrement" and ("- "..tostring(def.step)) or op=="toggle" and "Toggle" or "Reset"
                 local b=control(host,"NativePanelButton","")
                 local function available()
                     return enabled() and (op~="increment" or values[id]<def.max)
@@ -14665,6 +14812,7 @@ loc.API.RenderNativeResponse = function(parent,parts,color,textSize,font,mathOpt
                         for _,resetTable in ipairs(tableResets) do resetTable() end
                         update()
                     elseif op=="reset" then set(id,def.value)
+                    elseif op=="toggle" then set(id,not values[id])
                     elseif op=="increment" then set(id,values[id]+def.step)
                     elseif op=="decrement" then set(id,values[id]-def.step) end
                 end)
@@ -15854,7 +16002,7 @@ do
     chapter(g,"math","Use inline notation for short expressions. Explain variables, keep units consistent and use a supported math layout only if offered. If rendering is unavailable show readable plain text.")
     chapter(g,"charts","Use a chart for measured series and a plot for functions. Label axes, units and domain. Keep series lengths aligned. Do not invent missing observations.")
     chapter(g,"interaction","Bind controls to declared state IDs. Keep state local to each panel. Specify valid initial values and ranges. Reset should restore initial values without affecting other panels.")
-    chapter(g,"anl","ANL Groups 1–2 are optional, under Intelligent and Native UI. Supported: local state, nested responsive layouts, scoped themes and styles, illustration geometry, paths and transforms. Beta OFF uses Native JSON. Beta ON prefers ANL for supported panels and illustrations; use an inline versioned wrapper rather than Generative UI or an action card. Unsupported features and targeted recovery can use Native JSON. FONT Code is a supported basic text/control font, not scripting. Use FONT and TEXTCOLOR on individual leaves; text labels are plain text. Native typography does not require Chat UI Generator. No executable code or external references.")
+    chapter(g,"anl","ANL Groups 1–3 are optional, under Intelligent and Native UI. Supported: local state, nested responsive layouts, scoped themes and styles, illustration geometry, paths and transforms, bounded tween/timeline tracks, local activation, conditional logic and typed panel-owned bindings. These are validated data lowered into the existing Luau renderer, not generated Luau. Beta OFF uses Native JSON. Beta ON prefers ANL for supported panels and illustrations; use an inline versioned wrapper rather than Generative UI or an action card. Unsupported features and targeted recovery can use Native JSON. FONT Code is a supported basic text/control font, not scripting. Use FONT and TEXTCOLOR on individual leaves; text labels are plain text. Native typography does not require Chat UI Generator. No executable code or external references.")
     chapter(g,"json_repair","Locate the failed slot and validation path. Preserve valid siblings and prose. Repair only the invalid object. Use quoted keys, finite numbers and balanced delimiters. Never retry a denied action.")
     g="Environment"
     chapter(g,"explorer","With authorized selection context, preview with one tap, open with two, hold for path selection. Inspect In enters a child. Out returns to an allowed parent. Property edits need explicit approval.")
@@ -15975,7 +16123,7 @@ loc.API.BuildSystemPrompt = function(chatID, userText, route, includeGenerative,
     local portraitBlocked=nativeIntent=="illustration" and loc.API.Portrait.intent(loc.API.VisualIntent.normalize(userText)) and not loc.API.Portrait.allowed()
     local anl=loc.API.NativeANL
     local anlPreferred=anl.preferred(route,nativeIntent,userText)
-    local anlUnavailable=route=="Native" and (nativeIntent=="composition" or nativeIntent=="illustration")
+    local anlUnavailable=route=="Native" and (nativeIntent=="composition" or nativeIntent=="illustration" or nativeIntent=="animation")
         and anl.requested(userText) and not anl.jsonRequested(userText) and not anl.enabled()
     local nativeBlocked=anlUnavailable or portraitBlocked or nativeIntent=="script-disabled" or not nativeOn
         or ((nativeIntent=="graph" or nativeIntent=="plot" or nativeIntent=="science") and not chartsOn)
@@ -21408,7 +21556,7 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
     local anl=loc.API.NativeANL
     local explicitANL=anl.requested(t) and not anl.jsonRequested(t)
     local explicitJSON=anl.jsonRequested(t)
-    local anlPanel=any({"panel","dashboard","layout","counter","slider","toggle","dropdown","theme","gradient","stroke","corner radius","rounded corners","font","fonts","fontface","text color","text colour","ฟอนต์","แบบอักษร",
+    local anlPanel=any({"panel","dashboard","layout","counter","slider","toggle","dropdown","theme","gradient","stroke","corner radius","rounded corners","font","fonts","fontface","text color","text colour","tween","timeline","ฟอนต์","แบบอักษร",
         "แดชบอร์ด","แผง","เลย์เอาต์","ธีม","ไล่สี","มุมโค้ง","สีข้อความ"})
     -- Code is also an allowed Enum.Font value. Mask only that font-name
     -- usage in the ANL exclusion scan; keep real code/script words elsewhere.
@@ -21429,13 +21577,21 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
         -- The original utterance remains intact for every other classifier and the prompt.
         nonANLText=fontTerms
     end
-    local nonANL=any({"game","minigame","mini game","3d","scene3d","viewport","script","lua","luau","code","syntax","documentation","html","svg","web search","download","animation","animate","chart","graph","plot","table","เกม","สคริปต์","โค้ด","กราฟ","ตาราง","เคลื่อนไหว"},nonANLText)
+    if explicitANL then
+        for _,prefix in ipairs({"do not use","don't use","without using","without","no","not"}) do
+            for _,name in ipairs({"lua code","luau code","lua scripts","luau scripts","lua script","luau script","lua","luau","scripts","script","code"}) do
+                nonANLText=nonANLText:gsub("%f[%w]"..prefix.."%s+"..name.."%f[%W]"," ")
+            end
+        end
+    end
+    local nonANL=any({"game","minigame","mini game","3d","scene3d","viewport","script","lua","luau","code","syntax","documentation","html","svg","web search","download","chart","graph","plot","table","เกม","สคริปต์","โค้ด","กราฟ","ตาราง"},nonANLText)
     if action and not tutorial and not explanatory and not preview and not plainFormat and not nonANL
         and (not explicitGenerative or avoidGenerative)
         and (explicitANL or (explicitJSON and (custom or anlPanel)) or (anl.enabled() and anlPanel and not explicitJSON)) then
         local drawing=any({"draw","sketch","paint","picture","illustration","artwork","image by layout","วาด","ภาพประกอบ"})
+        local animated=any({"animation","animate","animated","tween","timeline","spin","bounce","เคลื่อนไหว"})
         if explicitANL or explicitJSON or custom or (not drawing and any({"theme","gradient","stroke","corner radius","rounded corners","font","fonts","fontface","text color","text colour","ฟอนต์","แบบอักษร","counter","slider","toggle","dropdown"})) then
-            return "Native",false,false,nil,drawing and "illustration" or "composition",{mode="anl-panel",anlRequested=explicitANL}
+            return "Native",false,false,nil,drawing and (animated and "animation" or "illustration") or "composition",{mode="anl-panel",anlRequested=explicitANL}
         end
     end
     if preview and not explicitNative and (action or token("write")) then
@@ -31235,9 +31391,10 @@ loc.API.GenerateResponseCore = function(chatID, userIndex, workspaceRetry, manua
         NativeIntent = nativeIntent,
         ANLAllowed = loc.API.NativeANL.enabled() and not loc.API.NativeANL.jsonRequested(routeText),
         ANLPreferred = loc.API.NativeANL.preferred(responseRoute,nativeIntent,routeText),
-        ANLUnavailable = responseRoute=="Native" and (nativeIntent=="composition" or nativeIntent=="illustration")
+        ANLUnavailable = responseRoute=="Native" and (nativeIntent=="composition" or nativeIntent=="illustration" or nativeIntent=="animation")
             and loc.API.NativeANL.requested(routeText) and not loc.API.NativeANL.jsonRequested(routeText) and not loc.API.NativeANL.enabled(),
         ANLArtAllowed = loc.API.RenderPolicy.enabled("Illustrations"),
+        ANLAnimationAllowed = loc.API.RenderPolicy.enabled("Animations"),
         PictureCount=(nativeIntent=="illustration" or nativeIntent=="animation") and loc.API.VisualIntent.pictureCount(routeText) or nil,
         VisualText = (nativeIntent=="illustration" or nativeIntent=="animation") and loc.API.VisualIntent.textOnArt(routeText) or false,
         VisualMotion = intentAnalysis and intentAnalysis.mode=="animate" or false,
