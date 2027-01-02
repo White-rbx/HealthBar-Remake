@@ -1,7 +1,8 @@
 local ver = {
-	sion = " UIs 7.3.52-anl-g2-qa.2 ",
+	sion = " UIs 7.3.52-anl-g2-qa.3 ",
 	channel = "Development",
 	logs = [[
+(QA: 02/01/2027) ANL Group 2 font routing hotfix: distinguish the Code font from code requests; document inline text styles without changing permissions.
 (QA: 02/01/2027) ANL Group 2 Routing Hotfix: prioritize supported ANL panels, refresh stale retry routes, isolate Native output, and label validated ANL/JSON fallback.
 (QA: 02/01/2027) ANL Group 2: nested responsive UI, local styles and themes, scoped illustration geometry, paths and transforms. New Look Response and message transparency defaults updated. JSON compatibility retained.
 (QA: 02/01/2027) ANL Group 1: opt-in panel language, local state, arithmetic bindings and controls. Native JSON remains default and recovery fallback. No permission changes.
@@ -11334,6 +11335,20 @@ STYLE title TEXTCOLOR #FFFFFF
 END
 [[/ARCSEN_NATIVE]]
 For themes, use THEME @ROOT DARK, LIGHT or OCEAN (one declaration per container). Use separate groups or separate panels to demonstrate multiple themes.
+Font/color example: Code is a font name, not executable code. For supported basic text and controls use STYLE on the individual leaf ID. Do not style @ROOT with FONT or TEXTCOLOR. Labels are plain text; do not use RichText markup or scripts. No Chat UI Generator permission is needed for these inline Native labels.
+[[ARCSEN_NATIVE:ANL_V1]]
+PANEL "Typography"
+LABEL bold "GothamBold"
+STYLE bold FONT GothamBold
+STYLE bold TEXTCOLOR #65B8FF
+LABEL sans "SourceSans"
+STYLE sans FONT SourceSans
+STYLE sans TEXTCOLOR #FFD166
+LABEL mono "Code"
+STYLE mono FONT Code
+STYLE mono TEXTCOLOR #A5F3C2
+END
+[[/ARCSEN_NATIVE]]
 ]=]
         if not loc.API.RenderPolicy or not loc.API.RenderPolicy.enabled("Illustrations") then return guide end
         return guide..[=[
@@ -15831,7 +15846,7 @@ do
     chapter(g,"math","Use inline notation for short expressions. Explain variables, keep units consistent and use a supported math layout only if offered. If rendering is unavailable show readable plain text.")
     chapter(g,"charts","Use a chart for measured series and a plot for functions. Label axes, units and domain. Keep series lengths aligned. Do not invent missing observations.")
     chapter(g,"interaction","Bind controls to declared state IDs. Keep state local to each panel. Specify valid initial values and ranges. Reset should restore initial values without affecting other panels.")
-    chapter(g,"anl","ANL Groups 1–2 are optional, under Intelligent and Native UI. Supported: local state, nested responsive layouts, scoped themes and styles, illustration geometry, paths and transforms. Beta OFF uses Native JSON. Beta ON prefers ANL for supported panels and illustrations; use an inline versioned wrapper rather than Generative UI or an action card. Unsupported features and targeted recovery can use Native JSON. No executable code or external references.")
+    chapter(g,"anl","ANL Groups 1–2 are optional, under Intelligent and Native UI. Supported: local state, nested responsive layouts, scoped themes and styles, illustration geometry, paths and transforms. Beta OFF uses Native JSON. Beta ON prefers ANL for supported panels and illustrations; use an inline versioned wrapper rather than Generative UI or an action card. Unsupported features and targeted recovery can use Native JSON. FONT Code is a supported basic text/control font, not scripting. Use FONT and TEXTCOLOR on individual leaves; text labels are plain text. Native typography does not require Chat UI Generator. No executable code or external references.")
     chapter(g,"json_repair","Locate the failed slot and validation path. Preserve valid siblings and prose. Repair only the invalid object. Use quoted keys, finite numbers and balanced delimiters. Never retry a denied action.")
     g="Environment"
     chapter(g,"explorer","With authorized selection context, preview with one tap, open with two, hold for path selection. Inspect In enters a child. Out returns to an allowed parent. Property edits need explicit approval.")
@@ -21361,14 +21376,28 @@ loc.API.GetResponseRoute = function(chatID, requestText, userIndex)
     local anl=loc.API.NativeANL
     local explicitANL=anl.requested(t) and not anl.jsonRequested(t)
     local explicitJSON=anl.jsonRequested(t)
-    local anlPanel=any({"panel","dashboard","layout","counter","slider","toggle","dropdown","theme","gradient","stroke","corner radius","rounded corners","font","text color","text colour",
+    local anlPanel=any({"panel","dashboard","layout","counter","slider","toggle","dropdown","theme","gradient","stroke","corner radius","rounded corners","font","fonts","fontface","text color","text colour","ฟอนต์","แบบอักษร",
         "แดชบอร์ด","แผง","เลย์เอาต์","ธีม","ไล่สี","มุมโค้ง","สีข้อความ"})
-    local nonANL=any({"game","minigame","mini game","3d","scene3d","viewport","script","lua","luau","code","syntax","documentation","html","svg","web search","download","animation","animate","chart","graph","plot","table","เกม","สคริปต์","โค้ด","กราฟ","ตาราง","เคลื่อนไหว"})
+    -- Code is also an allowed Enum.Font value. Mask only that font-name
+    -- usage in the ANL exclusion scan; keep real code/script words elsewhere.
+    local nonANLText=t
+    if any({"font","fonts","fontface","ฟอนต์","แบบอักษร"}) then
+        local fontTerms=t:gsub([=[["'`]]=]," ")
+        fontTerms=fontTerms:gsub("%f[%w]code%f[%W]%s+fonts?%f[%W]","font")
+        fontTerms=fontTerms:gsub("%f[%w]fonts?%f[%W]%s*[:=]?%s*code%f[%W]","font")
+        for _,name in ipairs({"gotham","gothambold","sourcesans","sourcesansbold","arial","arialbold"}) do
+            fontTerms=fontTerms:gsub("(%f[%w]"..name.."%f[%W][,%s]+)and%s+code%f[%W]","%1font")
+            fontTerms=fontTerms:gsub("(%f[%w]"..name.."%f[%W][,%s]+)code%f[%W]","%1font")
+        end
+        -- The original utterance remains intact for every other classifier and the prompt.
+        nonANLText=fontTerms
+    end
+    local nonANL=any({"game","minigame","mini game","3d","scene3d","viewport","script","lua","luau","code","syntax","documentation","html","svg","web search","download","animation","animate","chart","graph","plot","table","เกม","สคริปต์","โค้ด","กราฟ","ตาราง","เคลื่อนไหว"},nonANLText)
     if action and not tutorial and not explanatory and not preview and not plainFormat and not nonANL
         and (not explicitGenerative or avoidGenerative)
         and (explicitANL or (explicitJSON and (custom or anlPanel)) or (anl.enabled() and anlPanel and not explicitJSON)) then
         local drawing=any({"draw","sketch","paint","picture","illustration","artwork","image by layout","วาด","ภาพประกอบ"})
-        if explicitANL or explicitJSON or custom or (not drawing and any({"theme","gradient","stroke","corner radius","rounded corners","font","text color","text colour","counter","slider","toggle","dropdown"})) then
+        if explicitANL or explicitJSON or custom or (not drawing and any({"theme","gradient","stroke","corner radius","rounded corners","font","fonts","fontface","text color","text colour","ฟอนต์","แบบอักษร","counter","slider","toggle","dropdown"})) then
             return "Native",false,false,nil,drawing and "illustration" or "composition",{mode="anl-panel",anlRequested=explicitANL}
         end
     end
